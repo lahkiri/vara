@@ -1,10 +1,13 @@
 /* VARA web interface. Colours come from CSS variables set by theme.ts; layout uses logical
    properties so Arabic (RTL) mirrors correctly without a second stylesheet. */
 
+/* First-paint fallback only: tokens.css + bridge.css (the generated design tokens) own these values
+   once the app mounts, and theme.ts overrides them inline for the community palettes. Keeping the
+   fallback on the same palette as the tokens means no flash of a different product on load. */
 :root {
-  --bg: #0f1114; --surface: #16191e; --surface-2: #1d2128; --border: #2a2f38;
-  --text: #e9e7e2; --muted: #8b919d; --brand: #F2A65A; --accent: #7FD1C2; --user: #C9A3F0;
-  --ok: #8FD19E; --warn: #E9C46A; --err: #F07A7A; --info: #7FB0FF;
+  --bg: #0B0916; --surface: #14102A; --surface-2: #1B1636; --border: #2B2742;
+  --text: #EEEAF8; --muted: #8F89AB; --brand: #7A5AF8; --accent: #BCAEFF; --user: #D6A8F0;
+  --ok: #4CC38A; --warn: #F0A64B; --err: #F2788A; --info: #7DAEE8; --on-brand: #FFFFFF;
   --radius: 12px; --radius-sm: 8px;
   --sidebar-w: 288px; --panel-w: 296px;
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", Tahoma, sans-serif;
@@ -129,7 +132,7 @@ ul.plain li { display: flex; gap: 8px; align-items: center; color: var(--muted);
 .logo-mark { display: grid; place-items: center; margin-block-end: 6px; }
 
 /* ---------- dialog ---------- */
-.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 50; padding: 16px; backdrop-filter: blur(2px); }
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 50; padding: 16px; }
 .dialog { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; width: min(480px, 100%); max-height: min(92vh, 860px); display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(0,0,0,.45); outline: none; }
 .dialog-wide { width: min(640px, 100%); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 8px; }

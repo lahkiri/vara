@@ -25,15 +25,17 @@ const t = (id: string, label: string, dark: boolean, v: Omit<Theme, 'id' | 'labe
 const FROM_TOKENS = new Set(['vara', 'light', 'system'])
 
 export const THEMES: Theme[] = [
-  t('system', 'System', true, { bg: '#0B0916', surface: '#14102A', surface2: '#1B1636', border: '#2B2742', text: '#EEEAF8', muted: '#8F89AB', brand: '#7A5AF8', accent: '#BCAEFF', user: '#D6A8F0', ok: '#4CC38A', warn: '#F0A64B', err: '#F2788A', info: '#7DAEE8' }),
-  t('vara', 'VARA', true, { bg: '#09080E', surface: '#110F19', surface2: '#19162A', border: '#272241', text: '#EEEAF8', muted: '#9993B3', brand: '#7A5AF8', accent: '#BCAEFF', user: '#D6A8F0', ok: '#7FCB9A', warn: '#F0A64B', err: '#F2788A', info: '#7DAEE8' }),
+  // The first three are answered by tokens.css + bridge.css; these values exist so the Settings preview
+  // swatches show the real colours instead of a second, drifting guess.
+  t('system', 'System', true, { bg: '#0C0C0E', surface: '#16161A', surface2: '#1D1D22', border: '#2A2A30', text: '#EDEDF0', muted: '#8A8A93', brand: '#7A5AF8', accent: '#BCAEFF', user: '#D6A8F0', ok: '#4CC38A', warn: '#F0A64B', err: '#F2788A', info: '#7DAEE8' }),
+  t('vara', 'VARA', true, { bg: '#0C0C0E', surface: '#16161A', surface2: '#1D1D22', border: '#2A2A30', text: '#EDEDF0', muted: '#8A8A93', brand: '#7A5AF8', accent: '#BCAEFF', user: '#D6A8F0', ok: '#4CC38A', warn: '#F0A64B', err: '#F2788A', info: '#7DAEE8' }),
   t('tokyo-night', 'Tokyo Night', true, { bg: '#16161e', surface: '#1a1b26', surface2: '#202335', border: '#2f334d', text: '#c0caf5', muted: '#7982a9', brand: '#7AA2F7', accent: '#7DCFFF', user: '#BB9AF7', ok: '#9ECE6A', warn: '#E0AF68', err: '#F7768E', info: '#7AA2F7' }),
   t('catppuccin', 'Catppuccin', true, { bg: '#181825', surface: '#1e1e2e', surface2: '#262637', border: '#383850', text: '#cdd6f4', muted: '#8087a2', brand: '#CBA6F7', accent: '#89DCEB', user: '#F5C2E7', ok: '#A6E3A1', warn: '#F9E2AF', err: '#F38BA8', info: '#89B4FA' }),
   t('dracula', 'Dracula', true, { bg: '#21222c', surface: '#282a36', surface2: '#303241', border: '#44475a', text: '#f8f8f2', muted: '#8a92b8', brand: '#BD93F9', accent: '#8BE9FD', user: '#FF79C6', ok: '#50FA7B', warn: '#F1FA8C', err: '#FF5555', info: '#8BE9FD' }),
   t('nord', 'Nord', true, { bg: '#2a303c', surface: '#2e3440', surface2: '#363d4b', border: '#434c5e', text: '#e5e9f0', muted: '#8a94a8', brand: '#88C0D0', accent: '#8FBCBB', user: '#B48EAD', ok: '#A3BE8C', warn: '#EBCB8B', err: '#BF616A', info: '#81A1C1' }),
   t('gruvbox', 'Gruvbox', true, { bg: '#1d2021', surface: '#282828', surface2: '#32302f', border: '#504945', text: '#ebdbb2', muted: '#a89984', brand: '#FE8019', accent: '#8EC07C', user: '#D3869B', ok: '#B8BB26', warn: '#FABD2F', err: '#FB4934', info: '#83A598' }),
   t('rose-pine', 'Rosé Pine', true, { bg: '#14121f', surface: '#191724', surface2: '#1f1d2e', border: '#2a2740', text: '#e0def4', muted: '#908caa', brand: '#EBBCBA', accent: '#9CCFD8', user: '#C4A7E7', ok: '#9CCFD8', warn: '#F6C177', err: '#EB6F92', info: '#C4A7E7' }),
-  t('light', 'Light', false, { bg: '#F5F3FB', surface: '#FFFFFF', surface2: '#ECE8F7', border: '#DCD6EE', text: '#16122A', muted: '#625C7E', brand: '#6A44E8', accent: '#5A3FC0', user: '#9A3FB8', ok: '#1E7A4B', warn: '#9A5B00', err: '#B8322A', info: '#1D5FC4' }),
+  t('light', 'Light', false, { bg: '#F7F7F8', surface: '#FFFFFF', surface2: '#F0F0F2', border: '#DEDEE2', text: '#17171A', muted: '#6B6B73', brand: '#6A44E8', accent: '#5A3FC0', user: '#9A3FB8', ok: '#17805A', warn: '#8A5200', err: '#C0304A', info: '#1D5FC4' }),
   t('mono', 'Monochrome', true, { bg: '#0d0d0d', surface: '#141414', surface2: '#1b1b1b', border: '#2b2b2b', text: '#ededed', muted: '#8a8a8a', brand: '#ffffff', accent: '#cfcfcf', user: '#e0e0e0', ok: '#d0d0d0', warn: '#bdbdbd', err: '#ffffff', info: '#cfcfcf' }),
 ]
 

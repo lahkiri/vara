@@ -5,15 +5,14 @@
  * flat tool rows, each marked by a coloured rail (green done, red failed, orange running) instead of an outlined
  * box; the proof panel is the one place with real density. Everything else gets quieter:
  *   - surfaces are told apart by a step in tone, not by 1px lines or shadows;
- *   - one accent for action (the logo's orange), teal only for links and focus;
+ *   - one accent for action (the accent the person picked in Settings → Look, violet by default);
  *   - sentence-case labels at a readable size (no tiny tracked capitals);
  *   - the start screen is a big left-aligned question, not a centred card.
  * Borders stay where a control must read as a control (inputs, the composer's focus ring).
  */
 
 :root {
-  --radius: 14px; --radius-sm: 9px;
-  --display: "Segoe UI Variable Display", "SF Pro Display", ui-sans-serif, system-ui, "Noto Sans Arabic", sans-serif;
+  --radius: 12px; --radius-sm: 8px;
 }
 
 /* ---------- surfaces: tone steps, no hairlines ---------- */
@@ -49,7 +48,7 @@ a, .link-btn { color: var(--accent); }
 /* ---------- the conversation ---------- */
 .chat { width: min(860px, 100%); gap: 22px; }
 .msg-assistant > .md { font-size: 16px; line-height: 1.68; }
-.bubble { border: 0; background: color-mix(in srgb, var(--text) 9%, var(--surface)); border-radius: 18px; padding: 11px 16px; font-size: 15.5px; }
+.bubble { border: 0; background: color-mix(in srgb, var(--text) 9%, var(--surface)); border-radius: 12px; padding: 11px 16px; font-size: 15.5px; }
 .msg-user .bubble { border-end-end-radius: 6px; }
 
 /* Work as evidence: a flat row with a status rail, not an outlined card. */
@@ -69,15 +68,15 @@ a, .link-btn { color: var(--accent); }
 select, .composer select { border: 0; background: color-mix(in srgb, var(--text) 8%, var(--surface)); border-radius: 8px; }
 
 /* ---------- the composer ---------- */
-.composer { border: 0; background: var(--surface); border-radius: 18px; box-shadow: none; padding: 14px 16px 10px; }
+.composer { border: 0; background: var(--surface); border-radius: 14px; box-shadow: none; padding: 14px 16px 10px; }
 .composer:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); border: 0; }
 .composer.drop { box-shadow: 0 0 0 2px var(--accent); }
 .composer-wrap { padding-block-end: 20px; }
 
 /* ---------- the start screen: one big question, left-aligned ---------- */
 .home-inner { width: min(900px, 100%); margin: auto; padding: 48px 28px 64px; justify-items: start; text-align: start; gap: 18px; }
-.home h1 { font-family: var(--display); font-size: clamp(38px, 6.2vw, 68px); line-height: 1.02; letter-spacing: -0.035em; font-weight: 700; max-width: 14ch; }
-.home h1 + p, .home .home-sub { font-size: 18px; color: var(--muted); max-width: 52ch; }
+.home h1 { font-family: var(--display); font-size: clamp(28px, 4.6vw, 44px); line-height: 1.12; letter-spacing: -0.02em; font-weight: 650; max-width: 20ch; }
+.home h1 + p, .home .home-sub { font-size: 16.5px; color: var(--muted); max-width: 58ch; }
 .home .composer { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); }
 .home .composer:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
 

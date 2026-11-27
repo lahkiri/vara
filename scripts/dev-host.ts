@@ -155,10 +155,21 @@ const manager = new Manager({
   mapLimit: async (items, _limit, fn) => Promise.all(items.map(fn)),
 })
 const ownerToken = process.env['VARA_DEV_TOKEN'] ?? newOwnerToken()
-const server = await startServer({ host, manager, ownerToken, port: Number(process.env['PORT'] ?? 7788), onError: (e) => console.error('[dev-host] error', e) })
+// Bind and allowed hosts are configurable so the interface can be opened from another device (or a
+// proxied preview origin) without editing tracked files: VARA_DEV_BIND=0.0.0.0 VARA_DEV_HOST=host.example.
+const server = await startServer({
+  host,
+  manager,
+  ownerToken,
+  port: Number(process.env['PORT'] ?? 7788),
+  bind: process.env['VARA_DEV_BIND'] ?? '127.0.0.1',
+  allowedHosts: (process.env['VARA_DEV_HOST'] ?? '').split(',').map((h) => h.trim()).filter(Boolean),
+  onError: (e) => console.error('[dev-host] error', e),
+})
 
 const guest = access.createInvite(presetGrant('collaborator'), { label: 'demo', ttlMs: 3_600_000, maxUses: 5 })
+const shownHost = process.env['VARA_DEV_HOST']?.split(',')[0]?.trim() || '127.0.0.1'
 console.log(`\nVARA dev host (fake model) — folder ${work}`)
-console.log(`  owner : http://127.0.0.1:${server.port}/#token=${ownerToken}`)
-console.log(`  guest : http://127.0.0.1:${server.port}/join/${guest.token}`)
+console.log(`  owner : http://${shownHost}:${server.port}/#token=${ownerToken}`)
+console.log(`  guest : http://${shownHost}:${server.port}/join/${guest.token}`)
 process.on('SIGINT', () => void host.closeAll().then(() => process.exit(0)))

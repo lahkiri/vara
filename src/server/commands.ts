@@ -114,9 +114,12 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   void sweepStaging() // uploads nobody sent with a message
   let config: VaraConfig = ensureProviders(await loadConfig())
   let provider: Provider
+  /** Whether a real provider was built: `vara ui` still opens without one, but the banner says what to do. */
+  let providerReady = true
   try {
     provider = (await buildProvider(config)).provider
   } catch (err) {
+    providerReady = false
     const key = config.provider.apiKeyEnv
     // A person at `vara ui` with no provider yet can still open the page and add one there (Settings → Providers).
     // A hosted service starts the host before its owner has a key: VARA_ALLOW_NO_PROVIDER=1 gives the daemon the same behaviour.
@@ -197,29 +200,40 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   if (disabled.size) say(`Turned off on this host: ${[...disabled].join(', ')}`)
   let sharing: Sharing | null = null
   let baseBeforeShare: string | undefined
-  let server: Awaited<ReturnType<typeof startServer>>
-  try {
-    server = await startServer({
-      host,
-      manager,
-      ...(auth ? { ownerTokenDigest: auth.digest } : { ownerToken: ownerToken! }),
-      trustProxy: settings.trustProxy,
-      publicUrl: () => guestBase,
-      bind: settings.bind,
-      port,
-      allowedHosts,
-      publicHosts,
-      disabled,
-      share: () => {
-        const s = sharing?.current()
-        return s ? { url: s.url, ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}) } : undefined
-      },
-      // Internal errors are for the operator's log, never for the client; messages only, so no request data lands in the journal.
-      onError: (e) => (daemon ? logger.error('internal error', { message: e instanceof Error ? e.message : String(e) }) : console.error('[vara] internal error:', e instanceof Error ? e.message : e)),
-    })
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') throw new Error(`port ${port} on ${settings.bind} is already in use (another VARA host? \`vara doctor --server\` shows who). Use --port or VARA_PORT.`)
-    throw err
+  let server!: Awaited<ReturnType<typeof startServer>>
+  // `vara ui` is a local convenience: if 7777 is taken (a second window, another checkout), move to the
+  // next free port instead of refusing to start. An explicit --port / VARA_PORT is obeyed exactly.
+  const portPinned = args.includes('--port') || Boolean(env['VARA_PORT']?.trim())
+  let listeningPort = port
+  for (let attempt = 0; ; attempt++) {
+    try {
+      server = await startServer({
+        host,
+        manager,
+        ...(auth ? { ownerTokenDigest: auth.digest } : { ownerToken: ownerToken! }),
+        trustProxy: settings.trustProxy,
+        publicUrl: () => guestBase,
+        bind: settings.bind,
+        port: listeningPort,
+        allowedHosts,
+        publicHosts,
+        disabled,
+        share: () => {
+          const s = sharing?.current()
+          return s ? { url: s.url, ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}) } : undefined
+        },
+        // Internal errors are for the operator's log, never for the client; messages only, so no request data lands in the journal.
+        onError: (e) => (daemon ? logger.error('internal error', { message: e instanceof Error ? e.message : String(e) }) : console.error('[vara] internal error:', e instanceof Error ? e.message : e)),
+      })
+      break
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw err
+      if (!open || portPinned || listeningPort === 0 || attempt >= 9) {
+        throw new Error(`port ${listeningPort} on ${settings.bind} is already in use (another VARA host? \`vara doctor --server\` shows who). Use --port or VARA_PORT.`)
+      }
+      if (attempt === 0) say(`Port ${listeningPort} is already in use - using the next free one.`)
+      listeningPort += 1
+    }
   }
 
   const wantPublic = args.includes('--public')
@@ -259,17 +273,20 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     // Where the owner opens it: a remote server's own 127.0.0.1 is no use to someone browsing from home.
     const reach = wantPublic && lanUrls[0] ? lanUrls[0] : `http://127.0.0.1:${server.port}`
     ownerUrl = `${reach}/#token=${ownerToken}`
-    console.log(`VARA host running - folder: ${cwd}`)
-    console.log(`\n  You:      ${ownerUrl}`)
-    if (lan) for (const u of lanUrls) console.log(`  Guests:   ${u}  (they need an invite: vara invite --preset collaborator)`)
+    console.log(`\nVARA ${VERSION} is running${server.port === port ? '' : ` (port ${port} was busy, so this is ${server.port})`}`)
+    console.log(`  Folder   ${cwd}`)
+    console.log(`  Open     ${ownerUrl}`)
+    if (lan) for (const u of lanUrls) console.log(`  Network  ${u}   (guests join with an invite: vara invite --preset collaborator)`)
+    if (publicHost) console.log(`  Public   https://${publicHost}   (through your tunnel)`)
     if (wantPublic) {
-      if (!outside) console.log('  (could not learn this server\'s public IP — use the IP your provider shows)')
+      if (!outside) console.log('           (could not learn this server\'s public IP — use the IP your provider shows)')
       console.log(`  If it does not load: open port ${server.port} (ufw allow ${server.port}/tcp, and your provider's firewall / security group). It is plain HTTP: put TLS in front for anything beyond a trial.`)
     }
-    if (publicHost) console.log(`  Public:   https://${publicHost}  (through your tunnel)`)
-    if (!lan && !publicHost) console.log('  Local only. Add --lan to let people on your network join.')
-    console.log('\nKeep this window open. Ctrl+C stops the host and every guest session.')
-    if (lan) console.log('Only invite people you trust: a guest with "build" power can change files and run commands on THIS machine.')
+    if (!lan && !publicHost) console.log('  Network  not exposed (add --lan to reach it from your other devices)')
+    console.log('\nThat link contains your owner token - keep it to yourself.')
+    console.log('Keep this window open. Ctrl+C stops the host and every guest session.')
+    if (!providerReady) console.log('\nNo model provider yet: add one in Settings → Providers on that page (or run `vara setup` once), then send a message.')
+    if (lan) console.log('\nOnly invite people you trust: a guest with "build" power can change files and run commands on THIS machine.')
   }
   if (wantShare && !disabled.has('tunnel')) await startShare(sharing, args, access, config)
   else if (wantShare) say('Public links are turned off on this host: --share was ignored.')

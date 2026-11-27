@@ -12,10 +12,11 @@
  */
 
 :root {
-  --bg: #09080E; --surface: #110F19; --surface-2: #19162A; --border: #272241;
-  --text: #EEEAF8; --muted: #9993B3; --brand: #7A5AF8; --accent: #BCAEFF; --user: #D6A8F0;
-  --ok: #7FCB9A; --warn: #F0A64B; --err: #F2788A; --info: #7DAEE8; --on-brand: #FFFFFF;
-  --radius: 16px; --radius-sm: 10px;
+  /* No palette here. Colours come from tokens.css + bridge.css (generated from design/tokens.mjs)
+     for the three shipped themes, and from theme.ts inline for the community palettes. A second copy
+     of the palette in this file is how the accent picker silently stopped working: it was being
+     overridden one line later. Keep this file to spacing, type and composition only. */
+  --radius: 12px; --radius-sm: 8px;
   --hair: color-mix(in srgb, var(--text) 8%, transparent);
   --hair-strong: color-mix(in srgb, var(--text) 14%, transparent);
   --lift: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
@@ -56,19 +57,20 @@ body { font-size: 15px; line-height: 1.6; letter-spacing: -0.003em; background: 
 .splitter:hover, .splitter:focus-visible, body.wb-dragging .splitter:active { background: var(--brand); box-shadow: none; }
 .session-head { background: transparent; border: 0; padding: 18px 24px 8px; }
 .card, .dialog, .menu, .popover, .pop, .palette { background: var(--surface); border: 0; box-shadow: var(--lift), var(--shadow-soft); border-radius: var(--radius); }
-.dialog, .palette { box-shadow: var(--lift), var(--shadow-float); border-radius: 22px; }
-.overlay { background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: blur(10px) saturate(1.1); -webkit-backdrop-filter: blur(10px) saturate(1.1); }
-.dialog-head h2 { font-family: var(--display); font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
-.scrim { background: rgb(0 0 0 / .55); backdrop-filter: blur(3px); }
+.card { box-shadow: 0 0 0 1px var(--hair); }
+.dialog, .palette { box-shadow: var(--lift), var(--shadow-float); border-radius: 14px; }
+.overlay { background: color-mix(in srgb, var(--bg) 74%, transparent); }
+.dialog-head h2 { font-family: var(--display); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.scrim { background: rgb(0 0 0 / .55); }
 
 /* ---------- brand, new session ---------- */
 .brand { padding: 22px 20px 10px; gap: 12px; }
 .brand strong { font-family: var(--display); font-size: 19px; font-weight: 600; letter-spacing: 0.22em; padding-inline-start: 0.04em; }
 [dir="rtl"] .brand strong, :lang(ar) .brand strong { letter-spacing: 0.08em; }
 .brand-sub { font-size: 12.5px; }
-.new-btn { margin: 10px 14px 8px; padding: 11px 14px; border-radius: 12px; background: var(--surface-2); color: var(--text); font-weight: 600; box-shadow: var(--lift), 0 0 0 1px var(--hair); transition: box-shadow .2s var(--ease), background .2s var(--ease); }
-.new-btn:hover { background: color-mix(in srgb, var(--text) 8%, var(--surface-2)); box-shadow: var(--lift), 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent); }
-.new-btn svg { color: var(--brand); }
+.new-btn { margin: 10px 14px 8px; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--hair); transition: box-shadow .15s var(--ease), background .15s var(--ease); }
+.new-btn:hover { background: color-mix(in srgb, var(--text) 8%, var(--surface-2)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent); }
+.new-btn svg { color: var(--muted); }
 .sidebar h3 { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; margin: 20px 12px 6px; color: var(--muted); }
 .session-item { padding: 10px 12px; border-radius: 12px; transition: background .15s; }
 .session-item:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
@@ -80,11 +82,10 @@ body { font-size: 15px; line-height: 1.6; letter-spacing: -0.003em; background: 
 .nav-btn { padding: 10px 12px; border-radius: 12px; }
 
 /* ---------- controls ---------- */
-.btn { border-radius: 12px; padding: 9px 16px; background: var(--surface-2); box-shadow: var(--lift), 0 0 0 1px var(--hair); border: 0; transition: background .15s, box-shadow .15s, transform .1s; }
-.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, var(--surface-2)); box-shadow: var(--lift), 0 0 0 1px var(--hair-strong); }
-.btn:active:not(:disabled) { transform: translateY(1px); }
-.btn-primary { background: var(--brand); color: var(--on-brand); box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 6px 18px -8px color-mix(in srgb, var(--brand) 70%, transparent); }
-.btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--brand) 90%, #fff); box-shadow: inset 0 1px 0 rgb(255 255 255 / .28), 0 8px 22px -8px color-mix(in srgb, var(--brand) 80%, transparent); }
+.btn { border-radius: 10px; padding: 8px 14px; background: var(--surface-2); box-shadow: 0 0 0 1px var(--hair); border: 0; transition: background .15s, box-shadow .15s; }
+.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, var(--surface-2)); box-shadow: 0 0 0 1px var(--hair-strong); }
+.btn-primary { background: var(--brand); color: var(--on-brand); box-shadow: none; }
+.btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--brand) 90%, #fff); box-shadow: none; }
 .btn-ghost { background: transparent; box-shadow: none; }
 .btn-ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: none; }
 .btn-danger { box-shadow: 0 0 0 1px color-mix(in srgb, var(--err) 35%, transparent); }
@@ -118,18 +119,17 @@ select {
 .inline-code { background: color-mix(in srgb, var(--text) 9%, transparent); border: 0; }
 
 /* ---------- the start screen ---------- */
-.home-inner { width: min(860px, 100%); padding: clamp(36px, 9vh, 96px) clamp(20px, 5vw, 48px) 72px; gap: 20px; animation: rise .7s var(--ease) both; }
-@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.home-inner { width: min(860px, 100%); padding: clamp(24px, 6vh, 56px) clamp(20px, 5vw, 48px) 56px; gap: 14px; }
 .logo-mark { margin-block-end: 8px; }
 .logo-mark svg { color: var(--text); }
-.home h1 { font-family: var(--display); font-weight: 500; font-size: clamp(36px, 6vw, 62px); line-height: 1.05; letter-spacing: -0.025em; max-width: 15ch; text-wrap: balance; }
+.home h1 { font-family: var(--display); font-weight: 600; font-size: clamp(24px, 3.2vw, 32px); line-height: 1.2; letter-spacing: -0.015em; max-width: 30ch; text-wrap: balance; }
 :lang(ar) .home h1, [dir="rtl"] .home h1 { font-weight: 600; letter-spacing: 0; line-height: 1.25; }
-.home h1 + p, .home .home-sub { font-size: 17.5px; line-height: 1.55; max-width: 46ch; color: var(--muted); text-wrap: pretty; }
+.home h1 + p, .home .home-sub { font-size: 15.5px; line-height: 1.55; max-width: 62ch; color: var(--muted); text-wrap: pretty; }
 .setup-note { display: flex; gap: 14px; align-items: center; width: 100%; padding: 14px 16px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 9%, var(--surface)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 28%, transparent); text-align: start; }
 .setup-note > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .setup-note svg { color: var(--warn); flex-shrink: 0; }
 .suggestions { gap: 8px; margin-block: 6px; }
-.suggestion { padding: 9px 16px; font-size: 14px; border-radius: 999px; background: transparent; box-shadow: 0 0 0 1px var(--hair); color: var(--muted); transition: color .15s, box-shadow .15s, background .15s; }
+.suggestion { padding: 8px 14px; font-size: 14px; border-radius: var(--radius-sm); background: transparent; box-shadow: 0 0 0 1px var(--hair); color: var(--muted); transition: color .15s, box-shadow .15s, background .15s; }
 .suggestion:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 50%, transparent); }
 .recent { margin-block-start: 28px; }
 .recent h2 { font-family: var(--display); font-size: 17px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text); margin-block-end: 10px; }
@@ -139,31 +139,31 @@ select {
 .recent button:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 
 /* ---------- the composer: the one object that matters ---------- */
-.composer { background: var(--surface); border-radius: 22px; padding: 16px 16px 12px 20px; box-shadow: var(--lift), 0 0 0 1px var(--hair), var(--shadow-soft); transition: box-shadow .25s var(--ease), transform .25s var(--ease); }
-[dir="rtl"] .composer { padding: 16px 20px 12px 16px; }
-.composer:focus-within { box-shadow: var(--lift), 0 0 0 1px color-mix(in srgb, var(--brand) 65%, transparent), 0 0 0 5px color-mix(in srgb, var(--brand) 11%, transparent), var(--shadow-float); }
-.home .composer { box-shadow: var(--lift), 0 0 0 1px var(--hair), var(--shadow-float); }
-.home .composer:focus-within { box-shadow: var(--lift), 0 0 0 1px color-mix(in srgb, var(--brand) 65%, transparent), 0 0 0 6px color-mix(in srgb, var(--brand) 11%, transparent), var(--shadow-float); }
+.composer { background: var(--surface); border-radius: 14px; padding: 14px 14px 10px 16px; box-shadow: 0 0 0 1px var(--hair); transition: box-shadow .15s var(--ease); }
+[dir="rtl"] .composer { padding: 14px 16px 10px 14px; }
+.composer:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 70%, transparent); }
+.home .composer { box-shadow: 0 0 0 1px var(--hair); }
+.home .composer:focus-within { box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 70%, transparent); }
 .composer textarea { box-shadow: none; background: none; border-radius: 0; padding: 4px 0; font-size: 16px; line-height: 1.55; }
 .composer textarea:focus { box-shadow: none; }
 .composer-big textarea { min-height: 84px; font-size: 17px; }
-.composer select { background-color: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: none; padding: 7px 28px 7px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--muted); max-width: 190px; }
+.composer select { background-color: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: none; padding: 7px 28px 7px 10px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; color: var(--muted); max-width: 190px; }
 [dir="rtl"] .composer select { padding: 7px 12px 7px 28px; }
 .composer select:hover { color: var(--text); background-color: color-mix(in srgb, var(--text) 11%, transparent); }
 .composer select.autonomy-away { color: var(--warn); background-color: color-mix(in srgb, var(--warn) 12%, transparent); }
 .composer .chip { box-shadow: none; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .composer-bar { margin-block-start: 10px; gap: 12px; }
 .composer-controls { gap: 6px; }
-.send { inline-size: 42px; block-size: 42px; border-radius: 50%; background: var(--brand); color: var(--on-brand); box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 8px 20px -8px color-mix(in srgb, var(--brand) 75%, transparent); transition: transform .15s var(--ease), box-shadow .2s; }
-.send:hover:not(:disabled) { transform: translateY(-1px) scale(1.04); }
-.send:active:not(:disabled) { transform: scale(.96); }
+.send { inline-size: 40px; block-size: 40px; border-radius: 10px; background: var(--brand); color: var(--on-brand); transition: background .15s; }
+.send:hover:not(:disabled) { background: color-mix(in srgb, var(--brand) 88%, #fff); }
+.send:active:not(:disabled) { background: color-mix(in srgb, var(--brand) 92%, #000); }
 .send:disabled { background: color-mix(in srgb, var(--text) 12%, var(--surface-2)); color: var(--muted); box-shadow: none; opacity: 1; }
-.attach-btn { border-radius: 50%; padding: 9px; }
+.attach-btn { border-radius: 10px; padding: 9px; }
 .composer-wrap { padding: 6px 24px 22px; }
 
 /* ---------- the conversation ---------- */
 .scroller { padding: 12px 24px 8px; }
-.chat { width: min(800px, 100%); gap: 26px; }
+.chat { width: min(800px, 100%); gap: 20px; }
 .msg-assistant { display: block; }
 .msg-assistant > .avatar { display: none; }
 .msg-assistant > .md { font-size: 16.5px; line-height: 1.72; }
@@ -175,15 +175,15 @@ select {
 .md a { text-decoration-color: color-mix(in srgb, var(--brand) 75%, transparent); }
 .md th, .md td { border-bottom: 1px solid var(--hair); padding: 9px 14px; }
 .md th { font-weight: 600; }
-.bubble { background: var(--surface-2); box-shadow: var(--lift), 0 0 0 1px var(--hair); border: 0; border-radius: 20px; padding: 12px 18px; font-size: 16px; }
-.msg-user .bubble { border-end-end-radius: 6px; }
-[dir="rtl"] .msg-user .bubble { border-end-end-radius: 20px; border-end-start-radius: 6px; }
+.bubble { background: var(--surface-2); box-shadow: var(--lift), 0 0 0 1px var(--hair); border: 0; border-radius: 12px; padding: 11px 16px; font-size: 15.5px; }
+.msg-user .bubble { border-end-end-radius: 4px; }
+[dir="rtl"] .msg-user .bubble { border-end-end-radius: 12px; border-end-start-radius: 4px; }
 .msg-author { color: var(--muted); font-weight: 500; }
-.codeblock { border: 0; border-radius: 14px; background: color-mix(in srgb, var(--text) 4%, var(--bg)); box-shadow: 0 0 0 1px var(--hair); }
+.codeblock { border: 0; border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, var(--bg)); box-shadow: 0 0 0 1px var(--hair); }
 .codeblock-head { background: transparent; padding: 6px 8px 0 16px; box-shadow: none; }
 .codeblock pre { padding: 8px 16px 14px; font-size: 13.5px; line-height: 1.6; }
 
-.tool { margin-inline-start: 0; border: 0; border-inline-start: 0; border-radius: 14px; background: transparent; box-shadow: 0 0 0 1px var(--hair); transition: box-shadow .2s; position: relative; }
+.tool { margin-inline-start: 0; border: 0; border-inline-start: 0; border-radius: 10px; background: transparent; box-shadow: 0 0 0 1px var(--hair); transition: box-shadow .2s; position: relative; }
 .tool::before { content: ''; position: absolute; inset-block: 12px; inset-inline-start: 0; inline-size: 3px; border-radius: 3px; background: var(--muted); }
 .tool.tool-ok::before { background: var(--ok); } .tool.tool-fail::before { background: var(--err); } .tool.tool-running::before { background: var(--brand); animation: pulse 1.4s ease-in-out infinite; }
 .tool.tool-fail { background: color-mix(in srgb, var(--err) 6%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--err) 32%, transparent); }
@@ -205,14 +205,13 @@ select {
 .page > * { max-width: 960px; }
 .page-head { padding-block: 32px 18px; }
 .page-head h1 { font-family: var(--display); font-weight: 500; font-size: clamp(26px, 4vw, 34px); letter-spacing: -0.02em; }
-.card { padding: 22px 24px; border-radius: 20px; margin-block-end: 18px; }
+.card { padding: 20px 22px; border-radius: 12px; margin-block-end: 18px; }
 .card h2 { font-family: var(--display); font-weight: 600; font-size: 18px; margin-block-end: 14px; }
 .theme-card { border: 0; background: var(--surface-2); box-shadow: 0 0 0 1px var(--hair); border-radius: 14px; }
 .theme-card.on { box-shadow: 0 0 0 1.5px var(--brand); }
 
-/* ---------- motion that answers the person ---------- */
-.msg, .tool, .notice, .parked { animation: appear .35s var(--ease) both; }
-@keyframes appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Motion answers the person (a running tool, a pressed button), it never decorates arriving content:
+   text that slides in on every message is the interface asking for attention it has not earned. */
 
 /* ---------- tablets ---------- */
 @media (max-width: 1100px) {
@@ -232,7 +231,7 @@ select {
   .msg-assistant > .md { font-size: 16.5px; }
   .bubble { max-width: 92%; }
   .composer-wrap { padding: 4px 10px calc(10px + env(safe-area-inset-bottom)); }
-  .composer { border-radius: 24px; padding: 12px 12px 10px 16px; }
+  .composer { border-radius: 14px; padding: 12px 12px 10px 14px; }
   [dir="rtl"] .composer { padding: 12px 16px 10px 12px; }
   .composer textarea { font-size: 16px; }
   .composer-big textarea { min-height: 96px; }
@@ -252,7 +251,7 @@ select {
   .setup-note { flex-wrap: wrap; }
   .setup-note .btn { inline-size: 100%; justify-content: center; }
   .page-head { padding-block: 22px 12px; }
-  .card { padding: 18px; border-radius: 18px; }
+  .card { padding: 16px; border-radius: 12px; }
   .btn, .icon-btn, .nav-btn, .session-item, .tool-head { min-block-size: 44px; }
   .btn-sm { min-block-size: 36px; }
   input, select, textarea { font-size: 16px; }
@@ -274,8 +273,8 @@ select {
   .md p, .md li { max-width: 72ch; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-inner, .msg, .tool, .notice, .parked { animation: none !important; }
-  .send, .composer, .btn { transition: none !important; }
+  .send, .composer, .btn, .suggestion, .tool { transition: none !important; }
+  .tool.tool-running::before { animation: none !important; }
 }
 
 /* ---------- inputs that live inside another control ---------- */
@@ -285,7 +284,7 @@ select {
 .search-btn { border-radius: 12px; margin-inline: 14px; }
 
 /* ---------- polish found by looking ---------- */
-.scroller { padding-block-start: 18px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px); mask-image: linear-gradient(to bottom, transparent 0, #000 22px); }
+.scroller { padding-block-start: 18px; }
 .codeblock pre { scrollbar-width: thin; }
 .codeblock pre::-webkit-scrollbar, .table-wrap::-webkit-scrollbar { height: 6px; }
 .codeblock pre::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 18%, transparent); border-radius: 6px; }
@@ -350,78 +349,3 @@ select {
 .logo-mark svg { display: block; }
 .send svg, .btn-primary svg { color: inherit; }
 
-/* =====================================================================
-   Glass. Used on the few things that float or ask to be pressed: the primary buttons, the send button, the
-   composer, menus, dialogs, the search palette, the open tab. A soft violet light sits behind the start screen
-   so there is something for the glass to bend. Everything falls back to a solid surface when blur is missing.
-   ===================================================================== */
-:root {
-  --glass: color-mix(in srgb, var(--surface-2) 58%, transparent);
-  --glass-edge: color-mix(in srgb, #fff 13%, transparent);
-  --glass-hi: inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent), inset 0 -1px 0 rgb(0 0 0 / .22);
-  --glass-blur: blur(18px) saturate(1.5);
-}
-:root[data-theme="light"] {
-  --glass: color-mix(in srgb, #fff 62%, transparent);
-  --glass-edge: color-mix(in srgb, #fff 90%, transparent);
-  --glass-hi: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 -1px 0 color-mix(in srgb, var(--brand) 10%, transparent);
-}
-
-/* the light behind the glass */
-.home { position: relative; isolation: isolate; }
-.home::before, .home::after { content: ''; position: absolute; z-index: -1; border-radius: 50%; pointer-events: none; filter: blur(70px); }
-.home::before { inline-size: 520px; block-size: 520px; inset-block-start: -140px; inset-inline-end: -120px; background: color-mix(in srgb, var(--brand) 38%, transparent); opacity: .55; }
-.home::after { inline-size: 420px; block-size: 420px; inset-block-end: -160px; inset-inline-start: -100px; background: color-mix(in srgb, var(--accent) 26%, transparent); opacity: .4; }
-:root[data-theme="light"] .home::before { opacity: .35; }
-:root[data-theme="light"] .home::after { opacity: .3; }
-.home-inner { position: relative; }
-
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  /* primary: coloured glass with a gloss on its upper half */
-  .btn-primary, .send:not(:disabled), .new-btn {
-    position: relative; isolation: isolate; overflow: hidden;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 78%, #fff 22%), color-mix(in srgb, var(--brand) 82%, #000 18%));
-    color: var(--on-brand);
-    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-    box-shadow: var(--glass-hi), 0 0 0 1px color-mix(in srgb, var(--brand) 60%, #fff 12%), 0 10px 26px -10px color-mix(in srgb, var(--brand) 85%, transparent);
-  }
-  .btn-primary::before, .send:not(:disabled)::before, .new-btn::before {
-    content: ''; position: absolute; inset: 0 0 46% 0; z-index: -1; pointer-events: none;
-    background: linear-gradient(180deg, rgb(255 255 255 / .34), rgb(255 255 255 / .04));
-  }
-  .btn-primary:hover:not(:disabled), .send:hover:not(:disabled) { background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 70%, #fff 30%), color-mix(in srgb, var(--brand) 78%, #000 8%)); }
-  .send { border-radius: 50%; }
-  .send:disabled { background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-hi), 0 0 0 1px var(--glass-edge); }
-
-  /* new session: clear glass with a violet rim */
-  .new-btn { background: var(--glass); color: var(--text); box-shadow: var(--glass-hi), 0 0 0 1px color-mix(in srgb, var(--brand) 38%, var(--glass-edge)), 0 10px 24px -14px color-mix(in srgb, var(--brand) 70%, transparent); }
-  .new-btn::before { background: linear-gradient(180deg, rgb(255 255 255 / .16), transparent); }
-  .new-btn:hover { background: color-mix(in srgb, var(--brand) 16%, var(--glass)); }
-
-  /* secondary buttons and chips: frosted */
-  .btn:not(.btn-primary):not(.btn-ghost):not(.btn-danger), .chip, .suggestion, .search-btn, .share-btn {
-    background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-    box-shadow: var(--glass-hi), 0 0 0 1px var(--glass-edge);
-  }
-  .suggestion:hover, .btn:not(.btn-primary):not(.btn-ghost):not(.btn-danger):hover:not(:disabled) { box-shadow: var(--glass-hi), 0 0 0 1px color-mix(in srgb, var(--brand) 55%, var(--glass-edge)); }
-
-  /* the composer is the main object: a pane of glass */
-  .composer { background: color-mix(in srgb, var(--surface) 62%, transparent); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-hi), 0 0 0 1px var(--glass-edge), var(--shadow-soft); }
-  .composer:focus-within, .home .composer:focus-within { box-shadow: var(--glass-hi), 0 0 0 1px color-mix(in srgb, var(--brand) 70%, transparent), 0 0 0 6px color-mix(in srgb, var(--brand) 12%, transparent), var(--shadow-float); }
-  .home .composer { box-shadow: var(--glass-hi), 0 0 0 1px var(--glass-edge), var(--shadow-float); }
-  .composer select { background-color: color-mix(in srgb, var(--text) 8%, transparent); }
-
-  /* what floats */
-  .menu, .popover, .pop, .palette, .dialog, .jump, .update-note, .toast {
-    background: color-mix(in srgb, var(--surface) 72%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5);
-    box-shadow: var(--glass-hi), 0 0 0 1px var(--glass-edge), var(--shadow-float);
-  }
-  .tab.on { background: color-mix(in srgb, var(--surface-2) 70%, transparent); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-hi); }
-  .sidebar.open { background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(28px) saturate(1.4); backdrop-filter: blur(28px) saturate(1.4); }
-  .setup-note { background: color-mix(in srgb, var(--warn) 9%, transparent); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-hi), 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent); }
-  .approval-card, .parked { background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .btn, .chip, .suggestion, .composer, .menu, .popover, .pop, .palette, .dialog, .jump, .update-note, .tab.on, .sidebar.open, .approval-card, .parked, .setup-note, .search-btn, .share-btn, .new-btn, .send { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  .composer, .dialog, .palette, .menu, .popover, .pop { background: var(--surface) !important; }
-}

@@ -6,7 +6,6 @@ import { useT } from '../i18n'
 import { relativeTime } from '../transcript'
 import type { Me, ModeRow, ModelsInfo, ProvidersState, SessionSummary, SessionView } from '../types'
 import { Composer } from './Composer'
-import { LogoMark } from './Logo'
 import type { Route } from './Sidebar'
 import { useToast } from './toast'
 import { Button, Icon, StateBadge } from './ui'
@@ -52,9 +51,8 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
         </button>
       </header>
       <div className="home-inner">
-        <div className="logo-mark" aria-hidden="true">
-          <LogoMark size={64} />
-        </div>
+        {/* No hero mark: the wordmark in the sidebar is the identity. A 64px logo above a headline is a
+            landing page, and this is the window you work in. */}
         <h1>{t('home_title')}</h1>
         <p className="muted">{t('home_sub')}</p>
 
