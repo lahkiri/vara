@@ -87,7 +87,7 @@ const accentRules = (mode) =>
 /** The stylesheet every surface carries. `:root` is dark so the page is right before any attribute is set. */
 export function tokensCss() {
   return `/* Generated from design/tokens.mjs by scripts/build-tokens.mjs. Do not edit. */
-:root{color-scheme:dark;${decls(THEMES.dark)};--c-accent:${ACCENTS.violet.dark};--c-accent-ink:${inkOf(ACCENTS.violet, 'dark')};--c-accent-soft:color-mix(in srgb,var(--c-accent) 16%,transparent);--c-accent-line:color-mix(in srgb,var(--c-accent) 45%,transparent);--r-sm:8px;--r-md:10px;--r-lg:14px;--r-xl:22px;--font-ui:${FONT_UI};--font-code:${FONT_CODE};${decls(DENSITY.comfortable)};--ease-out:cubic-bezier(.16,1,.3,1)}
+:root{color-scheme:dark;${decls(THEMES.dark)};--c-accent:${ACCENTS.violet.dark};--c-accent-ink:${inkOf(ACCENTS.violet, 'dark')};--c-accent-soft:color-mix(in srgb,var(--c-accent) 16%,transparent);--c-accent-line:color-mix(in srgb,var(--c-accent) 45%,transparent);--r-sm:8px;--r-md:10px;--r-lg:14px;--font-ui:${FONT_UI};--font-code:${FONT_CODE};${decls(DENSITY.comfortable)};--ease-out:cubic-bezier(.16,1,.3,1)}
 :root[data-theme="light"]{color-scheme:light;${decls(THEMES.light)}}
 @media (prefers-color-scheme:light){:root[data-theme="system"]{color-scheme:light;${decls(THEMES.light)}}}
 ${accentRules('dark')}

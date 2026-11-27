@@ -65,7 +65,7 @@ input[aria-invalid="true"] { border-color: var(--err); }
 .prov-item.on { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--brand); }
 [dir="rtl"] .prov-item.on { box-shadow: inset -2px 0 0 var(--brand); }
 .prov-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-.prov-def { font-size: 12px; color: var(--brand); }
+.prov-def { font-size: 12px; color: var(--accent); }
 .prov-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-block-end: 16px; }
 .prov-head h2 { font-family: var(--display); font-size: 24px; font-weight: 600; margin: 0 0 2px; }
 .prov-badges { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

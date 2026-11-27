@@ -71,7 +71,7 @@ body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; }
 .sb-btn { background: none; border: 0; color: inherit; border-radius: 0; }
 .sb-btn:hover { background: var(--surface-2); color: var(--text); }
 .sb-btn[aria-pressed="true"] { color: var(--text); }
-.sb-live { color: var(--brand); }
+.sb-live { color: var(--accent); }
 .sb-warn { color: var(--warn); }
 .statusbar .pop-wrap { block-size: 100%; display: flex; }
 .statusbar .pop-wrap > .icon-btn { block-size: 100%; border-radius: 0; padding-inline: 8px; }
@@ -93,7 +93,7 @@ body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; }
 .dock-tabs button.on { color: var(--text); border-block-end-color: var(--brand); }
 .dock-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dock-tools { display: flex; align-items: center; gap: 12px; padding: 5px 12px; border-block-end: 1px solid color-mix(in srgb, var(--border) 60%, transparent); flex-shrink: 0; }
-.dock-live { display: inline-flex; align-items: center; gap: 6px; color: var(--brand); }
+.dock-live { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
 .dock-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; }
 .dock-scroll .preview { block-size: 100%; grid-template-rows: auto 1fr; }
 .dock-scroll .preview-frame { block-size: 100%; min-block-size: 160px; }
@@ -103,7 +103,7 @@ body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; }
 .term-call.flash { animation: flash 1.4s ease-out 1; }
 @keyframes flash { from { background: color-mix(in srgb, var(--brand) 22%, transparent); } to { background: transparent; } }
 .term-head { display: flex; gap: 8px; align-items: baseline; color: var(--text); }
-.term-prompt { color: var(--brand); }
+.term-prompt { color: var(--accent); }
 .term-cmd { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .term-state { color: var(--accent); }
 .term-call.bad .term-state { color: var(--err); }
@@ -116,7 +116,7 @@ body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; }
 /* ---------- session header, loading ---------- */
 .agents-chip { display: inline-flex; align-items: center; gap: 7px; background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 4px; padding: 4px 10px; font-size: 12.5px; font-weight: 600; }
 .agents-chip:hover { color: var(--text); border-color: var(--muted); }
-.agents-chip.live { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 55%, var(--border)); }
+.agents-chip.live { color: var(--accent); border-color: color-mix(in srgb, var(--brand) 55%, var(--border)); }
 .agents-chip[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
 .skeleton { display: grid; gap: 14px; padding: 28px 20px; inline-size: min(760px, 100%); margin-inline: auto; }
 .skeleton i { display: block; block-size: 14px; border-radius: 4px; background: var(--surface-2); animation: skel 1.4s ease-in-out infinite; }

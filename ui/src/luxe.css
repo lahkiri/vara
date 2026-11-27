@@ -1,11 +1,13 @@
 /*
- * VARA, the finish. Loaded last; it only says what is different.
+ * VARA, the finish. Loaded after every other stylesheet, so it only states what is still different.
  *
- * The idea: a quiet room with one violet light in it. Near-black ink, cool ivory text, one violet
- * accent that means "do this" (the send button, the primary action, the line under the open tab) and
- * nothing else. Depth comes from layers of tone and a hairline of light on the top edge of raised things,
- * never from outlines. Type does the rest: a serif for the few moments that speak (the start screen, page
- * titles), a calm sans for work, long lines kept short enough to read.
+ * The idea: a quiet, neutral room. Surfaces are graphite steps, not tinted glass; the only colour is the
+ * accent the person picked in Settings → Look (violet by default), and it appears only where something can
+ * be done — the send button, the primary action, the rule under the open tab, the focus ring. There is no
+ * depth trickery: no blur behind a panel, no gradient on a button, no glow behind a headline. A one-pixel
+ * hairline or a step in tone separates things, and type does the rest.
+ *
+ * Motion reports state (a running tool, a pressed button); it never decorates content that arrives.
  *
  * Phones get their own composition, not a squeezed desktop: no tab strip for a single session, controls in
  * one swipeable row, text the full width, 44px targets, the keyboard and the home bar respected.
@@ -120,8 +122,6 @@ select {
 
 /* ---------- the start screen ---------- */
 .home-inner { width: min(860px, 100%); padding: clamp(24px, 6vh, 56px) clamp(20px, 5vw, 48px) 56px; gap: 14px; }
-.logo-mark { margin-block-end: 8px; }
-.logo-mark svg { color: var(--text); }
 .home h1 { font-family: var(--display); font-weight: 600; font-size: clamp(24px, 3.2vw, 32px); line-height: 1.2; letter-spacing: -0.015em; max-width: 30ch; text-wrap: balance; }
 :lang(ar) .home h1, [dir="rtl"] .home h1 { font-weight: 600; letter-spacing: 0; line-height: 1.25; }
 .home h1 + p, .home .home-sub { font-size: 15.5px; line-height: 1.55; max-width: 62ch; color: var(--muted); text-wrap: pretty; }
@@ -346,6 +346,5 @@ select {
 /* ---------- the mark and the wordmark ---------- */
 .brand strong { display: flex; align-items: center; letter-spacing: 0; padding: 0; color: var(--text); }
 .brand strong svg { display: block; }
-.logo-mark svg { display: block; }
 .send svg, .btn-primary svg { color: inherit; }
 
