@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseBlocks, parseInline, safeHref, type Block, type Inline } from '../ui/src/md'
-import { buildItems, changedFiles, formatCost, formatTokens, relativeTime, toolSummary } from '../ui/src/transcript'
+import { buildItems, changedFiles, formatCost, formatTokens, relativeTime, toolSummary, until } from '../ui/src/transcript'
 import { parseSse } from '../ui/src/api'
 import { dictionariesForTest, keys, translate } from '../ui/src/i18n'
 import { THEMES, findTheme } from '../ui/src/theme'
@@ -144,6 +144,11 @@ describe('chat model from a snapshot', () => {
     expect(formatTokens(null)).toBe('?')
     expect(formatTokens(128_000)).toBe('128k')
     expect(relativeTime(new Date(Date.now() - 3 * 3_600_000).toISOString())).toBe('3h')
+    // Arabic asks Intl, so the dual is a word rather than "2 س":
+    const now = Date.now()
+    expect(relativeTime(new Date(now - 3 * 60_000).toISOString(), now, 'ar')).toBe('قبل 3 دقائق')
+    expect(relativeTime(new Date(now - 2 * 3_600_000).toISOString(), now, 'ar')).toBe('قبل ساعتين')
+    expect(until(new Date(now + 3 * 3_600_000).toISOString(), now, 'ar')).toBe('خلال 3 ساعات')
   })
 })
 

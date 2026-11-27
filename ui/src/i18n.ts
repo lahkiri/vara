@@ -1386,6 +1386,13 @@ export function useT(): (key: Key, vars?: Record<string, string | number>) => st
   return (key, vars) => translate(lang, key, vars)
 }
 
+/** The language in effect now. `applyLang` is its only writer, so helpers outside React
+ *  (relativeTime) speak the same language as the components without needing a hook. */
+let activeLang: Lang = 'en'
+export function currentLang(): Lang {
+  return activeLang
+}
+
 const LANG_KEY = 'vara.lang'
 export function savedLang(): Lang {
   try {
@@ -1397,6 +1404,7 @@ export function savedLang(): Lang {
   }
 }
 export function applyLang(lang: Lang): void {
+  activeLang = lang
   document.documentElement.lang = lang
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
   try {

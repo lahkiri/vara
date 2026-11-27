@@ -1,3 +1,4 @@
+import { currentLang, type Lang } from './i18n'
 import type { SessionView, ToolCall, TranscriptItem } from './types'
 
 /** What the chat draws, derived from the host's snapshot. Pure and tested. */
@@ -79,27 +80,36 @@ export function changedFiles(view: Pick<SessionView, 'transcript'>): Array<{ pat
   return [...seen].map(([path, op]) => ({ path, op }))
 }
 
-export function relativeTime(iso: string, now = Date.now()): string {
-  const t = Date.parse(iso)
-  if (!Number.isFinite(t)) return ''
-  const s = Math.max(0, Math.round((now - t) / 1000))
-  if (s < 45) return 'now'
+/** Arabic relative times come from Intl, so the dual and the singular are right ("قبل ساعتين",
+ *  "أمس", "خلال دقيقتين"). Latin digits keep them beside the same numerals as the rest of the
+ *  interface. English keeps its compact 3m/5h form: a chip has no room for "3 minutes ago". */
+const arRelative = new Intl.RelativeTimeFormat('ar-u-nu-latn', { numeric: 'auto', style: 'short' })
+
+/** How long ago an instant was: "3m" / "قبل 3 دقائق". */
+export function relativeTime(iso: string, now = Date.now(), lang: Lang = currentLang()): string {
+  const at = Date.parse(iso)
+  if (!Number.isFinite(at)) return ''
+  const s = Math.max(0, Math.round((now - at) / 1000))
   const m = Math.round(s / 60)
-  if (m < 60) return `${m}m`
   const h = Math.round(m / 60)
-  if (h < 24) return `${h}h`
   const d = Math.round(h / 24)
-  return d < 30 ? `${d}d` : new Date(t).toLocaleDateString()
+  if (s < 45) return lang === 'ar' ? arRelative.format(0, 'second') : 'now'
+  if (m < 60) return lang === 'ar' ? arRelative.format(-m, 'minute') : `${m}m`
+  if (h < 24) return lang === 'ar' ? arRelative.format(-h, 'hour') : `${h}h`
+  if (d < 30) return lang === 'ar' ? arRelative.format(-d, 'day') : `${d}d`
+  return new Date(at).toLocaleDateString()
 }
 
-/** Time remaining until a future instant, as 3d / 5h / 20m. */
-export function until(iso: string, now = Date.now()): string {
+/** Time remaining until a future instant: 3d / 5h / 20m · خلال 3 أيام. */
+export function until(iso: string, now = Date.now(), lang: Lang = currentLang()): string {
   const ms = Date.parse(iso) - now
-  if (!Number.isFinite(ms) || ms <= 0) return '0m'
+  if (!Number.isFinite(ms) || ms <= 0) return lang === 'ar' ? arRelative.format(0, 'second') : '0m'
   const m = Math.round(ms / 60_000)
-  if (m < 60) return `${Math.max(1, m)}m`
+  if (m < 60) return lang === 'ar' ? arRelative.format(Math.max(1, m), 'minute') : `${Math.max(1, m)}m`
   const h = Math.round(m / 60)
-  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`
+  if (h < 48) return lang === 'ar' ? arRelative.format(h, 'hour') : `${h}h`
+  const d = Math.round(h / 24)
+  return lang === 'ar' ? arRelative.format(d, 'day') : `${d}d`
 }
 
 export function formatCost(usd: number | null, partial = false): string | null {
