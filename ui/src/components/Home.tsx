@@ -45,7 +45,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
 
   return (
     <main className="home">
-      <header className="home-head only-narrow">
+      <header className="home-head">
         <button className="icon-btn" onClick={onToggleSidebar} aria-label={t('sessions')}>
           <Icon name="menu" />
         </button>

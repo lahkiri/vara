@@ -150,7 +150,11 @@ ul.plain li { display: flex; gap: 8px; align-items: center; color: var(--muted);
 
 /* ---------- home ---------- */
 .home { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; }
-.home-head { padding: 10px; }
+/* The phone header that opens the session list. It carries no `only-narrow`: that utility sets the
+   element's own display, and a header that becomes a grid stretches the button inside it and leaves
+   it centred. Its phone padding (safe area included) lives in the phone block of luxe.css. */
+.home-head { display: none; }
+@media (max-width: 860px) { .home-head { display: flex; } }
 .home-inner { width: min(760px, 100%); margin: auto; padding: 28px 20px 40px; display: grid; gap: 12px; justify-items: center; text-align: center; }
 .home h1 { font-size: clamp(26px, 4vw, 34px); letter-spacing: -0.02em; }
 .home .composer { width: 100%; text-align: start; }
