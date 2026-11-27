@@ -5,8 +5,8 @@
    once the app mounts, and theme.ts overrides them inline for the community palettes. Keeping the
    fallback on the same palette as the tokens means no flash of a different product on load. */
 :root {
-  --bg: #0B0916; --surface: #14102A; --surface-2: #1B1636; --border: #2B2742;
-  --text: #EEEAF8; --muted: #8F89AB; --brand: #7A5AF8; --accent: #BCAEFF; --user: #D6A8F0;
+  --bg: #0C0C0E; --surface: #16161A; --surface-2: #1D1D22; --border: #2A2A30;
+  --text: #EDEDF0; --muted: #8A8A93; --brand: #7A5AF8; --accent: #BCAEFF; --user: #D6A8F0;
   --ok: #4CC38A; --warn: #F0A64B; --err: #F2788A; --info: #7DAEE8; --on-brand: #FFFFFF;
   --radius: 12px; --radius-sm: 8px;
   --sidebar-w: 288px; --panel-w: 296px;
