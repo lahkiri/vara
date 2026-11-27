@@ -225,7 +225,9 @@ select {
 /* ---------- phones: their own composition ---------- */
 @media (max-width: 860px) {
   body { font-size: 16px; }
-  .sidebar { width: min(86vw, 330px); box-shadow: var(--shadow-float); padding-block-start: env(safe-area-inset-top); }
+  /* `.wb-nav > .sidebar` too: that rule (width: 100%) has higher specificity, so the drawer covered the
+     whole screen and the scrim behind it — the only way to close the menu — could not be tapped. */
+  .sidebar, .wb-nav > .sidebar { width: min(86vw, 330px); box-shadow: var(--shadow-float); padding-block-start: env(safe-area-inset-top); }
   .session-head { padding: calc(10px + env(safe-area-inset-top)) 12px 6px; gap: 6px; }
   .session-title h1 { font-size: 16.5px; font-weight: 600; }
   .session-meta { gap: 6px; margin-block-start: 4px; }
