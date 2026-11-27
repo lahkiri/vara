@@ -1,10 +1,26 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolContext } from '../src/tools/types.js'
 import { writeFileTool, editFileTool, readFileTool } from '../src/tools/fs-tools.js'
 import { shellTool } from '../src/tools/shell-tool.js'
+
+/** `write_file` only syntax-checks `.py` when an interpreter exists (it tries
+ *  `python3`, then `python`). The Python cases below are skipped where neither
+ *  is installed instead of failing for the wrong reason. */
+const pythonAvailable = ((): boolean => {
+  for (const bin of ['python3', 'python']) {
+    try {
+      execFileSync(bin, ['-c', 'pass'], { stdio: 'ignore' })
+      return true
+    } catch {
+      // not on PATH — try the next name
+    }
+  }
+  return false
+})()
 
 let workdir: string
 let ctx: ToolContext
@@ -38,7 +54,7 @@ describe('write_file verification (P0)', () => {
     expect(read.output).toContain('🚀')
   })
 
-  it('rejects a .py file with a syntax error at write time', async () => {
+  it.skipIf(!pythonAvailable)('rejects a .py file with a syntax error at write time', async () => {
     const result = await writeFileTool.execute(
       { path: 'broken.py', content: 'def f(:\n    pass\n' },
       ctx,
@@ -48,7 +64,7 @@ describe('write_file verification (P0)', () => {
     expect(result.output).toContain('py_compile')
   })
 
-  it('accepts a valid .py file and says the check passed', async () => {
+  it.skipIf(!pythonAvailable)('accepts a valid .py file and says the check passed', async () => {
     const result = await writeFileTool.execute(
       { path: 'ok.py', content: 'def f():\n    return 1\n' },
       ctx,
@@ -56,6 +72,24 @@ describe('write_file verification (P0)', () => {
     expect(result.ok).toBe(true)
     expect(result.output).toContain('py_compile ok')
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'does not fail the write when no Python interpreter is on PATH',
+    async () => {
+      // A missing interpreter is "no cheap checker available", not a syntax error:
+      // the write still succeeds and nothing claims a py_compile ran.
+      const emptyDir = join(workdir, 'path-without-any-interpreter')
+      const savedPath = process.env.PATH
+      process.env.PATH = emptyDir
+      try {
+        const result = await writeFileTool.execute({ path: 'no-python.py', content: 'x = 1\n' }, ctx)
+        expect(result.ok).toBe(true)
+        expect(result.output).not.toContain('py_compile')
+      } finally {
+        process.env.PATH = savedPath
+      }
+    },
+  )
 
   it('rejects invalid .json at write time', async () => {
     const result = await writeFileTool.execute({ path: 'bad.json', content: '{"a": 1,}' }, ctx)
@@ -77,7 +111,7 @@ describe('edit_file verification (P0)', () => {
     expect(disk).toBe('alpha BETA gamma')
   })
 
-  it('reports a syntax failure when the edit breaks a Python file', async () => {
+  it.skipIf(!pythonAvailable)('reports a syntax failure when the edit breaks a Python file', async () => {
     await writeFileTool.execute({ path: 'edit-py.py', content: 'x = 1\n' }, ctx)
     const result = await editFileTool.execute(
       { path: 'edit-py.py', oldString: 'x = 1', newString: 'def broken(:' },
