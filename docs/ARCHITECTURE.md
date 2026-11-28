@@ -53,14 +53,14 @@ Design rule: **the interfaces hold no business logic**, and the engine knows not
 
 ### 1.1 What is actually in the tree
 
-The table above is the shape; this is the weight. Counts are a snapshot of v0.5.7 (`find … | wc -l`), and they are here so a reader can size the project instead of guessing from the README's feature list:
+The table above is the shape; this is the weight. Counts are a snapshot of v0.5.8 (`find … | wc -l`), and they are here so a reader can size the project instead of guessing from the README's feature list:
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
 | `src/core/` | 27 | 6,422 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
-| `src/tools/` | 25 | 3,117 | 33 registered tools, `authorize()`, the file guard and checkpoints |
+| `src/tools/` | 26 | 3,187 | 33 registered tools, `authorize()`, the file guard and checkpoints |
 | `src/tui/` | 26 | 5,800 | the full-screen Ink app (43 commands, keymap, themes, side panel) |
-| `src/server/` | 13 | 4,064 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/server/` | 13 | 4,082 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
 | `src/llm/` | 12 | 1,683 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
 | `src/mcp/` | 6 | 1,442 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,077 | Telegram, Discord and Slack bridges with approvals |
@@ -68,15 +68,15 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.5.
 | `src/web/` | 4 | 589 | web search chain, page extraction, provider keys |
 | `src/browser/` | 4 | 477 | DevTools-protocol driver, launch, policy per site |
 | `src/schedule/` | 4 | 416 | cron/interval spec, job store, headless runs |
-| `src/config/` | 4 | 716 | config shape, paths, provider presets, secret refs |
-| `src/update/` | 2 | 363 | release fetch, SHA-256, atomic swap, rollback |
+| `src/config/` | 4 | 722 | config shape, paths, provider presets, secret refs |
+| `src/update/` | 2 | 409 | release fetch, SHA-256, atomic swap, rollback |
 | `src/preview/` | 1 | 323 | the reverse proxy that fronts your dev server |
 | `src/security/` | 2 | 313 | the vault (AES-256-GCM) and the scrubber |
 | `src/desktop/` | 2 | 300 | screen capture and input, with a kill switch |
-| `src/*.ts(x)` | 5 | 735 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
-| **`src/` total** | **151** | **28,864** | |
-| `ui/src/` | 53 | 10,526 | the React workbench: 39 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `tests/` | 78 test files | 11,954 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `src/*.ts(x)` | 5 | 751 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
+| **`src/` total** | **152** | **29,041** | |
+| `ui/src/` | 53 | 10,557 | the React workbench: 39 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `tests/` | 85 test files | 13,100 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **three** runtime dependencies (`ink`, `react`, `zod`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 

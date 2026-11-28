@@ -2,7 +2,7 @@
 
 **English** · [العربية](README.ar.md)
 
-> **Read this first — what is proven, and what is not.** The code is built and tested: typecheck, the 830+ case Vitest suite and the build are green in CI on Linux, Windows and macOS, and the screenshots in this file are produced by a script rather than mocked. But **the cost and quality claims have not been measured against a real provider yet**: `vara eval` has only run offline with a scripted model, and no live result is published. Anything described as "not yet run against the real service" (gateways, OAuth) was tried against a local stand-in only. Every unverified claim below is marked where it appears.
+> **Read this first — what is proven, and what is not.** The code is built and tested: typecheck, the 850+ case Vitest suite and the build are green in CI on Linux, Windows and macOS, and the screenshots in this file are produced by a script rather than mocked. But **the cost and quality claims have not been measured against a real provider yet**: `vara eval` has only run offline with a scripted model, and no live result is published. Anything described as "not yet run against the real service" (gateways, OAuth) was tried against a local stand-in only. Every unverified claim below is marked where it appears.
 
 A coding agent for your terminal and your browser that runs on **your own provider key**. It does the work of the paid tools at a much smaller bill, because everything sent to the model passes through a cost-saving engine. You give it a message; it works out whether that is a chat, a question, a task or an ongoing goal, does the work, and proves the result with recorded evidence — not with the model's say-so.
 
@@ -16,15 +16,15 @@ vara setup      # add a provider, paste the key, fetch and test models
 
 ## What it looks like
 
-<p align="center"><img src="docs/img/demo.gif" alt="VARA fixing a bug: the message is typed, the agent reads, edits and tests, and the evidence panel fills in" width="900"></p>
+<p align="center"><img src="docs/img/demo.gif?v=2" alt="VARA fixing a bug: the message is typed, the agent reads, edits and tests, and the evidence panel fills in" width="900"></p>
 
-<p align="center"><img src="docs/img/session.png?v=2" alt="VARA in the browser: the agent reads, edits, runs the tests and shows the evidence" width="900"></p>
+<p align="center"><img src="docs/img/session.png?v=3" alt="VARA in the browser: the agent reads, edits, runs the tests and shows the evidence" width="900"></p>
 
-<p align="center"><img src="docs/img/tui.gif?v=1" alt="The terminal interface: the start screen, a message typed, the agent working and the proof panel at the side" width="760"></p>
+<p align="center"><img src="docs/img/tui.gif?v=2" alt="The terminal interface: the start screen, a message typed, the agent working and the proof panel at the side" width="760"></p>
 
-<p align="center"><img src="docs/img/tui-start.png?v=1" alt="The terminal start screen" width="760"></p>
+<p align="center"><img src="docs/img/tui-start.png?v=2" alt="The terminal start screen" width="760"></p>
 
-<p align="center"><img src="docs/img/mobile.png?v=2" alt="The same interface on a phone" width="260"> <img src="docs/img/session-dark.png?v=2" alt="Dark theme" width="620"></p>
+<p align="center"><img src="docs/img/mobile.png?v=3" alt="The same interface on a phone" width="260"> <img src="docs/img/session-dark.png?v=3" alt="Dark theme" width="620"></p>
 
 These are the real interface, produced by [scripts/capture-screens.ts](scripts/capture-screens.ts). The model in them is a **script** (no provider, no key), so they show the interface and the evidence panel, not how smart any model is.
 
@@ -60,13 +60,13 @@ These are the real interface, produced by [scripts/capture-screens.ts](scripts/c
 
 ## The size of it
 
-The feature list above reads like a small tool. It is a **full application** — these are measured numbers from the checkout (v0.5.7), not a target:
+The feature list above reads like a small tool. It is a **full application** — these are measured numbers from the checkout (v0.5.8), not a target:
 
 | Part | Size | What it is |
 | --- | --- | --- |
-| `src/` | **151** TypeScript files, ~**28,900** lines | The agent, the terminal app, the host server — everything below |
-| `ui/src/` | **53** files, ~**10,500** lines, **39** components | The browser interface: a workbench, not a page |
-| `tests/` | **78** test files, ~**12,000** lines | Vitest, run in CI on Linux, Windows and macOS × Node 20/22 |
+| `src/` | **152** TypeScript files, ~**29,000** lines | The agent, the terminal app, the host server — everything below |
+| `ui/src/` | **53** files, ~**10,600** lines, **39** components | The browser interface: a workbench, not a page |
+| `tests/` | **85** test files, ~**13,100** lines | Vitest, run in CI on Linux, Windows and macOS × Node 20/22 |
 | Runtime dependencies | **3** (`ink`, `react`, `zod`) | No AI SDK, no HTTP framework, no CLI framework |
 
 Sixteen subsystems under `src/`, each a directory with one job:
@@ -74,9 +74,9 @@ Sixteen subsystems under `src/`, each a directory with one job:
 | Subsystem | Files / lines | What it does |
 | --- | --- | --- |
 | `core/` | 27 / 6,400 | The engine loop, intent routing, the model router, the repo map, compaction, summaries, skills, memory and the sub-agent swarm |
-| `tools/` | 25 / 3,100 | **33** registered tools and the single `authorize()` gate every call passes through |
+| `tools/` | 26 / 3,200 | **33** registered tools and the single `authorize()` gate every call passes through |
 | `tui/` | 26 / 5,800 | The full-screen terminal app: **43** commands, 9 themes, one keymap policy |
-| `server/` | 13 / 4,000 | The host: REST + SSE, invites and guest grants, service mode, tunnels, uploads |
+| `server/` | 13 / 4,100 | The host: REST + SSE, invites and guest grants, service mode, tunnels, uploads |
 | `llm/` | 12 / 1,700 | OpenAI-compatible and Anthropic clients written straight on HTTP + SSE, retry, pricing, model discovery |
 | `mcp/` | 6 / 1,400 | MCP client (stdio + HTTP), server hub, **14** ready connectors, OAuth |
 | `gateway/` | 8 / 1,100 | Telegram, Discord and Slack bridges with approval buttons |
