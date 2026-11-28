@@ -2,6 +2,8 @@
 
 **English** · [العربية](README.ar.md)
 
+> **Read this first — what is proven, and what is not.** The code is built and tested: typecheck, the 830+ case Vitest suite and the build are green in CI on Linux, Windows and macOS, and the screenshots in this file are produced by a script rather than mocked. But **the cost and quality claims have not been measured against a real provider yet**: `vara eval` has only run offline with a scripted model, and no live result is published. Anything described as "not yet run against the real service" (gateways, OAuth) was tried against a local stand-in only. Every unverified claim below is marked where it appears.
+
 A coding agent for your terminal and your browser that runs on **your own provider key**. It does the work of the paid tools at a much smaller bill, because everything sent to the model passes through a cost-saving engine. You give it a message; it works out whether that is a chat, a question, a task or an ongoing goal, does the work, and proves the result with recorded evidence — not with the model's say-so.
 
 ```
@@ -39,7 +41,7 @@ These are the real interface, produced by [scripts/capture-screens.ts](scripts/c
 | **Your own modes** | Beyond plan/build: named modes with tool and command allow/deny lists. A mode can only narrow plan or build, never widen it. |
 | **The agent manages itself — with your yes** | It can write a skill, add/toggle an MCP server or switch mode, but each change is an approval card you must allow; skills and servers can be switched off per session. |
 | **MCP** | Connect any Model Context Protocol server (local command or remote URL). Its tools reach the agent directly; read-only tools also work in PLAN mode. |
-| **Skills** | `SKILL.md` playbooks the agent loads when they fit. 5 are built in (`code-review`, `debug`, `write-tests`, `explain-code`, `git-commit`); add your own for every project or for one. |
+| **Skills** | `SKILL.md` playbooks the agent loads when they fit. 8 are built in (`code-review`, `debug`, `write-tests`, `explain-code`, `git-commit`, plus `create-skill`, `setup-mcp` and `vara-environment` for the agent's own setup); add your own for every project or for one. |
 | **Controllable thinking** | VARA detects which models support extended thinking / reasoning effort and offers only the levels they support. |
 | **Proof, not claims** | Finishing goes through an independent check run by the **engine** (your verify command + git state). If it fails, the work is not complete. |
 | **Browser and desktop** | The agent can drive an isolated browser (`browser` tool) and, if you allow it, see and operate your screen (`desktop` tool). Both are off by default, ask before risky steps, never type passwords, and the desktop tool has a kill switch. |
@@ -53,6 +55,35 @@ These are the real interface, produced by [scripts/capture-screens.ts](scripts/c
 | **From your phone, via Telegram, Discord or Slack** | Each is optional and off by default: you set up only the ones you use (Settings → Gateways), pair one private chat, and get Approve / Reject buttons for anything risky. See [docs/GATEWAY.md](docs/GATEWAY.md); not yet run against the real services. |
 | **Safety** | Permissions are enforced inside the tools, not in the prompt · encrypted secret vault · every output is scrubbed of secrets · unknown cost is `null`, never `0`. |
 | **Share a session** | Invite people by link or QR into your host with exactly the powers you choose; see what they use. Your keys never leave your machine. |
+
+---
+
+## The size of it
+
+The feature list above reads like a small tool. It is a **full application** — these are measured numbers from the checkout (v0.5.7), not a target:
+
+| Part | Size | What it is |
+| --- | --- | --- |
+| `src/` | **151** TypeScript files, ~**28,900** lines | The agent, the terminal app, the host server — everything below |
+| `ui/src/` | **53** files, ~**10,500** lines, **39** components | The browser interface: a workbench, not a page |
+| `tests/` | **78** test files, ~**12,000** lines | Vitest, run in CI on Linux, Windows and macOS × Node 20/22 |
+| Runtime dependencies | **3** (`ink`, `react`, `zod`) | No AI SDK, no HTTP framework, no CLI framework |
+
+Sixteen subsystems under `src/`, each a directory with one job:
+
+| Subsystem | Files / lines | What it does |
+| --- | --- | --- |
+| `core/` | 27 / 6,400 | The engine loop, intent routing, the model router, the repo map, compaction, summaries, skills, memory and the sub-agent swarm |
+| `tools/` | 25 / 3,100 | **33** registered tools and the single `authorize()` gate every call passes through |
+| `tui/` | 26 / 5,800 | The full-screen terminal app: **43** commands, 9 themes, one keymap policy |
+| `server/` | 13 / 4,000 | The host: REST + SSE, invites and guest grants, service mode, tunnels, uploads |
+| `llm/` | 12 / 1,700 | OpenAI-compatible and Anthropic clients written straight on HTTP + SSE, retry, pricing, model discovery |
+| `mcp/` | 6 / 1,400 | MCP client (stdio + HTTP), server hub, **14** ready connectors, OAuth |
+| `gateway/` | 8 / 1,100 | Telegram, Discord and Slack bridges with approval buttons |
+| `eval/` | 6 / 1,000 | The measuring harness: **19** coding tasks, ON/OFF comparison, JSON + Markdown report |
+| `config/` `web/` `browser/` `schedule/` `update/` `preview/` `security/` `desktop/` | 23 / 3,500 | Provider presets, web search and page extraction, Chrome DevTools automation, the cron scheduler, verified self-update, the live-preview proxy, the encrypted vault and redaction, desktop control |
+
+Also in the box: **11** provider presets, **8** built-in skills, **19** evaluation tasks, and a terminal ↔ browser parity test that fails when a command exists on one side only. `docs/ARCHITECTURE.md` §1.1 keeps the same map with the exact counts.
 
 ---
 

@@ -10,9 +10,7 @@ export function SignIn() {
   return (
     <div className="center-screen">
       <div className="card narrow">
-        <div className="logo-mark" aria-hidden="true">
-          <LogoMark size={56} />
-        </div>
+        <LogoMark size={48} />
         <h1>{t('signin_title')}</h1>
         <p className="muted">{t('signin_body')}</p>
         <pre className="cmd" dir="ltr">vara ui</pre>
@@ -50,9 +48,7 @@ export function Join({ invite, onJoined }: { invite: string; onJoined: () => voi
           void submit()
         }}
       >
-        <div className="logo-mark" aria-hidden="true">
-          <LogoMark size={56} />
-        </div>
+        <LogoMark size={48} />
         <h1>{t('join_title')}</h1>
         <p className="muted">{t('join_body')}</p>
         <Field label={t('join_name')}>
