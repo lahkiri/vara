@@ -8,7 +8,8 @@ import { configFile, hostDir, VARA_HOME } from './config/paths.js'
 import { realProbes, serverChecks } from './server/doctor-server.js'
 import { uiAssets } from './server/ui-assets.js'
 import { loadConfig } from './config/config.js'
-import { keySource } from './runtime.js'
+import { keySource, resolveApiKey } from './runtime.js'
+import { checkModel, type CheckResult } from './llm/discovery.js'
 import { activeProviderName, ensureProviders } from './config/providers.js'
 import { HomeScreen } from './tui/home.js'
 
@@ -38,6 +39,14 @@ async function uiRenders(): Promise<{ ok: boolean; detail: string }> {
   return { ok, detail: ok ? 'start screen rendered' : 'the interface did not render' }
 }
 
+/** What `doctor` says about the provider once it has asked the model for a few words. A key that exists can still be refused,
+ *  expired or out of credit, and only the provider can say so: a refusal is a failure, a busy provider is not. */
+export function providerVerdict(label: string, r: CheckResult): { ok: boolean; optional?: boolean; detail: string } {
+  if (r.status === 'ok') return { ok: true, detail: `${label}, answered in ${r.latencyMs}ms` }
+  if (r.status === 'unknown') return { ok: false, optional: true, detail: `${label}, busy right now (${r.detail}); try again in a minute` }
+  return { ok: false, detail: `${label}: ${r.detail}. Check the key or pick another model: vara setup` }
+}
+
 function has(cmd: string, args: string[]): string | null {
   try {
     const r = spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' && !cmd.endsWith('.exe') })
@@ -62,13 +71,19 @@ export async function doctorCommand(args: string[] = []): Promise<void> {
     const config = ensureProviders(await loadConfig())
     const name = activeProviderName(config)
     const key = await keySource(config.provider)
-    checks.push({
-      name: 'Provider',
-      ok: key !== 'none',
+    const label = `${name} · ${config.provider.model} (key: ${key})`
+    if (key === 'none') {
       // A missing key is the normal state of a fresh install, not a broken one.
-      optional: true,
-      detail: key === 'none' ? `${name}: no API key — run: vara setup` : `${name} · ${config.provider.model} (key: ${key})`,
-    })
+      checks.push({ name: 'Provider', ok: false, optional: true, detail: `${name}: no API key — run: vara setup` })
+    } else if (args.includes('--offline')) {
+      checks.push({ name: 'Provider', ok: true, detail: `${label}, not contacted (--offline)` })
+    } else {
+      // One tiny real request: the only way to know the provider accepts this key for this model today.
+      const baseUrl = config.provider.baseUrl || (config.provider.id === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1')
+      const apiKey = key === 'not needed' ? '' : await resolveApiKey(config.provider)
+      const r = await checkModel({ type: config.provider.id, baseUrl, apiKey }, config.provider.model)
+      checks.push({ name: 'Provider', ...providerVerdict(label, r) })
+    }
   } catch (err) {
     checks.push({ name: 'Provider', ok: false, detail: (err as Error).message.split('\n')[0] ?? 'config unreadable' })
   }

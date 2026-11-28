@@ -183,7 +183,7 @@ vara
 | `vara eval --offline` · `vara eval --provider <name> --yes` | قياس محرك التكلفة ON مقابل OFF على مهام برمجية صغيرة: نسبة النجاح والرموز والتكلفة والزمن ← تقرير JSON وMarkdown ([docs/ar/EVAL.md](docs/ar/EVAL.md)) |
 | `vara memory [list\|add\|edit\|remove]` · `vara skills [proposals\|show\|approve\|reject]` | ملاحظات الذاكرة · مهارات اقترحها الوكيل (معطَّلة حتى التفعيل؛ ولا يُثبَّت شيء قبل موافقتك) |
 | `vara schedule [enable\|add\|list\|run\|logs\|tick\|daemon…]` | تشغيل متكرر بلا واجهة بفاصل أو صيغة cron — معطَّل افتراضيًا، قراءة فقط ما لم تضف `--build`، للمالك المحلي فقط |
-| `vara doctor [--server]` · `vara --version` | فحص التثبيت (`--server`: وإعداد الخدمة أيضاً) · طباعة الإصدار |
+| `vara doctor [--server] [--offline]` · `vara --version` | فحص التثبيت، ومعه طلب صغير يثبت أن المزوّد يقبل مفتاحك (`--offline`: بدونه؛ `--server`: وإعداد الخدمة أيضاً) · طباعة الإصدار |
 
 المتغيّر `VARA_HOME` يغيّر مجلد البيانات (الافتراضي `~/.vara`).
 
