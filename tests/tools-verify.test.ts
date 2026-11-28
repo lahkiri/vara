@@ -4,7 +4,7 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolContext } from '../src/tools/types.js'
-import { writeFileTool, editFileTool, readFileTool } from '../src/tools/fs-tools.js'
+import { writeFileTool, editFileTool, readFileTool, interpreterMissing } from '../src/tools/fs-tools.js'
 import { shellTool } from '../src/tools/shell-tool.js'
 
 /** `write_file` only syntax-checks `.py` when an interpreter exists (it tries
@@ -90,6 +90,13 @@ describe('write_file verification (P0)', () => {
       }
     },
   )
+
+  it('skips an interpreter that is missing or is the Windows Store placeholder, and nothing else', () => {
+    expect(interpreterMissing({ code: 'ENOENT' }, 'linux')).toBe(true)
+    expect(interpreterMissing({ code: 9009 }, 'win32')).toBe(true)
+    expect(interpreterMissing({ code: 9009 }, 'linux')).toBe(false)
+    expect(interpreterMissing({ code: 1 }, 'win32')).toBe(false)
+  })
 
   it('rejects invalid .json at write time', async () => {
     const result = await writeFileTool.execute({ path: 'bad.json', content: '{"a": 1,}' }, ctx)

@@ -134,6 +134,13 @@ export const listDirTool: Tool<{ path?: string; depth?: number }> = {
  *  `python`. A missing interpreter means "no checker", never "broken file". */
 const PYTHON_INTERPRETERS = ['python3', 'python'] as const
 
+/** True when the error means "this interpreter is not really installed", so the next name is tried.
+ *  ENOENT: not on PATH. 9009: the Windows placeholder that only points to the Microsoft Store. */
+export function interpreterMissing(err: unknown, platform: NodeJS.Platform = process.platform): boolean {
+  const code = (err as { code?: string | number }).code
+  return code === 'ENOENT' || (platform === 'win32' && code === 9009)
+}
+
 /** Syntax-check a file right after writing it, so corruption is caught at the
  *  write site instead of surfacing minutes later as a mysterious runtime error.
  *  Returns null when the language has no cheap checker available. */
@@ -157,9 +164,10 @@ async function syntaxCheck(path: string): Promise<{ ok: boolean; message: string
         return { ok: true, message: `py_compile ok (${interpreter})` }
       } catch (err) {
         const e = err as { code?: string | number; stderr?: string; stdout?: string }
-        // ENOENT = this name is not on PATH: try the next one. Any other failure
-        // is a real syntax/compile error and is reported as such.
-        if (e.code === 'ENOENT') continue
+        // A missing interpreter (or the Windows Store placeholder) means this
+        // name is unusable: try the next one. Any other failure is a real
+        // syntax/compile error and is reported as such.
+        if (interpreterMissing(e)) continue
         return { ok: false, message: `py_compile failed (${interpreter}): ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
       }
     }
