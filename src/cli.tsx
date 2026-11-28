@@ -49,7 +49,8 @@ Usage:
   vara memory [list|add|edit|remove]   notes that persist between sessions (off until config.memory.enabled)
   vara skills [proposals|show|approve|reject]   skills the agent proposed — nothing installs until you approve
   vara schedule [add|list|run|logs|tick|daemon…]   recurring headless runs (off until you run: vara schedule enable; local owner only)
-  vara doctor [--server]               check the install (interface, provider, git, ripgrep); --server also checks a service setup
+  vara doctor [--server] [--offline]   check the install (interface, provider, git, ripgrep); asks the model for a few words to prove
+                                       the key works (--offline: skip that); --server also checks a service setup
   vara --version                       print the version
   vara setup                           add providers, fetch & test their models, pick one (TUI)
   vara providers                       list providers, key status and model health

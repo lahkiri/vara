@@ -6,7 +6,15 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
-## Unreleased — one design system for the web interface
+## 2026-11-29 · v0.5.8 — tools stay in their folder, stable and beta channels, an honest doctor, a calmer interface
+- **Tools cannot leave the working folder any more.** The file, search, shell, preview and symbol tools compared paths as text, so a link inside the project (symlink or Windows junction) or a path on another drive reached files outside it. Every path is now followed through its links before it is used, and anything that ends outside the folder is refused (`src/tools/real-path.ts`, tested on Windows, macOS and Linux).
+- **`.py` syntax checks work on every system.** VARA tries `python3`, then `python`; a missing interpreter, or the Windows Store placeholder `python3.exe`, means "no checker" instead of "your file is broken".
+- **`vara doctor` asks the model.** It used to say "ok" as soon as a key existed; it now sends one tiny request and reports a refused, expired or unreachable key as a failure with the next step. `--offline` skips the request.
+- **Stable and beta channels.** Stable releases come about once a week from `main`; development builds are published from `dev` as betas (`v0.5.9-beta.1`, …) and reach only installs that chose Settings → Updates → Update channel → Beta, or one run of `vara update --beta`. Versions now order pre-releases correctly (`beta.10` after `beta.9`, every beta before its release). The rule is in [docs/RELEASES.md](docs/RELEASES.md). Release notes on GitHub are filled from this changelog again (they were empty).
+- **Installs and updates come from `lahkiri/vara`.** The installers, `vara update`, the package metadata and the documentation pointed at the old `VARA-TEAM/vara-cli` address and only worked through GitHub's redirect.
+- **A calmer web interface.** No glass, glow or gradients; one radius scale; neutral surfaces where the accent is the only colour; relative times in the reader's language; contrast lifted to WCAG AA; five layout bugs fixed (dialog backdrop, session row, first paint, phone menu button and drawer). `vara ui` moves to the next free port when its port is taken, unless you pinned one.
+
+### Also in this release — one design system for the web interface
 - **System theme, accents and density.** A new default theme, "System", follows the device's light/dark setting (the VARA and Light themes stay). Settings → Look adds seven accent colours (violet, blue, green, orange, pink, yellow, graphite) and two densities (comfortable, compact); both apply to the VARA, Light and System themes.
 - **One source for colour.** `design/tokens.mjs` is the single place colours, radii and density are defined; `node scripts/build-tokens.mjs` writes `ui/src/tokens.css`, and a test fails if it drifts or an accent's text drops below 4.5:1 contrast. See `docs/DEVELOPMENT.md`.
 - README screenshots remade from the current interface.

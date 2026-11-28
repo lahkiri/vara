@@ -151,7 +151,7 @@ describe('safe HTTP', () => {
     expect(big.truncated).toBe(true)
     expect(big.body).toHaveLength(1000)
     expect((await safeRequest(`${base}/gz`, local)).body).toBe('compressed hello')
-    expect(hits.at(-1)!.headers['user-agent']).toMatch(/^VARA\/.*vara-cli/)
+    expect(hits.at(-1)!.headers['user-agent']).toMatch(/^VARA\/.*lahkiri\/vara/)
   })
 })
 

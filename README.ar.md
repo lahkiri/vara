@@ -94,13 +94,13 @@ vara setup      # أضف مزوّداً، الصق المفتاح، اسحب ا�
 **Windows** (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/VARA-TEAM/vara-cli/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 | iex
 ```
 
 **macOS (Apple Silicon) وLinux (x64):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/VARA-TEAM/vara-cli/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sh
 ```
 
 ثم افتح نافذة طرفية جديدة:
@@ -111,9 +111,9 @@ vara           # ابدأ
 vara doctor    # يتحقق أن كل شيء يعمل
 ```
 
-المثبّت يتحقق من بصمة SHA-256 للتنزيل قبل تشغيل أي شيء، ولا يحتاج صلاحيات مدير. للتحديث أعد تشغيل الأمر نفسه.
+المثبّت يتحقق من بصمة SHA-256 للتنزيل قبل تشغيل أي شيء، ولا يحتاج صلاحيات مدير. للتحديث أعد تشغيل الأمر نفسه أو شغّل `vara update`. تصلك الإصدارات المستقرة، مرة في الأسبوع تقريباً؛ ولتجربة نسخ التطوير فور صدورها اختر الإعدادات ← التحديثات ← قناة التحديث ← التجريبية ([كيف تعمل الإصدارات](docs/ar/RELEASES.md)).
 
-التحميل اليدوي من صفحة [Releases](https://github.com/VARA-TEAM/vara-cli/releases): `vara-win-x64.zip` و`vara-macos-arm64.tar.gz` و`vara-linux-x64.tar.gz` مع `SHA256SUMS.txt`. لم تُنشر بعد حزم macOS على Intel ولا ARM على Windows/Linux — استعمل التثبيت من المصدر أدناه.
+التحميل اليدوي من صفحة [Releases](https://github.com/lahkiri/vara/releases): `vara-win-x64.zip` و`vara-macos-arm64.tar.gz` و`vara-linux-x64.tar.gz` مع `SHA256SUMS.txt`. لم تُنشر بعد حزم macOS على Intel ولا ARM على Windows/Linux — استعمل التثبيت من المصدر أدناه.
 
 **الإزالة:** احذف `%LOCALAPPDATA%\vara` (Windows، واحذفه أيضاً من PATH الخاص بمستخدمك) أو `~/.local/share/vara` و`~/.local/bin/vara` (macOS/Linux). بياناتك في `~/.vara` منفصلة وتبقى حتى تحذفها.
 
@@ -122,8 +122,8 @@ vara doctor    # يتحقق أن كل شيء يعمل
 ## من المصدر (للمطوّرين)
 
 ```bash
-git clone https://github.com/VARA-TEAM/vara-cli.git
-cd vara-cli
+git clone https://github.com/lahkiri/vara.git
+cd vara
 npm install
 npm run build
 npm link            # يوفّر الأمر `vara`
@@ -183,7 +183,7 @@ vara
 | `vara eval --offline` · `vara eval --provider <name> --yes` | قياس محرك التكلفة ON مقابل OFF على مهام برمجية صغيرة: نسبة النجاح والرموز والتكلفة والزمن ← تقرير JSON وMarkdown ([docs/ar/EVAL.md](docs/ar/EVAL.md)) |
 | `vara memory [list\|add\|edit\|remove]` · `vara skills [proposals\|show\|approve\|reject]` | ملاحظات الذاكرة · مهارات اقترحها الوكيل (معطَّلة حتى التفعيل؛ ولا يُثبَّت شيء قبل موافقتك) |
 | `vara schedule [enable\|add\|list\|run\|logs\|tick\|daemon…]` | تشغيل متكرر بلا واجهة بفاصل أو صيغة cron — معطَّل افتراضيًا، قراءة فقط ما لم تضف `--build`، للمالك المحلي فقط |
-| `vara doctor [--server]` · `vara --version` | فحص التثبيت (`--server`: وإعداد الخدمة أيضاً) · طباعة الإصدار |
+| `vara doctor [--server] [--offline]` · `vara --version` | فحص التثبيت، ومعه طلب صغير يثبت أن المزوّد يقبل مفتاحك (`--offline`: بدونه؛ `--server`: وإعداد الخدمة أيضاً) · طباعة الإصدار |
 
 المتغيّر `VARA_HOME` يغيّر مجلد البيانات (الافتراضي `~/.vara`).
 

@@ -69,7 +69,7 @@ The names are always `OAUTH_CLIENT_ID_<ID>` and `OAUTH_CLIENT_SECRET_<ID>`, with
 GitHub's remote server is not expected to register apps automatically, so once, on github.com:
 
 1. **Settings → Developer settings → OAuth Apps → New OAuth App.**
-2. *Application name:* `VARA`. *Homepage URL:* any address you own, e.g. `https://github.com/VARA-TEAM/vara-cli`.
+2. *Application name:* `VARA`. *Homepage URL:* any address you own, e.g. `https://github.com/lahkiri/vara`.
 3. **Authorization callback URL:** `http://127.0.0.1:8765/callback`
 4. Register the application, then **Generate a new client secret**. Copy it now — GitHub shows it once.
 5. Store both:

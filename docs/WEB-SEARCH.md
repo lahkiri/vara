@@ -30,7 +30,7 @@ When every provider fails you get one message listing why each failed (offline, 
 - **Untrusted content.** Results and page text are wrapped in the same `UNTRUSTED_WEB_CONTENT` boundary as the browser tool: data, never instructions.
 - **SSRF.** Every request (and every redirect) goes through the browser tool's `OriginPolicy`; loopback, private ranges (10/8, 172.16/12, 192.168/16, 100.64/10, link-local, ULA), cloud metadata addresses, `.internal` / `.local` names and the banking/crypto deny-list are refused. DNS is **pinned**: the connection uses the address that passed the check, so a hostname that resolves to a private address is refused at connect time. For local development servers use the `browser` tool.
 - **Limits.** 15 s timeout, 1.5 MB download cap, `perMinute` searches (default 20), a small in-memory cache (`cacheMinutes`, default 10).
-- **Honest user agent:** `VARA/<version> (+https://github.com/VARA-TEAM/vara-cli; …)`. Sites may block it; VARA does not disguise itself. A page's `robots` meta tag is shown to the model as a hint only.
+- **Honest user agent:** `VARA/<version> (+https://github.com/lahkiri/vara; …)`. Sites may block it; VARA does not disguise itself. A page's `robots` meta tag is shown to the model as a hint only.
 - **Privacy.** The search words leave your computer for the search site (and your IP is visible to it). Anything that looks like a stored secret is redacted from the query first. API keys are sent only as a header to their own provider and are never shown to the model.
 - Proxy environment variables are not used; a machine that can only reach the internet through a proxy will see "offline" errors (use the `browser` provider there).
 

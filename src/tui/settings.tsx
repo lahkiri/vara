@@ -147,6 +147,16 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
         return Number.isFinite(n) && n > 0 ? { ...c, swarm: { ...c.swarm, maxCostUsd: n } } : 'Enter an amount in USD like 0.50, or leave empty for no cap.'
       },
     },
+    {
+      id: 'updateChannel',
+      group: 'Agent',
+      label: 'Update channel',
+      help: 'Stable: tested releases, about once a week. Beta: every development build as soon as it is out (changes often, may break). Applies to the notice and to: vara update.',
+      kind: 'choice',
+      options: ['stable', 'beta'],
+      show: (c) => (c.updates.channel === 'beta' ? 'Beta' : 'Stable'),
+      cycle: (c) => ({ ...c, updates: { ...c.updates, channel: c.updates.channel === 'beta' ? 'stable' : 'beta' } }),
+    },
     toggle('updates', 'Agent', 'Check for updates', 'Once a day VARA asks GitHub if a newer release exists (nothing else is sent) and tells you here. Update with: vara update.', (c) => c.updates.check, (c, v) => ({ ...c, updates: { ...c.updates, check: v } })),
     toggle('webSearch', 'Agent', 'Web search', 'Let the agent search the live internet (from this computer, no paid API needed). Results are untrusted text. Providers and optional Brave/Tavily/Serper keys: docs/WEB-SEARCH.md.', (c) => c.agent.webSearch.enabled, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, enabled: v } } })),
     toggle('webFetch', 'Agent', 'Read web pages', 'Let the agent read one web page as plain text. Private and local addresses are always refused.', (c) => c.agent.webSearch.fetch, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, fetch: v } } })),

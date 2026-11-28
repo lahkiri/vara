@@ -7,7 +7,7 @@ import { isLoopback, isPrivateHost, OriginPolicy } from '../browser/policy.js'
 import { VERSION } from '../version.js'
 
 /** An honest user agent: sites can see exactly what is asking, and block it if they wish. */
-export const USER_AGENT = `VARA/${VERSION} (+https://github.com/VARA-TEAM/vara-cli; terminal coding agent, read-only web lookup on behalf of its user)`
+export const USER_AGENT = `VARA/${VERSION} (+https://github.com/lahkiri/vara; terminal coding agent, read-only web lookup on behalf of its user)`
 
 export interface HttpOptions {
   method?: 'GET' | 'POST'

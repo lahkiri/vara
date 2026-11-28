@@ -1,6 +1,6 @@
 # VARA installer for Windows.
 #
-#   irm https://raw.githubusercontent.com/VARA-TEAM/vara-cli/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 | iex
 #
 # Options (environment variables, so they work with `| iex`):
 #   $env:VARA_VERSION = 'v0.1.0'     install a specific release (default: latest)
@@ -14,7 +14,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$repo = if ($env:VARA_REPO) { $env:VARA_REPO } else { 'VARA-TEAM/vara-cli' }
+$repo = if ($env:VARA_REPO) { $env:VARA_REPO } else { 'lahkiri/vara' }
 $version = if ($env:VARA_VERSION) { $env:VARA_VERSION } else { 'latest' }
 
 # Windows PowerShell 5.1 on older .NET has no reliable RuntimeInformation: read the environment instead.

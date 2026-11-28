@@ -11,7 +11,7 @@
 # Adjust ExecStart if `vara` is not at /usr/local/bin/vara (the packaged install puts a launcher there).
 [Unit]
 Description=VARA agent host
-Documentation=https://github.com/VARA-TEAM/vara-cli/blob/main/docs/DEPLOYMENT.md
+Documentation=https://github.com/lahkiri/vara/blob/main/docs/DEPLOYMENT.md
 After=network-online.target
 Wants=network-online.target
 

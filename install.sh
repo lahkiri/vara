@@ -1,7 +1,7 @@
 #!/bin/sh
 # VARA installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/VARA-TEAM/vara-cli/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sh
 #
 # Options (environment variables):
 #   VARA_VERSION=v0.1.0       install a specific release (default: latest)
@@ -14,7 +14,7 @@
 # this script will use it automatically.
 set -eu
 
-REPO="${VARA_REPO:-VARA-TEAM/vara-cli}"
+REPO="${VARA_REPO:-lahkiri/vara}"
 VERSION="${VARA_VERSION:-latest}"
 INSTALL_DIR="${VARA_INSTALL_DIR:-$HOME/.local/share/vara}"
 BIN_DIR="${VARA_BIN_DIR:-$HOME/.local/bin}"

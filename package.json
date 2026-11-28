@@ -1,6 +1,6 @@
 {
   "name": "vara",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "description": "VARA — a terminal coding agent that works with any provider, proves its results, and cuts your token bill.",
   "type": "module",
   "bin": {
@@ -43,12 +43,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/VARA-TEAM/vara-cli.git"
+    "url": "git+https://github.com/lahkiri/vara.git"
   },
   "bugs": {
-    "url": "https://github.com/VARA-TEAM/vara-cli/issues"
+    "url": "https://github.com/lahkiri/vara/issues"
   },
-  "homepage": "https://github.com/VARA-TEAM/vara-cli#readme",
+  "homepage": "https://github.com/lahkiri/vara#readme",
   "keywords": [
     "cli",
     "agent",

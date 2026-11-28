@@ -94,13 +94,13 @@ Each download carries its own Node.js runtime, so nothing has to be installed fi
 **Windows** (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/VARA-TEAM/vara-cli/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 | iex
 ```
 
 **macOS (Apple Silicon) and Linux (x64):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/VARA-TEAM/vara-cli/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sh
 ```
 
 Then open a new terminal window:
@@ -111,9 +111,9 @@ vara           # start
 vara doctor    # check that everything works
 ```
 
-The installer verifies the download's SHA-256 before running anything and needs no administrator rights. To update, run `vara update` (it verifies the download, keeps the old version for `vara update --rollback`, and tells you when a new release exists — switch the notice off in Settings).
+The installer verifies the download's SHA-256 before running anything and needs no administrator rights. To update, run `vara update` (it verifies the download, keeps the old version for `vara update --rollback`, and tells you when a new release exists — switch the notice off in Settings). You get stable releases, about once a week; to try development builds as they come out, set Settings → Updates → Update channel to Beta ([how releases work](docs/RELEASES.md)).
 
-Manual downloads are on the [Releases](https://github.com/VARA-TEAM/vara-cli/releases) page: `vara-win-x64.zip`, `vara-macos-arm64.tar.gz`, `vara-linux-x64.tar.gz`, with `SHA256SUMS.txt`. macOS on Intel and ARM builds for Windows/Linux are not published yet — use the source install below.
+Manual downloads are on the [Releases](https://github.com/lahkiri/vara/releases) page: `vara-win-x64.zip`, `vara-macos-arm64.tar.gz`, `vara-linux-x64.tar.gz`, with `SHA256SUMS.txt`. macOS on Intel and ARM builds for Windows/Linux are not published yet — use the source install below.
 
 **Uninstall:** delete `%LOCALAPPDATA%\vara` (Windows; also remove it from your user PATH) or `~/.local/share/vara` and `~/.local/bin/vara` (macOS/Linux). Your data in `~/.vara` is separate and stays until you delete it.
 
@@ -122,8 +122,8 @@ Installer options (macOS/Linux): `VARA_INSTALL_DIR` (default `~/.local/share/var
 ## From source (for developers)
 
 ```bash
-git clone https://github.com/VARA-TEAM/vara-cli.git
-cd vara-cli
+git clone https://github.com/lahkiri/vara.git
+cd vara
 npm install
 npm run build
 npm link            # provides the `vara` command
@@ -183,7 +183,7 @@ In any message, `@src/app.ts` attaches that file (inside the working folder only
 | `vara eval --offline` · `vara eval --provider <name> --yes` | Measure the cost engine ON vs OFF on small coding tasks: pass rate, tokens, cost, time → JSON + Markdown report ([docs/EVAL.md](docs/EVAL.md)) |
 | `vara memory [list\|add\|edit\|remove]` · `vara skills [proposals\|show\|approve\|reject]` | Memory notes · skills the agent proposed (off until enabled; nothing installs until you approve) |
 | `vara schedule [enable\|add\|list\|run\|logs\|tick\|daemon…]` | Recurring headless runs on an interval or cron spec — off by default, read-only unless `--build`, local owner only |
-| `vara doctor [--server]` · `vara --version` | Check the install (`--server`: also a service setup) · print the version |
+| `vara doctor [--server] [--offline]` · `vara --version` | Check the install, including one tiny request that proves the provider accepts your key (`--offline`: skip it; `--server`: also a service setup) · print the version |
 
 `VARA_HOME` overrides the data folder (default `~/.vara`).
 
