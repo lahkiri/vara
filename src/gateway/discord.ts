@@ -28,7 +28,7 @@ export class DiscordApi {
   private async call<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
     const res = await this.fetchImpl(`${API}${path}`, {
       method,
-      headers: { 'content-type': 'application/json', ...(auth ? { authorization: `Bot ${this.token}` } : {}), 'user-agent': 'VARA (https://github.com/VARA-TEAM/vara-cli)' },
+      headers: { 'content-type': 'application/json', ...(auth ? { authorization: `Bot ${this.token}` } : {}), 'user-agent': 'VARA (https://github.com/lahkiri/vara)' },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     })
     if (!res.ok) throw new Error(`Discord ${path.split('/')[1] ?? ''} failed (${res.status})`) // the token is never in the message

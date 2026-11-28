@@ -28,7 +28,7 @@ import { VERSION } from '../version.js'
  * publish to the release itself.
  */
 
-export const DEFAULT_REPO = 'VARA-TEAM/vara-cli'
+export const DEFAULT_REPO = 'lahkiri/vara'
 const MAX_ARCHIVE_BYTES = 400 * 1024 * 1024
 
 export interface ReleaseInfo {

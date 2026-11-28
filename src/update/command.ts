@@ -11,7 +11,7 @@ export async function updateCommand(args: string[]): Promise<void> {
   }
   if (packagedRoot() === null) {
     console.log('This copy of VARA was not installed from a download, so it cannot update itself.')
-    console.log('Update it the way you installed it (git pull / npm install), or reinstall from https://github.com/VARA-TEAM/vara-cli/releases')
+    console.log('Update it the way you installed it (git pull / npm install), or reinstall from https://github.com/lahkiri/vara/releases')
     return
   }
   const checkOnly = args.includes('--check')

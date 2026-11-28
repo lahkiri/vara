@@ -69,7 +69,7 @@ vara connectors login notion-remote --port 8765
 لا يُتوقَّع أن يسجّل خادم GitHub البعيد التطبيقات تلقائياً، فمرة واحدة على github.com:
 
 1. **Settings ← Developer settings ← OAuth Apps ← New OAuth App.**
-2. *Application name:* `VARA`. *Homepage URL:* أي عنوان تملكه، مثل `https://github.com/VARA-TEAM/vara-cli`.
+2. *Application name:* `VARA`. *Homepage URL:* أي عنوان تملكه، مثل `https://github.com/lahkiri/vara`.
 3. **Authorization callback URL:** `http://127.0.0.1:8765/callback`
 4. سجّل التطبيق ثم **Generate a new client secret**. انسخه فوراً — يعرضه GitHub مرة واحدة.
 5. احفظ الاثنين:

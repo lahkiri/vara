@@ -94,13 +94,13 @@ vara setup      # أضف مزوّداً، الصق المفتاح، اسحب ا�
 **Windows** (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/VARA-TEAM/vara-cli/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 | iex
 ```
 
 **macOS (Apple Silicon) وLinux (x64):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/VARA-TEAM/vara-cli/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sh
 ```
 
 ثم افتح نافذة طرفية جديدة:
@@ -113,7 +113,7 @@ vara doctor    # يتحقق أن كل شيء يعمل
 
 المثبّت يتحقق من بصمة SHA-256 للتنزيل قبل تشغيل أي شيء، ولا يحتاج صلاحيات مدير. للتحديث أعد تشغيل الأمر نفسه.
 
-التحميل اليدوي من صفحة [Releases](https://github.com/VARA-TEAM/vara-cli/releases): `vara-win-x64.zip` و`vara-macos-arm64.tar.gz` و`vara-linux-x64.tar.gz` مع `SHA256SUMS.txt`. لم تُنشر بعد حزم macOS على Intel ولا ARM على Windows/Linux — استعمل التثبيت من المصدر أدناه.
+التحميل اليدوي من صفحة [Releases](https://github.com/lahkiri/vara/releases): `vara-win-x64.zip` و`vara-macos-arm64.tar.gz` و`vara-linux-x64.tar.gz` مع `SHA256SUMS.txt`. لم تُنشر بعد حزم macOS على Intel ولا ARM على Windows/Linux — استعمل التثبيت من المصدر أدناه.
 
 **الإزالة:** احذف `%LOCALAPPDATA%\vara` (Windows، واحذفه أيضاً من PATH الخاص بمستخدمك) أو `~/.local/share/vara` و`~/.local/bin/vara` (macOS/Linux). بياناتك في `~/.vara` منفصلة وتبقى حتى تحذفها.
 
@@ -122,8 +122,8 @@ vara doctor    # يتحقق أن كل شيء يعمل
 ## من المصدر (للمطوّرين)
 
 ```bash
-git clone https://github.com/VARA-TEAM/vara-cli.git
-cd vara-cli
+git clone https://github.com/lahkiri/vara.git
+cd vara
 npm install
 npm run build
 npm link            # يوفّر الأمر `vara`
