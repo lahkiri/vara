@@ -268,7 +268,13 @@ const ConfigSchema = z.object({
   /** Custom modes beyond plan / build, by name. */
   modes: z.record(ModeSchema).default({}),
   /** Automatic "update available" notice (one quiet request to GitHub per day; nothing else is sent). */
-  updates: z.object({ check: z.boolean().default(true) }).default({}),
+  updates: z
+    .object({
+      check: z.boolean().default(true),
+      /** `stable`: tested releases only, about once a week. `beta`: every development build as it is published. */
+      channel: z.enum(['stable', 'beta']).default('stable'),
+    })
+    .default({}),
   skills: z
     .object({
       /** Skill names the agent must not see. */

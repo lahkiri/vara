@@ -136,6 +136,15 @@ export function AgentPanel({ state, set, models }: { state: SettingsState | null
       <Row label={t('a_updates')} help={t('a_updatesHelp')}>
         <Switch checked={state.updates.check} onChange={(v) => void patch({ updates: { check: v } })} label={state.updates.check ? t('on') : t('off')} />
       </Row>
+      <Row label={t('a_channel')} help={t('a_channelHelp')}>
+        <div className="seg" role="radiogroup" aria-label={t('a_channel')}>
+          {(['stable', 'beta'] as const).map((ch) => (
+            <button key={ch} role="radio" aria-checked={state.updates.channel === ch} className={state.updates.channel === ch ? 'on' : ''} onClick={() => void patch({ updates: { channel: ch } })}>
+              {t(ch === 'stable' ? 'a_channelStable' : 'a_channelBeta')}
+            </button>
+          ))}
+        </div>
+      </Row>
 
       <h3 className="sec">{t('a_taskLimits')}</h3>
       {budget('task')}

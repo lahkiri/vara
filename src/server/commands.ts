@@ -149,7 +149,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   }
   // One quiet request per day, in the background: the host never waits for it.
   let updateNotice: UpdateNotice | null = null
-  void checkForUpdate({ enabled: config.updates.check }).then((n) => {
+  void checkForUpdate({ enabled: config.updates.check, deps: { channel: config.updates.channel } }).then((n) => {
     updateNotice = n
     if (n) say(daemon ? `a new VARA is available: ${n.latest} (this is ${n.current}); update with: vara update` : `\nA new VARA is available: ${n.latest} (you have ${n.current}). Update with: vara update`)
   })

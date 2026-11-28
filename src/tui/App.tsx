@@ -442,7 +442,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
 
   // A quiet, non-blocking "update available" note (at most one request a day; off in /settings).
   useEffect(() => {
-    void checkForUpdate({ enabled: configRef.current.updates.check }).then((n) => {
+    void checkForUpdate({ enabled: configRef.current.updates.check, deps: { channel: configRef.current.updates.channel } }).then((n) => {
       updateRef.current = n ?? undefined
       if (n) push({ kind: 'note', text: `VARA ${n.latest} is available (you have ${n.current}) — quit and run: vara update`, color: 'cyan' })
     })

@@ -12,7 +12,8 @@ import { VERSION } from '../version.js'
 /**
  * Updates of the packaged install (the self-contained download):
  *
- *   check   → GitHub's "latest release" (no pre-releases, no drafts)
+ *   check   → stable channel: GitHub's "latest release" (no pre-releases, no drafts);
+ *             beta channel: the newest published release, pre-releases included
  *   fetch   → the archive for this OS/CPU, and SHA256SUMS.txt of the same release
  *   verify  → the archive's SHA-256 must match its line in SHA256SUMS.txt,
  *             and the unpacked program must report the release's version
@@ -31,6 +32,9 @@ import { VERSION } from '../version.js'
 export const DEFAULT_REPO = 'lahkiri/vara'
 const MAX_ARCHIVE_BYTES = 400 * 1024 * 1024
 
+/** Which releases an install follows. Stable is the default; beta is opt-in (Settings → Updates, or `vara update --beta`). */
+export type UpdateChannel = 'stable' | 'beta'
+
 export interface ReleaseInfo {
   tag: string
   version: string
@@ -41,6 +45,8 @@ export interface ReleaseInfo {
 export interface UpdateDeps {
   fetch?: typeof fetch
   repo?: string
+  /** Default `stable`. */
+  channel?: UpdateChannel
   platform?: NodeJS.Platform
   arch?: string
   /** The install folder (contains node, vara.mjs). */
@@ -58,18 +64,36 @@ export interface UpdateDeps {
 
 /* ---------- pure helpers ---------- */
 
-/** Numeric x.y.z comparison; anything that is not a version compares as equal (never "newer"). */
+/** Semantic-version order: x.y.z, then a pre-release (`-beta.3`) sorts below its release and pre-release parts compare
+ *  number by number (`beta.10` > `beta.9`). Build metadata (`+…`) is ignored. Anything that is not a version compares as
+ *  equal, so it is never "newer". */
 export function compareVersions(a: string, b: string): number {
-  const parse = (v: string): number[] | null => {
-    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(v.trim())
-    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+  const parse = (v: string): { core: number[]; pre: string[] } | null => {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(v.trim())
+    return m ? { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split('.') : [] } : null
   }
   const x = parse(a)
   const y = parse(b)
   if (!x || !y) return 0
-  for (let i = 0; i < 3; i++) if (x[i]! !== y[i]!) return x[i]! < y[i]! ? -1 : 1
+  for (let i = 0; i < 3; i++) if (x.core[i]! !== y.core[i]!) return x.core[i]! < y.core[i]! ? -1 : 1
+  if (!x.pre.length || !y.pre.length) return x.pre.length === y.pre.length ? 0 : x.pre.length ? -1 : 1
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
+    const p = x.pre[i]
+    const q = y.pre[i]
+    if (p === undefined) return -1
+    if (q === undefined) return 1
+    if (p === q) continue
+    const pn = /^\d+$/.test(p)
+    const qn = /^\d+$/.test(q)
+    if (pn && qn) return Number(p) < Number(q) ? -1 : 1
+    if (pn !== qn) return pn ? -1 : 1
+    return p < q ? -1 : 1
+  }
   return 0
 }
+
+/** A pre-release (beta) version such as 0.6.0-beta.2. */
+export const isPrerelease = (v: string): boolean => /^v?\d+\.\d+\.\d+-/.test(v.trim())
 
 /** `<64 hex>  <file>` lines (sha256sum / shasum format; `*` marks binary mode). */
 export function parseSums(text: string): Map<string, string> {
@@ -101,24 +125,40 @@ const sha256File = async (file: string): Promise<string> => createHash('sha256')
 
 /* ---------- looking for a release ---------- */
 
+type GhRelease = { tag_name?: string; html_url?: string; draft?: boolean; prerelease?: boolean; assets?: Array<{ name?: string; browser_download_url?: string }> }
+
+function toInfo(repo: string, body: GhRelease): ReleaseInfo {
+  const tag = body.tag_name as string
+  return {
+    tag,
+    version: tag.replace(/^v/, ''),
+    url: body.html_url ?? `https://github.com/${repo}/releases/tag/${tag}`,
+    assets: (body.assets ?? []).filter((a) => a.name && a.browser_download_url).map((a) => ({ name: a.name!, url: a.browser_download_url! })),
+  }
+}
+
+/** The release this install should be on: the latest stable one, or on the beta channel the newest of all published releases. */
 export async function latestRelease(deps: UpdateDeps = {}): Promise<ReleaseInfo> {
   const f = deps.fetch ?? fetch
   const repo = deps.repo ?? process.env['VARA_REPO'] ?? DEFAULT_REPO
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error(`VARA_REPO must look like owner/name, got "${repo}"`)
-  const res = await f(`https://api.github.com/repos/${repo}/releases/latest`, {
+  const beta = (deps.channel ?? 'stable') === 'beta'
+  const res = await f(`https://api.github.com/repos/${repo}/releases${beta ? '?per_page=30' : '/latest'}`, {
     headers: { accept: 'application/vnd.github+json', 'user-agent': `vara/${deps.currentVersion ?? VERSION}` },
     signal: AbortSignal.timeout(deps.timeoutMs ?? 8_000),
   })
   if (res.status === 404) throw new Error('no published release found (the repository may be private or have no releases)')
   if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
-  const body = (await res.json()) as { tag_name?: string; html_url?: string; draft?: boolean; prerelease?: boolean; assets?: Array<{ name?: string; browser_download_url?: string }> }
-  if (!body.tag_name || body.draft || body.prerelease) throw new Error('the latest release is not a stable release')
-  return {
-    tag: body.tag_name,
-    version: body.tag_name.replace(/^v/, ''),
-    url: body.html_url ?? `https://github.com/${repo}/releases/tag/${body.tag_name}`,
-    assets: (body.assets ?? []).filter((a) => a.name && a.browser_download_url).map((a) => ({ name: a.name!, url: a.browser_download_url! })),
+  if (beta) {
+    // Newest by version, not by date: a stable release that comes after a beta outranks it, so beta users land on it too.
+    const all = ((await res.json()) as GhRelease[]).filter((r) => r.tag_name && !r.draft)
+    if (!all.length) throw new Error('no published release found')
+    const best = all.reduce((a, b) => (compareVersions(b.tag_name!, a.tag_name!) > 0 ? b : a))
+    return toInfo(repo, best)
   }
+  const body = (await res.json()) as GhRelease
+  if (!body.tag_name || body.draft || body.prerelease) throw new Error('the latest release is not a stable release')
+  return toInfo(repo, body)
 }
 
 /* ---------- the quiet check behind the "update available" notice ---------- */
@@ -131,6 +171,8 @@ export interface UpdateNotice {
 
 interface CacheFile {
   checkedAt: number
+  /** The channel the answer is for: switching channels asks again at once. */
+  channel?: UpdateChannel
   latest?: string
   url?: string
 }
@@ -151,6 +193,7 @@ export async function checkForUpdate(opts: {
   packaged?: boolean
 }): Promise<UpdateNotice | null> {
   const current = opts.deps?.currentVersion ?? VERSION
+  const channel = opts.deps?.channel ?? 'stable'
   if (!opts.enabled || process.env['VARA_NO_UPDATE_CHECK'] || current === 'dev') return null
   if (!(opts.packaged ?? packagedRoot() !== null)) return null
   const file = opts.cacheFile ?? updateCacheFile()
@@ -162,13 +205,14 @@ export async function checkForUpdate(opts: {
   } catch {
     cache = null
   }
+  if (cache && (cache.channel ?? 'stable') !== channel) cache = null
   if (!cache || now - cache.checkedAt > interval || typeof cache.checkedAt !== 'number') {
     try {
       const r = await latestRelease({ ...opts.deps, timeoutMs: opts.deps?.timeoutMs ?? 4_000 })
-      cache = { checkedAt: now, latest: r.version, url: r.url }
+      cache = { checkedAt: now, channel, latest: r.version, url: r.url }
     } catch {
       // Remember the failure for an hour so an offline machine does not retry on every start.
-      cache = { checkedAt: now - interval + 3_600_000, ...(cache?.latest ? { latest: cache.latest, url: cache.url } : {}) }
+      cache = { checkedAt: now - interval + 3_600_000, channel, ...(cache?.latest ? { latest: cache.latest, url: cache.url } : {}) }
     }
     try {
       await mkdir(dirname(file), { recursive: true })

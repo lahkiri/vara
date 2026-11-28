@@ -225,7 +225,7 @@ export interface SettingsState {
   defaultVerifyCommand: string
   allowPublish: boolean
   swarm: { maxTasks: number; maxParallel: number; maxModelCalls: number; maxCostUsd: number | null }
-  updates: { check: boolean }
+  updates: { check: boolean; channel: 'stable' | 'beta' }
   budgets: { task: BudgetRow; goal: BudgetRow }
   context: { windowTokens: number | null; maxOutputTokens: number }
 }

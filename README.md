@@ -111,7 +111,7 @@ vara           # start
 vara doctor    # check that everything works
 ```
 
-The installer verifies the download's SHA-256 before running anything and needs no administrator rights. To update, run `vara update` (it verifies the download, keeps the old version for `vara update --rollback`, and tells you when a new release exists — switch the notice off in Settings).
+The installer verifies the download's SHA-256 before running anything and needs no administrator rights. To update, run `vara update` (it verifies the download, keeps the old version for `vara update --rollback`, and tells you when a new release exists — switch the notice off in Settings). You get stable releases, about once a week; to try development builds as they come out, set Settings → Updates → Update channel to Beta ([how releases work](docs/RELEASES.md)).
 
 Manual downloads are on the [Releases](https://github.com/lahkiri/vara/releases) page: `vara-win-x64.zip`, `vara-macos-arm64.tar.gz`, `vara-linux-x64.tar.gz`, with `SHA256SUMS.txt`. macOS on Intel and ARM builds for Windows/Linux are not published yet — use the source install below.
 

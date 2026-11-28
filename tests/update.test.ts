@@ -67,6 +67,46 @@ describe('latestRelease', () => {
   })
 })
 
+describe('stable and beta channels', () => {
+  it('orders pre-releases below their release and beta.10 above beta.9', () => {
+    expect(compareVersions('0.6.0-beta.1', '0.6.0')).toBe(-1)
+    expect(compareVersions('0.6.0', '0.6.0-beta.15')).toBe(1)
+    expect(compareVersions('0.6.0-beta.10', '0.6.0-beta.9')).toBe(1)
+    expect(compareVersions('0.6.0-beta.2', 'v0.6.0-beta.2')).toBe(0)
+    expect(compareVersions('0.6.0-beta.1', '0.5.8')).toBe(1)
+    expect(compareVersions('0.6.0-alpha.3', '0.6.0-beta.1')).toBe(-1)
+  })
+
+  it('beta takes the newest release by version, pre-releases included; drafts never', async () => {
+    const list = [release('v0.5.8'), release('v0.6.0-beta.10', { prerelease: true }), release('v0.6.0-beta.9', { prerelease: true }), release('v0.7.0-beta.1', { draft: true, prerelease: true })]
+    const f = vi.fn(async () => json(list))
+    const r = await latestRelease({ fetch: f as never, repo: 'o/r', channel: 'beta' })
+    expect(r).toMatchObject({ tag: 'v0.6.0-beta.10', version: '0.6.0-beta.10' })
+    expect(String(f.mock.calls[0]![0])).toBe('https://api.github.com/repos/o/r/releases?per_page=30')
+  })
+
+  it('a stable release that follows the betas brings beta installs onto it too', async () => {
+    const list = [release('v0.6.0-beta.15', { prerelease: true }), release('v0.6.0')]
+    const r = await latestRelease({ fetch: (async () => json(list)) as never, repo: 'o/r', channel: 'beta' })
+    expect(r.version).toBe('0.6.0')
+  })
+
+  it("switching channel asks again instead of trusting the other channel's cached answer", async () => {
+    const cacheFile = join(await mkdtemp(join(tmpdir(), 'vara-uc-')), 'c.json')
+    const stable = vi.fn(async () => json(release('v0.5.8')))
+    const base: UpdateDeps = { repo: 'o/r', currentVersion: '0.5.8' }
+    expect(await checkForUpdate({ enabled: true, deps: { ...base, fetch: stable as never }, cacheFile, packaged: true, now: 1_000 })).toBeNull()
+    const beta = vi.fn(async () => json([release('v0.5.8'), release('v0.6.0-beta.1', { prerelease: true })]))
+    const n = await checkForUpdate({ enabled: true, deps: { ...base, fetch: beta as never, channel: 'beta' }, cacheFile, packaged: true, now: 2_000 })
+    expect(n).toMatchObject({ latest: '0.6.0-beta.1' })
+    expect(beta).toHaveBeenCalledTimes(1)
+  })
+
+  it('a fresh config follows the stable channel', () => {
+    expect(DEFAULT_CONFIG.updates.channel).toBe('stable')
+  })
+})
+
 describe('the quiet update notice', () => {
   const setup = async () => ({ cacheFile: join(await mkdtemp(join(tmpdir(), 'vara-uc-')), 'c.json') })
 
