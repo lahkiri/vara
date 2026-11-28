@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import { readFile, writeFile, mkdir, readdir, stat, rm } from 'node:fs/promises'
-import { dirname, join, relative, resolve, sep, extname } from 'node:path'
+import { dirname, join, relative, resolve, extname } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
 import { outlineOf } from '../core/repomap.js'
 import { checkpoint, noteSeen, staleReason } from './file-guard.js'
 import { fuzzyReplace } from './fuzzy-edit.js'
+import { staysInside } from './real-path.js'
 
 const MAX_READ_BYTES = 200_000
 /** A file longer than this, read without a range, comes back as an outline + its first lines (the model asks for slices). */
@@ -14,8 +15,7 @@ export const OUTLINE_MARK = '[outline mode:'
 /** Resolves a path and refuses anything outside the session working directory. */
 function resolveInside(cwd: string, p: string): { path: string } | { error: string } {
   const abs = resolve(cwd, p)
-  const rel = relative(cwd, abs)
-  if (rel.startsWith('..') || resolve(rel) === resolve(cwd) + sep + '..') {
+  if (!staysInside(cwd, abs)) {
     return { error: `Path escapes the working directory: ${p}` }
   }
   return { path: abs }

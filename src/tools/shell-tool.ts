@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import { spawn } from 'node:child_process'
-import { resolve, relative, isAbsolute } from 'node:path'
+import { resolve, isAbsolute } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
 import { maliciousPackages } from './package-check.js'
 import { startBackground } from './process-registry.js'
 import { checkCommandAllowed } from './permissions.js'
+import { staysInside } from './real-path.js'
 import { scrubAll } from '../security/redact.js'
 
 const DEFAULT_TIMEOUT_MS = 120_000
@@ -93,8 +94,7 @@ export const shellTool: Tool<{ command: string; cwd?: string; timeoutMs?: number
     let runDir = ctx.cwd
     if (args.cwd) {
       const candidate = isAbsolute(args.cwd) ? args.cwd : resolve(ctx.cwd, args.cwd)
-      const rel = relative(ctx.cwd, candidate)
-      if (rel.startsWith('..')) {
+      if (!staysInside(ctx.cwd, candidate)) {
         return { ok: false, output: `cwd escapes the working directory: ${args.cwd}` }
       }
       runDir = candidate

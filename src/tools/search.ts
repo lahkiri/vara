@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
+import { staysInside } from './real-path.js'
 
 /**
  * Search tools: `glob` (path search) and an upgraded `grep` (content search).
@@ -165,10 +166,10 @@ function normalizeRel(p: string): string {
 
 function resolveInside(cwd: string, p: string): { path: string; rel: string } | { error: string } {
   const abs = resolve(cwd, p)
-  const rel = relative(cwd, abs)
-  if (rel.startsWith('..')) {
+  if (!staysInside(cwd, abs)) {
     return { error: `Path escapes the working directory: ${p}` }
   }
+  const rel = relative(cwd, abs)
   // Normalize to forward slashes so all reported paths are platform-stable.
   return { path: abs, rel: (rel || '.').replace(/\\/g, '/') }
 }
