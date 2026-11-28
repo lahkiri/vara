@@ -1,7 +1,8 @@
 import { z } from 'zod'
-import { resolve, relative, isAbsolute } from 'node:path'
+import { resolve, isAbsolute } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
 import { checkCommandAllowed } from './permissions.js'
+import { staysInside } from './real-path.js'
 import { previews as shared, type PreviewManager } from '../preview/manager.js'
 import { scrubAll } from '../security/redact.js'
 
@@ -52,7 +53,7 @@ export function makePreviewTool(manager: PreviewManager = shared): Tool<Args> {
       let runDir = ctx.cwd
       if (args.cwd) {
         const candidate = isAbsolute(args.cwd) ? args.cwd : resolve(ctx.cwd, args.cwd)
-        if (relative(ctx.cwd, candidate).startsWith('..')) return { ok: false, output: `cwd escapes the working directory: ${args.cwd}` }
+        if (!staysInside(ctx.cwd, candidate)) return { ok: false, output: `cwd escapes the working directory: ${args.cwd}` }
         runDir = candidate
       }
       try {

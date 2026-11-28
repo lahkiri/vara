@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { readFile } from 'node:fs/promises'
-import { join, resolve, relative } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
 import { buildIndex, findSymbols, renderMap } from '../core/repomap.js'
 import { queryOutput } from '../core/outputs.js'
+import { staysInside } from './real-path.js'
 
 /**
  * Cheap navigation tools. They exist so the model can find and read the part of
@@ -47,7 +48,7 @@ export const readSymbolTool: Tool<{ name: string; path?: string }> = {
     const parts: string[] = []
     for (const h of hits) {
       const abs = resolve(ctx.cwd, h.file)
-      if (relative(ctx.cwd, abs).startsWith('..')) continue
+      if (!staysInside(ctx.cwd, abs)) continue
       const lines = (await readFile(join(ctx.cwd, h.file), 'utf8')).split(/\r?\n/)
       const start = h.sym.line
       const end = Math.min(h.sym.endLine, start + 220)
