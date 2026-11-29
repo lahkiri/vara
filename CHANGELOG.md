@@ -6,6 +6,9 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
+## 2026-11-29 · v0.5.9-beta.1 — Gemini can call several tools at once (beta)
+- **Parallel tool calls from Gemini work.** Gemini's OpenAI-compatible endpoint sends each tool call whole, with its own id and no index. VARA grouped calls by index only, so two or more calls in one reply became one unknown tool (`read_fileread_fileshell`) and the next request failed with `400 INVALID_ARGUMENT` — `gemini-4-hydrogen` stopped on its first turn. Calls are now told apart by index, or by id when there is no index (`src/llm/openai.ts`, `tests/openai-tool-calls.test.ts`). Checked against the real Gemini endpoint.
+
 ## 2026-11-29 · v0.5.8 — tools stay in their folder, stable and beta channels, an honest doctor, a calmer interface
 - **Tools cannot leave the working folder any more.** The file, search, shell, preview and symbol tools compared paths as text, so a link inside the project (symlink or Windows junction) or a path on another drive reached files outside it. Every path is now followed through its links before it is used, and anything that ends outside the folder is refused (`src/tools/real-path.ts`, tested on Windows, macOS and Linux).
 - **`.py` syntax checks work on every system.** VARA tries `python3`, then `python`; a missing interpreter, or the Windows Store placeholder `python3.exe`, means "no checker" instead of "your file is broken".
