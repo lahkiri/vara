@@ -61,6 +61,8 @@ interface Props {
   provider: Provider
   config: VaraConfig
   autoStart: boolean
+  /** Open with the settings screen showing (`vara settings`). */
+  openSettings?: boolean
 }
 
 /**
@@ -80,7 +82,7 @@ function costLabel(usage: Session['usage']): string {
 /** Terminals shorter than this hide the sidebar (it would out-grow the frame). */
 const SIDEBAR_MIN_ROWS = 30
 
-export function App({ session, provider: initialProvider, config: initialConfig, autoStart }: Props): React.ReactElement {
+export function App({ session, provider: initialProvider, config: initialConfig, autoStart, openSettings }: Props): React.ReactElement {
   const { exit } = useApp()
   // The active provider/config are state: /providers, /model and /provider
   // swap them live, so every async callback reads them through refs.
@@ -107,7 +109,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
   const [tick, setTick] = useState(0)
   const [spinnerFrame, setSpinnerFrame] = useState(0)
   const [escArmed, setEscArmed] = useState(false)
-  const [overlay, setOverlay] = useState<Overlay>(null)
+  const [overlay, setOverlay] = useState<Overlay>(openSettings ? 'settings' : null)
   // --- scrollback: the transcript is a viewport, not an endless scroll ---
   const [scrollOffset, setScrollOffset] = useState(0)
   const [termRows, setTermRows] = useState(process.stdout.rows ?? 30)

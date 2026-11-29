@@ -171,7 +171,7 @@ In any message, `@src/app.ts` attaches that file (inside the working folder only
 | --- | --- |
 | `vara` · `vara -c` | Open the tool · reopen the latest session in this folder |
 | `vara resume <id>` · `vara sessions [--all]` | Resume a saved session · list sessions (this folder, or all) |
-| `vara setup` · `vara providers` | Set up providers · show their status |
+| `vara setup` · `vara providers` · `vara settings` | Set up providers · show their status · open the settings screen |
 | `vara run "<task>" [--goal] [--plan] [--cwd dir] [--verify "npm test"] [--publish] [--provider p] [--model m]` | Headless run; prints events |
 | `vara ui` · `vara serve` | Browser interface · run VARA as a headless service (VPS, Docker, CI) — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | `vara ui --share` | Temporary **public** link through `cloudflared` or `ssh` — see below |
@@ -183,7 +183,7 @@ In any message, `@src/app.ts` attaches that file (inside the working folder only
 | `vara eval --offline` · `vara eval --provider <name> --yes` | Measure the cost engine ON vs OFF on small coding tasks: pass rate, tokens, cost, time → JSON + Markdown report ([docs/EVAL.md](docs/EVAL.md)) |
 | `vara memory [list\|add\|edit\|remove]` · `vara skills [proposals\|show\|approve\|reject]` | Memory notes · skills the agent proposed (off until enabled; nothing installs until you approve) |
 | `vara schedule [enable\|add\|list\|run\|logs\|tick\|daemon…]` | Recurring headless runs on an interval or cron spec — off by default, read-only unless `--build`, local owner only |
-| `vara doctor [--server] [--offline]` · `vara --version` | Check the install, including one tiny request that proves the provider accepts your key (`--offline`: skip it; `--server`: also a service setup) · print the version |
+| `vara doctor [--server] [--offline]` · `vara --version` · `vara help [command]` | Check the install, including one tiny request that proves the provider accepts your key (`--offline`: skip it; `--server`: also a service setup) · print the version · every command by group, or all the flags of one |
 
 `VARA_HOME` overrides the data folder (default `~/.vara`).
 
