@@ -40,6 +40,11 @@ try {
     await sleep(300)
     await d.pressEnter()
     await sleep(9000)
+    // The default theme follows the system, and headless Chrome reports dark: pin light here, or this picture and
+    // session-dark come out the same.
+    await d.evaluate("localStorage.setItem('vara.theme', 'light')")
+    await d.call('Page.reload')
+    await sleep(3000)
     await save('session', 1440, 900)
     await d.evaluate("localStorage.setItem('vara.theme', 'vara')")
     await d.call('Page.reload')
