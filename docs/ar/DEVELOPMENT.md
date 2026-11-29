@@ -102,7 +102,7 @@ install.ps1  install.sh      المثبّتات بأمر واحد
 
 ### أمر TUI جديد
 
-أضفه إلى `COMMANDS` في `src/tui/commands.ts` (مصدر وحيد: القائمة + `/help` + اللوحة + الإرسال)، ثم عالجه في `submit`/`runCommand` في `App.tsx`، وأضف اختباراً يكتب اسمه فعلياً في `tests/tui-app.test.tsx`.
+أضفه إلى `COMMANDS` في `src/tui/commands.ts` مع مجموعته `group` (مصدر وحيد: القائمة + `/help` + اللوحة + الإرسال)، ثم عالجه في `submit`/`runCommand` في `App.tsx`، وأضف اختباراً يكتب اسمه فعلياً في `tests/tui-app.test.tsx`.
 
 ### اختصار جديد
 

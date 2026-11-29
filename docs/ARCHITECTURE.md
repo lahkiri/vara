@@ -360,7 +360,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 
 - **Agents (`tui/agents.ts`, `agents-view.tsx`):** a pure reducer folds `subagent` / `swarm_report` events into swarms of rows (status, role, dependencies, steps, calls, cost — unknown shown as "cost unknown", never `$0`), the single source for the three views: one line per agent in the conversation (replaced in place as it changes) plus a summary line when the swarm ends; a side-panel section (`ui.sections.agents`, Settings → Side panel) showing the latest swarm; and the `/agents` overlay (↑↓ pick, Enter report, `c` cancel it, `C` cancel all, `m` merged report, ←/→ older swarms). `/agents cancel <id|all>`, `/agents report`, `/agents list` work without the overlay. Settings → Agents has the swarm limits (tasks ≤ 4, parallel ≤ 3 — they can only be lowered —, model-call budget, cost cap).
 
-The reference list of shortcuts is `KEYS_HELP` in `tui/commands.ts` (shown by `/help`).
+The reference list of shortcuts is `KEYS` in `tui/commands.ts`. `/help` (`tui/help.tsx`) shows the commands by group, then the keys, laid out for the terminal width; typing filters it (`/help cost` opens it filtered), ↑/↓ and PgUp/PgDn scroll, Esc closes.
 
 ## 9.1 Web UI (`ui/`)
 
