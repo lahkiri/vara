@@ -171,7 +171,7 @@ vara
 | --- | --- |
 | `vara` · `vara -c` | فتح الأداة · إكمال آخر جلسة في هذا المجلد |
 | `vara resume <id>` · `vara sessions [--all]` | استئناف جلسة محفوظة · عرض الجلسات (هذا المجلد أو كلها) |
-| `vara setup` · `vara providers` | إعداد المزوّدين · عرض حالتهم |
+| `vara setup` · `vara providers` · `vara settings` | إعداد المزوّدين · عرض حالتهم · فتح شاشة الإعدادات |
 | `vara run "<مهمة>" [--goal] [--plan] [--cwd dir] [--verify "npm test"] [--publish] [--provider p] [--model m]` | تنفيذ بلا واجهة مع طباعة الأحداث |
 | `vara ui` · `vara serve` | واجهة المتصفح · تشغيل VARA كخدمة بلا واجهة (VPS وDocker وCI) — انظر [docs/ar/DEPLOYMENT.md](docs/ar/DEPLOYMENT.md) |
 | `vara ui --share` | رابط **عام** مؤقت عبر `cloudflared` أو `ssh` — انظر أدناه |
@@ -183,7 +183,7 @@ vara
 | `vara eval --offline` · `vara eval --provider <name> --yes` | قياس محرك التكلفة ON مقابل OFF على مهام برمجية صغيرة: نسبة النجاح والرموز والتكلفة والزمن ← تقرير JSON وMarkdown ([docs/ar/EVAL.md](docs/ar/EVAL.md)) |
 | `vara memory [list\|add\|edit\|remove]` · `vara skills [proposals\|show\|approve\|reject]` | ملاحظات الذاكرة · مهارات اقترحها الوكيل (معطَّلة حتى التفعيل؛ ولا يُثبَّت شيء قبل موافقتك) |
 | `vara schedule [enable\|add\|list\|run\|logs\|tick\|daemon…]` | تشغيل متكرر بلا واجهة بفاصل أو صيغة cron — معطَّل افتراضيًا، قراءة فقط ما لم تضف `--build`، للمالك المحلي فقط |
-| `vara doctor [--server] [--offline]` · `vara --version` | فحص التثبيت، ومعه طلب صغير يثبت أن المزوّد يقبل مفتاحك (`--offline`: بدونه؛ `--server`: وإعداد الخدمة أيضاً) · طباعة الإصدار |
+| `vara doctor [--server] [--offline]` · `vara --version` · `vara help [command]` | فحص التثبيت، ومعه طلب صغير يثبت أن المزوّد يقبل مفتاحك (`--offline`: بدونه؛ `--server`: وإعداد الخدمة أيضاً) · طباعة الإصدار · كل الأوامر في مجموعات، أو كل خيارات أمر واحد |
 
 المتغيّر `VARA_HOME` يغيّر مجلد البيانات (الافتراضي `~/.vara`).
 

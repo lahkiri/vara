@@ -304,6 +304,13 @@ describe('TUI — providers and models', () => {
 })
 
 describe('TUI — settings, themes, skills, help', () => {
+  it('vara settings opens straight on the settings screen', async () => {
+    const { lastFrame, unmount } = render(<App session={null} provider={new FakeProvider([])} config={testConfig} autoStart={false} openSettings />)
+    await vi.waitFor(() => expect(lastFrame()).toContain('Settings'))
+    expect(lastFrame()).toContain('Theme')
+    unmount()
+  })
+
   it('Ctrl+O opens settings; → on Theme switches the live palette; Esc closes', async () => {
     const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([]))
     stdin.write(CTRL_O)
