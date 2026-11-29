@@ -17,6 +17,7 @@ VARA has two release channels, so the people who use it are not asked to update 
 - Work happens on `dev`. Every pull request targets `dev`, and a beta is tagged from `dev` when there is something worth trying.
 - A stable release is cut when **about 15 betas** have gone out **or about a week** has passed since the last stable one, whichever comes first, and only from a beta that has run without new problems.
 - An urgent fix (security, data loss, an install that does not start) may go straight to `main` as a stable patch, and is then merged back into `dev`.
+- The repository's own front page is not a release: README text and pictures, and documentation that describes what is already on `main`, go to `main` as soon as they are ready (through `dev`, or straight to `main` and then merged back), without waiting for the next stable release.
 
 ## How
 
