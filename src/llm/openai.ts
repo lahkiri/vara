@@ -138,7 +138,8 @@ export function openaiProvider(config: ProviderConfig): Provider {
       let content = ''
       let reasoningContent = ''
       let usage: NormalizedUsage | null = null
-      const calls = new Map<number, { id: string; name: string; arguments: string }>()
+      const calls = new Map<string, { id: string; name: string; arguments: string }>()
+      let lastCallKey: string | undefined
 
       for await (const payload of readSSE(response)) {
         let chunk: {
@@ -146,7 +147,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
             delta?: {
               content?: string
               reasoning_content?: string
-              tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>
+              tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>
             }
           }>
           usage?: {
@@ -192,11 +193,19 @@ export function openaiProvider(config: ProviderConfig): Provider {
           yield { type: 'text', delta: delta.content }
         }
         for (const tc of delta?.tool_calls ?? []) {
-          const existing = calls.get(tc.index) ?? { id: tc.id ?? `call_${tc.index}`, name: '', arguments: '' }
+          // OpenAI numbers parallel calls with `index` and streams each one in pieces.
+          // Gemini's compatible endpoint sends every call whole, with its own id and no
+          // index — keying on the missing index would glue them into one unknown tool.
+          let key: string
+          if (typeof tc.index === 'number') key = `i${tc.index}`
+          else if (tc.id) key = `id:${tc.id}`
+          else key = lastCallKey ?? 'i0'
+          lastCallKey = key
+          const existing = calls.get(key) ?? { id: tc.id ?? `call_${calls.size}`, name: '', arguments: '' }
           if (tc.id) existing.id = tc.id
           if (tc.function?.name) existing.name += tc.function.name
           if (tc.function?.arguments) existing.arguments += tc.function.arguments
-          calls.set(tc.index, existing)
+          calls.set(key, existing)
         }
       }
 
