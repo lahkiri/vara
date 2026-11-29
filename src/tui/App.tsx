@@ -30,7 +30,7 @@ import { HomeScreen, type DraftKind, type RecentSession } from './home.js'
 import { SettingsScreen, type SkillRow } from './settings.js'
 import { memoryReply, proposalReply } from './memory-commands.js'
 import { discoverAllSkills, discoverSkills, scaffoldSkill, type Skill } from '../core/skills.js'
-import { helpText } from './commands.js'
+import { HelpView } from './help.js'
 import { ZodError } from 'zod'
 import { VERSION } from '../version.js'
 import { McpHub } from '../mcp/hub.js'
@@ -112,6 +112,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
   const [scrollOffset, setScrollOffset] = useState(0)
   const [termRows, setTermRows] = useState(process.stdout.rows ?? 30)
   const [termColumns, setTermColumns] = useState(process.stdout.columns ?? 100)
+  const [helpQuery, setHelpQuery] = useState('')
   const [sidebarOn, setSidebarOn] = useState(true)
   // --- start screen: shown with no session, or as a "+ New" tab (Ctrl+N) ---
   const [homeOpen, setHomeOpen] = useState(false)
@@ -966,6 +967,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
     switch (cmd) {
       case '':
       case 'help':
+        setHelpQuery(rest.join(' '))
         setOverlay('help')
         return
       case 'palette':
@@ -1519,7 +1521,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         onClose={() => setOverlay(null)}
       />
     ) : overlay === 'help' ? (
-      <HelpView onClose={() => setOverlay(null)} />
+      <HelpView columns={termColumns} rows={Math.max(6, termRows - 12)} initialQuery={helpQuery} onClose={() => setOverlay(null)} />
     ) : overlay === 'providers' || overlay === 'models' ? (
       <ProviderManager
         config={config}
@@ -1784,20 +1786,6 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           {hints}
         </Text>
       </Box>
-    </Box>
-  )
-}
-
-/** /help: keys and commands in one box. Any key closes it. */
-function HelpView({ onClose }: { onClose: () => void }): React.ReactElement {
-  useInput(() => onClose())
-  return (
-    <Box flexDirection="column" borderStyle="round" borderColor={theme.brand} paddingX={1} marginBottom={1} overflow="hidden">
-      <Text bold color={theme.brand}>
-        Help
-      </Text>
-      <Text>{helpText()}</Text>
-      <Text color={theme.muted}>any key closes</Text>
     </Box>
   )
 }
