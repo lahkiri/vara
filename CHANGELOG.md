@@ -6,6 +6,12 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
+## 2026-11-29 · v0.5.9-beta.2 — help you can read, and `vara settings` (beta)
+- **`/help` in the terminal interface fits the screen.** It was 61 lines in one box that cut off what did not fit and closed on any key, and its descriptions started at column 82. Commands are now grouped (Sessions, The agent, Providers and models, Files and preview, Cost and context, Skills/tools/connections, Interface), then the keyboard; the layout follows the terminal width; the list scrolls (↑/↓, PgUp/PgDn); typing filters it, and `/help cost` opens it filtered. Esc closes.
+- **`vara help` is grouped and short.** One line per command, fitted to the terminal, instead of a block with 150-character lines. `vara help <command>` shows every flag of one command (`vara help run`, `vara help serve`). `vara gateway` is listed; it ran but was never shown.
+- **A mistyped command gets a suggestion, not the whole help.** `vara setings` answers "Did you mean: vara settings"; the word people use works too (`models` → `vara providers`, `upgrade` → `vara update`).
+- **`vara settings`** opens the terminal interface on the settings screen.
+
 ## 2026-11-29 · v0.5.9-beta.1 — Gemini can call several tools at once (beta)
 - **Parallel tool calls from Gemini work.** Gemini's OpenAI-compatible endpoint sends each tool call whole, with its own id and no index. VARA grouped calls by index only, so two or more calls in one reply became one unknown tool (`read_fileread_fileshell`) and the next request failed with `400 INVALID_ARGUMENT` — `gemini-4-hydrogen` stopped on its first turn. Calls are now told apart by index, or by id when there is no index (`src/llm/openai.ts`, `tests/openai-tool-calls.test.ts`). Checked against the real Gemini endpoint.
 
