@@ -210,7 +210,19 @@
 
 ## 7.1 التفكير (`llm/capabilities.ts`)
 
-`thinkingSupport({type, baseUrl, model})` يقرّر من معرّف النموذج والـ endpoint ما إذا كان يدعم التفكير وبأي آلية: `effort` (OpenAI o-series/gpt-5، Gemini)، `budget` (Claude: ميزانية رموز التفكير الممتد)، `openrouter`. نموذج غير معروف = لا دعم = **لا يُرسَل أي بارامتر**. المستوى يُخزَّن لكل نموذج (`models[id].thinking`) ويُرسَل فقط في دورات **العمل**. مع Anthropic تُحفظ كتل التفكير الموقَّعة (`reasoning`) وتُعاد مع دورات الأدوات (شرط الـ API).
+`thinkingSupport({type, baseUrl, model})` يقرّر من معرّف النموذج والـ endpoint ما إذا كان يدعم التفكير وبأي آلية: `effort` (OpenAI o-series/gpt-5، Gemini)، `budget` (Claude 3.7 و4.0–4.5: ميزانية رموز التفكير الممتد)، `adaptive` (Claude الأحدث: تفكير تكيّفي + `output_config.effort`)، `openrouter`. نموذج غير معروف = لا دعم = **لا يُرسَل أي بارامتر**. المستوى يُخزَّن لكل نموذج (`models[id].thinking`) ويُرسَل فقط في دورات **العمل**. مع Anthropic تُحفظ كتل التفكير الموقَّعة (`reasoning`) وتُعاد مع دورات الأدوات (شرط الـ API).
+
+مع Claude، تقرأ `claudeThinkStyle()` الجيل من المعرّف، وتبني `anthropicThinkingPlan()` كل حقول التفكير في الطلب:
+
+| النمط | النماذج | دور عمل | دور بلا تفكير |
+| --- | --- | --- | --- |
+| `budget` | 3.7، 4.0–4.5 | `{type:'enabled', budget_tokens}` | لا حقل |
+| `opt-in` | Opus 4.6–4.8، Sonnet 4.6 | `adaptive` + effort | لا حقل |
+| `default-on` | Opus 5، Sonnet 5 | `adaptive` + effort | `{type:'disabled'}` |
+| `always-on` | Fable 5 | `adaptive` + effort | `adaptive` + effort `low` (لا يمكن إيقافه) |
+| `bound` | Haiku 5.5، Sonnet 5.5، Opus 5.5، Fable 5.1+، والأجيال اللاحقة | `adaptive` + effort + `block_binding: drop_block` + ترويسة beta | نفسه مع effort `low` |
+
+نماذج `bound` تربط كل كتلة تفكير بالمحادثة التي سبقتها حرفياً. وVARA يضغط الأدوار القديمة ويقصّها، فقد تتوقف كتلة مُعادة عن المطابقة؛ و`drop_block` يجعل الـ API يُسقط تلك الكتلة بدل رفض الطلب كله. ويُرسَل `display: 'summarized'` كي لا يكون بث التفكير فارغاً (يغيّر ما يُعرض لا ما يُحاسَب عليه). وسبب التوقف `refusal` (رفض من مصنِّف أمان) يُبلَّغ كخطأ لا كجواب فارغ.
 
 ## 7.2 محرّك التوفير (داخل `engine.ts` و`anthropic.ts`)
 

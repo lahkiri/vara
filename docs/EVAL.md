@@ -37,7 +37,7 @@ Against a real provider (spends your credit — start small, `--yes` is required
 
 ```bash
 vara eval --provider openai --model gpt-4o --tasks sum-off-by-one,noisy-test-output --yes
-vara eval --provider anthropic --model claude-sonnet-4-5,claude-haiku-4-5 --repeat 3 --yes
+vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repeat 3 --yes
 ```
 
 Options: `--tasks a,b` · `--repeat N` (models are not deterministic — use 3 or more for a conclusion) · `--arms on,off` · `--model a,b` (several models are compared separately) · `--out DIR`. Exit code is 1 if any task OFF solved was lost with ON (and, offline, if any run failed), so it can gate a pipeline. Per-run caps: 30 turns, 80 model calls, 10 minutes.
@@ -62,6 +62,30 @@ Where the saving comes from: nearly all of it is one task — `noisy-test-output
 - A fixed script replays the *same* reference edits in both arms. The 19/19 vs 19/19 therefore proves only that the fixtures are solvable and that compression, pointers and smart reads **do not corrupt tool results or edits** in these cases. It says **nothing** about how a real model behaves when it sees compressed output.
 - Token counts are the size of what VARA sent (about 4 characters per token); the provider cache is simulated; the dollar figure is simulated tokens × list price. It is not a bill.
 - Wall time offline is the time of local file and process work, not of a model.
+
+## Claude 5.5 request check (strict stand-in — no model, no cost)
+
+Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 reject requests that older Claude models accepted. The most important one for VARA: a token budget for thinking (`thinking: {type: "enabled", budget_tokens: N}`) is a **400** on these models. Before the fix in this batch, the first work turn on `claude-haiku-5-5` with any thinking level failed with that 400.
+
+`scripts/strict-anthropic-stub.mjs` is a local stand-in for the Messages API. It answers from a fixed plan (two tool calls, then text) and rejects a request the way the real API is documented to, when it:
+
+- sends a thinking token budget, `between_tools` (Sonnet 5.5 only), or `disabled` at `xhigh`/`max`;
+- sends `temperature`, `top_p` or `top_k`;
+- sends `thinking.block_binding` without the `thinking-binding-controls-2026-08-01` beta header, or with a thinking type other than `adaptive`;
+- ends on an assistant turn (prefill), or breaks user/assistant alternation, or has a `tool_result` without its `tool_use`;
+- replays a thinking block whose signature it never issued, or whose text changed, or that is not first in its turn.
+
+Results, 2026-12-13, Linux, Node 22:
+
+| Run | Requests | Rejected | Notes |
+| --- | ---: | ---: | --- |
+| `dev` before this batch, engine with thinking `medium` | 1 | 1 | `{type: "enabled", budget_tokens: 8192}` → 400 on the first turn |
+| this batch, engine with thinking `medium` | 7 | 0 | `adaptive` + `effort: "medium"` + `drop_block` + beta header on every request; the signed blocks of earlier tool turns replayed unchanged (0, 1, 2, 2, … per request) |
+| this batch, `vara eval --provider <stub> --model claude-haiku-5-5 --tasks sum-off-by-one,noisy-test-output` (both arms) | 24 | 0 | `effort: "low"` on every request — see the note below |
+
+**What this shows:** the requests VARA builds for `claude-haiku-5-5` are well-formed by the documented rules, and the thinking blocks survive the round trip. **What it does not show:** anything about the real API's behaviour beyond those rules, real token counts, cost, or how well a real model works with VARA. The stub does not think and does not solve the tasks. A live run (`vara eval --provider anthropic --model claude-haiku-5-5 --yes`) is still needed for that, and has not been done.
+
+**Note — thinking in `vara run` and `vara eval`.** Only the terminal and web interfaces pass the per-model thinking level to the engine (`makeSessionRunner`). Headless `vara run` and `vara eval` do not, so their work turns go out without thinking — which on Claude 5.5 models means the lowest effort, `low`. This batch does not change that; the `medium` row above was run with an engine built the way the interfaces build it.
 
 ## What is NOT measured (yet)
 

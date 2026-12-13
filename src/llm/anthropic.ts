@@ -1,6 +1,6 @@
 import type { Provider, ProviderConfig, ProviderEvent, ProviderRequest, AssistantTurn } from './provider.js'
 import { readSSE } from './sse.js'
-import { anthropicThinking } from './capabilities.js'
+import { anthropicThinkingPlan } from './capabilities.js'
 import { normalizeUsage, emptyUsage } from './usage.js'
 import { isRetryable, retryDelay, parseRetryAfter, sleep } from './retry.js'
 import { placeMessageBreakpoints } from './cache.js'
@@ -45,7 +45,9 @@ export function anthropicProvider(config: ProviderConfig): Provider {
           input_schema: t.function!.parameters ?? { type: 'object', properties: {} },
         }))
 
-      const thinking = req.thinking !== undefined ? anthropicThinking({ type: 'anthropic', baseUrl: config.baseUrl, model: req.model || config.model }, req.thinking) : null
+      // Always planned, even when no thinking is wanted: some models think unless told otherwise,
+      // and some cannot be told otherwise (then the lowest effort is sent).
+      const plan = anthropicThinkingPlan({ type: 'anthropic', baseUrl: config.baseUrl, model: req.model || config.model }, req.thinking)
 
       // Anthropic requires strictly alternating user/assistant messages and groups
       // all tool_result blocks following an assistant tool_use message into ONE user message.
@@ -71,7 +73,7 @@ export function anthropicProvider(config: ProviderConfig): Provider {
         if (m.role === 'assistant' && m.toolCalls?.length) {
           const blocks: Array<Record<string, unknown>> = []
           // Extended thinking: the signed blocks of a tool turn must be replayed first.
-          if (thinking && m.reasoning?.length) blocks.push(...(m.reasoning as Array<Record<string, unknown>>))
+          if (plan.replayReasoning && m.reasoning?.length) blocks.push(...(m.reasoning as Array<Record<string, unknown>>))
           if (m.content) blocks.push({ type: 'text', text: m.content })
           for (const call of m.toolCalls) {
             let input: unknown = {}
@@ -154,9 +156,10 @@ export function anthropicProvider(config: ProviderConfig): Provider {
         model: req.model || config.model,
         stream: true,
         // Thinking tokens count against max_tokens: leave room for the answer.
-        max_tokens: thinking ? Math.max(maxTokens, thinking.budget_tokens + 4096) : maxTokens,
+        max_tokens: plan.minMaxTokens ? Math.max(maxTokens, plan.minMaxTokens) : maxTokens,
         system: [{ type: 'text', text: req.system, cache_control: cache }],
-        ...(thinking ? { thinking } : {}),
+        ...(plan.thinking ? { thinking: plan.thinking } : {}),
+        ...(plan.effort ? { output_config: { effort: plan.effort } } : {}),
         ...(tools.length ? { tools } : {}),
         messages: anthropicMessages,
       }
@@ -173,6 +176,7 @@ export function anthropicProvider(config: ProviderConfig): Provider {
               'content-type': 'application/json',
               'x-api-key': config.apiKey,
               'anthropic-version': '2023-06-01',
+              ...(plan.betas.length ? { 'anthropic-beta': plan.betas.join(',') } : {}),
             },
             body: JSON.stringify(body),
             signal: req.signal,
@@ -228,6 +232,8 @@ export function anthropicProvider(config: ProviderConfig): Provider {
       let sawUsage = false
       // Track current content block type for routing deltas
       let currentBlockType = ''
+      let stopReason = ''
+      let refusalCategory: string | undefined
 
       for await (const payload of readSSE(response)) {
         let event: {
@@ -247,7 +253,7 @@ export function anthropicProvider(config: ProviderConfig): Provider {
             cache_creation_input_tokens?: number
           }
           content_block?: { type?: string; id?: string; name?: string; text?: string; thinking?: string; data?: string }
-          delta?: { type?: string; text?: string; thinking?: string; signature?: string; partial_json?: string; stop_reason?: string }
+          delta?: { type?: string; text?: string; thinking?: string; signature?: string; partial_json?: string; stop_reason?: string; stop_details?: { category?: string } | null }
           error?: { message?: string; type?: string }
         }
         try {
@@ -265,6 +271,10 @@ export function anthropicProvider(config: ProviderConfig): Provider {
           inputTokens = event.message.usage.input_tokens ?? inputTokens
           cachedInputTokens = event.message.usage.cache_read_input_tokens ?? cachedInputTokens
           cacheWriteTokens = event.message.usage.cache_creation_input_tokens ?? cacheWriteTokens
+        }
+        if (event.type === 'message_delta' && event.delta?.stop_reason) {
+          stopReason = event.delta.stop_reason
+          refusalCategory = event.delta.stop_details?.category ?? refusalCategory
         }
         if (event.type === 'message_delta' && event.usage) {
           sawUsage = true
@@ -321,6 +331,13 @@ export function anthropicProvider(config: ProviderConfig): Provider {
           }
           currentBlockType = ''
         }
+      }
+
+      // A safety classifier declined the request (HTTP 200). Its partial output is not an answer:
+      // say so plainly instead of handing the engine an empty or cut-off turn.
+      if (stopReason === 'refusal') {
+        yield { type: 'error', message: `The model declined this request (stop_reason: refusal${refusalCategory ? `, category: ${refusalCategory}` : ''}). Rephrase the request or switch model.` }
+        return
       }
 
       const result: AssistantTurn = {
