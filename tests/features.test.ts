@@ -8,7 +8,7 @@ import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 import { newOwnerToken, startServer, type RunningServer } from '../src/server/http.js'
-import { disabledFeatures, featureMap } from '../src/server/features.js'
+import { disabledFeatures, featureMap, hostLang } from '../src/server/features.js'
 
 class Quiet implements Provider {
   id = 'openai' as const
@@ -133,6 +133,26 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
     } finally {
       if (before === undefined) delete process.env['VARA_DISABLE']
       else process.env['VARA_DISABLE'] = before
+    }
+  })
+
+  it('suggests the host language (VARA_LANG) to the interface, and only en or ar', async () => {
+    expect(hostLang({ VARA_LANG: ' AR ' })).toBe('ar')
+    expect(hostLang({ VARA_LANG: 'fr' })).toBeUndefined()
+    expect(hostLang({})).toBeUndefined()
+    const dir = await mkdtemp(join(tmpdir(), 'vara-feat4-'))
+    const work = await mkdtemp(join(tmpdir(), 'vara-feat4w-'))
+    const host = new VaraHost({ config: () => DEFAULT_CONFIG, provider: () => new Quiet(), hub: new McpHub(), access: new AccessStore(join(dir, 'host')), cwd: work })
+    const token = newOwnerToken()
+    const server = await startServer({ host, ownerToken: token, port: 0, lang: 'ar' })
+    try {
+      const res = await fetch(`http://127.0.0.1:${server.port}/api/me`, { headers: { authorization: `Bearer ${token}` } })
+      expect(((await res.json()) as { lang?: string }).lang).toBe('ar')
+    } finally {
+      await host.closeAll()
+      await server.close()
+      await rm(dir, { recursive: true, force: true })
+      await rm(work, { recursive: true, force: true })
     }
   })
 

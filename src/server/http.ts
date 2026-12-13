@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
-import { featureMap } from './features.js'
+import { featureMap, hostLang } from './features.js'
 import type { StampedEvent, VaraHost } from './host.js'
 import type { Manager } from './manage.js'
 import { VERSION } from '../version.js'
@@ -56,6 +56,8 @@ export interface ServerOptions {
   publicHosts?: string[]
   /** Features this host has turned off (see features.ts). The routes answer 403 and /api/me tells the web interface. */
   disabled?: ReadonlySet<string>
+  /** Interface language to suggest to browsers without one; defaults to VARA_LANG. */
+  lang?: 'en' | 'ar'
   /** The active public share link, shown to the owner so the page can warn clearly. */
   share?: () => { url: string; expiresAt?: string } | undefined
   /** Attempt limits per address and 5 minutes (defaults: 10 failed logins, 20 invite tries). */
@@ -290,7 +292,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const info = host.info(p)
       const share = opts.share?.()
       const features = featureMap(opts.disabled ?? new Set())
-      return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', host: info, features, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, host: info, features })
+      const lang = opts.lang ?? hostLang()
+      const common = { host: info, features, ...(lang ? { lang } : {}) }
+      return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', ...common, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, ...common })
     }
     if (a === 'models' && method === 'GET') return json(res, 200, host.models(p))
 

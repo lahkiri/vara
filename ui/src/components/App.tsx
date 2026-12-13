@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { api, auth, onUnauthorized } from '../api'
 import { makeRegistry, RegistryContext, useRegisterCommands, type Cmd } from '../commands'
 import { useMe, useResource, useSessions } from '../hooks'
-import { LangContext, applyLang, savedLang, useT, type Lang } from '../i18n'
+import { LangContext, applyLang, hasSavedLang, savedLang, useT, type Lang } from '../i18n'
 import { DEFAULT_PREFS, PrefsContext, savedPrefs, storePrefs, type Prefs } from '../prefs'
 import { THEMES, applyTheme, savedTheme, type Theme } from '../theme'
 import type { ModelsInfo, ProvidersState } from '../types'
@@ -59,6 +59,8 @@ function hideUpdate(): void {
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(savedLang)
+  // Read before the first render stores a language: only a browser with no choice of its own follows the host's VARA_LANG.
+  const [langChosen] = useState(hasSavedLang)
   const [theme, setTheme] = useState<Theme>(savedTheme)
   const [prefs, setPrefsState] = useState<Prefs>(() => (typeof localStorage === 'undefined' ? DEFAULT_PREFS : savedPrefs()))
   const [authed, setAuthed] = useState(() => !!auth.get())
@@ -106,6 +108,10 @@ export function App() {
 
   const { me, error: meError } = useMe(authed)
   const { sessions, reload: reloadSessions, loaded: sessionsLoaded } = useSessions(!!me, scopeAll)
+
+  useEffect(() => {
+    if (me?.lang && !langChosen) setLangState(me.lang)
+  }, [me?.lang, langChosen])
 
   useEffect(() => {
     if (!me) return

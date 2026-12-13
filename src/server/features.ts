@@ -24,6 +24,12 @@ export function disabledFeatures(env: NodeJS.ProcessEnv = process.env): Set<Feat
   return out
 }
 
+/** The interface language a host suggests (`VARA_LANG=en|ar`) to browsers that have not picked one. */
+export function hostLang(env: NodeJS.ProcessEnv = process.env): 'en' | 'ar' | undefined {
+  const v = String(env['VARA_LANG'] ?? '').trim().toLowerCase()
+  return v === 'en' || v === 'ar' ? v : undefined
+}
+
 /** For the web interface: true = available. */
 export function featureMap(disabled: ReadonlySet<string>): Record<Feature, boolean> {
   return Object.fromEntries(FEATURES.map((f) => [f, !disabled.has(f)])) as Record<Feature, boolean>
