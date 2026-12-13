@@ -71,9 +71,9 @@ The proxy only refused a call when the balance was already at zero. A call start
 - holds each call's worst case (a high estimate of the prompt from its size, images at a fixed 5,000 tokens, plus `max_tokens` at the output price) against what is left, and counts calls still running;
 - shortens the answer to what is left, never below 1,024 tokens, so an ordinary call near the end still works; refuses a prompt larger than what is left, before it costs anything;
 - counts calls in flight against the host's monthly ceiling;
-- refuses images and documents sent by URL or file id, whose size the request does not show.
+- refuses images and documents sent by URL or file id, and documents sent inline (a PDF is billed per page, not by its size): only images may travel inside the request.
 
-At most about 100,000 plan tokens ($0.01) can pass a limit per plan window. One small live call after the change worked normally.
+With that, a limit can be passed by about 100,000 plan tokens ($0.01) per plan window. That bound rests on the estimate: text is assumed at one token per 3 bytes, and unusual text (emoji, rare scripts) can come out higher. One small live call after the change worked normally.
 
 ### 4.3 The proxy's admin port was reachable from customer containers
 It listens on a Docker bridge for the panel, and any container on the node could connect to it. It already required a secret; it now also refuses every address but the panel's (checked from inside a customer container: 403).
