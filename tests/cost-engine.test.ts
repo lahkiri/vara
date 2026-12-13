@@ -140,6 +140,27 @@ describe('cost engine — routing and stable prefix', () => {
     expect(p.requests[1]!.messages.at(-1)!.content).toMatch(/^\[STATE\].*turn 2\//)
   })
 
+  it('each request is the previous one plus new messages: earlier [STATE] notes stay where they were sent', async () => {
+    const s = session('create files d1.txt, d2.txt and d3.txt')
+    const write = (id: string, path: string): AssistantTurn => ({ content: '', toolCalls: [{ id, name: 'write_file', arguments: JSON.stringify({ path, content: 'x' }) }] })
+    const p = new FakeProvider([write('w1', 'd1.txt'), write('w2', 'd2.txt'), write('w3', 'd3.txt'), ask('end')])
+    await new Engine({ session: s, provider: p }).run()
+    expect(p.requests.length).toBeGreaterThanOrEqual(4)
+    for (let i = 1; i < p.requests.length; i++) {
+      const before = p.requests[i - 1]!.messages
+      const now = p.requests[i]!.messages
+      // Append-only: the earlier request is an exact prefix of the next one.
+      expect(now.slice(0, before.length)).toEqual(before)
+      expect(now.length).toBeGreaterThan(before.length)
+    }
+    // One note per work turn, each kept in place; the newest is still last.
+    const last = p.requests.at(-1)!.messages
+    expect(last.filter((m) => m.content.startsWith('[STATE]')).length).toBe(p.requests.length)
+    expect(last.at(-1)!.content).toMatch(/^\[STATE\]/)
+    // The transcript itself shows no notes as messages.
+    expect(s.transcript.some((m) => m.content.startsWith('[STATE]'))).toBe(false)
+  })
+
   it('thinking level is sent on work turns only, and only when the caller supplies one', async () => {
     const work = session('create a file named d.txt')
     const p = new FakeProvider([ask('q')])

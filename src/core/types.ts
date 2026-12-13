@@ -60,6 +60,13 @@ export interface TranscriptMessage {
   compacted?: boolean
   /** True once the message was folded into the session summary (the model no longer sees it; the history keeps it). */
   summarized?: boolean
+  /**
+   * The [STATE] note that was sent right after this message, kept so later
+   * requests repeat it byte for byte. A request is then the previous one plus
+   * new messages (append-only), which keeps provider caches and conversation-
+   * bound thinking blocks (Claude 5.5) valid. Never shown in the transcript.
+   */
+  stateNote?: string
 }
 
 export interface FollowUp {

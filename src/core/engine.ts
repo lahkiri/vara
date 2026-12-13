@@ -435,6 +435,12 @@ export class Engine {
       this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens },
     ).requestBudgetTokens
 
+    // The volatile situation (turn counter, recent evidence) is sent right after the newest
+    // message and KEPT there: later requests repeat each earlier note where it was sent, so the
+    // conversation only ever grows at the end (caches and bound thinking blocks stay valid).
+    const last = msgs[msgs.length - 1]
+    if (last && isWorkIntent(this.intent) && this.depth === 0) last.stateNote = buildStateNote(this.session)
+
     // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
     // output is dropped first (it is the least reusable); the most recent
     // messages always survive so the model keeps its working state.
@@ -455,6 +461,7 @@ export class Engine {
         ...(m.toolCallId ? { toolCallId: m.toolCallId } : {}),
         ...(m.reasoning?.length ? { reasoning: m.reasoning } : {}),
       }
+      const note: ModelMessage | null = m.stateNote ? { role: 'user', content: m.stateNote } : null
       // A tool result is allowed to be replaced with a marker (cheaper), never
       // silently dropped — dropping it would orphan its assistant tool_call.
       // Likewise an assistant message carrying toolCalls must never be dropped:
@@ -472,14 +479,16 @@ export class Engine {
         continue
       }
       used += cost
+      // Built newest → oldest and reversed below: pushing the note first puts it right AFTER its message.
+      if (note) {
+        kept.push(note)
+        used += estimateTokens(note.content)
+      }
       kept.push(msg)
       if (i === 0) firstKept = true
     }
     const out = kept.reverse()
     if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
-    // The volatile situation (turn counter, recent evidence) rides at the END so
-    // the system prompt and the conversation before it stay cache-identical.
-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
     return out
   }
 
