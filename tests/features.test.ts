@@ -7,7 +7,7 @@ import { DEFAULT_CONFIG } from '../src/config/config.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
-import { newOwnerToken, startServer, type RunningServer } from '../src/server/http.js'
+import { newOwnerToken, parseFrameAncestors, startServer, type RunningServer } from '../src/server/http.js'
 import { disabledFeatures, featureMap, hostLang } from '../src/server/features.js'
 
 class Quiet implements Provider {
@@ -151,6 +151,31 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
     } finally {
       await host.closeAll()
       await server.close()
+      await rm(dir, { recursive: true, force: true })
+      await rm(work, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses to be framed unless the operator names the panels allowed to (VARA_FRAME_ANCESTORS)', async () => {
+    expect(parseFrameAncestors('https://panel.onyx.test, https://*.onyx.test/  http://evil.test * https://x.test/path \'self\'')).toEqual(['https://panel.onyx.test', 'https://*.onyx.test'])
+    expect(parseFrameAncestors(undefined)).toEqual([])
+    const dir = await mkdtemp(join(tmpdir(), 'vara-feat5-'))
+    const work = await mkdtemp(join(tmpdir(), 'vara-feat5w-'))
+    const host = new VaraHost({ config: () => DEFAULT_CONFIG, provider: () => new Quiet(), hub: new McpHub(), access: new AccessStore(join(dir, 'host')), cwd: work })
+    const closed = await startServer({ host, ownerToken: newOwnerToken(), port: 0 })
+    const open = await startServer({ host, ownerToken: newOwnerToken(), port: 0, frameAncestors: ['https://panel.onyx.test', 'http://evil.test'] })
+    try {
+      const a = await fetch(`http://127.0.0.1:${closed.port}/api/health`)
+      expect(a.headers.get('x-frame-options')).toBe('DENY')
+      expect(a.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+      const b = await fetch(`http://127.0.0.1:${open.port}/api/health`)
+      expect(b.headers.get('x-frame-options')).toBeNull()
+      expect(b.headers.get('content-security-policy')).toContain('frame-ancestors https://panel.onyx.test;')
+      expect(b.headers.get('content-security-policy')).not.toContain('evil')
+    } finally {
+      await host.closeAll()
+      await closed.close()
+      await open.close()
       await rm(dir, { recursive: true, force: true })
       await rm(work, { recursive: true, force: true })
     }

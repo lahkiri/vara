@@ -44,6 +44,7 @@ Flags win over environment variables; both win over the defaults. An **empty** v
 | `--token T` | `VARA_OWNER_TOKEN` | — | Your own owner token as a value (visible in `ps` when a flag: prefer the file) |
 | `--rotate-token` | — | — | Replace the generated token (the old one stops working) |
 | `--trust-proxy` | `VARA_TRUST_PROXY=1` | off | Count failed logins per real client behind a reverse proxy (§5) |
+| — | `VARA_FRAME_ANCESTORS=https://panel.example.com` | none | Pages allowed to show the interface in a frame (https origins, spaces or commas). Unset = no framing (§5.1) |
 | — | `VARA_LANG=ar` | — | The interface language for browsers that have not picked one (`en` or `ar`). A person's own choice still wins |
 | — | `VARA_DISABLE=team,gateways,tunnel,desktop,browser,providers,mcp,connectors,folder` | — | Turn features off for the whole host: `team` (guests, invite links, shared sessions), `gateways` (Telegram, Discord, Slack), `tunnel` (public share links), `desktop` (computer control), `browser` (the browser tool), `providers` (adding, editing or removing providers, keys and models; reading the list stays), `mcp` (MCP servers, also through the agent itself), `connectors` (ready-made connectors), `folder` (changing the working folder). The host refuses them (403) and the web interface hides them. Meant for hosted setups where a plan decides what a person gets. These shape what a plan offers; they are not a sandbox — isolate the host itself (one container per person) |
 | — | `VARA_ALLOW_NO_PROVIDER=1` | off | Start the host without a model key (like `vara ui`): the owner adds a provider in Settings. For hosted setups where the person brings a key after the first login |
@@ -89,6 +90,19 @@ What the proxy **must** do (both example files do it):
 4. **Overwrite `X-Forwarded-For`** with the address it saw. With `VARA_TRUST_PROXY=1` VARA uses the *last* entry for the login limit. Without that flag every visitor looks like the proxy, so a stranger's failed logins could lock you out. Only turn the flag on when the proxy is the only way in (bind `127.0.0.1`, or a firewall): otherwise anyone can forge the header.
 
 Files: [`deploy/Caddyfile`](../deploy/Caddyfile) (automatic HTTPS, shortest) and [`deploy/nginx.conf`](../deploy/nginx.conf) (with the `map` it needs for the upgrade header).
+
+### 5.1 Behind a hosting panel (one VARA per customer)
+
+For a service that gives each customer their own agent:
+
+1. **One container per customer**, each with its own `vara serve`, its own data volume and CPU, memory and disk limits. `VARA_DISABLE` only shapes what a plan offers; the container is the isolation.
+2. **One subdomain per customer** (for example `c123.agent.example.com`) on a wildcard certificate, proxied to that container as in §5, with `VARA_PUBLIC_HOST` set to that name. VARA's paths are absolute (`/api/...`), so serve it at the root of a host, not under a path prefix.
+3. **The panel creates the owner token** (`openssl rand -base64 32`), writes it to the container's `VARA_OWNER_TOKEN_FILE`, and keeps it only server side.
+4. **The panel's button opens** `https://c123.agent.example.com/#token=<token>`. The part after `#` never reaches a server or a log; the interface moves it into the tab's sessionStorage and clears it from the address bar. Show the button only to the account that owns the server.
+5. **Inside the panel's own page instead of a new tab**: set `VARA_FRAME_ANCESTORS=https://panel.example.com`. Keep the panel and the agents under the same site (`*.example.com`): browsers partition the storage of a cross-site frame.
+6. **The model key and the bill**: point the provider at your own metering proxy, so the key stays out of the customer's container and every token is counted against the plan; set `VARA_DISABLE=providers` so the customer cannot swap it.
+
+Do not authenticate by trusting a header the proxy adds: VARA always checks the owner token itself.
 
 ## 6. A Linux VPS with systemd
 
