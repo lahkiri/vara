@@ -10,7 +10,7 @@
 //   PORT=18990 LOG=./requests.jsonl node scripts/strict-anthropic-stub.mjs
 //
 // Point an `anthropic` provider entry at http://127.0.0.1:18990 (any key) and
-// run VARA against it; every request and its rule violations land in LOG.
+// run VARA against it; every request and its rule violations land in LOG (and, with DUMP=file, every full body).
 // See docs/EVAL.md → "Claude 5.5 request check".
 import { createServer } from 'node:http'
 import { appendFileSync, writeFileSync } from 'node:fs'
@@ -103,6 +103,7 @@ createServer((req, res) => {
     n += 1
     const body = JSON.parse(raw || '{}')
     const v = violations(body, req.headers)
+    if (process.env.DUMP) appendFileSync(process.env.DUMP, JSON.stringify({ n, body }) + '\n')
     appendFileSync(LOG, JSON.stringify({ n, path: req.url, beta: req.headers['anthropic-beta'] || null, thinking: body.thinking || null, effort: body.output_config?.effort || null, max_tokens: body.max_tokens, messages: body.messages?.length, replayed: (body.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'thinking').length, violations: v, would_drop: v.length ? null : wouldDrop(body).length }) + '\n')
     if (v.length) {
       res.writeHead(400, { 'content-type': 'application/json' })

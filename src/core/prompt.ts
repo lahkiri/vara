@@ -43,9 +43,14 @@ export function buildSystemPrompt(session: Session, opts: PromptOptions = {}): s
   if (intent === 'chat' || intent === 'question') return conversationPrompt(session, intent, opts)
   const { config } = session
   const requirements = session.activeRequirements?.length ? session.activeRequirements : config.acceptance
-  const acceptance = requirements.length
-    ? requirements.map((c, i) => `${i + 1}. ${c}`).join('\n')
-    : '(no explicit acceptance conditions — define the natural done-state of the work)'
+  // Follow-ups are left out of the system prompt: they arrive as messages and ride in the [STATE] note,
+  // so a new instruction never rewrites the prefix (that would drop every cached token and bound thinking block).
+  const base = requirements.filter((r) => !isFollowUp(r))
+  const acceptance =
+    (base.length ? base.map((c, i) => `${i + 1}. ${c}`).join('\n') : '(no explicit acceptance conditions — define the natural done-state of the work)') +
+    (base.length < requirements.length || requirements === session.activeRequirements
+      ? `\nFollow-up instructions from the user become requirements too, numbered after these. They are listed in the latest [STATE] note.`
+      : '')
 
   const isWin = process.platform === 'win32'
   const platformBlock = isWin
@@ -297,10 +302,20 @@ export function buildStateNote(session: Session): string {
     .slice(-8)
     .map((e) => `- [${e.ok ? 'OK' : 'FAIL'}] ${e.kind}${e.command ? ` \`${e.command}\` exit ${e.exitCode}` : ''}${e.output ? `: ${e.output.slice(0, 160).replace(/\s+/g, ' ')}` : ''}`)
     .join('\n')
+  const followUps = (session.activeRequirements ?? [])
+    .map((r, i) => (isFollowUp(r) ? `${i + 1}. ${r.replace(FOLLOW_UP, '').slice(0, 300)}` : ''))
+    .filter(Boolean)
   return (
     `[STATE] ${config.kind.toUpperCase()} · ${config.mode.toUpperCase()} · turn ${session.usage.turns + 1}/${config.budget.maxTurns} · ` +
     `${Math.round(session.usage.elapsedMs / 1000)}s elapsed` +
     (session.stateReason ? ` · ${session.stateReason}` : '') +
+    (followUps.length ? `\nFollow-up requirements (verify these too):\n${followUps.join('\n')}` : '') +
     (evidence ? `\nRecent evidence:\n${evidence}` : '')
   )
+}
+
+const FOLLOW_UP = /^\[follow-up [^\]]*\] /
+
+function isFollowUp(requirement: string): boolean {
+  return FOLLOW_UP.test(requirement)
 }

@@ -100,7 +100,7 @@ For a service that gives each customer their own agent:
 3. **The panel creates the owner token** (`openssl rand -base64 32`), writes it to the container's `VARA_OWNER_TOKEN_FILE`, and keeps it only server side.
 4. **The panel's button opens** `https://c123.agent.example.com/#token=<token>`. The part after `#` never reaches a server or a log; the interface moves it into the tab's sessionStorage and clears it from the address bar. Show the button only to the account that owns the server.
 5. **Inside the panel's own page instead of a new tab**: set `VARA_FRAME_ANCESTORS=https://panel.example.com`. Keep the panel and the agents under the same site (`*.example.com`): browsers partition the storage of a cross-site frame.
-6. **The model key and the bill**: point the provider at your own metering proxy, so the key stays out of the customer's container and every token is counted against the plan; set `VARA_DISABLE=providers` so the customer cannot swap it.
+6. **The model key and the bill**: point the provider at your own metering proxy, so the real key stays out of the customer's container and every token is counted against the plan; set `VARA_DISABLE=providers` so the customer cannot swap it. The credential the container holds must be that customer's own proxy token, limited to their plan's quota: the customer owns the container and can read anything in it.
 
 Do not authenticate by trusting a header the proxy adds: VARA always checks the owner token itself.
 

@@ -136,6 +136,20 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
     }
   })
 
+  it('the agent itself cannot add or remove a connector once connectors are off', async () => {
+    const { makeSystemPort } = await import('../src/core/systeminfo.js')
+    const before = process.env['VARA_DISABLE']
+    process.env['VARA_DISABLE'] = 'connectors'
+    try {
+      const port = makeSystemPort({ session: {} as never, config: () => DEFAULT_CONFIG, apply: async () => {} } as never)
+      await expect(port.connector('add', 'github')).rejects.toThrow(/turned off/)
+      await expect(port.connector('remove', 'github')).rejects.toThrow(/turned off/)
+    } finally {
+      if (before === undefined) delete process.env['VARA_DISABLE']
+      else process.env['VARA_DISABLE'] = before
+    }
+  })
+
   it('suggests the host language (VARA_LANG) to the interface, and only en or ar', async () => {
     expect(hostLang({ VARA_LANG: ' AR ' })).toBe('ar')
     expect(hostLang({ VARA_LANG: 'fr' })).toBeUndefined()

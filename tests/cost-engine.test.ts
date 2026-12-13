@@ -161,6 +161,28 @@ describe('cost engine — routing and stable prefix', () => {
     expect(s.transcript.some((m) => m.content.startsWith('[STATE]'))).toBe(false)
   })
 
+  it('a follow-up message keeps the system prompt and every earlier message: the prefix only grows', async () => {
+    const s = session('create files d1.txt and d2.txt')
+    const write = (id: string, path: string): AssistantTurn => ({ content: '', toolCalls: [{ id, name: 'write_file', arguments: JSON.stringify({ path, content: 'x' }) }] })
+    const p = new FakeProvider([write('w1', 'd1.txt'), ask('more?'), write('w2', 'd2.txt'), ask('done?')])
+    const engine = new Engine({ session: s, provider: p })
+    await engine.run()
+    const firstBatch = p.requests.length
+    engine.queueFollowUp('also make d2.txt say hello')
+    await engine.run()
+    expect(p.requests.length).toBeGreaterThan(firstBatch)
+    for (let i = 1; i < p.requests.length; i++) {
+      expect(p.requests[i]!.system, `request ${i + 1}`).toBe(p.requests[0]!.system)
+      const before = p.requests[i - 1]!.messages
+      expect(p.requests[i]!.messages.slice(0, before.length), `request ${i + 1}`).toEqual(before)
+    }
+    // The follow-up is still in front of the model: in its message and in the newest [STATE] note.
+    const last = p.requests.at(-1)!.messages
+    expect(last.some((m) => m.content.includes('also make d2.txt say hello') && m.content.startsWith('[FOLLOW-UP'))).toBe(true)
+    expect(last.at(-1)!.content).toMatch(/Follow-up requirements[^]*2\. also make d2.txt say hello/)
+    expect(p.requests[0]!.system).not.toContain('also make d2.txt')
+  })
+
   it('thinking level is sent on work turns only, and only when the caller supplies one', async () => {
     const work = session('create a file named d.txt')
     const p = new FakeProvider([ask('q')])
