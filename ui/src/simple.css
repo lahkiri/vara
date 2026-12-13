@@ -84,3 +84,35 @@
 .pu-bar.full > i { background: var(--err); }
 .plan-usage section + section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .plan-usage .big-number + p { margin-top: -4px; }
+
+/* The project behind a hosted agent: one quiet line on Home, and a window with the details and the repository. */
+.vara-notice {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 2px 0 14px; padding: 9px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--brand) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--brand) 26%, var(--border));
+  font-size: 13px; line-height: 1.55; max-inline-size: 680px;
+}
+.vara-notice-mark, .about-vara-mark {
+  inline-size: 20px; block-size: 20px; flex: none; display: inline-grid; place-items: center;
+  border-radius: 6px; background: #7A5AF8; color: #F4F1FF; font-size: 11px; font-weight: 800; letter-spacing: 0;
+}
+.about-vara-mark { inline-size: 17px; block-size: 17px; font-size: 10px; border-radius: 5px; }
+.vara-notice-text { flex: 1 1 240px; color: var(--text); }
+.vara-notice-more {
+  flex: none; border: 0; background: none; padding: 2px 4px; cursor: pointer;
+  color: var(--brand); font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 3px;
+}
+.vara-notice-more:hover { opacity: 0.85; }
+.about-vara p { line-height: 1.7; margin: 0 0 12px; }
+.about-vara h3 { font-size: 14px; font-weight: 650; margin: 4px 0 8px; }
+.about-vara ul { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 7px; }
+.about-vara li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.55; font-size: 14px; }
+.about-vara li svg { flex: none; margin-block-start: 3px; color: var(--ok, #3fb950); }
+.about-note { font-size: 13px; }
+.about-vara .dialog-foot { align-items: center; flex-wrap: wrap; }
+.about-version { margin-inline-end: auto; font-size: 12px; }
+.about-vara a.btn { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 560px) {
+  .about-version { flex-basis: 100%; }
+  .about-vara a.btn { flex: 1; justify-content: center; }
+}

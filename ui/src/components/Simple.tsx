@@ -4,7 +4,7 @@ import { useResource } from '../hooks'
 import { LangContext, type Lang } from '../i18n'
 import type { Me, MemoryState, SessionView, SettingsState } from '../types'
 import { useToast } from './toast'
-import { Icon, Switch } from './ui'
+import { Button, Dialog, Icon, Switch } from './ui'
 
 /**
  * The simple hosted interface (VARA_DISABLE=expert): one plain settings page and friendly words in place of
@@ -358,5 +358,128 @@ export function PlanUsage({ view }: { view: SessionView }) {
         <p className="muted small">{ar ? 'تعذّر جلب رصيد الباقة الآن.' : 'Could not load your plan right now.'}</p>
       ) : null}
     </div>
+  )
+}
+
+// ------------------------------------------------------------------ the project behind a hosted agent
+
+const ABOUT = {
+  ar: {
+    notice: (b: string) => `${b} مبني على VARA، وكيل ذكاء اصطناعي مفتوح المصدر. نسخته الكاملة فيها مميزات أوسع بكثير.`,
+    more: 'اضغط للتفاصيل',
+    title: 'عن VARA',
+    lead: (b: string) => `VARA وكيل برمجة مفتوح المصدر ومجاني (رخصة MIT)، يشتغل في المتصفح وفي الطرفية. ${b} نسخة مستضافة منه: مربوطة بمشروعك، ومحدودة بباقتك، وفيها الأدوات اللي تناسب الاستضافة بس.`,
+    selfTitle: 'لما تشغّله بنفسك على جهازك أو سيرفرك، تحصل على:',
+    features: [
+      'أي مزوّد ونموذج بمفتاحك أنت: Anthropic وOpenAI وGemini وOpenRouter وDeepSeek وOllama وغيرها',
+      'وكلاء فرعيين يشتغلون مع بعض، وأهداف يكمل عليها لين تخلص',
+      'متصفح معزول وتحكم بسطح المكتب، بإذنك',
+      'موصّلات جاهزة (GitHub وNotion وSentry وSupabase) وأي خادم MCP',
+      'تكلّمه من Telegram أو Discord أو Slack، ومهام مجدولة',
+      'واجهة طرفية كاملة، ومحرّك يوفّر تكلفة النموذج',
+      'مشاركة جلسة مع ناس بصلاحيات تحددها أنت',
+    ],
+    note: 'هذي المميزات مو متاحة في هذه النسخة المستضافة.',
+    repo: 'المستودع على GitHub',
+    close: 'إغلاق',
+    version: 'الإصدار',
+    agent: 'هذا الوكيل',
+  },
+  en: {
+    notice: (b: string) => `${b} is built on VARA, an open-source AI agent. The full version does much more.`,
+    more: 'Details',
+    title: 'About VARA',
+    lead: (b: string) => `VARA is a free, open-source coding agent (MIT licence) that works in the browser and the terminal. ${b} is a hosted copy of it: tied to your project, limited by your plan, and with only the tools that suit hosting.`,
+    selfTitle: 'Run it yourself, on your computer or your server, and you also get:',
+    features: [
+      'Any provider and model with your own key: Anthropic, OpenAI, Gemini, OpenRouter, DeepSeek, Ollama and more',
+      'Sub-agents that work together, and goals it keeps working on until they are done',
+      'An isolated browser and desktop control, with your permission',
+      'Ready connectors (GitHub, Notion, Sentry, Supabase) and any MCP server',
+      'Talk to it from Telegram, Discord or Slack, and scheduled tasks',
+      'A full terminal interface, and an engine that cuts model costs',
+      'Share a session with people, with the permissions you choose',
+    ],
+    note: 'These features are not available in this hosted copy.',
+    repo: 'Repository on GitHub',
+    close: 'Close',
+    version: 'Version',
+    agent: 'This agent',
+  },
+}
+
+function useAbout(): (typeof ABOUT)['ar'] {
+  const { lang } = useContext(LangContext)
+  return ABOUT[lang === 'ar' ? 'ar' : 'en']
+}
+
+/** What VARA is and what running it yourself adds, with a link to its repository. Hosted interfaces only. */
+export function AboutVara({ me, onClose }: { me: Me; onClose: () => void }) {
+  const a = useAbout()
+  const p = me.project
+  if (!p) return null
+  const name = me.brand ?? a.agent
+  return (
+    <Dialog title={a.title} onClose={onClose}>
+      <div className="about-vara">
+        <p>{a.lead(name)}</p>
+        <h3>{a.selfTitle}</h3>
+        <ul>
+          {a.features.map((f) => (
+            <li key={f}>
+              <Icon name="check" size={15} />
+              <span>{f}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="muted about-note">{a.note}</p>
+        <div className="dialog-foot">
+          <span className="muted about-version" dir="ltr">
+            {p.name} {p.version}
+          </span>
+          <Button kind="ghost" onClick={onClose}>
+            {a.close}
+          </Button>
+          <a className="btn btn-primary" href={p.repo} target="_blank" rel="noopener noreferrer">
+            <Icon name="link" size={17} />
+            {a.repo}
+          </a>
+        </div>
+      </div>
+    </Dialog>
+  )
+}
+
+/** One quiet line on the home page: this agent runs on VARA, with a way to read more. */
+export function VaraNotice({ me }: { me: Me }) {
+  const a = useAbout()
+  const [open, setOpen] = useState(false)
+  if (!me.project) return null
+  return (
+    <>
+      <div className="vara-notice">
+        <span className="vara-notice-mark" aria-hidden="true">V</span>
+        <span className="vara-notice-text">{a.notice(me.brand ?? a.agent)}</span>
+        <button type="button" className="vara-notice-more" onClick={() => setOpen(true)}>
+          {a.more}
+        </button>
+      </div>
+      {open ? <AboutVara me={me} onClose={() => setOpen(false)} /> : null}
+    </>
+  )
+}
+
+/** The same window from the sidebar, so it can be found from any page. */
+export function AboutVaraButton({ me }: { me: Me }) {
+  const a = useAbout()
+  const [open, setOpen] = useState(false)
+  if (!me.project) return null
+  return (
+    <>
+      <button className="nav-btn" onClick={() => setOpen(true)}>
+        <span className="about-vara-mark" aria-hidden="true">V</span> {a.title}
+      </button>
+      {open ? <AboutVara me={me} onClose={() => setOpen(false)} /> : null}
+    </>
   )
 }

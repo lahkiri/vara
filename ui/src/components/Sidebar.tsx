@@ -4,7 +4,7 @@ import { relativeTime } from '../transcript'
 import type { Me, SessionSummary } from '../types'
 import { Icon, StateBadge } from './ui'
 import { LogoMark, Wordmark } from './Logo'
-import { isSimple } from './Simple'
+import { AboutVaraButton, isSimple } from './Simple'
 
 import type { SettingsTab } from './Settings'
 
@@ -192,6 +192,7 @@ export function Sidebar({
           <button className={`nav-btn${route.page === 'settings' ? ' active' : ''}`} onClick={() => go({ page: 'settings' })}>
             <Icon name="settings" size={17} /> {t('settings')}
           </button>
+          {simple ? <AboutVaraButton me={me} /> : null}
           {simple ? (
             <button className="nav-btn" onClick={onSignOut}>
               <Icon name="logout" size={17} /> {t('signOut')}

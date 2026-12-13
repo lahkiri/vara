@@ -7,7 +7,7 @@ import { taskCaps } from '../config/hosted.js'
 import type { DeviceStore } from './devices.js'
 import type { StampedEvent, VaraHost } from './host.js'
 import type { Manager } from './manage.js'
-import { VERSION } from '../version.js'
+import { REPO_URL, VERSION } from '../version.js'
 import { uiAssets } from './ui-assets.js'
 import { MAX_UPLOAD_BYTES } from '../core/attachments.js'
 import { previews } from '../preview/manager.js'
@@ -338,7 +338,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const lang = opts.lang ?? hostLang()
       const brand = String(process.env['VARA_BRAND'] ?? '').trim().slice(0, 40)
       const theme = String(process.env['VARA_THEME'] ?? '').trim().slice(0, 40)
-      const common = { host: info, features, ...(lang ? { lang } : {}), ...(brand ? { brand } : {}), ...(theme ? { theme } : {}), ...(features.expert ? {} : { caps: taskCaps() }) }
+      const common = { host: info, features, ...(lang ? { lang } : {}), ...(brand ? { brand } : {}), ...(theme ? { theme } : {}), ...(features.expert ? {} : { caps: taskCaps(), project: { name: 'VARA', version: VERSION, repo: REPO_URL } }) }
       return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', ...common, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, ...common })
     }
     if (a === 'models' && method === 'GET') return json(res, 200, host.models(p))

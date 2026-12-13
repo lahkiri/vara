@@ -30,6 +30,8 @@ export type Me =
 /** What a hosted operator suggests: a product name, a theme, and (simple interface) the ceiling of one task. */
 export interface HostHints {
   brand?: string
+  /** Hosted interfaces only: the open-source project this agent runs on. */
+  project?: { name: string; version: string; repo: string }
   theme?: string
   caps?: { calls: number; turns: number; minutes: number }
 }

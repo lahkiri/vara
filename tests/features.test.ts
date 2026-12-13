@@ -59,6 +59,20 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
       expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true })
     })
 
+    it('names the project only to hosted (simple) interfaces', async () => {
+      expect((await call('/api/me')).body['project']).toBeUndefined()
+      const hosted = await startServer({ host, ownerToken, port: 0, disabled: new Set(['expert']) })
+      try {
+        const r = await fetch(`http://127.0.0.1:${hosted.port}/api/me`, { headers: { authorization: `Bearer ${ownerToken}` } })
+        const p = ((await r.json()) as { project?: { name: string; version: string; repo: string } }).project
+        expect(p?.name).toBe('VARA')
+        expect(p?.repo).toMatch(/^https:\/\/github\.com\/[^/]+\/vara$/)
+        expect(p?.version).toBeTruthy()
+      } finally {
+        await hosted.close()
+      }
+    })
+
     it('refuses everything that belongs to Team: invites, guests, the overview, redeeming an invite and sharing a session', async () => {
       for (const [path, init] of [
         ['/api/admin/overview', {}],

@@ -6,7 +6,7 @@ import { LangContext, useT } from '../i18n'
 import { relativeTime } from '../transcript'
 import type { Me, ModeRow, ModelsInfo, ProvidersState, SessionSummary, SessionView } from '../types'
 import { Composer } from './Composer'
-import { SIMPLE_SUGGESTIONS, isSimple } from './Simple'
+import { SIMPLE_SUGGESTIONS, VaraNotice, isSimple } from './Simple'
 import type { Route } from './Sidebar'
 import { useToast } from './toast'
 import { Button, Icon, StateBadge } from './ui'
@@ -61,6 +61,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
             landing page, and this is the window you work in. */}
         <h1>{simple ? (lang === 'ar' ? 'وش تبي تسوي في بوتك؟' : 'What should we do with your bot?') : t('home_title')}</h1>
         <p className="muted">{simple ? (lang === 'ar' ? 'اكتب طلبك بكلامك. الوكيل يشوف ملفات البوت والكونسول ويشتغل عليها.' : 'Say it in your own words. The agent sees your bot files and console and works on them.') : t('home_sub')}</p>
+        {simple ? <VaraNotice me={me} /> : null}
 
         {needsKey ? (
           <div className="setup-note" role="alert">
