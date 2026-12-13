@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from 'react'
 import { api, auth } from '../api'
 import { useResource } from '../hooks'
 import { LangContext, type Lang } from '../i18n'
-import type { Me, MemoryState, SettingsState } from '../types'
+import type { Me, MemoryState, SessionView, SettingsState } from '../types'
 import { useToast } from './toast'
 import { Icon, Switch } from './ui'
 
@@ -278,4 +278,85 @@ export async function forgetDevice(): Promise<void> {
   const token = auth.get()
   if (token.startsWith('vd_')) await fetch('/api/device', { method: 'DELETE', headers: { authorization: `Bearer ${token}` } }).catch(() => {})
   auth.clear()
+}
+
+/** The plan as the operator's service reports it (GET /api/plan): plan tokens only, never money. */
+export interface PlanInfo {
+  plan: string
+  balance: { total: number; plan: number; trial: number; topup: number }
+  limits: { daily: number; weekly: number; monthly: number } | null
+  used: { day: number; week: number; month: number }
+  weights: { input: number; cacheRead: number; cacheWrite: number; output: number } | null
+}
+
+const fmtT = (n: number): string => (n >= 1e6 ? `${Math.round(n / 1e4) / 100}M` : n >= 1e3 ? `${Math.round(n / 100) / 10}K` : String(Math.round(n)))
+
+/** This conversation in plan tokens, counted with the plan's own weights. */
+export function sessionPlanTokens(u: SessionView['usage'], w: NonNullable<PlanInfo['weights']>): number {
+  return (u.inputTokens ?? 0) * w.input + (u.cacheReadTokens ?? 0) * w.cacheRead + (u.cacheWriteTokens ?? 0) * w.cacheWrite + (u.outputTokens ?? 0) * w.output
+}
+
+/** The usage tab of the simple interface: this conversation and the plan, in plan tokens. */
+export function PlanUsage({ view }: { view: SessionView }) {
+  const { lang } = useContext(LangContext)
+  const ar = lang === 'ar'
+  const plan = useResource<PlanInfo>('/api/plan')
+  const d = plan.data
+  const u = view.usage
+  const mine = d?.weights ? sessionPlanTokens(u, d.weights) : null
+  const bar = (used: number, limit: number | undefined) => {
+    if (!limit) return null
+    const pct = Math.min(100, Math.round((used * 100) / limit))
+    return (
+      <div className={`pu-bar${pct >= 100 ? ' full' : pct >= 80 ? ' warn' : ''}`}>
+        <i style={{ inlineSize: `${pct}%` }} />
+      </div>
+    )
+  }
+  const row = (label: string, used: number, limit?: number) => (
+    <div className="pu-row">
+      <div className="pu-line">
+        <span>{label}</span>
+        <span>
+          <b>{fmtT(used)}</b>
+          {limit ? ` / ${fmtT(limit)}` : ''}
+        </span>
+      </div>
+      {bar(used, limit)}
+    </div>
+  )
+  return (
+    <div className="plan-usage">
+      <section>
+        <h3>{ar ? 'هذي المحادثة' : 'This conversation'}</h3>
+        <div className="big-number">{mine === null ? '—' : `≈ ${fmtT(mine)}`}</div>
+        <p className="muted small">{ar ? 'توكن من رصيد باقتك' : 'tokens from your plan'}</p>
+        <dl className="kv">
+          <dt>{ar ? 'خطوات الوكيل' : 'Agent steps'}</dt>
+          <dd>{u.modelCalls}</dd>
+          <dt>{ar ? 'أدوات استخدمها' : 'Tools used'}</dt>
+          <dd>{u.toolCalls}</dd>
+        </dl>
+      </section>
+      {d ? (
+        <section>
+          <h3>{ar ? 'باقتك' : 'Your plan'}</h3>
+          <div className="pu-left">
+            <span>{ar ? 'المتبقي الآن' : 'Left now'}</span>
+            <b>{fmtT(d.balance.total)}</b>
+          </div>
+          {row(ar ? 'اليوم' : 'Today', d.used.day, d.limits?.daily)}
+          {row(ar ? 'هذا الأسبوع' : 'This week', d.used.week, d.limits?.weekly)}
+          {row(ar ? 'هذا الشهر' : 'This month', d.used.month, d.limits?.monthly)}
+          <p className="muted small">
+            {(ar ? 'الخطة: ' : 'Plan: ') + (d.plan === 'none' ? (ar ? 'بدون' : 'none') : d.plan)}
+            {d.balance.trial ? ` · ${ar ? 'تجربة' : 'trial'} ${fmtT(d.balance.trial)}` : ''}
+            {d.balance.topup ? ` · ${ar ? 'رصيد إضافي' : 'top-up'} ${fmtT(d.balance.topup)}` : ''}
+          </p>
+        </section>
+      ) : plan.error ? (
+        <p className="muted small">{ar ? 'تعذّر جلب رصيد الباقة الآن.' : 'Could not load your plan right now.'}</p>
+      ) : null}
+    </div>
+  )
 }

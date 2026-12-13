@@ -70,3 +70,15 @@
 .hs-card p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.7; }
 .hs-btn { margin-top: 6px; display: block; inline-size: 100%; text-align: center; padding: 13px 16px; border-radius: 11px; background: var(--brand); color: var(--on-brand, #fff); font-weight: 600; text-decoration: none; }
 .hs-btn:hover { filter: brightness(1.08); }
+
+/* Usage tab (simple): plan tokens only. */
+.plan-usage section { display: grid; gap: 8px; }
+.pu-left { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; color: var(--muted); }
+.pu-left b { font-size: 22px; color: var(--text); }
+.pu-row { display: grid; gap: 5px; margin-block: 4px; }
+.pu-line { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.pu-line b { color: var(--text); font-weight: 600; }
+.pu-bar { block-size: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.pu-bar > i { display: block; block-size: 100%; border-radius: inherit; background: var(--brand); }
+.pu-bar.warn > i { background: var(--warn); }
+.pu-bar.full > i { background: var(--err); }

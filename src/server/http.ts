@@ -154,6 +154,23 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     res.end(text)
   }
 
+  // The operator's plan service (hosted): asked with the model key, never from the browser; kept 15 s.
+  let planCache: { at: number; value: unknown } | null = null
+  const planInfo = async (): Promise<unknown | null> => {
+    const url = String(process.env['VARA_PLAN_URL'] ?? '').trim()
+    const key = String(process.env[String(process.env['VARA_PLAN_KEY_ENV'] ?? '')] ?? '').trim()
+    if (!/^https?:\/\//.test(url) || !key) return null
+    if (planCache && Date.now() - planCache.at < 15_000) return planCache.value
+    try {
+      const r = await fetch(url, { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(8000) })
+      if (!r.ok) return null
+      planCache = { at: Date.now(), value: await r.json() }
+      return planCache.value
+    } catch {
+      return null
+    }
+  }
+
   const principalOf = (req: IncomingMessage, url: URL): { principal: Principal; token: string; device?: boolean } | null => {
     const auth = req.headers.authorization
     let token = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : ''
@@ -300,6 +317,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     const reply = <T>(r: { ok: true; value: T } | { ok: false; status: number; error: string }): void =>
       r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error })
 
+    /* ---- the hosted plan (VARA_PLAN_URL): what is left, in the plan's own units ---- */
+    if (a === 'plan' && !b && method === 'GET') {
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      const r = await planInfo()
+      return r ? json(res, 200, r) : json(res, 404, { error: 'no plan on this host' })
+    }
     /* ---- remembered devices (hosted) ---- */
     if (a === 'device' && !b) {
       if (!opts.devices) return json(res, 404, { error: 'not found' })

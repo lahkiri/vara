@@ -111,7 +111,7 @@ export interface SessionView {
   intent?: string
   shared: boolean
   participant?: { id: string; name: string }
-  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null }
+  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null }
   disabledSkills: string[]
   disabledMcp: string[]
   pendingApprovals: PendingApproval[]

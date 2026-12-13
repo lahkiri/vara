@@ -89,7 +89,7 @@ export interface SessionView {
   intent?: string
   shared: boolean
   participant?: { id: string; name: string }
-  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null }
+  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null }
   /** Skills and MCP servers switched off for this session only. */
   disabledSkills: string[]
   disabledMcp: string[]
@@ -343,6 +343,8 @@ export class VaraHost {
         costPartial: s.usage.costPartial,
         inputTokens: s.usage.inputTokens,
         outputTokens: s.usage.outputTokens,
+        cacheReadTokens: s.usage.cachedInputTokens ?? null,
+        cacheWriteTokens: s.usage.cacheWriteTokens ?? null,
       },
       disabledSkills: s.config.disabledSkills ?? [],
       disabledMcp: s.config.disabledMcp ?? [],
