@@ -217,3 +217,41 @@ function NumberBox({ value, max, unit, onCommit }: { value: number | undefined; 
 
 /** Set once /api/me is known (App), read where passing `me` down would touch many components (chat rows). */
 export const simpleFlag = { on: false, mark: 'V' }
+
+/** What a hosted page says before sign-in (`<meta name="vara-host">`, see server/features.ts brandPage). */
+export interface HostMeta {
+  brand?: string
+  theme?: string
+  lang?: Lang
+  signin?: string
+}
+
+export function hostMeta(): HostMeta {
+  try {
+    const raw = document.querySelector('meta[name="vara-host"]')?.getAttribute('content')
+    return raw ? (JSON.parse(raw) as HostMeta) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The hosted sign-in screen: no terminal talk, one way back to where the customer opens their agent. */
+export function HostedSignIn({ meta }: { meta: HostMeta }) {
+  const { lang } = useContext(LangContext)
+  const ar = lang === 'ar'
+  const brand = meta.brand ?? 'VARA'
+  return (
+    <div className="center-screen hosted-signin" dir={ar ? 'rtl' : 'ltr'}>
+      <div className="hs-card">
+        <span className="brand-mark hs-mark" aria-hidden="true">{brand.charAt(0).toUpperCase()}</span>
+        <h1>{ar ? `ادخل ${brand} من لوحة التحكم` : `Open ${brand} from your control panel`}</h1>
+        <p>{ar ? 'لحماية حسابك، الدخول للوكيل يكون من صفحة البوت في لوحة ONYX. اضغط الزر، وبعدها «افتح الوكيل».' : 'To keep your account safe, the agent opens from your bot’s page in the ONYX panel. Press the button, then “Open the agent”.'}</p>
+        {meta.signin ? (
+          <a className="hs-btn" href={meta.signin}>
+            {ar ? 'الذهاب للوحة التحكم' : 'Go to the control panel'}
+          </a>
+        ) : null}
+      </div>
+    </div>
+  )
+}

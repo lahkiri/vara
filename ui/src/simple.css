@@ -61,3 +61,12 @@
 .simple-settings .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); }
 .simple .sidebar-foot .who { display: none; }
 .simple .seg-sm[role="group"] { display: none; }
+
+/* Hosted sign-in: shown when the page is opened without a valid link. */
+.hosted-signin { padding: 24px; }
+.hs-card { max-inline-size: 400px; inline-size: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 28px 24px; display: grid; gap: 14px; justify-items: start; }
+.hs-mark { inline-size: 44px; block-size: 44px; border-radius: 12px; font-size: 20px; }
+.hs-card h1 { margin: 4px 0 0; font-size: 21px; line-height: 1.35; }
+.hs-card p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.7; }
+.hs-btn { margin-top: 6px; display: block; inline-size: 100%; text-align: center; padding: 13px 16px; border-radius: 11px; background: var(--brand); color: var(--on-brand, #fff); font-weight: 600; text-decoration: none; }
+.hs-btn:hover { filter: brightness(1.08); }

@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
-import { featureMap, hostLang } from './features.js'
+import { brandPage, featureMap, hostLang, hostedHints } from './features.js'
 import { taskCaps } from '../config/hosted.js'
 import type { StampedEvent, VaraHost } from './host.js'
 import type { Manager } from './manage.js'
@@ -250,7 +250,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
     /* ---- the page ---- */
     if (method === 'GET' && (url.pathname === '/' || url.pathname.startsWith('/join/'))) {
-      const page = opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE
+      const page = brandPage(opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE, hostedHints())
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return void res.end(page)
     }

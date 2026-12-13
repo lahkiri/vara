@@ -5,7 +5,7 @@ import { useMe, useResource, useSessions } from '../hooks'
 import { LangContext, applyLang, hasSavedLang, savedLang, useT, type Lang } from '../i18n'
 import { DEFAULT_PREFS, PrefsContext, savedPrefs, storePrefs, type Prefs } from '../prefs'
 import { THEMES, applyAccent, applyTheme, hasSavedTheme, savedTheme, type Theme } from '../theme'
-import { isSimple, simpleFlag } from './Simple'
+import { HostedSignIn, hostMeta, isSimple, simpleFlag } from './Simple'
 import type { ModelsInfo, ProvidersState } from '../types'
 import { Team } from './Admin'
 import { Home } from './Home'
@@ -59,10 +59,11 @@ function hideUpdate(): void {
 }
 
 export function App() {
-  const [lang, setLangState] = useState<Lang>(savedLang)
+  // A hosted page suggests its language and theme before anyone signs in (browsers that chose their own keep it).
+  const [lang, setLangState] = useState<Lang>(() => (!hasSavedLang() && hostMeta().lang) || savedLang())
   // Read before the first render stores a language: only a browser with no choice of its own follows the host's VARA_LANG.
   const [langChosen] = useState(hasSavedLang)
-  const [theme, setTheme] = useState<Theme>(savedTheme)
+  const [theme, setTheme] = useState<Theme>(() => (!hasSavedTheme() && THEMES.find((x) => x.id === hostMeta().theme)) || savedTheme())
   const [prefs, setPrefsState] = useState<Prefs>(() => (typeof localStorage === 'undefined' ? DEFAULT_PREFS : savedPrefs()))
   const [authed, setAuthed] = useState(() => !!auth.get())
   const [invite, setInvite] = useState<string | null>(boot.invite)
@@ -145,7 +146,7 @@ export function App() {
   if (!authed) {
     return (
       <LangContext.Provider value={ctx}>
-        <SignIn />
+        {hostMeta().brand ? <HostedSignIn meta={hostMeta()} /> : <SignIn />}
       </LangContext.Provider>
     )
   }
