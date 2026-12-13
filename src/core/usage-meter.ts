@@ -314,7 +314,9 @@ export function savingsReport(rs: readonly UsageRecord[], cachedWeight = 1): Sav
 export function baselineUsd(model: string, providerId: string | undefined, baseInputTokens: number, outputTokens: number | null): number | null {
   const spec = findModel(model, providerId)
   if (!spec?.pricing || outputTokens === null) return null
-  return (baseInputTokens / 1_000_000) * spec.pricing.inputPer1M + (outputTokens / 1_000_000) * spec.pricing.outputPer1M
+  // Past a model's long-prompt step the whole request is billed at the long card (Haiku 5.5 above 100K).
+  const p = spec.longPrompt && baseInputTokens > spec.longPrompt.aboveTokens ? spec.longPrompt.pricing : spec.pricing
+  return (baseInputTokens / 1_000_000) * p.inputPer1M + (outputTokens / 1_000_000) * p.outputPer1M
 }
 
 /** Estimate (chars/4) of what a plain loop would send now: every message at its original size. */

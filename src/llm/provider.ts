@@ -49,7 +49,8 @@ export type ProviderEvent =
    * never as zero. Providers that never emit it are simply not measured.
    */
   | { type: 'done'; result: AssistantTurn; modelCalls?: number; usage?: NormalizedUsage }
-  | { type: 'error'; message: string }
+  /** `usage`: what a failed call still consumed, when the provider reported it (a refusal is billed). */
+  | { type: 'error'; message: string; usage?: NormalizedUsage }
 
 export interface Provider {
   id: 'openai' | 'anthropic'

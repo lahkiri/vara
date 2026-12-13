@@ -336,7 +336,8 @@ export function anthropicProvider(config: ProviderConfig): Provider {
       // A safety classifier declined the request (HTTP 200). Its partial output is not an answer:
       // say so plainly instead of handing the engine an empty or cut-off turn.
       if (stopReason === 'refusal') {
-        yield { type: 'error', message: `The model declined this request (stop_reason: refusal${refusalCategory ? `, category: ${refusalCategory}` : ''}). Rephrase the request or switch model.` }
+        const spent = sawUsage ? normalizeUsage({ input: inputTokens, cachedInput: cachedInputTokens, cacheWrite: cacheWriteTokens, output: outputTokens, source: 'provider' }) : undefined
+        yield { type: 'error', ...(spent ? { usage: spent } : {}), message: `The model declined this request (stop_reason: refusal${refusalCategory ? `, category: ${refusalCategory}` : ''}). Rephrase the request or switch model.` }
         return
       }
 

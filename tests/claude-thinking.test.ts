@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { baselineUsd } from '../src/core/usage-meter.js'
 import { anthropicThinking, anthropicThinkingPlan, claudeThinkStyle, thinkingSupport, THINKING_BINDING_BETA } from '../src/llm/capabilities.js'
 import { anthropicProvider } from '../src/llm/anthropic.js'
 import { computeCost } from '../src/llm/cost.js'
@@ -152,6 +153,8 @@ describe('Anthropic request for Claude Haiku 5.5', () => {
     expect(last.type).toBe('error')
     expect((last as { message: string }).message).toMatch(/refusal.*cyber/)
     expect(events.some((e) => e.type === 'done')).toBe(false)
+    // A refusal is still billed: the error carries what the call consumed.
+    expect((last as { usage?: unknown }).usage).toMatchObject({ inputTokens: 5, outputTokens: 1 })
   })
 })
 
@@ -171,5 +174,10 @@ describe('Claude pricing', () => {
     const long = computeCost(normalizeUsage({ input: 10_000, cachedInput: 100_000, cacheWrite: 0, output: 1_000, source: 'provider' }), null, 'claude-haiku-5-5', 'anthropic')
     // 110K prompt tokens: every line at the long rates.
     expect(long.totalUsd).toBeCloseTo(0.005 + 0.005 + 0.0025, 10)
+  })
+
+  it('prices the plain-loop baseline at the long card too, past the step', () => {
+    expect(baselineUsd('claude-haiku-5-5', 'anthropic', 50_000, 1_000)).toBeCloseTo(0.005 + 0.0005, 10)
+    expect(baselineUsd('claude-haiku-5-5', 'anthropic', 200_000, 1_000)).toBeCloseTo(0.1 + 0.0025, 10)
   })
 })

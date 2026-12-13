@@ -850,7 +850,7 @@ export class Engine {
             await this.save()
             return 'stop'
           }
-          this.recordModelCall(undefined, `Provider error: ${event.message}`)
+          this.recordModelCall(event.usage, `Provider error: ${event.message}`)
           this.addMessage({ role: 'assistant', content: assistantText || '(no output)' })
           this.setState('paused', `Model error: ${event.message}`)
           this.emit({ type: 'error', message: event.message })
