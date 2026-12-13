@@ -90,6 +90,20 @@ Results, 2026-12-13, Linux, Node 22:
 
 **Note — thinking in `vara run` and `vara eval`.** Only the terminal and web interfaces pass the per-model thinking level to the engine (`makeSessionRunner`). Headless `vara run` and `vara eval` do not, so their work turns go out without thinking — which on Claude 5.5 models means the lowest effort, `low`. This batch does not change that; the `medium` row above was run with an engine built the way the interfaces build it.
 
+## Reference: Claude Haiku 5.5 on five of these fixtures — driven by Claude Code, not VARA
+
+**This is not a VARA result.** It is what the same model spends on the same small tasks inside another agent (Claude Code 2.1.346, headless `claude -p --model claude-haiku-5-5`, no MCP servers, no skills; file tools plus `node`), recorded on 2026-12-13 as a yardstick for the live VARA run that has not been done yet. Each fixture was written out from `src/eval/tasks.ts` and judged by its own `node check.mjs` after the agent stopped. One repetition each.
+
+| Task | Passed | Turns | Input | Cache read | Cache write | Output | Cost at list price |
+| --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| sum-off-by-one | ✓ | 5 | 8 | 49,016 | 17,230 | 932 | $0.0044 |
+| noisy-test-output | ✓ | 7 | 10 | 80,919 | 20,966 | 1,392 | $0.0057 |
+| noisy-long-file | ✓ | 7 | 8 | 60,063 | 7,283 | 1,072 | $0.0026 |
+| implement-csv-quotes | ✓ | 5 | 8 | 60,087 | 6,991 | 1,224 | $0.0026 |
+| rename-across-files | ✓ | 9 | 12 | 94,174 | 7,251 | 1,499 | $0.0031 |
+
+5/5 passed, 6.6 turns and about $0.0037 per task on average; 85% of input tokens were cache reads. Claude Code's own prompt is about 17K tokens before the task starts and it writes its cache at the 1-hour rate (2× input); VARA's prompt is several times smaller and uses 5-minute writes (1.25×), so VARA should spend less per turn — **that is the claim the live run has to check**. Five tiny tasks say nothing about large projects or long sessions.
+
 ## What is NOT measured (yet)
 
 - **Any real provider.** No live run has been published. The claim "the cost engine does not lower quality" is therefore **unproven for real models**; offline only shows the engine does not break the plumbing.
