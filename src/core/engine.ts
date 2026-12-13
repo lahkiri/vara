@@ -1,4 +1,5 @@
 import { mentionHint } from './capability-mentions.js'
+import { disabledFeatures } from '../server/features.js'
 import { randomUUID } from 'node:crypto'
 import type {
   Budget,
@@ -388,7 +389,7 @@ export class Engine {
       skills: this.skills,
       outputs: this.outputStore,
       smartRead: this.options.costSettings?.().smartRead ?? false,
-      ...(this.depth === 0 ? { spawn: (tasks) => this.spawnSubagents(tasks) } : {}),
+      ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { spawn: (tasks) => this.spawnSubagents(tasks) } : {}),
     }
   }
 
@@ -529,7 +530,7 @@ export class Engine {
     // "@skill", "@server", "@agents", "@web" in the user's words become an explicit instruction to the model.
     if (message.role === 'user' && message.content.includes('@')) {
       const mcpServers = [...(this.mcpSummary?.() ?? '').matchAll(/^- ([^s:(]+)/gm)].map((m) => m[1]!)
-      const hint = mentionHint(message.content, { skills: this.skills.map((k) => k.name), mcpServers })
+      const hint = mentionHint(message.content, { skills: this.skills.map((k) => k.name), mcpServers, ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}) })
       if (hint) message = { ...message, content: message.content + hint }
     }
     this.session.transcript.push({ ...message, at: new Date().toISOString() })
@@ -686,12 +687,15 @@ export class Engine {
   }
 
   private setIntent(intent: SessionIntent, reason: string): void {
+    // A host without goals (`VARA_DISABLE=goals`) runs every piece of work as a bounded task.
+    if (intent === 'goal' && disabledFeatures().has('goals')) intent = 'task'
     this.intent = intent
     this.session.intent = intent
     this.emit({ type: 'intent', intent, reason })
   }
 
   private applyKind(kind: SessionKind): void {
+    if (kind === 'goal' && disabledFeatures().has('goals')) kind = 'task'
     if (this.session.config.kind === kind) return
     this.session.config.kind = kind
     const budget = this.budgetFor?.(kind) ?? (kind === 'task' ? DEFAULT_CONFIG.budgets.task : DEFAULT_CONFIG.budgets.goal)
@@ -783,7 +787,7 @@ export class Engine {
     const hasSkills = this.skills.length > 0
     const extra = this.extraTools?.() ?? []
     const policy = this.options.modePolicy?.()
-    const toolSet = { hasSkills, extra, canDelegate: this.depth === 0, canManage: !!this.options.admin && this.depth === 0, ...(policy ? { policy } : {}) }
+    const toolSet = { hasSkills, extra, canDelegate: this.depth === 0 && !disabledFeatures().has('subagents'), canManage: !!this.options.admin && this.depth === 0, ...(policy ? { policy } : {}) }
     const allowed = new Set(toolsFor(this.intent, this.session.config.mode, toolSet).map((t) => t.name))
 
     // Cost routing (core/router.ts): the model for THIS turn, with a visible reason.
@@ -817,6 +821,7 @@ export class Engine {
       ...(memoryText ? { memory: memoryText } : {}),
       ...(extra.some((t) => t.name === 'web_search' || t.name === 'web_fetch') && this.intent !== 'chat' ? { web: true } : {}),
       subagent: this.depth > 0,
+      ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}),
       ...(this.options.admin?.system && this.depth === 0 ? { selfManage: true } : {}),
       ...(policy ? { modeNote: describePolicy(policy) } : {}),
     })

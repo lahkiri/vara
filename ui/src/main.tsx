@@ -9,6 +9,7 @@ import './workbench.css'
 import './identity.css'
 import './luxe.css'
 import './bridge.css'
+import './simple.css'
 
 applyFont(savedFont())
 applyAccent(savedAccent())

@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { buildItems, toolSummary, type ChatItem } from '../transcript'
-import { useT } from '../i18n'
+import { LangContext, useT } from '../i18n'
 import { usePrefs } from '../prefs'
 import type { SessionView } from '../types'
 import { countStatus, runStatus, type SwarmRunModel } from '../swarm-model'
@@ -8,6 +8,7 @@ import { AgentStatusIcon, costText } from './AgentsPanel'
 import { Badge, Icon } from './ui'
 import { Markdown } from './Markdown'
 import { AttachedImage } from './Attached'
+import { QUIET_TOOLS, simpleFlag, toolWord } from './Simple'
 
 const TOOL_ICON: Record<string, string> = {
   read_file: 'file',
@@ -27,6 +28,7 @@ const TOOL_ICON: Record<string, string> = {
 
 function ToolCard({ item, running }: { item: Extract<ChatItem, { kind: 'tool' }>; running: boolean }) {
   const { prefs } = usePrefs()
+  const { lang } = useContext(LangContext)
   const [open, setOpen] = useState(false)
   const status = item.ok === undefined ? (running ? 'running' : 'pending') : item.ok ? 'ok' : 'fail'
   let args = item.args
@@ -40,7 +42,7 @@ function ToolCard({ item, running }: { item: Extract<ChatItem, { kind: 'tool' }>
       <button className="tool-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <Icon name="chevron" size={14} className={`chev${open ? ' open' : ''}`} />
         <Icon name={TOOL_ICON[item.name] ?? 'terminal'} size={15} />
-        <span className="tool-name">{item.name}</span>
+        <span className="tool-name">{simpleFlag.on ? toolWord(item.name, lang) : item.name}</span>
         <span className="tool-sum" dir="auto">
           {prefs.toolDetails ? toolSummary({ name: item.name, arguments: item.args }) : ''}
         </span>
@@ -138,7 +140,7 @@ export function Chat({
           return (
             <div className="msg msg-assistant" key={i}>
               <div className="avatar" aria-hidden="true">
-                V
+                {simpleFlag.mark}
               </div>
               <Markdown text={item.text} />
             </div>
@@ -146,6 +148,7 @@ export function Chat({
         }
         const run = item.name === 'delegate' ? swarm.find((r) => r.key === item.id) : undefined
         if (run) return <SwarmInline key={item.id} run={run} onOpen={onOpenAgents} />
+        if (simpleFlag.on && QUIET_TOOLS.has(item.name)) return null
         return <ToolCard key={item.id} item={item} running={running && (i === lastToolIndex || activeTool === item.name)} />
       })}
 
@@ -165,14 +168,14 @@ export function Chat({
       {stream ? (
         <div className="msg msg-assistant">
           <div className="avatar" aria-hidden="true">
-            V
+            {simpleFlag.mark}
           </div>
           <Markdown text={stream} />
         </div>
       ) : running && !activeTool ? (
         <div className="msg msg-assistant typing" aria-label={t('working')}>
           <div className="avatar" aria-hidden="true">
-            V
+            {simpleFlag.mark}
           </div>
           <span className="dots">
             <i />

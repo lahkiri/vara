@@ -4,7 +4,7 @@
  * sense there. The host enforces it (the routes answer 403, the tool is not offered) and tells the web interface, which
  * hides what is off. Unknown names are ignored.
  */
-export const FEATURES = ['team', 'gateways', 'tunnel', 'desktop', 'browser', 'providers', 'mcp', 'connectors', 'folder'] as const
+export const FEATURES = ['team', 'gateways', 'tunnel', 'desktop', 'browser', 'providers', 'mcp', 'connectors', 'folder', 'subagents', 'goals', 'expert'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /**
@@ -14,6 +14,9 @@ export type Feature = (typeof FEATURES)[number]
  * and models (reading the list stays, so the model picker works). `mcp`: MCP servers. `connectors`: ready-made
  * connectors. `folder`: changing the working folder. These keep the interface to what a plan offers; they are not
  * a sandbox — an owner with shell access can still reach the machine, so isolate the host itself.
+ * Spend and simplicity: `subagents`: the `delegate` tool (parallel sub-agents multiply model calls). `goals`: the
+ * long-running goal kind (sessions become tasks). `expert`: the expert controls of the web interface (model, mode
+ * and thinking pickers, costs in money, settings beyond language, shortcuts, raw tool names), for a simple hosted UI.
  */
 export function disabledFeatures(env: NodeJS.ProcessEnv = process.env): Set<Feature> {
   const out = new Set<Feature>()

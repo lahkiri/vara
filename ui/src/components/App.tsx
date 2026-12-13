@@ -4,7 +4,8 @@ import { makeRegistry, RegistryContext, useRegisterCommands, type Cmd } from '..
 import { useMe, useResource, useSessions } from '../hooks'
 import { LangContext, applyLang, hasSavedLang, savedLang, useT, type Lang } from '../i18n'
 import { DEFAULT_PREFS, PrefsContext, savedPrefs, storePrefs, type Prefs } from '../prefs'
-import { THEMES, applyTheme, savedTheme, type Theme } from '../theme'
+import { THEMES, applyAccent, applyTheme, hasSavedTheme, savedTheme, type Theme } from '../theme'
+import { isSimple, simpleFlag } from './Simple'
 import type { ModelsInfo, ProvidersState } from '../types'
 import { Team } from './Admin'
 import { Home } from './Home'
@@ -112,6 +113,20 @@ export function App() {
   useEffect(() => {
     if (me?.lang && !langChosen) setLangState(me.lang)
   }, [me?.lang, langChosen])
+
+  // The simple hosted interface (VARA_DISABLE=expert): a class for the stylesheet, the host's theme and name.
+  simpleFlag.on = isSimple(me)
+  simpleFlag.mark = me?.brand?.trim().charAt(0).toUpperCase() || 'V'
+  useEffect(() => {
+    if (!me) return
+    document.documentElement.classList.toggle('simple', isSimple(me))
+    if (me.brand) document.title = me.brand
+    if (isSimple(me)) applyAccent('blue')
+    if (me.theme && (isSimple(me) || !hasSavedTheme())) {
+      const th = THEMES.find((x) => x.id === me.theme)
+      if (th) setTheme(th)
+    }
+  }, [me])
 
   useEffect(() => {
     if (!me) return

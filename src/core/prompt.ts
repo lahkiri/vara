@@ -17,6 +17,8 @@ export interface PromptOptions {
   mcp?: string
   /** Running as a sub-agent: report back concisely, no further delegation. */
   subagent?: boolean
+  /** The host turned sub-agents off (`VARA_DISABLE=subagents`): no `delegate` in the prompt. */
+  noDelegate?: boolean
   /** Limits of the session's custom mode (see modes.ts: describePolicy). */
   modeNote?: string
   /** The owner's own session: the agent may look at and manage VARA's environment (with approval). */
@@ -164,7 +166,7 @@ ${opts.memory}
 ` : ''}${opts.web ? WEB_NOTE : ''}
 ## USE WHAT YOU HAVE
 - Act, do not announce: when you say you will run, read or change something, make that tool call in the same reply. Every reply either makes progress with a tool or delivers the result.
-- Before saying you cannot do something, check your toolbox: the skills and MCP servers listed in this prompt, \`web_search\` / \`web_fetch\` for anything recent or unknown, \`delegate\` for independent pieces that can run in parallel, \`todo\` to keep a long task in view.
+- Before saying you cannot do something, check your toolbox: the skills and MCP servers listed in this prompt, \`web_search\` / \`web_fetch\` for anything recent or unknown, ${opts.noDelegate ? '' : '`delegate` for independent pieces that can run in parallel, '}\`todo\` to keep a long task in view.
 - If the user wrote \`@name\`, \`/skill\` or pointed at a server or "agents", that is an instruction: use it first.
 - When a tool fails, say so plainly and try another route; never invent a result.
 
@@ -285,7 +287,7 @@ function capabilityBlock(opts: PromptOptions): string {
   const parts: string[] = []
   if (opts.mcp) parts.push(`# MCP servers (external tools you can call)\n${opts.mcp}`)
   if (!opts.subagent) {
-    parts.push(DELEGATION_NOTE)
+    if (!opts.noDelegate) parts.push(DELEGATION_NOTE)
     if (opts.selfManage) parts.push(SELF_MANAGE_NOTE)
   } else parts.push(SUBAGENT_NOTE.trim())
   return parts.join('\n\n')

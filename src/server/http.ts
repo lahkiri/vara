@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
 import { featureMap, hostLang } from './features.js'
+import { taskCaps } from '../config/hosted.js'
 import type { StampedEvent, VaraHost } from './host.js'
 import type { Manager } from './manage.js'
 import { VERSION } from '../version.js'
@@ -300,7 +301,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const share = opts.share?.()
       const features = featureMap(opts.disabled ?? new Set())
       const lang = opts.lang ?? hostLang()
-      const common = { host: info, features, ...(lang ? { lang } : {}) }
+      const brand = String(process.env['VARA_BRAND'] ?? '').trim().slice(0, 40)
+      const theme = String(process.env['VARA_THEME'] ?? '').trim().slice(0, 40)
+      const common = { host: info, features, ...(lang ? { lang } : {}), ...(brand ? { brand } : {}), ...(theme ? { theme } : {}), ...(features.expert ? {} : { caps: taskCaps() }) }
       return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', ...common, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, ...common })
     }
     if (a === 'models' && method === 'GET') return json(res, 200, host.models(p))

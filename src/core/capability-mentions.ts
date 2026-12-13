@@ -6,6 +6,8 @@
 export interface Capabilities {
   skills: readonly string[]
   mcpServers: readonly string[]
+  /** Sub-agents are off on this host: @agents/@parallel/@swarm are not pointed at `delegate`. */
+  noDelegate?: boolean
 }
 
 const KEYWORDS: Record<string, string> = {
@@ -31,7 +33,7 @@ export function mentionHint(text: string, caps: Capabilities): string | null {
     const mcp = caps.mcpServers.find((s) => s.toLowerCase() === name)
     if (skill) lines.push(`skill "${skill}": load it with the \`skill\` tool and follow it`)
     else if (mcp) lines.push(`MCP server "${mcp}": use its tools (named mcp__${mcp}__*) for this`)
-    else if (KEYWORDS[name]) lines.push(`@${name}: ${KEYWORDS[name]}`)
+    else if (KEYWORDS[name] && !(caps.noDelegate && KEYWORDS[name]!.includes('`delegate`'))) lines.push(`@${name}: ${KEYWORDS[name]}`)
     else continue
     found.add(name)
   }

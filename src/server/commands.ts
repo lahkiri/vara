@@ -25,6 +25,7 @@ import { DEFAULT_SHARE_MINUTES, Sharing } from './share.js'
 import { PROVIDERS } from './tunnel.js'
 import { hostGateway } from '../gateway/run.js'
 import { askExposure, exposureArgs, exposureDecided, publicIp } from './expose.js'
+import { hostedLock } from '../config/hosted.js'
 import { disabledFeatures } from './features.js'
 
 /** Stands in until the owner adds a provider in the browser; every request says what to do. */
@@ -139,13 +140,17 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   mkdirSync(hostDir, { recursive: true })
   const access = new AccessStore()
   // Build the provider FIRST: a change that cannot work (no key, bad URL) is refused before it is saved.
-  const applyConfig = async (next: VaraConfig): Promise<void> => {
+  // A hosted plan (VARA_DISABLE=expert): the operator's settings win over any change, from any path.
+  config = hostedLock(config, config)
+  const applyConfig = async (wanted: VaraConfig): Promise<VaraConfig> => {
+    const next = hostedLock(config, wanted)
     const built = (await buildProvider(next)).provider
     config = next
     provider = built
     providerVersion++
     await persistConfig(next)
     void hub.sync(next.mcp.servers as never)
+    return next
   }
   // One quiet request per day, in the background: the host never waits for it.
   let updateNotice: UpdateNotice | null = null

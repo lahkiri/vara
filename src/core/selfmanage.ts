@@ -28,7 +28,7 @@ const MCP_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,30}$/
  * The one implementation, shared by the terminal and the browser host. The
  * front end only supplies how a new config is applied and saved.
  */
-export function makeAdminPort(deps: { session: Session; config: () => VaraConfig; apply: (next: VaraConfig) => Promise<void>; system?: Omit<SystemDeps, 'session' | 'config' | 'apply'> }): AdminPort {
+export function makeAdminPort(deps: { session: Session; config: () => VaraConfig; apply: (next: VaraConfig) => Promise<VaraConfig | void>; system?: Omit<SystemDeps, 'session' | 'config' | 'apply'> }): AdminPort {
   const { session, config, apply } = deps
   return {
     ...(deps.system ? { system: makeSystemPort({ session, config, apply, ...deps.system }) } : {}),

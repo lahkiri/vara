@@ -36,6 +36,8 @@ export const THEMES: Theme[] = [
   t('gruvbox', 'Gruvbox', true, { bg: '#1d2021', surface: '#282828', surface2: '#32302f', border: '#504945', text: '#ebdbb2', muted: '#a89984', brand: '#FE8019', accent: '#8EC07C', user: '#D3869B', ok: '#B8BB26', warn: '#FABD2F', err: '#FB4934', info: '#83A598' }),
   t('rose-pine', 'Rosé Pine', true, { bg: '#14121f', surface: '#191724', surface2: '#1f1d2e', border: '#2a2740', text: '#e0def4', muted: '#908caa', brand: '#EBBCBA', accent: '#9CCFD8', user: '#C4A7E7', ok: '#9CCFD8', warn: '#F6C177', err: '#EB6F92', info: '#C4A7E7' }),
   t('light', 'Light', false, { bg: '#F7F7F8', surface: '#FFFFFF', surface2: '#F0F0F2', border: '#DEDEE2', text: '#17171A', muted: '#6B6B73', brand: '#6A44E8', accent: '#5A3FC0', user: '#9A3FB8', ok: '#17805A', warn: '#8A5200', err: '#C0304A', info: '#1D5FC4' }),
+  // ONYX Host: the panel's own colours, for agents hosted there (VARA_THEME=onyx).
+  t('onyx', 'ONYX', true, { bg: '#111214', surface: '#18191d', surface2: '#1f2126', border: '#2a2c33', text: '#e8e9ec', muted: '#9a9ca5', brand: '#3b82f6', accent: '#60a5fa', user: '#93c5fd', ok: '#22c55e', warn: '#f59e0b', err: '#ef4444', info: '#60a5fa' }),
   t('mono', 'Monochrome', true, { bg: '#0d0d0d', surface: '#141414', surface2: '#1b1b1b', border: '#2b2b2b', text: '#ededed', muted: '#8a8a8a', brand: '#ffffff', accent: '#cfcfcf', user: '#e0e0e0', ok: '#d0d0d0', warn: '#bdbdbd', err: '#ffffff', info: '#cfcfcf' }),
 ]
 
@@ -51,6 +53,15 @@ export function savedTheme(): Theme {
     return findTheme(localStorage.getItem(KEY))
   } catch {
     return THEMES[0]!
+  }
+}
+
+/** Whether this browser picked a theme itself (a host's suggested theme only applies to the others). */
+export function hasSavedTheme(): boolean {
+  try {
+    return localStorage.getItem(KEY) !== null
+  } catch {
+    return false
   }
 }
 

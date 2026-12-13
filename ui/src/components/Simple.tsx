@@ -1,0 +1,219 @@
+import { useContext, useEffect, useState } from 'react'
+import { api } from '../api'
+import { useResource } from '../hooks'
+import { LangContext, type Lang } from '../i18n'
+import type { Me, MemoryState, SettingsState } from '../types'
+import { useToast } from './toast'
+import { Icon, Switch } from './ui'
+
+/**
+ * The simple hosted interface (VARA_DISABLE=expert): one plain settings page and friendly words in place of
+ * raw tool names. The host enforces the same limits (config/hosted.ts); this only shows what is left to choose.
+ */
+export const isSimple = (me: Me | null | undefined): boolean => me?.features?.expert === false
+
+const W = {
+  ar: {
+    settings: 'الإعدادات',
+    language: 'اللغة',
+    work: 'طريقة العمل',
+    readOnly: 'اقرأ واقترح فقط',
+    readOnlyHint: 'الوكيل يقرأ ملفات البوت ويشرح ويقترح، وما يعدّل شي بدون ما تطلب منه وضع التعديل.',
+    web: 'البحث في الإنترنت',
+    webHint: 'يبحث ويقرأ صفحات عامة لما يحتاج معلومة حديثة.',
+    memory: 'الذاكرة',
+    memoryHint: 'يحفظ ملاحظات قصيرة عن بوتك بين المحادثات.',
+    spend: 'التحكم في الصرف',
+    spendHint: 'رصيدك وحدود باقتك تُحسب في لوحة ONYX ولا يمكن تجاوزها. هنا تقدر تخفّض حد المهمة الواحدة عشان توفّر رصيدك.',
+    calls: 'أقصى خطوات للمهمة',
+    minutes: 'أقصى مدة للمهمة',
+    min: 'دقيقة',
+    max: (n: number) => `الحد الأعلى ${n}`,
+    tools: 'الأدوات المتصلة',
+    panelTool: 'لوحة ONYX: حالة البوت، الكونسول، التشغيل والإيقاف، النسخ الاحتياطي',
+    managed: 'تديرها ONYX',
+    saved: 'تم الحفظ',
+  },
+  en: {
+    settings: 'Settings',
+    language: 'Language',
+    work: 'How it works',
+    readOnly: 'Read and suggest only',
+    readOnlyHint: 'The agent reads your bot files, explains and suggests, and changes nothing until you ask it to.',
+    web: 'Web search',
+    webHint: 'Searches and reads public pages when it needs up-to-date facts.',
+    memory: 'Memory',
+    memoryHint: 'Keeps short notes about your bot between conversations.',
+    spend: 'Spending',
+    spendHint: 'Your balance and plan limits are counted in the ONYX panel and cannot be exceeded. Here you can lower the limit of one task to save balance.',
+    calls: 'Most steps per task',
+    minutes: 'Longest a task may run',
+    min: 'min',
+    max: (n: number) => `Up to ${n}`,
+    tools: 'Connected tools',
+    panelTool: 'ONYX panel: bot status, console, start and stop, backups',
+    managed: 'Managed by ONYX',
+    saved: 'Saved',
+  },
+}
+
+export function useWords(): (typeof W)['ar'] {
+  const { lang } = useContext(LangContext)
+  return W[lang === 'ar' ? 'ar' : 'en']
+}
+
+export const SIMPLE_SUGGESTIONS: Record<Lang, string[]> = {
+  ar: ['وش حالة البوت الحين؟', 'اشرح لي كيف مرتب كود البوت', 'شف آخر أخطاء الكونسول وقل لي السبب', 'أضف أمر جديد للبوت'],
+  en: ['How is my bot doing right now?', 'Explain how my bot code is organised', 'Check the latest console errors and tell me why', 'Add a new command to my bot'],
+}
+
+const TOOL_WORDS: Record<string, [string, string]> = {
+  read_file: ['قراءة ملف', 'Reading a file'],
+  write_file: ['كتابة ملف', 'Writing a file'],
+  edit_file: ['تعديل ملف', 'Editing a file'],
+  delete_file: ['حذف ملف', 'Deleting a file'],
+  list_dir: ['استعراض المجلد', 'Listing a folder'],
+  glob: ['البحث عن ملفات', 'Finding files'],
+  grep: ['البحث في الكود', 'Searching the code'],
+  shell: ['تشغيل أمر', 'Running a command'],
+  skill: ['استخدام مهارة', 'Using a skill'],
+  ask_user: ['سؤال لك', 'A question for you'],
+  web_search: ['بحث في الإنترنت', 'Searching the web'],
+  web_fetch: ['قراءة صفحة', 'Reading a page'],
+  memory: ['الذاكرة', 'Memory'],
+  bot_status: ['حالة البوت', 'Bot status'],
+  bot_console: ['قراءة الكونسول', 'Reading the console'],
+  bot_command: ['أمر في الكونسول', 'Console command'],
+  bot_power: ['تشغيل/إيقاف البوت', 'Bot power'],
+  bot_backups: ['النسخ الاحتياطية', 'Backups'],
+  bot_backup_create: ['نسخة احتياطية جديدة', 'New backup'],
+}
+
+/** A friendly name for a tool: `mcp__onyx-panel__bot_status` → "حالة البوت". Unknown: the bare name, without the server prefix. */
+export function toolWord(name: string, lang: Lang): string {
+  const bare = name.replace(/^mcp__[^_]+(?:[-_][^_]+)*__/, '')
+  const w = TOOL_WORDS[bare]
+  return w ? w[lang === 'ar' ? 0 : 1] : bare.replace(/_/g, ' ')
+}
+
+/** Tools the simple interface does not show as a row: they are bookkeeping, the answer itself says it. */
+export const QUIET_TOOLS = new Set(['complete', 'escalate'])
+
+
+/** The one settings page of the simple hosted interface. */
+export function SimpleSettings({ me, onToggleSidebar }: { me: Me; onToggleSidebar: () => void }) {
+  const w = useWords()
+  const toast = useToast()
+  const { lang, setLang } = useContext(LangContext)
+  const settings = useResource<SettingsState>('/api/manage/settings')
+  const memory = useResource<MemoryState>('/api/manage/memory')
+  const caps = me.caps ?? { calls: 300, turns: 60, minutes: 60 }
+  const s = settings.data
+
+  const patch = async (body: unknown): Promise<void> => {
+    try {
+      settings.set(await api<SettingsState>('PATCH', '/api/manage/settings', body))
+      toast(w.saved, 'ok')
+    } catch (e) {
+      toast((e as Error).message, 'err')
+    }
+  }
+  const setMemory = async (enabled: boolean): Promise<void> => {
+    try {
+      memory.set(await api<MemoryState>('PUT', '/api/manage/memory', { enabled }))
+      toast(w.saved, 'ok')
+    } catch (e) {
+      toast((e as Error).message, 'err')
+    }
+  }
+
+  return (
+    <main className="page settings simple-settings">
+      <header className="page-head">
+        <button className="icon-btn only-narrow" onClick={onToggleSidebar} aria-label="menu">
+          <Icon name="menu" />
+        </button>
+        <h1>{w.settings}</h1>
+      </header>
+      <div className="ss-body">
+        <section className="ss-card">
+          <h2>{w.language}</h2>
+          <div className="seg" role="radiogroup" aria-label={w.language}>
+            <button role="radio" aria-checked={lang === 'ar'} className={lang === 'ar' ? 'on' : ''} onClick={() => setLang('ar')}>
+              العربية
+            </button>
+            <button role="radio" aria-checked={lang === 'en'} className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>
+              English
+            </button>
+          </div>
+        </section>
+
+        <section className="ss-card">
+          <h2>{w.work}</h2>
+          <Row title={w.readOnly} hint={w.readOnlyHint}>
+            <Switch label="" checked={s?.agent.defaultMode === 'plan'} disabled={!s} onChange={(v) => void patch({ agent: { defaultMode: v ? 'plan' : 'build' } })} />
+          </Row>
+          <Row title={w.web} hint={w.webHint}>
+            <Switch label="" checked={!!s?.agent.webSearch.enabled} disabled={!s} onChange={(v) => void patch({ agent: { webSearch: { enabled: v, fetch: v } } })} />
+          </Row>
+          <Row title={w.memory} hint={w.memoryHint}>
+            <Switch label="" checked={!!memory.data?.enabled} disabled={!memory.data} onChange={(v) => void setMemory(v)} />
+          </Row>
+        </section>
+
+        <section className="ss-card">
+          <h2>{w.spend}</h2>
+          <p className="ss-hint">{w.spendHint}</p>
+          <Row title={w.calls} hint={w.max(caps.calls)}>
+            <NumberBox value={s?.budgets.task.maxModelCalls} max={caps.calls} onCommit={(n) => void patch({ budgets: { task: { maxModelCalls: n } } })} />
+          </Row>
+          <Row title={w.minutes} hint={w.max(caps.minutes)}>
+            <NumberBox value={s?.budgets.task.maxMinutes} max={caps.minutes} unit={w.min} onCommit={(n) => void patch({ budgets: { task: { maxMinutes: n } } })} />
+          </Row>
+        </section>
+
+        <section className="ss-card">
+          <h2>{w.tools}</h2>
+          <div className="ss-tool">
+            <span className="ss-dot" aria-hidden="true" />
+            <span className="ss-tool-name">{w.panelTool}</span>
+            <span className="ss-badge">{w.managed}</span>
+          </div>
+        </section>
+      </div>
+    </main>
+  )
+}
+
+function Row({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <div className="ss-row">
+      <div className="ss-text">
+        <strong>{title}</strong>
+        <span>{hint}</span>
+      </div>
+      <div className="ss-ctl">{children}</div>
+    </div>
+  )
+}
+
+function NumberBox({ value, max, unit, onCommit }: { value: number | undefined; max: number; unit?: string; onCommit: (n: number) => void }) {
+  const [v, setV] = useState(value === undefined ? '' : String(value))
+  useEffect(() => setV(value === undefined ? '' : String(value)), [value])
+  const commit = (): void => {
+    const n = Math.round(Number(v))
+    if (!Number.isFinite(n) || n < 1) return setV(value === undefined ? '' : String(value))
+    const c = Math.min(n, max)
+    if (c !== value) onCommit(c)
+    else setV(String(c))
+  }
+  return (
+    <span className="ss-num">
+      <input type="number" inputMode="numeric" min={1} max={max} value={v} disabled={value === undefined} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} />
+      {unit ? <span className="ss-unit">{unit}</span> : null}
+    </span>
+  )
+}
+
+/** Set once /api/me is known (App), read where passing `me` down would touch many components (chat rows). */
+export const simpleFlag = { on: false, mark: 'V' }
