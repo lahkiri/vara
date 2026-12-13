@@ -47,6 +47,10 @@ export interface HostedHints {
   signin?: string
   /** Days a browser stays signed in after the owner's link was opened once (VARA_REMEMBER_DAYS). */
   remember?: number
+  /** The hosting operator's name, for "managed by …" and "in …'s panel" (VARA_OPERATOR). */
+  operator?: string
+  /** What the person's folder is, for the simple interface's words: a bot or a project (VARA_SUBJECT). */
+  subject?: 'bot' | 'project'
 }
 
 export function hostedHints(env: NodeJS.ProcessEnv = process.env): HostedHints {
@@ -57,7 +61,9 @@ export function hostedHints(env: NodeJS.ProcessEnv = process.env): HostedHints {
   const lang = hostLang(env)
   const remember = Number(env['VARA_REMEMBER_DAYS'])
   const days = Number.isInteger(remember) && remember >= 1 && remember <= 365 ? remember : 0
-  return { ...(brand ? { brand } : {}), ...(theme ? { theme } : {}), ...(lang ? { lang } : {}), ...(signin ? { signin } : {}), ...(days ? { remember: days } : {}) }
+  const operator = String(env['VARA_OPERATOR'] ?? '').trim().slice(0, 40)
+  const subject = String(env['VARA_SUBJECT'] ?? '').trim() === 'bot' ? 'bot' : ''
+  return { ...(brand ? { brand } : {}), ...(theme ? { theme } : {}), ...(lang ? { lang } : {}), ...(signin ? { signin } : {}), ...(days ? { remember: days } : {}), ...(operator ? { operator } : {}), ...(subject ? { subject } : {}) }
 }
 
 const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -67,7 +73,7 @@ const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;
  * `<meta name="vara-host">` the interface reads before sign-in. Unchanged when nothing is set.
  */
 export function brandPage(html: string, hints: HostedHints): string {
-  if (!hints.brand && !hints.signin && !hints.theme && !hints.remember) return html
+  if (!hints.brand && !hints.signin && !hints.theme && !hints.remember && !hints.operator && !hints.subject) return html
   let out = html.replace('</head>', `<meta name="vara-host" content="${attr(JSON.stringify(hints))}" />\n</head>`)
   if (hints.brand) {
     const letter = attr(hints.brand.charAt(0).toUpperCase())

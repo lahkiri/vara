@@ -12,59 +12,89 @@ import { Button, Dialog, Icon, Switch } from './ui'
  */
 export const isSimple = (me: Me | null | undefined): boolean => me?.features?.expert === false
 
-const W = {
-  ar: {
-    settings: 'الإعدادات',
-    language: 'اللغة',
-    work: 'طريقة العمل',
-    readOnly: 'اقرأ واقترح فقط',
-    readOnlyHint: 'الوكيل يقرأ ملفات البوت ويشرح ويقترح، وما يعدّل شي بدون ما تطلب منه وضع التعديل.',
-    web: 'البحث في الإنترنت',
-    webHint: 'يبحث ويقرأ صفحات عامة لما يحتاج معلومة حديثة.',
-    memory: 'الذاكرة',
-    memoryHint: 'يحفظ ملاحظات قصيرة عن بوتك بين المحادثات.',
-    spend: 'التحكم في الصرف',
-    spendHint: 'رصيدك وحدود باقتك تُحسب في لوحة ONYX ولا يمكن تجاوزها. هنا تقدر تخفّض حد المهمة الواحدة عشان توفّر رصيدك.',
-    calls: 'أقصى خطوات للمهمة',
-    minutes: 'أقصى مدة للمهمة',
-    min: 'دقيقة',
-    max: (n: number) => `الحد الأعلى ${n}`,
-    tools: 'الأدوات المتصلة',
-    panelTool: 'لوحة ONYX: حالة البوت، الكونسول، التشغيل والإيقاف، النسخ الاحتياطي',
-    managed: 'تديرها ONYX',
-    saved: 'تم الحفظ',
-  },
-  en: {
-    settings: 'Settings',
-    language: 'Language',
-    work: 'How it works',
-    readOnly: 'Read and suggest only',
-    readOnlyHint: 'The agent reads your bot files, explains and suggests, and changes nothing until you ask it to.',
-    web: 'Web search',
-    webHint: 'Searches and reads public pages when it needs up-to-date facts.',
-    memory: 'Memory',
-    memoryHint: 'Keeps short notes about your bot between conversations.',
-    spend: 'Spending',
-    spendHint: 'Your balance and plan limits are counted in the ONYX panel and cannot be exceeded. Here you can lower the limit of one task to save balance.',
-    calls: 'Most steps per task',
-    minutes: 'Longest a task may run',
-    min: 'min',
-    max: (n: number) => `Up to ${n}`,
-    tools: 'Connected tools',
-    panelTool: 'ONYX panel: bot status, console, start and stop, backups',
-    managed: 'Managed by ONYX',
-    saved: 'Saved',
-  },
+/** The host's words: who runs it (VARA_OPERATOR) and what the person's folder is (VARA_SUBJECT: a bot or a project). */
+function hostWords(lang: 'ar' | 'en') {
+  const m = hostMeta()
+  const bot = m.subject === 'bot'
+  const op = m.operator
+  return lang === 'ar'
+    ? { the: bot ? 'البوت' : 'المشروع', your: bot ? 'بوتك' : 'مشروعك', op: op ?? 'الاستضافة', panel: op ? `لوحة ${op}` : 'لوحة التحكم', bot }
+    : { the: bot ? 'the bot' : 'the project', your: bot ? 'your bot' : 'your project', op: op ?? 'your host', panel: op ? `the ${op} panel` : 'the control panel', bot }
 }
 
-export function useWords(): (typeof W)['ar'] {
+function words(lang: 'ar' | 'en') {
+  const h = hostWords(lang)
+  return lang === 'ar'
+    ? {
+        settings: 'الإعدادات',
+        language: 'اللغة',
+        work: 'طريقة العمل',
+        readOnly: 'اقرأ واقترح فقط',
+        readOnlyHint: `الوكيل يقرأ ملفات ${h.the} ويشرح ويقترح، وما يعدّل شي بدون ما تطلب منه وضع التعديل.`,
+        web: 'البحث في الإنترنت',
+        webHint: 'يبحث ويقرأ صفحات عامة لما يحتاج معلومة حديثة.',
+        memory: 'الذاكرة',
+        memoryHint: `يحفظ ملاحظات قصيرة عن ${h.your} بين المحادثات.`,
+        spend: 'التحكم في الصرف',
+        spendHint: `رصيدك وحدود باقتك تُحسب في ${h.panel} ولا يمكن تجاوزها. هنا تقدر تخفّض حد المهمة الواحدة عشان توفّر رصيدك.`,
+        calls: 'أقصى خطوات للمهمة',
+        minutes: 'أقصى مدة للمهمة',
+        min: 'دقيقة',
+        max: (n: number) => `الحد الأعلى ${n}`,
+        tools: 'الأدوات المتصلة',
+        panelTool: h.bot ? `${h.panel}: حالة البوت، الكونسول، التشغيل والإيقاف، النسخ الاحتياطي` : `أدوات ${h.op}`,
+        managed: `تديرها ${h.op}`,
+        saved: 'تم الحفظ',
+      }
+    : {
+        settings: 'Settings',
+        language: 'Language',
+        work: 'How it works',
+        readOnly: 'Read and suggest only',
+        readOnlyHint: `The agent reads ${h.your} files, explains and suggests, and changes nothing until you ask it to.`,
+        web: 'Web search',
+        webHint: 'Searches and reads public pages when it needs up-to-date facts.',
+        memory: 'Memory',
+        memoryHint: `Keeps short notes about ${h.your} between conversations.`,
+        spend: 'Spending',
+        spendHint: `Your balance and plan limits are counted in ${h.panel} and cannot be exceeded. Here you can lower the limit of one task to save balance.`,
+        calls: 'Most steps per task',
+        minutes: 'Longest a task may run',
+        min: 'min',
+        max: (n: number) => `Up to ${n}`,
+        tools: 'Connected tools',
+        panelTool: h.bot ? `${h.panel[0]!.toUpperCase()}${h.panel.slice(1)}: bot status, console, start and stop, backups` : `Tools from ${h.op}`,
+        managed: `Managed by ${h.op}`,
+        saved: 'Saved',
+      }
+}
+
+export function useWords(): ReturnType<typeof words> {
   const { lang } = useContext(LangContext)
-  return W[lang === 'ar' ? 'ar' : 'en']
+  return words(lang === 'ar' ? 'ar' : 'en')
 }
 
-export const SIMPLE_SUGGESTIONS: Record<Lang, string[]> = {
-  ar: ['وش حالة البوت الحين؟', 'اشرح لي كيف مرتب كود البوت', 'شف آخر أخطاء الكونسول وقل لي السبب', 'أضف أمر جديد للبوت'],
-  en: ['How is my bot doing right now?', 'Explain how my bot code is organised', 'Check the latest console errors and tell me why', 'Add a new command to my bot'],
+/** The home page's words in the simple interface. */
+export function homeWords(lang: Lang): { title: string; sub: string; placeholder: string; suggestions: string[] } {
+  const ar = lang === 'ar'
+  const h = hostWords(ar ? 'ar' : 'en')
+  if (ar)
+    return {
+      title: `وش تبي تسوي في ${h.your}؟`,
+      sub: h.bot ? 'اكتب طلبك بكلامك. الوكيل يشوف ملفات البوت والكونسول ويشتغل عليها.' : `اكتب طلبك بكلامك. الوكيل يشوف ملفات ${h.the} ويشتغل عليها.`,
+      placeholder: `اطلب أي شي عن ${h.your}…`,
+      suggestions: h.bot
+        ? ['وش حالة البوت الحين؟', 'اشرح لي كيف مرتب كود البوت', 'شف آخر أخطاء الكونسول وقل لي السبب', 'أضف أمر جديد للبوت']
+        : ['اشرح لي كيف مرتب المشروع', 'دوّر على الأخطاء وصلّحها', 'راجع آخر تغييراتي', 'أضف ميزة جديدة'],
+    }
+  return {
+    title: `What should we do with ${h.your}?`,
+    sub: h.bot ? 'Say it in your own words. The agent sees your bot files and console and works on them.' : `Say it in your own words. The agent sees ${h.your} files and works on them.`,
+    placeholder: `Ask anything about ${h.your}…`,
+    suggestions: h.bot
+      ? ['How is my bot doing right now?', 'Explain how my bot code is organised', 'Check the latest console errors and tell me why', 'Add a new command to my bot']
+      : ['Explain how this project is organised', 'Find the bugs and fix them', 'Review my latest changes', 'Add a new feature'],
+  }
 }
 
 const TOOL_WORDS: Record<string, [string, string]> = {
@@ -225,6 +255,8 @@ export interface HostMeta {
   lang?: Lang
   signin?: string
   remember?: number
+  operator?: string
+  subject?: 'bot' | 'project'
 }
 
 export function hostMeta(): HostMeta {
@@ -234,6 +266,12 @@ export function hostMeta(): HostMeta {
   } catch {
     return {}
   }
+}
+
+function signinText(ar: boolean, meta: HostMeta): string {
+  const bot = meta.subject === 'bot'
+  if (ar) return `لحماية حسابك، الدخول للوكيل يكون من صفحة ${bot ? 'البوت' : 'المشروع'} في ${meta.operator ? `لوحة ${meta.operator}` : 'لوحة التحكم'}. اضغط الزر، وبعدها «افتح الوكيل».`
+  return `To keep your account safe, the agent opens from your ${bot ? 'bot' : 'project'}’s page in ${meta.operator ? `the ${meta.operator} panel` : 'your control panel'}. Press the button, then “Open the agent”.`
 }
 
 /** The hosted sign-in screen: no terminal talk, one way back to where the customer opens their agent. */
@@ -246,7 +284,7 @@ export function HostedSignIn({ meta }: { meta: HostMeta }) {
       <div className="hs-card">
         <span className="brand-mark hs-mark" aria-hidden="true">{brand.charAt(0).toUpperCase()}</span>
         <h1>{ar ? 'افتح الوكيل من لوحة التحكم' : `Open ${brand} from your control panel`}</h1>
-        <p>{ar ? 'لحماية حسابك، الدخول للوكيل يكون من صفحة البوت في لوحة ONYX. اضغط الزر، وبعدها «افتح الوكيل».' : 'To keep your account safe, the agent opens from your bot’s page in the ONYX panel. Press the button, then “Open the agent”.'}</p>
+        <p>{signinText(ar, meta)}</p>
         {meta.signin ? (
           <a className="hs-btn" href={meta.signin}>
             {ar ? 'الذهاب للوحة التحكم' : 'Go to the control panel'}

@@ -6,7 +6,7 @@ import { LangContext, useT } from '../i18n'
 import { relativeTime } from '../transcript'
 import type { Me, ModeRow, ModelsInfo, ProvidersState, SessionSummary, SessionView } from '../types'
 import { Composer } from './Composer'
-import { SIMPLE_SUGGESTIONS, VaraNotice, isSimple } from './Simple'
+import { VaraNotice, homeWords, isSimple } from './Simple'
 import type { Route } from './Sidebar'
 import { useToast } from './toast'
 import { Button, Icon, StateBadge } from './ui'
@@ -34,7 +34,8 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
   const recent = sessions.slice(0, 6)
   const simple = isSimple(me)
   const { lang } = useContext(LangContext)
-  const suggestions = simple ? SIMPLE_SUGGESTIONS[lang] : SUGGESTIONS
+  const hw = homeWords(lang)
+  const suggestions = simple ? hw.suggestions : SUGGESTIONS
 
   const create = async (message: string, attachments: string[] = []): Promise<void> => {
     setError(null)
@@ -59,8 +60,8 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
       <div className="home-inner">
         {/* No hero mark: the wordmark in the sidebar is the identity. A 64px logo above a headline is a
             landing page, and this is the window you work in. */}
-        <h1>{simple ? (lang === 'ar' ? 'وش تبي تسوي في بوتك؟' : 'What should we do with your bot?') : t('home_title')}</h1>
-        <p className="muted">{simple ? (lang === 'ar' ? 'اكتب طلبك بكلامك. الوكيل يشوف ملفات البوت والكونسول ويشتغل عليها.' : 'Say it in your own words. The agent sees your bot files and console and works on them.') : t('home_sub')}</p>
+        <h1>{simple ? hw.title : t('home_title')}</h1>
+        <p className="muted">{simple ? hw.sub : t('home_sub')}</p>
         {simple ? <VaraNotice me={me} /> : null}
 
         {needsKey ? (
@@ -86,7 +87,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
               files={owner}
               onUnknownCommand={(n) => toast(t('cmd_unknown', { n }), 'err')}
               onSend={create}
-              {...(simple ? { placeholder: lang === 'ar' ? 'اطلب أي شي عن بوتك…' : 'Ask anything about your bot…' } : {})}
+              {...(simple ? { placeholder: hw.placeholder } : {})}
               controls={
                 simple ? null : <>
                   <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} aria-label={t('kind')}>

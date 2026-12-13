@@ -8,7 +8,7 @@ import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 import { newOwnerToken, parseFrameAncestors, startServer, type RunningServer } from '../src/server/http.js'
-import { disabledFeatures, featureMap, hostLang } from '../src/server/features.js'
+import { brandPage, disabledFeatures, featureMap, hostLang, hostedHints } from '../src/server/features.js'
 
 class Quiet implements Provider {
   id = 'openai' as const
@@ -224,5 +224,21 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
       await rm(dir, { recursive: true, force: true })
       await rm(work, { recursive: true, force: true })
     }
+  })
+})
+
+describe('hosted page hints', () => {
+  it('reads the brand, the operator and the subject, and ignores what it does not know', () => {
+    expect(hostedHints({ VARA_BRAND: 'Acme Agent', VARA_OPERATOR: 'Acme', VARA_SUBJECT: 'bot', VARA_REMEMBER_DAYS: '30' })).toEqual({ brand: 'Acme Agent', operator: 'Acme', subject: 'bot', remember: 30 })
+    expect(hostedHints({ VARA_SUBJECT: 'spaceship', VARA_SIGNIN_URL: 'javascript:alert(1)', VARA_REMEMBER_DAYS: '9999' })).toEqual({})
+    expect(hostedHints({})).toEqual({})
+  })
+
+  it('puts them in the page only when something is set, escaped', () => {
+    const html = '<html><head><title>VARA</title><link rel="icon" href="x" /></head></html>'
+    expect(brandPage(html, {})).toBe(html)
+    const out = brandPage(html, { operator: 'A"<b>' })
+    expect(out).toContain('vara-host')
+    expect(out).not.toContain('<b>')
   })
 })
