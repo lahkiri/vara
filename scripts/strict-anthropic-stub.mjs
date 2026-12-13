@@ -2,6 +2,10 @@
 // claude-haiku-5-5 (as documented for the model) and checks that every
 // replayed thinking block comes back byte-identical. It does not think: it
 // replies from a fixed plan. It measures request validity, not model quality.
+// It also records, for every replayed block, whether everything sent before it
+// (system, tools, earlier messages; cache_control ignored) is identical to what
+// was sent when the block was issued. The real API drops a block that fails
+// this check when block_binding is drop_block; here it is counted as would_drop.
 //
 //   PORT=18990 LOG=./requests.jsonl node scripts/strict-anthropic-stub.mjs
 //
@@ -16,6 +20,28 @@ const PORT = Number(process.env.PORT || 18990)
 const LOG = process.env.LOG || './requests.jsonl'
 const BETA = 'thinking-binding-controls-2026-08-01'
 const issued = new Map() // signature -> thinking text
+const prefixAt = new Map() // signature -> hash of everything sent before the block
+
+function strip(x) {
+  if (Array.isArray(x)) return x.map(strip)
+  if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'cache_control').map(([k, v]) => [k, strip(v)]))
+  return x
+}
+// A plain string and a single text block say the same thing.
+function canon(messages) {
+  return messages.map((m) => ({ role: m.role, content: typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content }))
+}
+function prefixHash(body, messages) {
+  return createHash('sha256').update(JSON.stringify(strip({ system: body.system, tools: body.tools, messages: canon(messages) }))).digest('hex')
+}
+function wouldDrop(body) {
+  const out = []
+  ;(body.messages || []).forEach((m, i) => {
+    if (!Array.isArray(m.content)) return
+    for (const b of m.content) if (b.type === 'thinking' && prefixAt.has(b.signature) && prefixAt.get(b.signature) !== prefixHash(body, body.messages.slice(0, i))) out.push(i)
+  })
+  return out
+}
 let n = 0
 writeFileSync(LOG, '')
 
@@ -64,6 +90,7 @@ function plan(body) {
   const sig = createHash('sha256').update(`sig${n}`).digest('base64')
   const thought = body.thinking?.display === 'summarized' ? `considering step ${toolTurns + 1}` : ''
   issued.set(sig, thought)
+  prefixAt.set(sig, prefixHash(body, body.messages || []))
   if (tools.includes('list_dir') && toolTurns === 0) return { sig, thought, tool: { name: 'list_dir', input: { path: '.' } } }
   if (tools.includes('read_file') && toolTurns === 1) return { sig, thought, tool: { name: 'read_file', input: { path: 'sum.js' } } }
   return { sig, thought, text }
@@ -76,7 +103,7 @@ createServer((req, res) => {
     n += 1
     const body = JSON.parse(raw || '{}')
     const v = violations(body, req.headers)
-    appendFileSync(LOG, JSON.stringify({ n, path: req.url, beta: req.headers['anthropic-beta'] || null, thinking: body.thinking || null, effort: body.output_config?.effort || null, max_tokens: body.max_tokens, messages: body.messages?.length, replayed: (body.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'thinking').length, violations: v }) + '\n')
+    appendFileSync(LOG, JSON.stringify({ n, path: req.url, beta: req.headers['anthropic-beta'] || null, thinking: body.thinking || null, effort: body.output_config?.effort || null, max_tokens: body.max_tokens, messages: body.messages?.length, replayed: (body.messages || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'thinking').length, violations: v, would_drop: v.length ? null : wouldDrop(body).length }) + '\n')
     if (v.length) {
       res.writeHead(400, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: v.join('; ') } }))

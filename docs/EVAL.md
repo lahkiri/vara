@@ -75,15 +75,18 @@ Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 reject requests that older Claude mode
 - ends on an assistant turn (prefill), or breaks user/assistant alternation, or has a `tool_result` without its `tool_use`;
 - replays a thinking block whose signature it never issued, or whose text changed, or that is not first in its turn.
 
+It also counts, without rejecting, every replayed block whose **prefix** changed: the real API ties a thinking block on these models to the exact `system`, `tools` and earlier messages it was produced after, and with `drop_block` it silently drops a block when they differ (`would_drop`).
+
 Results, 2026-12-13, Linux, Node 22:
 
 | Run | Requests | Rejected | Notes |
 | --- | ---: | ---: | --- |
 | `dev` before this batch, engine with thinking `medium` | 1 | 1 | `{type: "enabled", budget_tokens: 8192}` → 400 on the first turn |
-| this batch, engine with thinking `medium` | 7 | 0 | `adaptive` + `effort: "medium"` + `drop_block` + beta header on every request; the signed blocks of earlier tool turns replayed unchanged (0, 1, 2, 2, … per request) |
+| this batch, engine with thinking `medium` | 7 | 0 | `adaptive` + `effort: "medium"` + `drop_block` + beta header on every request; the signed blocks of earlier tool turns come back byte-identical (0, 1, 2, 2, … per request) — **but every one of them has a changed prefix** (`would_drop` 0, 1, 2, 2, …) |
+| same, with the `[STATE]` note switched off (local experiment, not part of this batch) | 7 | 0 | `would_drop` 0 on every request |
 | this batch, `vara eval --provider <stub> --model claude-haiku-5-5 --tasks sum-off-by-one,noisy-test-output` (both arms) | 24 | 0 | `effort: "low"` on every request — see the note below |
 
-**What this shows:** the requests VARA builds for `claude-haiku-5-5` are well-formed by the documented rules, and the thinking blocks survive the round trip. **What it does not show:** anything about the real API's behaviour beyond those rules, real token counts, cost, or how well a real model works with VARA. The stub does not think and does not solve the tasks. A live run (`vara eval --provider anthropic --model claude-haiku-5-5 --yes`) is still needed for that, and has not been done.
+**What this shows:** the requests VARA builds for `claude-haiku-5-5` are well-formed by the documented rules, so they are not rejected. **It also shows a limit:** the real API would drop every replayed thinking block, so on these models the model does not see its own earlier reasoning in a tool loop (requests still succeed; dropped blocks are not billed). The cause is the `[STATE]` note (`buildStateNote`): it rides at the end of each request, merges into the last user message, and is gone from that message on the next request, which changes the prefix of the block produced after it. The fix is append-only history — keep each turn's note where it was sent, or send it as a mid-conversation `role: "system"` message — and it lives in `engine.ts`, so it is left for a separate, discussed change. **What it does not show:** anything about the real API's behaviour beyond those rules, real token counts, cost, or how well a real model works with VARA. The stub does not think and does not solve the tasks. A live run (`vara eval --provider anthropic --model claude-haiku-5-5 --yes`) is still needed for that, and has not been done.
 
 **Note — thinking in `vara run` and `vara eval`.** Only the terminal and web interfaces pass the per-model thinking level to the engine (`makeSessionRunner`). Headless `vara run` and `vara eval` do not, so their work turns go out without thinking — which on Claude 5.5 models means the lowest effort, `low`. This batch does not change that; the `medium` row above was run with an engine built the way the interfaces build it.
 
