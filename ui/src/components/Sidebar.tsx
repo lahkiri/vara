@@ -192,6 +192,11 @@ export function Sidebar({
           <button className={`nav-btn${route.page === 'settings' ? ' active' : ''}`} onClick={() => go({ page: 'settings' })}>
             <Icon name="settings" size={17} /> {t('settings')}
           </button>
+          {simple ? (
+            <button className="nav-btn" onClick={onSignOut}>
+              <Icon name="logout" size={17} /> {t('signOut')}
+            </button>
+          ) : null}
           {simple ? null : <button className="nav-btn" onClick={() => (onClose(), window.dispatchEvent(new Event('vara:help')))}>
             <Icon name="keyboard" size={17} /> {t('cmd_help')}
           </button>}

@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
 import { brandPage, featureMap, hostLang, hostedHints } from './features.js'
 import { taskCaps } from '../config/hosted.js'
+import type { DeviceStore } from './devices.js'
 import type { StampedEvent, VaraHost } from './host.js'
 import type { Manager } from './manage.js'
 import { VERSION } from '../version.js'
@@ -33,6 +34,8 @@ export interface ServerOptions {
   ownerToken?: string
   /** SHA-256 of the owner's token (a headless host keeps only this, never the token). Takes precedence over `ownerToken`. */
   ownerTokenDigest?: Buffer
+  /** Remembered devices (hosted plans): device tokens that act as the owner. See devices.ts. */
+  devices?: DeviceStore
   /** Behind a reverse proxy that appends X-Forwarded-For: rate-limit the real client, not the proxy. */
   trustProxy?: boolean
   bind?: string
@@ -151,7 +154,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     res.end(text)
   }
 
-  const principalOf = (req: IncomingMessage, url: URL): { principal: Principal; token: string } | null => {
+  const principalOf = (req: IncomingMessage, url: URL): { principal: Principal; token: string; device?: boolean } | null => {
     const auth = req.headers.authorization
     let token = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : ''
     // EventSource cannot set headers; allow the token in the query for the event stream only.
@@ -159,6 +162,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (!token) return null
     const isOwner = opts.ownerTokenDigest ? timingSafeEqual(sha(token), opts.ownerTokenDigest) : !!opts.ownerToken && safeEqual(token, opts.ownerToken)
     if (isOwner) return { principal: { kind: 'owner' }, token }
+    if (opts.devices?.authenticate(token)) return { principal: { kind: 'owner' }, token, device: true }
     const guest = host.access.authenticate(token)
     if (!guest) return null
     host.access.touch(guest.id)
@@ -296,6 +300,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     const reply = <T>(r: { ok: true; value: T } | { ok: false; status: number; error: string }): void =>
       r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error })
 
+    /* ---- remembered devices (hosted) ---- */
+    if (a === 'device' && !b) {
+      if (!opts.devices) return json(res, 404, { error: 'not found' })
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      // Only the owner's own link may add a device: a device cannot make more of itself.
+      if (method === 'POST') return who.device ? json(res, 403, { error: 'already a remembered device' }) : json(res, 200, opts.devices.issue())
+      if (method === 'DELETE') return json(res, 200, { ok: who.device ? opts.devices.revoke(who.token) : false })
+    }
     if (a === 'me' && method === 'GET') {
       const info = host.info(p)
       const share = opts.share?.()

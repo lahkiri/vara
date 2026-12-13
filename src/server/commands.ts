@@ -26,6 +26,8 @@ import { PROVIDERS } from './tunnel.js'
 import { hostGateway } from '../gateway/run.js'
 import { askExposure, exposureArgs, exposureDecided, publicIp } from './expose.js'
 import { hostedLock } from '../config/hosted.js'
+import { DeviceStore, rememberDays } from './devices.js'
+import { createHash } from 'node:crypto'
 import { disabledFeatures } from './features.js'
 
 /** Stands in until the owner adds a provider in the browser; every request says what to do. */
@@ -201,6 +203,9 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   const wantShare = args.includes('--share')
   const allowedHosts: string[] = publicHost ? [publicHost] : []
   const publicHosts: string[] = []
+  // Hosted plans: a browser may trade the owner's link for its own remembered device token (VARA_REMEMBER_DAYS).
+  const remember = rememberDays()
+  const devices = remember ? new DeviceStore(hostDir, auth ? auth.digest : createHash('sha256').update(ownerToken!).digest(), remember) : undefined
   const disabled = disabledFeatures()
   if (disabled.size) say(`Turned off on this host: ${[...disabled].join(', ')}`)
   let sharing: Sharing | null = null
@@ -216,6 +221,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
         host,
         manager,
         ...(auth ? { ownerTokenDigest: auth.digest } : { ownerToken: ownerToken! }),
+        ...(devices ? { devices } : {}),
         trustProxy: settings.trustProxy,
         publicUrl: () => guestBase,
         bind: settings.bind,

@@ -5,7 +5,7 @@ import { useMe, useResource, useSessions } from '../hooks'
 import { LangContext, applyLang, hasSavedLang, savedLang, useT, type Lang } from '../i18n'
 import { DEFAULT_PREFS, PrefsContext, savedPrefs, storePrefs, type Prefs } from '../prefs'
 import { THEMES, applyAccent, applyTheme, hasSavedTheme, savedTheme, type Theme } from '../theme'
-import { HostedSignIn, hostMeta, isSimple, simpleFlag } from './Simple'
+import { HostedSignIn, forgetDevice, hostMeta, rememberDevice, isSimple, simpleFlag } from './Simple'
 import type { ModelsInfo, ProvidersState } from '../types'
 import { Team } from './Admin'
 import { Home } from './Home'
@@ -44,6 +44,7 @@ function bootstrap(): { invite: string | null } {
   if (token) {
     auth.set(token, 'session')
     history.replaceState(null, '', location.pathname)
+    void rememberDevice(token)
   }
   const m = /^\/join\/([\w-]+)$/.exec(location.pathname)
   return { invite: m ? m[1]! : null }
@@ -171,7 +172,7 @@ export function App() {
               scopeAll={scopeAll}
               setScopeAll={setScopeAll}
               sessionsLoaded={sessionsLoaded}
-              signOut={() => (auth.clear(), setAuthed(false))}
+              signOut={() => void forgetDevice().then(() => setAuthed(false))}
             />
           </ToastHost>
         </RegistryContext.Provider>

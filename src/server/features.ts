@@ -45,6 +45,8 @@ export interface HostedHints {
   lang?: 'en' | 'ar'
   /** Where a visitor without a valid link goes to get one: a path on this host or an https URL. */
   signin?: string
+  /** Days a browser stays signed in after the owner's link was opened once (VARA_REMEMBER_DAYS). */
+  remember?: number
 }
 
 export function hostedHints(env: NodeJS.ProcessEnv = process.env): HostedHints {
@@ -53,7 +55,9 @@ export function hostedHints(env: NodeJS.ProcessEnv = process.env): HostedHints {
   const raw = String(env['VARA_SIGNIN_URL'] ?? '').trim().slice(0, 300)
   const signin = /^\/[\w\-./?=&%]*$/.test(raw) || /^https:\/\/[^\s"'<>]+$/.test(raw) ? raw : ''
   const lang = hostLang(env)
-  return { ...(brand ? { brand } : {}), ...(theme ? { theme } : {}), ...(lang ? { lang } : {}), ...(signin ? { signin } : {}) }
+  const remember = Number(env['VARA_REMEMBER_DAYS'])
+  const days = Number.isInteger(remember) && remember >= 1 && remember <= 365 ? remember : 0
+  return { ...(brand ? { brand } : {}), ...(theme ? { theme } : {}), ...(lang ? { lang } : {}), ...(signin ? { signin } : {}), ...(days ? { remember: days } : {}) }
 }
 
 const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -63,7 +67,7 @@ const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;
  * `<meta name="vara-host">` the interface reads before sign-in. Unchanged when nothing is set.
  */
 export function brandPage(html: string, hints: HostedHints): string {
-  if (!hints.brand && !hints.signin && !hints.theme) return html
+  if (!hints.brand && !hints.signin && !hints.theme && !hints.remember) return html
   let out = html.replace('</head>', `<meta name="vara-host" content="${attr(JSON.stringify(hints))}" />\n</head>`)
   if (hints.brand) {
     const letter = attr(hints.brand.charAt(0).toUpperCase())

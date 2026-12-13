@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react'
-import { api } from '../api'
+import { api, auth } from '../api'
 import { useResource } from '../hooks'
 import { LangContext, type Lang } from '../i18n'
 import type { Me, MemoryState, SettingsState } from '../types'
@@ -224,6 +224,7 @@ export interface HostMeta {
   theme?: string
   lang?: Lang
   signin?: string
+  remember?: number
 }
 
 export function hostMeta(): HostMeta {
@@ -254,4 +255,27 @@ export function HostedSignIn({ meta }: { meta: HostMeta }) {
       </div>
     </div>
   )
+}
+
+/**
+ * Hosted plans (VARA_REMEMBER_DAYS): the owner's link, just opened, is traded for this browser's own device token,
+ * kept across visits. The owner's token itself is not kept. Nothing happens on other hosts.
+ */
+export async function rememberDevice(ownerToken: string): Promise<void> {
+  if (!hostMeta().remember) return
+  try {
+    const r = await fetch('/api/device', { method: 'POST', headers: { authorization: `Bearer ${ownerToken}` } })
+    if (!r.ok) return
+    const d = (await r.json()) as { token?: string }
+    if (d.token && auth.get() === ownerToken) auth.set(d.token, 'local')
+  } catch {
+    /* stays signed in for this tab only */
+  }
+}
+
+/** Sign this browser out; a remembered device is also forgotten by the host. */
+export async function forgetDevice(): Promise<void> {
+  const token = auth.get()
+  if (token.startsWith('vd_')) await fetch('/api/device', { method: 'DELETE', headers: { authorization: `Bearer ${token}` } }).catch(() => {})
+  auth.clear()
 }
