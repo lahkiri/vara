@@ -345,7 +345,7 @@ function Shell({
         navOpen={navOpen}
         sessionsLoaded={sessionsLoaded}
         folderName={(folder?.current ?? me.host.folder).split(/[\\/]/).filter(Boolean).pop() ?? ''}
-        nav={({ openIds, onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={page} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} openIds={openIds} onSplit={onSplit} {...(owner && folder ? { folder: folder.current, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
+        nav={({ openIds, onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={page} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} openIds={openIds} onSplit={onSplit} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
         renderSession={(id, role) => <SessionPage key={id} id={id} role={role} me={me} models={models} onChanged={reloadSessions} onToggleSidebar={toggle} go={setRoute} />}
         page={
           <>

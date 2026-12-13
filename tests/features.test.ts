@@ -22,7 +22,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
   it('reads a comma list, ignores unknown names and case', () => {
     expect([...disabledFeatures({ VARA_DISABLE: ' Team, gateways ,nonsense,' })].sort()).toEqual(['gateways', 'team'])
     expect(disabledFeatures({}).size).toBe(0)
-    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true })
+    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true })
   })
 
   describe('on a running host', () => {
@@ -56,7 +56,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
     it('tells the web interface which features are off', async () => {
       const me = await call('/api/me')
       expect(me.status).toBe(200)
-      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true })
+      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true })
     })
 
     it('refuses everything that belongs to Team: invites, guests, the overview, redeeming an invite and sharing a session', async () => {
@@ -84,6 +84,56 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
       expect((await call('/api/sessions')).status).toBe(200)
       expect((await call('/api/health', {}, null)).status).toBe(200)
     })
+  })
+
+  it('a host for an operator-supplied model refuses provider writes, MCP, connectors and the folder, but keeps reading the providers', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'vara-feat3-'))
+    const work = await mkdtemp(join(tmpdir(), 'vara-feat3w-'))
+    const host = new VaraHost({ config: () => DEFAULT_CONFIG, provider: () => new Quiet(), hub: new McpHub(), access: new AccessStore(join(dir, 'host')), cwd: work })
+    const token = newOwnerToken()
+    // A stand-in manager: anything that reaches it answers 200, so a 403 can only come from the feature check in front.
+    const manager = { route: async () => ({ ok: true as const, value: { reached: true } }) } as never
+    const server = await startServer({ host, ownerToken: token, port: 0, manager, disabled: new Set(['providers', 'mcp', 'connectors', 'folder']) })
+    const call = async (path: string, init: RequestInit = {}) => {
+      const res = await fetch(`http://127.0.0.1:${server.port}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } })
+      const text = await res.text()
+      return { status: res.status, body: text ? (JSON.parse(text) as Record<string, unknown>) : {} }
+    }
+    try {
+      expect((await call('/api/manage/providers')).status).toBe(200)
+      for (const [path, init] of [
+        ['/api/manage/providers', { method: 'POST', body: JSON.stringify({ id: 'x', kind: 'openai' }) }],
+        ['/api/manage/mcp', {}],
+        ['/api/manage/mcp', { method: 'POST', body: JSON.stringify({ name: 'x', command: 'echo' }) }],
+        ['/api/manage/connectors', {}],
+        ['/api/folder', { method: 'POST', body: JSON.stringify({ path: tmpdir() }) }],
+        ['/api/folder/browse', {}],
+      ] as Array<[string, RequestInit]>) {
+        const r = await call(path, init)
+        expect(r.status, `${init.method ?? 'GET'} ${path}`).toBe(403)
+        expect(String(r.body['error'])).toMatch(/turned off/)
+      }
+      const me = await call('/api/me')
+      expect(me.body['features']).toMatchObject({ providers: false, mcp: false, connectors: false, folder: false, team: true })
+    } finally {
+      await host.closeAll()
+      await server.close()
+      await rm(dir, { recursive: true, force: true })
+      await rm(work, { recursive: true, force: true })
+    }
+  })
+
+  it('the agent itself cannot add an MCP server once MCP is off', async () => {
+    const { makeAdminPort } = await import('../src/core/selfmanage.js')
+    const before = process.env['VARA_DISABLE']
+    process.env['VARA_DISABLE'] = 'mcp'
+    try {
+      const port = makeAdminPort({ session: {} as never, config: () => DEFAULT_CONFIG, apply: async () => {} })
+      await expect(port.mcp('add', 'x', 'echo hi')).rejects.toThrow(/turned off/)
+    } finally {
+      if (before === undefined) delete process.env['VARA_DISABLE']
+      else process.env['VARA_DISABLE'] = before
+    }
   })
 
   it('a host with nothing turned off still offers Team', async () => {

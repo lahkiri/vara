@@ -372,6 +372,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     /* ---- the working folder (owner) ---- */
     if (a === 'folder') {
       if (!b && method === 'GET') return reply(await host.folderInfo(p))
+      if ((b === 'browse' || (!b && method === 'POST')) && off('folder')) return json(res, 403, { error: OFF_MESSAGE })
       if (!b && method === 'POST') return reply(await host.setFolder(p, str((await readBody(req))['path'], 1000)))
       if (b === 'browse' && method === 'GET') return reply(await host.browse(p, url.searchParams.get('path') ?? ''))
     }
@@ -382,6 +383,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     /* ---- owner management: providers, models, settings, skills, MCP ---- */
     if (a === 'manage') {
       if (parts[2] === 'gateways' && off('gateways')) return json(res, 403, { error: OFF_MESSAGE })
+      if ((parts[2] === 'mcp' && off('mcp')) || (parts[2] === 'connectors' && off('connectors'))) return json(res, 403, { error: OFF_MESSAGE })
+      if (parts[2] === 'providers' && method !== 'GET' && off('providers')) return json(res, 403, { error: OFF_MESSAGE })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       if (!opts.manager) return json(res, 404, { error: 'not found' })
       const body = method === 'GET' || method === 'DELETE' ? {} : await readBody(req)

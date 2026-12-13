@@ -34,6 +34,10 @@ export interface HostFeatures {
   tunnel: boolean
   desktop: boolean
   browser: boolean
+  providers?: boolean
+  mcp?: boolean
+  connectors?: boolean
+  folder?: boolean
 }
 
 export interface ModelsInfo {
