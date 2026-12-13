@@ -82,3 +82,5 @@
 .pu-bar > i { display: block; block-size: 100%; border-radius: inherit; background: var(--brand); }
 .pu-bar.warn > i { background: var(--warn); }
 .pu-bar.full > i { background: var(--err); }
+.plan-usage section + section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.plan-usage .big-number + p { margin-top: -4px; }
