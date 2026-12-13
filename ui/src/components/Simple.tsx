@@ -244,7 +244,7 @@ export function HostedSignIn({ meta }: { meta: HostMeta }) {
     <div className="center-screen hosted-signin" dir={ar ? 'rtl' : 'ltr'}>
       <div className="hs-card">
         <span className="brand-mark hs-mark" aria-hidden="true">{brand.charAt(0).toUpperCase()}</span>
-        <h1>{ar ? `ادخل ${brand} من لوحة التحكم` : `Open ${brand} from your control panel`}</h1>
+        <h1>{ar ? 'افتح الوكيل من لوحة التحكم' : `Open ${brand} from your control panel`}</h1>
         <p>{ar ? 'لحماية حسابك، الدخول للوكيل يكون من صفحة البوت في لوحة ONYX. اضغط الزر، وبعدها «افتح الوكيل».' : 'To keep your account safe, the agent opens from your bot’s page in the ONYX panel. Press the button, then “Open the agent”.'}</p>
         {meta.signin ? (
           <a className="hs-btn" href={meta.signin}>
