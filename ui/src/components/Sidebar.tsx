@@ -160,7 +160,7 @@ export function Sidebar({
           {sessions.length === 0 ? (
             <div className="sb-empty">
               <p className="muted">{t('noSessions')}</p>
-              {!scopeAll ? (
+              {!scopeAll && !simple ? (
                 <button className="linklike" onClick={() => onScope(true)}>
                   {t('sb_showAll')}
                 </button>
