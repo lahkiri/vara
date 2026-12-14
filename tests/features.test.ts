@@ -171,20 +171,20 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
   })
 
   it('refuses to be framed unless the operator names the panels allowed to (VARA_FRAME_ANCESTORS)', async () => {
-    expect(parseFrameAncestors('https://panel.onyx.test, https://*.onyx.test/  http://evil.test * https://x.test/path \'self\'')).toEqual(['https://panel.onyx.test', 'https://*.onyx.test'])
+    expect(parseFrameAncestors('https://panel.example.test, https://*.example.test/  http://evil.test * https://x.test/path \'self\'')).toEqual(['https://panel.example.test', 'https://*.example.test'])
     expect(parseFrameAncestors(undefined)).toEqual([])
     const dir = await mkdtemp(join(tmpdir(), 'vara-feat5-'))
     const work = await mkdtemp(join(tmpdir(), 'vara-feat5w-'))
     const host = new VaraHost({ config: () => DEFAULT_CONFIG, provider: () => new Quiet(), hub: new McpHub(), access: new AccessStore(join(dir, 'host')), cwd: work })
     const closed = await startServer({ host, ownerToken: newOwnerToken(), port: 0 })
-    const open = await startServer({ host, ownerToken: newOwnerToken(), port: 0, frameAncestors: ['https://panel.onyx.test', 'http://evil.test'] })
+    const open = await startServer({ host, ownerToken: newOwnerToken(), port: 0, frameAncestors: ['https://panel.example.test', 'http://evil.test'] })
     try {
       const a = await fetch(`http://127.0.0.1:${closed.port}/api/health`)
       expect(a.headers.get('x-frame-options')).toBe('DENY')
       expect(a.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
       const b = await fetch(`http://127.0.0.1:${open.port}/api/health`)
       expect(b.headers.get('x-frame-options')).toBeNull()
-      expect(b.headers.get('content-security-policy')).toContain('frame-ancestors https://panel.onyx.test;')
+      expect(b.headers.get('content-security-policy')).toContain('frame-ancestors https://panel.example.test;')
       expect(b.headers.get('content-security-policy')).not.toContain('evil')
     } finally {
       await host.closeAll()
