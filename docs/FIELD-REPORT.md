@@ -48,7 +48,7 @@ An earlier live check of Claude Haiku 5.5 through VARA (three tasks, about $0.00
 
 | Suite | Result |
 | --- | --- |
-| VARA, full (`npx vitest run`) | 905 passed, 5 skipped, **1 failed**: `tests/cost-bench.test.ts` (expected 140384.6 to be less than 132916.05). It fails the same way on `main` before this work (138850.7 vs 131596.29), so it is not caused by it; it is still a failing test |
+| VARA, full (`npx vitest run`) | CI (`npm run check`: typecheck, tests, build) green on Linux, macOS and Windows × Node 20/22. On the production server one more test fails, `tests/cost-bench.test.ts` (140384.6, expected under 132916.05); it fails there on `main` too (138850.7 vs 131596.29) and passes in CI, so it depends on that machine, not on this work |
 | Hosted lock (`tests/hosted-lock.test.ts`) | 3 passed |
 | Remembered devices (`tests/devices.test.ts`) | 4 passed |
 | Hosted `/api/me` and features (`tests/features.test.ts`) | passed, including "names the project only to hosted interfaces" |
