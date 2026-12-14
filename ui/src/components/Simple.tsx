@@ -119,7 +119,7 @@ const TOOL_WORDS: Record<string, [string, string]> = {
   bot_backup_create: ['نسخة احتياطية جديدة', 'New backup'],
 }
 
-/** A friendly name for a tool: `mcp__onyx-panel__bot_status` → "حالة البوت". Unknown: the bare name, without the server prefix. */
+/** A friendly name for a tool: `mcp__host-panel__bot_status` → "حالة البوت". Unknown: the bare name, without the server prefix. */
 export function toolWord(name: string, lang: Lang): string {
   const bare = name.replace(/^mcp__[^_]+(?:[-_][^_]+)*__/, '')
   const w = TOOL_WORDS[bare]

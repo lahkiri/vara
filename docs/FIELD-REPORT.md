@@ -2,7 +2,7 @@
 
 **English** · [العربية](ar/FIELD-REPORT.md)
 
-VARA runs as the AI agent of a Discord bot hosting service (ONYX Host). Each customer who turns it on gets their own VARA, working on their own bot's files, with the model paid by the host and limited by the customer's plan. This report collects what was measured there in December 2026: real calls, real costs, the tests, and the problems that testing found and how each was fixed. Every number below comes from a log, a database or a test run, not from memory. Host names, addresses, identifiers and tokens are left out.
+VARA runs as the AI agent of a Discord bot hosting service. Each customer who turns it on gets their own VARA, working on their own bot's files, with the model paid by the host and limited by the customer's plan. This report collects what was measured there in December 2026: real calls, real costs, the tests, and the problems that testing found and how each was fixed. Every number below comes from a log, a database or a test run, not from memory. Host names, addresses, identifiers and tokens are left out.
 
 ## 1. The setup
 
@@ -12,7 +12,7 @@ VARA runs as the AI agent of a Discord bot hosting service (ONYX Host). Each cus
 | Interface | The simple hosted interface (`VARA_DISABLE=providers,team,gateways,tunnel,desktop,browser,folder,connectors,mcp,subagents,goals,expert`), Arabic first, the host's name and colours ([DEPLOYMENT §5.2](DEPLOYMENT.md#52-the-simple-hosted-interface-vara_disableexpert)) |
 | Model | Claude Haiku 5.5 only, through the host's metering proxy; the real key never enters a container |
 | Plans | Counted in plan tokens, 1M = $0.10: input ×1, cache read ×0.1, cache write ×1.25, output ×5 (Haiku 5.5's price card divided by $0.10) |
-| Host tools | One MCP server, `onyx-panel`: bot status, console, start/stop/restart, a console command, backups. It acts only on the bot linked to that agent; the agent never names a server |
+| Host tools | One MCP server for the host's panel: bot status, console, start/stop/restart, a console command, backups. It acts only on the bot linked to that agent; the agent never names a server |
 | Operator note | `VARA_HOST_NOTE_FILE`: what the agent is, what each tool is for, restart after edits and read the console, back up before risky changes, never touch tokens |
 
 ## 2. Real use: seven conversations, 15 model calls, about one cent

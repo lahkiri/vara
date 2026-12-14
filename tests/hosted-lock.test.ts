@@ -5,7 +5,7 @@ import type { Feature } from '../src/server/features.js'
 
 const off = new Set<Feature>(['expert'])
 const env = { VARA_CAP_TASK_CALLS: '80', VARA_CAP_TASK_TURNS: '40', VARA_CAP_TASK_MINUTES: '30' }
-const base: VaraConfig = { ...DEFAULT_CONFIG, mcp: { ...DEFAULT_CONFIG.mcp, servers: { 'onyx-panel': { command: 'node', args: ['x'], env: {}, secretEnv: [], headers: {}, enabled: true } } } }
+const base: VaraConfig = { ...DEFAULT_CONFIG, mcp: { ...DEFAULT_CONFIG.mcp, servers: { 'host-panel': { command: 'node', args: ['x'], env: {}, secretEnv: [], headers: {}, enabled: true } } } }
 
 describe('hostedLock', () => {
   it('changes nothing when expert controls are on', () => {
@@ -24,7 +24,7 @@ describe('hostedLock', () => {
     }
     const r = hostedLock(base, next, off, env)
     expect(r.allowPublish).toBe(base.allowPublish)
-    expect(Object.keys(r.mcp.servers)).toEqual(['onyx-panel'])
+    expect(Object.keys(r.mcp.servers)).toEqual(['host-panel'])
     expect(r.agent.browser).toBe(false)
     expect(r.agent.desktop).toBe(false)
     expect(r.agent.cheapModel).toBe(base.agent.cheapModel)
