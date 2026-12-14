@@ -20,7 +20,7 @@ describe('remembered devices', () => {
     expect(s.authenticate('owner')).toBe(false)
     const raw = readFileSync(join(dir, 'devices.json'), 'utf8')
     expect(raw).not.toContain(token)
-    expect(statSync(join(dir, 'devices.json')).mode & 0o077).toBe(0)
+    if (process.platform !== 'win32') expect(statSync(join(dir, 'devices.json')).mode & 0o077).toBe(0)
     expect(s.revoke(token)).toBe(true)
     expect(s.authenticate(token)).toBe(false)
   })
