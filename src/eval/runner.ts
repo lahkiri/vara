@@ -122,6 +122,8 @@ export async function runOne(opts: RunOptions): Promise<RunResult> {
       ...(opts.thinkingLevel ? { thinkingLevel: opts.thinkingLevel } : {}),
       ephemeral: true,
       interactive: false,
+      // The fixture lives in a throwaway folder: nothing there needs a yes, and nobody is watching to give one.
+      shellApproval: () => 'off',
       ...(on ? { meter, costSettings: () => COST_ON, ...(opts.router ? { router: opts.router } : {}) } : {}),
     })
     await engine.run()

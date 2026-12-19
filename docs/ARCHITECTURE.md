@@ -127,7 +127,7 @@ There are exactly **three** runtime dependencies (`ink`, `react`, `zod`). The HT
 | `read_file` `list_dir` `glob` `grep` | ✓ | ✓ |
 | `git_status` `git_diff` `git_log` | ✓ | ✓ |
 | `write_file` `edit_file` `delete_file` | ✗ | ✓ |
-| `shell` | ✗ (forbidden outright — it would bypass the write ban) | ✓ with command policy |
+| `shell` | ✗ (forbidden outright — it would bypass the write ban) | ✓ with command policy; risky commands wait for the owner's yes (step 5) |
 | `git_commit` | ✗ | ✓ |
 | `gh` | ✗ | ✓ (writes need publishing enabled) |
 | `ask_user` | ✓ — pauses the session until you answer | ✓ |
@@ -143,9 +143,14 @@ There are exactly **three** runtime dependencies (`ink`, `react`, `zod`). The HT
 2. A per-tool `guard` (injects `cwd`, checks paths…).
 3. `checkModePolicy` — the session's **custom mode** (§7.6.1) can only add refusals: tool allow/deny lists, hidden from the model as well.
 4. `checkCommandAllowed`:
-   - **Always destructive:** `rm -rf /`, `mkfs`, `format C:` … → flat refusal.
-   - **Publishing:** `git push`, `gh repo create/edit/delete`, `gh api POST/PATCH/DELETE`, `npm publish`, `docker push` … → refused unless `allowPublish` is on for that session.
+   - **Always destructive:** `rm` or `find -delete` aimed at the root or the home folder in any spelling (`rm -rf /*`, `rm -fr ~`, `rm -r "$HOME"`, `--no-preserve-root`, `find / -delete`), `dd of=/dev/sd…`, `mkfs`, `format C:` … → flat refusal. Each command of a line (`a && b; c | d`) is checked with its quotes removed.
+   - **Publishing:** `git push` (also behind git's own options: `git -c k=v push`, `git -C dir push`), `gh repo create/edit/delete`, `gh api POST/PATCH/DELETE`, `npm publish`, `docker push` … → refused unless `allowPublish` is on for that session.
    - **Custom-mode command lists** (`allowCommands` / `denyCommands`), evaluated last. With an allow list, substitution and redirection (`` ` ``, `$()`, `<`, `>`) are refused because they hide a second command.
+5. `commandApproval` — run by the `shell` and `preview` tools themselves, after step 4, so the model cannot skip it. `agent.shellApproval` (owner only; the agent cannot change it) decides which commands need a yes:
+   - **`risky` (default):** commands that can lose work or change the machine — recursive deletes (`rm -r`, `find -delete`, `Remove-Item -Recurse`, `rmdir /s`), `git reset --hard`, `git clean -f`, `git checkout -- .`, `git push --force`, `sudo`, `chmod/chown -R`, `curl … | sh`, `kill -9`/`pkill`, `shutdown`/`systemctl stop`, `docker system prune`/`rm`, `DROP TABLE`. The list is `RISKY_COMMANDS` in `permissions.ts`; each entry says what the owner is told.
+   - **`all`:** every command asks. **`off`:** none asks — only where the folder is disposable (a container per customer, a CI box).
+   - **Who answers:** the person watching, through the same approval card as §7.7 (terminal: `/approve` · `/deny`; browser: Allow · Decline). A headless run (`vara run`, `vara schedule`), a guest's session and a sub-agent have nobody to ask, so the command is **refused** with a way out, never run silently and never left waiting. `vara run --yes` turns the questions off for that run; `vara eval` turns them off because each task runs in a throwaway folder.
+   - A regular-expression list cannot catch every way to lose work (a script can do anything its author wrote). It is a guard for the common cases, not a sandbox: on a machine that matters, keep guests on Plan and use `all` when you are unsure.
 
 ---
 

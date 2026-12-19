@@ -164,6 +164,8 @@ export interface EngineOptions {
   swarm?: () => Partial<SwarmLimits> | undefined
   /** The agent may change its own setup through this port, after the user approves each change. */
   admin?: AdminPort
+  /** Which shell commands wait for the owner's yes (config agent.shellApproval). Absent = risky. */
+  shellApproval?: () => 'risky' | 'all' | 'off'
   /** A person is watching and can answer approval requests (false for headless runs). */
   interactive?: boolean
   /** Tools from connected MCP servers (read live each turn). */
@@ -386,6 +388,9 @@ export class Engine {
       allowPublish: this.session.config.allowPublish,
       ...(this.options.modePolicy?.() ? { modePolicy: this.options.modePolicy() } : {}),
       ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
+      // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
+      shellApproval: this.options.shellApproval?.() ?? 'risky',
+      ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
       skills: this.skills,
       outputs: this.outputStore,
       smartRead: this.options.costSettings?.().smartRead ?? false,

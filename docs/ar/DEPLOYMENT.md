@@ -81,6 +81,7 @@ Owner login — shown ONCE. Open it (or keep the token in a password manager): o
 - محاولات الدخول محدودة المعدل (10 إخفاقات كل 5 دقائق لكل عنوان).
 - السجل لا يحوي عناوين الطلبات ولا نص الرسائل — فقط سطور البدء والإيقاف ورسائل الأخطاء الداخلية. الاستثناء الوحيد رابط المالك لمرة واحدة عند أول تشغيل (§٣)؛ والرمز الذي تقدّمه بنفسك لا يُطبع أبداً.
 - الأسرار في الخزنة المشفرة (`vara secret set`)؛ والوكيل نفسه لا يستطيع قراءة مفتاح ولا رمز ولا الخزنة.
+- الأوامر التي قد تضيّع عملاً (حذف مجلدات كاملة، `git reset --hard`، `sudo`، `curl | sh`…) تنتظر موافقة المالك في المتصفح (`agent.shellApproval: risky`، ARCHITECTURE §4). جلسة الضيف ليس فيها من يوافق، فتُرفض هناك. اضبط `"shellApproval": "off"` تحت `agent` في `config.json` فقط حيث مجلد العمل قابل للاستبدال (حاوية لكل عميل)؛ ولا يستطيع عميل الاستضافة تغييره (§5.2).
 
 ## ٥. خلف وكيل عكسي (TLS)
 
@@ -158,7 +159,7 @@ docker compose -f deploy/docker-compose.yml logs vara        # رابط الما
 
 شكلان:
 
-- **مهمة واحدة ثم الخروج** — بلا خادم: `OPENAI_API_KEY=… VARA_HOME=$RUNNER_TEMP/vara vara run "fix the failing test" --verify "npm test"` (انظر `vara --help`). اضبط `VARA_NO_UPDATE_CHECK=1`.
+- **مهمة واحدة ثم الخروج** — بلا خادم: `OPENAI_API_KEY=… VARA_HOME=$RUNNER_TEMP/vara vara run "fix the failing test" --verify "npm test"` (انظر `vara --help`). اضبط `VARA_NO_UPDATE_CHECK=1`. لا أحد يجيب الأسئلة هناك، فتُرفض الأوامر الخطرة؛ أضف `--yes` إن كان الجهاز مؤقتاً.
 - **مضيف قصير العمر** لجلسة مراجعة: `vara serve --port 0 --cwd "$PWD" --token-file …` وافتحه عبر نفقك؛ وأوقفه بـSIGTERM.
 
 استعمل `VARA_HOME` مؤقتاً ومفتاح API محدود الصلاحية، ولا تشارك مضيف جهاز CI علناً.

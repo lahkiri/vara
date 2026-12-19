@@ -171,6 +171,8 @@ export const AgentSchema = z.object({
   /** Route every message: chat / question / task / goal. Off = always run as the chosen kind. */
   autoIntent: z.boolean().default(true),
   defaultMode: z.enum(['plan', 'build']).default('build'),
+  /** Ask the owner before shell commands: risky = only those that can lose work or change the machine; all = every one; off = never. */
+  shellApproval: z.enum(['risky', 'all', 'off']).default('risky'),
   /** Offer the `browser` tool (an isolated browser the agent can drive). Off until the owner turns it on. */
   browser: z.boolean().default(false),
   /** Offer the `desktop` tool (screen, mouse and keyboard). Off until the owner turns it on; still asks once per session. */

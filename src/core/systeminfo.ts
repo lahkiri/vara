@@ -235,6 +235,7 @@ export const OWNER_ONLY_SETTINGS: Record<string, string> = {
   'agent.browser': 'it gives the agent a browser',
   'agent.webSearch': 'it decides which sites the agent sends your searches to',
   'agent.desktop': 'it gives the agent your screen, mouse and keyboard',
+  'agent.shellApproval': 'it decides which commands need your yes before they run',
   defaultVerifyCommand: 'it is a command VARA runs',
   providers: 'providers and API keys are managed by the owner only (/providers, Settings → Models)',
   provider: 'providers and API keys are managed by the owner only',
