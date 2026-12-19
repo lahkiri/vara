@@ -1,6 +1,8 @@
 import { reasoningForDisk, scrubDeep } from '../security/redact.js'
 import { mkdir, readFile, writeFile, readdir, rename, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
 import { sessionDir, sessionEventsFile, sessionStateFile, sessionsDir } from '../config/paths.js'
 import { aggregateModelCalls } from '../llm/cost.js'
 import type { EngineEvent, Session } from './types.js'
@@ -20,6 +22,10 @@ export async function ensureStore(): Promise<void> {
 export async function saveSession(session: Session): Promise<void> {
   const dir = sessionDir(session.id)
   await mkdir(dir, { recursive: true })
+  // Never write over a different session that happens to share the short id.
+  session.uid ??= randomUUID()
+  const onDisk = await storedUid(session.id)
+  if (onDisk && onDisk !== session.uid) throw new Error(`session ${session.id} on disk is a different session (${onDisk.slice(0, 13)}…); not overwriting it`)
   // Secrets never reach the disk: the model's own text, tool arguments and the user's words are scrubbed in
   // the stored copy (the live session keeps them for the run in progress). Audit 2026-12-19, spec §3.3.
   const state: Session = scrubDeep({ ...session, updatedAt: new Date().toISOString() }, reasoningForDisk)
@@ -60,11 +66,55 @@ export async function appendEvent(sessionId: string, event: EngineEvent): Promis
   await appendFile(file, line, 'utf8')
 }
 
+/** The uid stored for a short id (null when there is none yet, or the file cannot be read). */
+async function storedUid(id: string): Promise<string | null> {
+  const file = sessionStateFile(id)
+  if (!existsSync(file)) return null
+  try {
+    const uid = (JSON.parse(await readFile(file, 'utf8')) as { uid?: unknown }).uid
+    return typeof uid === 'string' ? uid : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The minimum a saved session must have to be opened. Unknown fields pass through (older and newer
+ * versions add fields); a file that lacks these, or has them in the wrong shape, is refused with a reason
+ * instead of crashing somewhere later.
+ */
+const StoredSession = z
+  .object({
+    id: z.string().min(1),
+    uid: z.string().optional(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    state: z.enum(['idle', 'running', 'waiting_user', 'paused', 'interrupted', 'ready', 'completed', 'failed', 'stopped']),
+    config: z.object({ objective: z.string(), cwd: z.string(), kind: z.enum(['task', 'goal']), mode: z.string(), acceptance: z.array(z.string()).default([]) }).passthrough(),
+    transcript: z.array(z.object({ role: z.enum(['system', 'user', 'assistant', 'tool']), content: z.string() }).passthrough()),
+    followUps: z.array(z.unknown()).default([]),
+    evidence: z.array(z.unknown()).default([]),
+    usage: z.object({ turns: z.number(), modelCalls: z.number(), toolCalls: z.number() }).passthrough(),
+  })
+  .passthrough()
+
 export async function loadSession(id: string): Promise<Session | null> {
   const file = sessionStateFile(id)
   if (!existsSync(file)) return null
   const raw = await readFile(file, 'utf8')
-  const session = JSON.parse(raw) as Session
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (err) {
+    throw new Error(`session ${id}: state.json is not valid JSON (${(err as Error).message})`)
+  }
+  const checked = StoredSession.safeParse(parsed)
+  if (!checked.success) {
+    const issue = checked.error.issues[0]!
+    throw new Error(`session ${id}: state.json is damaged (${issue.path.join('.') || 'root'}: ${issue.message})`)
+  }
+  if (checked.data.id !== id) throw new Error(`session ${id}: state.json belongs to session ${checked.data.id}`)
+  const session = checked.data as unknown as Session
 
   // A session persisted as `running` was killed mid-turn. Recover, do not assume success.
   if (session.state === 'running') {
@@ -168,12 +218,29 @@ export async function listSessions(): Promise<SessionSummary[]> {
   return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
 }
 
+/**
+ * The event log, line by line. A line that is not JSON (a write cut short by a crash or a full disk) is
+ * skipped and counted, never allowed to make the whole log unreadable.
+ */
 export async function readEventLog(id: string): Promise<Array<Record<string, unknown>>> {
+  return (await readEventLogChecked(id)).events
+}
+
+export async function readEventLogChecked(id: string): Promise<{ events: Array<Record<string, unknown>>; skipped: number }> {
   const file = sessionEventsFile(id)
-  if (!existsSync(file)) return []
+  if (!existsSync(file)) return { events: [], skipped: 0 }
   const raw = await readFile(file, 'utf8')
-  return raw
-    .split('\n')
-    .filter((l) => l.trim().length > 0)
-    .map((l) => JSON.parse(l) as Record<string, unknown>)
+  const events: Array<Record<string, unknown>> = []
+  let skipped = 0
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue
+    try {
+      const e = JSON.parse(line) as unknown
+      if (e && typeof e === 'object' && !Array.isArray(e)) events.push(e as Record<string, unknown>)
+      else skipped++
+    } catch {
+      skipped++
+    }
+  }
+  return { events, skipped }
 }
