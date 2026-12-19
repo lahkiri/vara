@@ -14,6 +14,10 @@ import { join } from 'node:path'
 interface DeviceRow {
   id: string
   hash: string
+  /** Which browser it is (from its user agent), for the device list. */
+  name?: string
+  /** Hash of address + user agent: the same browser asking again replaces its old token instead of adding one. */
+  client?: string
   owner: string
   createdAt: number
   lastSeen: number
@@ -50,12 +54,16 @@ export class DeviceStore {
     return this.days * 24 * 60 * 60_000
   }
 
-  /** A new device token (shown once, to the browser that asked). */
-  issue(): { token: string; expiresAt: number } {
+  /**
+   * A new device token (shown once, to the browser that asked). `client` identifies the asking browser: when the
+   * same one asks again (the panel opened once more), its previous token is replaced, so tokens do not pile up.
+   */
+  issue(client?: string, userAgent?: string): { token: string; expiresAt: number } {
     const token = `vd_${randomBytes(32).toString('base64url')}`
     const t = this.now()
-    const row: DeviceRow = { id: randomBytes(6).toString('hex'), hash: sha(token), owner: this.ownerDigest.toString('hex'), createdAt: t, lastSeen: t, expiresAt: t + this.ttl }
-    this.rows = [...this.rows.filter((r) => r.expiresAt > t), row].sort((a, b) => b.lastSeen - a.lastSeen).slice(0, MAX_DEVICES)
+    const key = client ? sha(client) : undefined
+    const row: DeviceRow = { id: randomBytes(6).toString('hex'), hash: sha(token), owner: this.ownerDigest.toString('hex'), createdAt: t, lastSeen: t, expiresAt: t + this.ttl, ...(key ? { client: key } : {}), name: browserName(userAgent ?? '') }
+    this.rows = [...this.rows.filter((r) => r.expiresAt > t && !(key && r.client === key)), row].sort((a, b) => b.lastSeen - a.lastSeen).slice(0, MAX_DEVICES)
     this.save()
     return { token, expiresAt: row.expiresAt }
   }
@@ -85,6 +93,27 @@ export class DeviceStore {
     return true
   }
 
+  /** The remembered browsers (no tokens, no hashes). */
+  list(): Array<{ id: string; name: string; createdAt: number; lastSeen: number }> {
+    const t = this.now()
+    return this.rows.filter((r) => r.expiresAt > t).map((r) => ({ id: r.id, name: r.name ?? 'Browser', createdAt: r.createdAt, lastSeen: r.lastSeen }))
+  }
+
+  /** The id of the row behind a token (to mark "this device" in the list). */
+  idOf(token: string): string | undefined {
+    const h = sha(token)
+    return this.rows.find((r) => r.hash === h)?.id
+  }
+
+  /** Sign out another browser by its id (from the device list). */
+  revokeId(id: string): boolean {
+    const n = this.rows.length
+    this.rows = this.rows.filter((r) => r.id !== id)
+    if (this.rows.length === n) return false
+    this.save()
+    return true
+  }
+
   count(): number {
     return this.rows.filter((r) => r.expiresAt > this.now()).length
   }
@@ -105,4 +134,11 @@ export class DeviceStore {
 export function rememberDays(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env['VARA_REMEMBER_DAYS'])
   return Number.isInteger(n) && n >= 1 && n <= 365 ? n : 0
+}
+
+/** "Chrome on Android", "Safari on iPhone"… from a user agent (only for the device list). */
+export function browserName(ua: string): string {
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : ''
+  return os ? `${browser} on ${os}` : browser
 }

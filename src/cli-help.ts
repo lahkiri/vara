@@ -88,6 +88,19 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
       { name: 'invite', usage: 'vara invite --preset <role>', summary: 'invite a viewer, participant or collaborator', details: ['vara invite --preset viewer|participant|collaborator […]'] },
       { name: 'guests', usage: 'vara guests [revoke <id>]', summary: 'who has access; revoke someone' },
       {
+        name: 'devices',
+        usage: 'vara devices [pair | revoke <id>]',
+        summary: 'pair your phone with this host; list or revoke paired devices',
+        details: [
+          'vara devices              paired phones and tablets, and this host\'s key fingerprint',
+          'vara devices pair         show a QR for the VARA app, then accept or reject the phone here',
+          'vara devices revoke <id>  its token stops working at once; open streams are cut',
+          '',
+          'Pairing needs a running host the phone can reach on the same network (vara ui --lan).',
+          'After pairing, the phone also works through the public link (vara ui --share). Guide: docs/MOBILE.md',
+        ],
+      },
+      {
         name: 'serve',
         usage: 'vara serve',
         summary: 'run VARA as a service (server, Docker, CI)',

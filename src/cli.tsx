@@ -118,6 +118,11 @@ async function main(): Promise<void> {
     await guestsCommand(args.slice(1))
     return
   }
+  if (cmd === 'devices') {
+    const { devicesCommand } = await import('./server/devices-cli.js')
+    await devicesCommand(args.slice(1))
+    return
+  }
   if (cmd === 'connectors') {
     await connectorsCommand(args.slice(1))
     return

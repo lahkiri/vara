@@ -14,14 +14,15 @@ import { SkillsPanel } from './Skills'
 import { MemoryPanel } from './Memory'
 import { ProposalsPanel } from './Proposals'
 import { ModesPanel } from './Modes'
+import { DevicesPanel, type DevicesState } from './Devices'
 import { Icon, Switch } from './ui'
 
-export type SettingsTab = 'models' | 'agent' | 'skills' | 'memory' | 'connectors' | 'gateways' | 'mcp' | 'look' | 'about'
-export const OWNER_TABS: SettingsTab[] = ['models', 'agent', 'skills', 'memory', 'connectors', 'gateways', 'mcp', 'look', 'about']
+export type SettingsTab = 'models' | 'agent' | 'skills' | 'memory' | 'connectors' | 'gateways' | 'mcp' | 'devices' | 'look' | 'about'
+export const OWNER_TABS: SettingsTab[] = ['models', 'agent', 'skills', 'memory', 'connectors', 'gateways', 'mcp', 'devices', 'look', 'about']
 export const GUEST_TABS: SettingsTab[] = ['look', 'about']
 export const isTab = (v: string | undefined): v is SettingsTab => !!v && (OWNER_TABS as string[]).includes(v)
 
-const TAB_ICON: Record<SettingsTab, string> = { models: 'spark', agent: 'settings', skills: 'file', memory: 'file', connectors: 'share', gateways: 'link', mcp: 'link', look: 'eye', about: 'shield' }
+const TAB_ICON: Record<SettingsTab, string> = { models: 'spark', agent: 'settings', skills: 'file', memory: 'file', connectors: 'share', gateways: 'link', mcp: 'link', devices: 'shield', look: 'eye', about: 'shield' }
 
 function describeGrant(g: Grant, t: ReturnType<typeof useT>): string[] {
   const out: string[] = []
@@ -194,8 +195,9 @@ export function Settings({ me, tab, onTab, theme, onTheme, onToggleSidebar }: { 
   const connectors = useResource<ConnectorRow[]>(owner && active === 'connectors' ? '/api/manage/connectors' : null)
   const gateways = useResource<GatewayState>(owner && active === 'gateways' ? '/api/manage/gateways' : null)
   const mcp = useResource<McpState>(owner && active === 'mcp' ? '/api/manage/mcp' : null)
+  const devices = useResource<DevicesState>(owner && active === 'devices' ? '/api/devices' : null)
   const modelIds = providers.data?.providers.find((p) => p.active)?.models.map((m) => m.id) ?? []
-  const label: Record<SettingsTab, string> = { models: t('t_models'), agent: t('t_agent'), skills: t('t_skills'), memory: t('t_memory'), connectors: t('t_connectors'), gateways: t('t_gateways'), mcp: t('t_mcp'), look: t('t_look'), about: t('t_about') }
+  const label: Record<SettingsTab, string> = { models: t('t_models'), agent: t('t_agent'), skills: t('t_skills'), memory: t('t_memory'), connectors: t('t_connectors'), gateways: t('t_gateways'), mcp: t('t_mcp'), devices: t('t_devices'), look: t('t_look'), about: t('t_about') }
 
   return (
     <main className="page settings">
@@ -233,6 +235,7 @@ export function Settings({ me, tab, onTab, theme, onTheme, onToggleSidebar }: { 
           {active === 'connectors' ? <ConnectorsPanel rows={connectors.data} set={connectors.set} /> : null}
           {active === 'gateways' ? <GatewaysPanel state={gateways.data} set={gateways.set} /> : null}
           {active === 'mcp' ? <McpPanel state={mcp.data} set={mcp.set} reload={mcp.reload} /> : null}
+          {active === 'devices' ? <DevicesPanel state={devices.data} reload={devices.reload} /> : null}
           {active === 'look' ? <Look theme={theme} onTheme={onTheme} owner={owner} /> : null}
           {active === 'about' ? <About me={me} /> : null}
         </div>
