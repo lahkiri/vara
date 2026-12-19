@@ -128,4 +128,16 @@ class RemoteTranscriptTest {
         assertEquals(R.string.err_generic, Validate.provider("evil", "m", "https://x.example", true))
         assertNull(Validate.provider("openrouter", "some/model", "https://openrouter.ai/api/v1", true))
     }
+
+    @Test fun aSavedKeyGoesOnlyWhereItWasSavedFor() {
+        val saved = Validate.target("anthropic", "https://api.anthropic.com/")
+        assertTrue(Validate.keyMatches(saved, "anthropic", null))
+        assertTrue(Validate.keyMatches(saved, "anthropic", "https://api.anthropic.com"))
+        // Switching provider or address without typing a new key must not carry the old key along.
+        assertFalse("provider changed", Validate.keyMatches(saved, "compatible", "https://api.anthropic.com"))
+        assertFalse("address changed", Validate.keyMatches(saved, "anthropic", "https://proxy.example.com"))
+        assertFalse("to an attacker's compatible host", Validate.keyMatches(saved, "compatible", "https://anything.example"))
+        assertFalse("nothing saved", Validate.keyMatches(null, "anthropic", null))
+        assertFalse("a compatible key does not move to another compatible host", Validate.keyMatches(Validate.target("compatible", "https://a.example/v1"), "compatible", "https://b.example/v1"))
+    }
 }

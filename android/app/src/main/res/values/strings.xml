@@ -167,7 +167,7 @@
     <string name="ns_where">Where should it run?</string>
     <string name="ns_phone_body">%1$s with your key. Files in the app\'s folder, no shell.</string>
     <string name="ns_phone_needs_key">Needs a model key first.</string>
-    <string name="ns_computer_body">Full tools: your project folder, shell, git and tests, under the computer\'s rules.</string>
+    <string name="ns_computer_body">Full tools: your project folder, shell, git and tests, under the computer\'s rules. Shared with this phone: a copy of what you open stays readable offline.</string>
     <string name="ns_computer_needs_pair">Pair your computer first.</string>
     <string name="ns_set_up">Set up</string>
     <string name="ns_mode">Mode</string>
@@ -260,4 +260,6 @@
     <string name="nt_steps">Step limit reached (%1$s model calls for one message). Send a message to continue.</string>
     <string name="nt_refusal">The model declined this request.</string>
     <string name="nt_max_tokens">The answer was cut at the output limit.</string>
+    <string name="shared_copy">Shared · copy on this phone</string>
+    <string name="shared_short">Shared</string>
 </resources>

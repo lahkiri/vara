@@ -164,7 +164,7 @@
     <string name="ns_where">أين تعمل؟</string>
     <string name="ns_phone_body">%1$s بمفتاحك. ملفات في مجلد التطبيق، بلا shell.</string>
     <string name="ns_phone_needs_key">تحتاج مفتاح موديل أولًا.</string>
-    <string name="ns_computer_body">أدوات كاملة: مجلد مشروعك وshell وgit والاختبارات، بقواعد الحاسوب.</string>
+    <string name="ns_computer_body">أدوات كاملة: مجلد مشروعك وshell وgit والاختبارات، بقواعد الحاسوب. مشتركة مع هذا الهاتف: نسخة مما تفتحه تبقى مقروءة بلا اتصال.</string>
     <string name="ns_computer_needs_pair">اقرن حاسوبك أولًا.</string>
     <string name="ns_set_up">إعداد</string>
     <string name="ns_mode">الوضع</string>
@@ -257,4 +257,6 @@
     <string name="nt_steps">بلغت حد الخطوات (%1$s نداء للنموذج لرسالة واحدة). أرسل رسالة لتكمل.</string>
     <string name="nt_refusal">رفض النموذج هذا الطلب.</string>
     <string name="nt_max_tokens">قُطع الجواب عند حد الإخراج.</string>
+    <string name="shared_copy">مشتركة · نسخة على هذا الهاتف</string>
+    <string name="shared_short">مشتركة</string>
 </resources>

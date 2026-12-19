@@ -187,7 +187,7 @@ class RemoteTranscript(private val resolvedLabel: (approved: Boolean, by: String
             title = title, place = Place.COMPUTER, state = state, stateReason = reason, mode = mode, model = model,
             costUsd = cost, costPartial = partial, conn = conn, copyFrom = copyFrom,
             items = shown, approvals = approvals.values.toList(), question = question,
-            canContinueHere = true, running = state == "running",
+            canContinueHere = true, running = state == "running", shared = true,
         )
     }
 

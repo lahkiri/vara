@@ -306,12 +306,15 @@ class MainActivity : ComponentActivity(), Nav {
         val prefs = app.prefs
         val k = key?.trim()?.takeIf { it.isNotEmpty() }
         val b = base?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
-        providerError = Validate.provider(provider, modelId, b, k != null || prefs.hasKey)?.let { getString(it) }
+        // A saved key is reused only for the provider and address it was typed for, never sent somewhere new.
+        val reuse = prefs.hasKey && Validate.keyMatches(prefs.keyFor, provider, b)
+        providerError = Validate.provider(provider, modelId, b, k != null || reuse)?.let { getString(it) }
         if (providerError != null) return
         try {
             if (k != null) {
                 prefs.sealedKey = SecretBox.seal(k)
                 prefs.keyHint = k.takeLast(4)
+                prefs.keyFor = Validate.target(provider, b)
             }
         } catch (e: Exception) {
             providerError = e.message ?: getString(R.string.err_generic)
@@ -329,6 +332,7 @@ class MainActivity : ComponentActivity(), Nav {
     private fun removeKey() {
         app.prefs.sealedKey = null
         app.prefs.keyHint = null
+        app.prefs.keyFor = null
         SecretBox.delete()
         app.local.store.auditAdd("Model key removed", "this phone", "key_removed")
         model.touch()
@@ -566,4 +570,17 @@ object Validate {
         provider !in setOf("anthropic", "openai", "openrouter", "compatible") -> R.string.err_generic
         else -> null
     }
+
+    fun defaultBase(provider: String): String? = when (provider) {
+        "anthropic" -> "https://api.anthropic.com"
+        "openai" -> "https://api.openai.com/v1"
+        "openrouter" -> "https://openrouter.ai/api/v1"
+        else -> null
+    }
+
+    /** Where a key is for: the provider and the exact address its requests go to. */
+    fun target(provider: String, baseUrl: String?): String = provider + "|" + (baseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: defaultBase(provider) ?: "")
+
+    /** A saved key may be used only for the provider and address it was saved for. */
+    fun keyMatches(savedFor: String?, provider: String, baseUrl: String?): Boolean = savedFor != null && savedFor == target(provider, baseUrl)
 }

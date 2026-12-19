@@ -53,7 +53,7 @@ The code is 10 characters, works once, and expires after 10 minutes. Five wrong 
 1. **Settings → The phone's model**: choose Anthropic, OpenAI, OpenRouter or any OpenAI-compatible service (HTTPS only), a model, and paste your key.
 2. **New session → This phone**, write what you want, start.
 
-The key is encrypted with an AES-256 key that lives in Android's Keystore and never leaves it. Only the ciphertext is stored. The key is sent only to the provider's address you chose, over HTTPS, and is never shown again (only its last four characters, to tell keys apart). Anything shaped like a key is scrubbed from the session log.
+The key is encrypted with an AES-256 key that lives in Android's Keystore and never leaves it. Only the ciphertext is stored. The key is sent only to the provider's address you chose, over HTTPS, and is never shown again (only its last four characters, to tell keys apart). A saved key is bound to the provider and address it was typed for: change either and the app asks for the key again, and the engine refuses to send it anywhere else. Anything shaped like a key is scrubbed from the session log.
 
 **Tools on the phone** (a closed list):
 

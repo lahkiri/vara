@@ -55,6 +55,10 @@ class Prefs(context: Context) : HostConfig {
     var sealedKey: String?
         get() = p.getString("sealedKey", null)
         set(v) = p.edit().putString("sealedKey", v).apply()
+    /** Where the sealed key may be sent: "provider|base URL" at the time it was typed (see Validate.target). */
+    var keyFor: String?
+        get() = p.getString("keyFor", null)
+        set(v) = p.edit().putString("keyFor", v).apply()
     /** The last four characters, to tell keys apart. Not enough to use the key. */
     var keyHint: String?
         get() = p.getString("keyHint", null)

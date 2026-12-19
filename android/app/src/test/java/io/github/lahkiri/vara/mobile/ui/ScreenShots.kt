@@ -13,8 +13,9 @@ import org.junit.runners.Parameterized
 
 /**
  * Every screen rendered on the JVM, in Arabic (right to left) and English, dark and light, at the Redmi A5's
- * screen size (720×1640). The images under src/test/snapshots are the design review; `verifyPaparazziDebug`
- * fails when a change moves a pixel, so a layout regression cannot slip through unseen.
+ * screen size (720×1640). The images under src/test/snapshots are the design review, re-recorded with
+ * `recordPaparazziDebug` and checked by eye; CI renders every screen (a screen that crashes fails the build) but
+ * does not compare pixels, since fonts render slightly differently from machine to machine.
  */
 @RunWith(Parameterized::class)
 class ScreenShots(private val lang: String, private val dark: Boolean) {

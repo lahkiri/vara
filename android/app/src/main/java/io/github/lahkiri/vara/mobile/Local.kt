@@ -39,11 +39,16 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs) {
     /** The key, read only when a model call is made; it is never kept in a field. */
     private fun key(): String = prefs.sealedKey?.let { SecretBox.open(it) } ?: throw IllegalStateException("no model key on this phone: add one in Settings")
 
-    private fun clientFor(m: Meta): ModelClient = when (m.provider) {
-        "anthropic" -> AnthropicClient(m.model, ::key, prefs.baseUrl?.takeIf { prefs.provider == "anthropic" } ?: "https://api.anthropic.com")
-        "openai" -> OpenAiClient(m.model, ::key, "https://api.openai.com/v1", "openai")
-        "openrouter" -> OpenAiClient(m.model, ::key, prefs.baseUrl ?: "https://openrouter.ai/api/v1", "openrouter")
-        else -> OpenAiClient(m.model, ::key, prefs.baseUrl ?: throw IllegalStateException("set the address of your OpenAI-compatible service"), "compatible")
+    /**
+     * Each turn uses the provider chosen now in Settings. The key goes only to the provider and address it was
+     * saved for: if either changed without a new key, the call is refused here, before anything is sent.
+     */
+    private fun clientFor(m: Meta): ModelClient {
+        val provider = prefs.provider
+        val base = prefs.baseUrl?.trimEnd('/') ?: Validate.defaultBase(provider) ?: throw IllegalStateException("set the address of your OpenAI-compatible service")
+        if (!base.startsWith("https://")) throw IllegalStateException("the model address must use https://")
+        val forThis = { if (!Validate.keyMatches(prefs.keyFor, provider, base)) throw IllegalStateException("the saved key was for another provider or address: add the key again in Settings"); key() }
+        return if (provider == "anthropic") AnthropicClient(m.model, forThis, base) else OpenAiClient(m.model, forThis, base, provider)
     }
 
     private val approver = object : Approver {

@@ -158,13 +158,13 @@ fun SessionRow(s: SessionItem, today: String?, onClick: () -> Unit) {
                     StateLabel(if (s.movedTo != null) "moved" else s.state)
                     Text(costLabel(s.costUsd, s.costPartial), style = MaterialTheme.typography.labelMedium, color = Vara.colors.muted)
                     Spacer(Modifier.weight(1f))
-                    if (s.offlineCopy) Icon(VIcons.History, stringResource(R.string.cd_offline_copy), tint = Vara.colors.muted, modifier = Modifier.size(14.dp))
                     Text(shortTime(s.updatedAt, today), style = MaterialTheme.typography.labelMedium, color = Vara.colors.muted)
                 }
-                if (s.needsYou || s.movedTo != null) {
+                if (s.needsYou || s.movedTo != null || s.offlineCopy) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (s.needsYou) Pill(stringResource(R.string.needs_you), Vara.colors.waiting)
+                        if (s.offlineCopy) Pill(stringResource(R.string.shared_copy), Vara.colors.muted)
                         if (s.movedTo != null) Pill(stringResource(R.string.moved_to, placeName(s.movedTo)), placeColor(s.movedTo))
                     }
                 }

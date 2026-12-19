@@ -18,6 +18,7 @@ object Fixtures {
         state = "waiting_user",
         mode = "build",
         model = "claude-sonnet-5-5",
+        shared = true,
         costUsd = 0.0842,
         budgetUsd = 2.0,
         items = listOf(

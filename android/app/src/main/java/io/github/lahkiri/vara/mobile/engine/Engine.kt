@@ -95,6 +95,11 @@ class Engine(
                 emit(m.id, "error", Json.obj("message" to "No connection to the model provider: ${scrub.clean(e.message ?: e.javaClass.simpleName)}"))
                 setState(m, "interrupted", "network")
                 return m.state
+            } catch (e: IllegalStateException) {
+                // A refusal before anything was sent (no key, or a key saved for another provider or address).
+                emit(m.id, "error", Json.obj("message" to scrub.clean(e.message ?: "not configured")))
+                setState(m, "failed", scrub.clean(e.message ?: "not configured"))
+                return m.state
             }
             if (cancelled()) { setState(m, "paused", "stopped by you"); return m.state }
 

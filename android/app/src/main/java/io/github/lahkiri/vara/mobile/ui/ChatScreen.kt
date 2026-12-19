@@ -82,6 +82,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 2.dp)) {
                         PlaceChip(s.place)
                         StateLabel(if (s.movedTo != null) "moved" else s.state)
+                        if (s.shared) Pill(stringResource(R.string.shared_short), Vara.colors.muted)
                     }
                 },
                 actions = {
