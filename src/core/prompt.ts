@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { Session, SessionIntent } from '../core/types.js'
+import { ofLimit, runUsage } from './budget.js'
 
 /**
  * Enhanced system prompt that teaches the model:
@@ -330,7 +331,7 @@ export function buildStateNote(session: Session): string {
     .map((r, i) => (isFollowUp(r) ? `${i + 1}. ${r.replace(FOLLOW_UP, '').slice(0, 300)}` : ''))
     .filter(Boolean)
   return (
-    `[STATE] ${config.kind.toUpperCase()} · ${config.mode.toUpperCase()} · turn ${session.usage.turns + 1}/${config.budget.maxTurns} · ` +
+    `[STATE] ${config.kind.toUpperCase()} · ${config.mode.toUpperCase()} · turn ${ofLimit(runUsage(session).turns + 1, config.budget.maxTurns)} · ` +
     `${Math.round(session.usage.elapsedMs / 1000)}s elapsed` +
     (session.stateReason ? ` · ${session.stateReason}` : '') +
     (followUps.length ? `\nFollow-up requirements (verify these too):\n${followUps.join('\n')}` : '') +

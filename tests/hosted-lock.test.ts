@@ -47,5 +47,8 @@ describe('hostedLock', () => {
     expect(down.budgets.task).toEqual({ maxModelCalls: 20, maxTurns: 10, maxDurationMs: 5 * 60_000 })
     const bad = hostedLock(base, { ...base, budgets: { ...base.budgets, task: { maxModelCalls: -1, maxTurns: Number.NaN, maxDurationMs: 0 } } }, off, env)
     expect(bad.budgets.task).toEqual({ maxModelCalls: 80, maxTurns: 40, maxDurationMs: 30 * 60_000 })
+    // 0 means "no limit" elsewhere; on a hosted plan it can only mean the operator's ceiling
+    const off0 = hostedLock(base, { ...base, budgets: { ...base.budgets, task: { maxModelCalls: 0, maxTurns: 0, maxDurationMs: 0 } } }, off, env)
+    expect(off0.budgets.task).toEqual({ maxModelCalls: 80, maxTurns: 40, maxDurationMs: 30 * 60_000 })
   })
 })
