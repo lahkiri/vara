@@ -126,6 +126,8 @@ export interface SessionSummary {
   intent: string | undefined
   participant: { id: string; name: string } | undefined
   shared: boolean
+  /** Workspace (owner only; never sent to guests). */
+  workspaceId?: string
 }
 
 export async function listSessions(): Promise<SessionSummary[]> {
@@ -157,6 +159,7 @@ export async function listSessions(): Promise<SessionSummary[]> {
       intent: session.intent,
       participant: session.participant,
       shared: session.shared === true,
+      ...(session.workspaceId ? { workspaceId: session.workspaceId } : {}),
     })
   }
   return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))

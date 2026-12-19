@@ -4,7 +4,7 @@ import type { Cmd } from '../commands'
 import { useResource } from '../hooks'
 import { LangContext, useT } from '../i18n'
 import { relativeTime } from '../transcript'
-import type { Me, ModeRow, ModelsInfo, ProvidersState, SessionSummary, SessionView } from '../types'
+import type { Me, ModeRow, ModelsInfo, ProvidersState, SessionSummary, SessionView, Workspace } from '../types'
 import { Composer } from './Composer'
 import { VaraNotice, homeWords, isSimple } from './Simple'
 import type { Route } from './Sidebar'
@@ -14,7 +14,7 @@ import { Button, Icon, StateBadge } from './ui'
 const SUGGESTIONS = ['Explain how this project is organised', 'Find and fix the failing tests', 'Review my latest changes', 'Keep the build green and tell me when it breaks']
 
 /** The start screen: type anything, nothing else is required. */
-export function Home({ me, models, sessions, commands, go, onOpen, onToggleSidebar }: { me: Me; models: ModelsInfo | null; sessions: SessionSummary[]; commands: Cmd[]; go: (r: Route) => void; onOpen: (id: string) => void; onToggleSidebar: () => void }) {
+export function Home({ me, models, sessions, commands, go, onOpen, onToggleSidebar, workspace }: { me: Me; models: ModelsInfo | null; sessions: SessionSummary[]; commands: Cmd[]; go: (r: Route) => void; onOpen: (id: string) => void; onToggleSidebar: () => void; /** New chats start in this workspace. */ workspace?: Workspace }) {
   const t = useT()
   const toast = useToast()
   const owner = me.role === 'owner'
@@ -42,7 +42,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
     try {
       // Simple hosted interface: the host decides the kind (it understands each message), the mode (the owner's default) and the model.
       const choice = simple ? {} : { kind, mode, ...(model ? { model } : {}) }
-      const v = await api<SessionView>('POST', '/api/sessions', { message, ...choice, ...(attachments.length ? { attachments } : {}) })
+      const v = await api<SessionView>('POST', '/api/sessions', { message, ...choice, ...(attachments.length ? { attachments } : {}), ...(workspace ? { workspaceId: workspace.id } : {}) })
       onOpen(v.id)
     } catch (e) {
       setError((e as Error).message)
@@ -62,6 +62,11 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
             landing page, and this is the window you work in. */}
         <h1>{simple ? hw.title : t('home_title')}</h1>
         <p className="muted">{simple ? hw.sub : t('home_sub')}</p>
+        {workspace ? (
+          <p className="ws-chip" dir="auto">
+            <Icon name="folder" size={14} /> {t('ws_in', { name: workspace.name })}
+          </p>
+        ) : null}
         {simple ? <VaraNotice me={me} /> : null}
 
         {needsKey ? (

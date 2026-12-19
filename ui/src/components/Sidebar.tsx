@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { relativeTime } from '../transcript'
-import type { Me, SessionSummary } from '../types'
+import type { Me, SessionSummary, Workspace } from '../types'
 import { Icon, StateBadge } from './ui'
 import { LogoMark, Wordmark } from './Logo'
 import { AboutVaraButton, isSimple } from './Simple'
+import { WorkspacePicker } from './Workspaces'
 
 import type { SettingsTab } from './Settings'
 
@@ -61,6 +62,10 @@ export function Sidebar({
   onScope,
   openIds,
   onSplit,
+  workspaces,
+  workspace,
+  onWorkspace,
+  onWorkspacesChanged,
 }: {
   me: Me
   host: { folder: string; version: string } | null
@@ -80,6 +85,11 @@ export function Sidebar({
   /** Sessions open in a tab. */
   openIds: string[]
   onSplit?: (id: string) => void
+  /** The owner's workspaces; absent for guests. */
+  workspaces?: Workspace[]
+  workspace?: string | null
+  onWorkspace?: (id: string | null) => void
+  onWorkspacesChanged?: () => void
 }) {
   const t = useT()
   const [query, setQuery] = useState('')
@@ -102,7 +112,7 @@ export function Sidebar({
     return () => window.removeEventListener('vara:sessions', on)
   }, [])
   const item = (s: SessionSummary): JSX.Element => (
-    <Item key={s.id} s={s} active={s.id === activeId} open={openIds.includes(s.id)} showDir={scopeAll} onOpen={(id) => go({ page: 'session', id })} {...(onSplit ? { onSplit } : {})} />
+    <Item key={s.id} s={s} active={s.id === activeId} open={openIds.includes(s.id)} showDir={scopeAll || !!workspace} onOpen={(id) => go({ page: 'session', id })} {...(onSplit ? { onSplit } : {})} />
   )
   return (
     <>
@@ -132,6 +142,8 @@ export function Sidebar({
           <span className="kbds"><kbd>Ctrl</kbd><kbd>K</kbd></span>
         </button>
 
+        {workspaces && onWorkspace ? <WorkspacePicker list={workspaces} current={workspace ?? null} onPick={onWorkspace} onChanged={() => onWorkspacesChanged?.()} /> : null}
+
         <div className="session-filter">
           <Icon name="search" size={14} />
           <input
@@ -146,14 +158,14 @@ export function Sidebar({
             placeholder={t('sb_filter')}
             aria-label={t('sb_filter')}
           />
-          <div className="seg seg-sm" role="group" aria-label={t('sb_scope')}>
+          {workspace ? null : <div className="seg seg-sm" role="group" aria-label={t('sb_scope')}>
             <button className={!scopeAll ? 'on' : ''} aria-pressed={!scopeAll} onClick={() => onScope(false)} title={t('sb_thisFolder')}>
               <Icon name="folder" size={13} />
             </button>
             <button className={scopeAll ? 'on' : ''} aria-pressed={scopeAll} onClick={() => onScope(true)} title={t('sb_allFolders')}>
               <Icon name="list" size={13} />
             </button>
-          </div>
+          </div>}
         </div>
 
         <div className="sidebar-scroll">

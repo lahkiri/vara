@@ -52,17 +52,19 @@ export function usePolling(fn: () => void, ms: number, enabled = true): void {
 }
 
 /** The session list, refreshed every few seconds while shown, and on demand. */
-export function useSessions(enabled: boolean, all = false): { sessions: SessionSummary[]; reload: () => void; loaded: boolean } {
+export function useSessions(enabled: boolean, all = false, workspace: string | null = null): { sessions: SessionSummary[]; reload: () => void; loaded: boolean } {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [loaded, setLoaded] = useState(false)
   const reload = useCallback(() => {
-    api<SessionSummary[]>('GET', all ? '/api/sessions?all=1' : '/api/sessions')
+    // A workspace shows its chats from every folder.
+    const path = workspace ? `/api/sessions?workspace=${encodeURIComponent(workspace)}` : all ? '/api/sessions?all=1' : '/api/sessions'
+    api<SessionSummary[]>('GET', path)
       .then((s) => {
         setSessions(s)
         setLoaded(true)
       })
       .catch(() => {})
-  }, [all])
+  }, [all, workspace])
   usePolling(reload, 4000, enabled)
   return { sessions, reload, loaded }
 }
