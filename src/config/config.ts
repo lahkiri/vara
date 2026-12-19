@@ -177,6 +177,11 @@ export const AgentSchema = z.object({
   browser: z.boolean().default(false),
   /** Offer the `desktop` tool (screen, mouse and keyboard). Off until the owner turns it on; still asks once per session. */
   desktop: z.boolean().default(false),
+  /**
+   * Whether a chat's agent may read other chats and share notes with them (owner only). off: never (reading another
+   * chat's messages costs tokens); workspace: chats in the same workspace; all: every chat on this machine.
+   */
+  otherChats: z.enum(['off', 'workspace', 'all']).default('off'),
   webSearch: WebSearchSchema.default({}),
 })
 

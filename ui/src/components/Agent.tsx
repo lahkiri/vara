@@ -121,6 +121,15 @@ export function AgentPanel({ state, set, models }: { state: SettingsState | null
           ))}
         </div>
       </Row>
+      <Row label={t('a_chats')} help={t('a_chatsHelp')}>
+        <div className="seg" role="radiogroup" aria-label={t('a_chats')}>
+          {(['off', 'workspace', 'all'] as const).map((m) => (
+            <button key={m} role="radio" aria-checked={(state.agent.otherChats ?? 'off') === m} className={(state.agent.otherChats ?? 'off') === m ? 'on' : ''} onClick={() => void patch({ agent: { otherChats: m } })}>
+              {t(m === 'off' ? 'a_chatsOff' : m === 'workspace' ? 'a_chatsWorkspace' : 'a_chatsAll')}
+            </button>
+          ))}
+        </div>
+      </Row>
       <Row label={t('a_verify')} help={t('a_verifyHelp')}>
         <Commit value={state.defaultVerifyCommand} placeholder="npm test" onCommit={(v) => patch({ defaultVerifyCommand: v })} />
       </Row>

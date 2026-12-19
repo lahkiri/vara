@@ -5,6 +5,7 @@ import { loadSession, saveSession } from './store.js'
 import type { ContextSettings } from './context.js'
 import { killDesktop } from '../tools/desktop-tool.js'
 import { undo as undoChanges, type UndoResult } from '../tools/file-guard.js'
+import { sharedNotesBlock, takeSharedNotes } from './chat-inbox.js'
 
 /**
  * SessionRunner owns the engine lifecycle across pauses and resumes.
@@ -33,8 +34,9 @@ export class SessionRunner {
     return this.running
   }
 
-  /** Queue text to be delivered at the next safe point (or on next start). */
+  /** Queue text to be delivered at the next safe point (or on next start). Notes other chats shared ride along. */
   send(text: string): void {
+    text = sharedNotesBlock(takeSharedNotes(this.session.id)) + text
     if (this.running && this.engine && !this.stopping) {
       this.engine.queueFollowUp(text)
       return
