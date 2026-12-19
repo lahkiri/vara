@@ -20,7 +20,7 @@ import type { HostStatus } from '../core/systeminfo.js'
 import { McpHub } from '../mcp/hub.js'
 import { AccessStore, presetGrant, type Grant, type GrantPreset } from './access.js'
 import { VaraHost } from './host.js'
-import { newOwnerToken, startServer } from './http.js'
+import { newOwnerToken, parseFrameAncestors, startServer } from './http.js'
 import { DEFAULT_SHARE_MINUTES, Sharing } from './share.js'
 import { PROVIDERS } from './tunnel.js'
 import { hostGateway } from '../gateway/run.js'
@@ -218,6 +218,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
         allowedHosts,
         publicHosts,
         disabled,
+        frameAncestors: parseFrameAncestors(env['VARA_FRAME_ANCESTORS']),
         share: () => {
           const s = sharing?.current()
           return s ? { url: s.url, ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}) } : undefined

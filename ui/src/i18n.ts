@@ -1402,6 +1402,16 @@ export function currentLang(): Lang {
 }
 
 const LANG_KEY = 'vara.lang'
+/** True when this browser already holds a language the person picked (or the interface stored). */
+export function hasSavedLang(): boolean {
+  try {
+    const s = localStorage.getItem(LANG_KEY)
+    return s === 'ar' || s === 'en'
+  } catch {
+    return false
+  }
+}
+
 export function savedLang(): Lang {
   try {
     const s = localStorage.getItem(LANG_KEY)

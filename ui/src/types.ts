@@ -24,8 +24,8 @@ export interface HostInfo {
 }
 
 export type Me =
-  | { role: 'owner'; name: string; host: HostInfo; features?: HostFeatures; share?: { url: string; expiresAt?: string } }
-  | { role: 'guest'; id: string; name: string; grant: Grant; host: HostInfo; features?: HostFeatures }
+  | { role: 'owner'; name: string; host: HostInfo; features?: HostFeatures; lang?: 'en' | 'ar'; share?: { url: string; expiresAt?: string } }
+  | { role: 'guest'; id: string; name: string; grant: Grant; host: HostInfo; features?: HostFeatures; lang?: 'en' | 'ar' }
 
 /** What this host offers; false = the host's operator turned it off (VARA_DISABLE). Absent = everything. */
 export interface HostFeatures {
@@ -34,6 +34,10 @@ export interface HostFeatures {
   tunnel: boolean
   desktop: boolean
   browser: boolean
+  providers?: boolean
+  mcp?: boolean
+  connectors?: boolean
+  folder?: boolean
 }
 
 export interface ModelsInfo {

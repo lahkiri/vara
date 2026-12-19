@@ -7,6 +7,7 @@ import { CONNECTORS, connectorServer, findConnector } from '../mcp/connectors.js
 import type { ProviderEntry, VaraConfig } from '../config/config.js'
 import { ModeSchema } from '../config/config.js'
 import { activeProviderName } from '../config/providers.js'
+import { disabledFeatures } from '../server/features.js'
 import { skillsDir } from '../config/paths.js'
 import { aggregateModelCalls, formatUsd } from '../llm/cost.js'
 import { scrubAll, scrubSystem } from '../security/redact.js'
@@ -499,6 +500,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     },
 
     async connector(action, id) {
+      if (disabledFeatures().has('connectors')) throw new Error('Connectors are turned off on this host.')
       const c = findConnector(id)
       const cfg = deps.config()
       if (action === 'remove') {

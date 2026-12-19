@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
-import { featureMap } from './features.js'
+import { featureMap, hostLang } from './features.js'
 import type { StampedEvent, VaraHost } from './host.js'
 import type { Manager } from './manage.js'
 import { VERSION } from '../version.js'
@@ -56,6 +56,13 @@ export interface ServerOptions {
   publicHosts?: string[]
   /** Features this host has turned off (see features.ts). The routes answer 403 and /api/me tells the web interface. */
   disabled?: ReadonlySet<string>
+  /**
+   * Origins allowed to show the interface in a frame (`VARA_FRAME_ANCESTORS`), such as a hosting panel. Empty = no
+   * framing at all (the default). Only https origins, checked by parseFrameAncestors.
+   */
+  frameAncestors?: readonly string[]
+  /** Interface language to suggest to browsers without one; defaults to VARA_LANG. */
+  lang?: 'en' | 'ar'
   /** The active public share link, shown to the owner so the page can warn clearly. */
   share?: () => { url: string; expiresAt?: string } | undefined
   /** Attempt limits per address and 5 minutes (defaults: 10 failed logins, 20 invite tries). */
@@ -129,6 +136,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const bind = opts.bind ?? '127.0.0.1'
   const lan = bind !== '127.0.0.1' && bind !== 'localhost' && bind !== '::1'
   const extraHosts = opts.allowedHosts ?? []
+  const frameAncestors = opts.frameAncestors?.length ? parseFrameAncestors(opts.frameAncestors.join(' ')).join(' ') || undefined : undefined
   const host = opts.host
   const failures = new RateLimit(opts.limits?.failures ?? 10, 5 * 60_000)
   const joins = new RateLimit(opts.limits?.joins ?? 20, 5 * 60_000)
@@ -215,8 +223,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     res.setHeader('x-content-type-options', 'nosniff')
     res.setHeader('referrer-policy', 'no-referrer')
     res.setHeader('cache-control', 'no-store')
-    res.setHeader('x-frame-options', 'DENY')
-    res.setHeader('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src http://127.0.0.1:* http://localhost:*; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+    // Framing: refused unless the operator named the panels allowed to embed the interface.
+    if (!frameAncestors) res.setHeader('x-frame-options', 'DENY')
+    res.setHeader('content-security-policy', `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src http://127.0.0.1:* http://localhost:*; connect-src 'self'; frame-ancestors ${frameAncestors ?? "'none'"}; base-uri 'none'`)
 
     // DNS rebinding: refuse any Host we did not expect.
     if (!hostAllowed(req.headers.host, lan, extraHosts)) return json(res, 421, { error: 'unexpected host' })
@@ -290,7 +299,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const info = host.info(p)
       const share = opts.share?.()
       const features = featureMap(opts.disabled ?? new Set())
-      return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', host: info, features, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, host: info, features })
+      const lang = opts.lang ?? hostLang()
+      const common = { host: info, features, ...(lang ? { lang } : {}) }
+      return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', ...common, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, ...common })
     }
     if (a === 'models' && method === 'GET') return json(res, 200, host.models(p))
 
@@ -372,6 +383,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     /* ---- the working folder (owner) ---- */
     if (a === 'folder') {
       if (!b && method === 'GET') return reply(await host.folderInfo(p))
+      if ((b === 'browse' || (!b && method === 'POST')) && off('folder')) return json(res, 403, { error: OFF_MESSAGE })
       if (!b && method === 'POST') return reply(await host.setFolder(p, str((await readBody(req))['path'], 1000)))
       if (b === 'browse' && method === 'GET') return reply(await host.browse(p, url.searchParams.get('path') ?? ''))
     }
@@ -382,6 +394,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     /* ---- owner management: providers, models, settings, skills, MCP ---- */
     if (a === 'manage') {
       if (parts[2] === 'gateways' && off('gateways')) return json(res, 403, { error: OFF_MESSAGE })
+      if ((parts[2] === 'mcp' && off('mcp')) || (parts[2] === 'connectors' && off('connectors'))) return json(res, 403, { error: OFF_MESSAGE })
+      if (parts[2] === 'providers' && method !== 'GET' && off('providers')) return json(res, 403, { error: OFF_MESSAGE })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       if (!opts.manager) return json(res, 404, { error: 'not found' })
       const body = method === 'GET' || method === 'DELETE' ? {} : await readBody(req)
@@ -521,3 +535,13 @@ export function sanitizeGrant(raw: unknown): Partial<Grant> {
 
 const PLACEHOLDER_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>VARA</title><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0"><div><h1 style="color:#7A5AF8">VARA</h1><p>The host is running. The web interface is not installed in this build.</p></div></body></html>`
+
+/**
+ * `VARA_FRAME_ANCESTORS="https://panel.example.com https://*.example.com"` (spaces or commas): the only pages allowed to
+ * show this interface in a frame. Anything that is not a plain https origin (a path, a quote, `*`, http) is dropped, so
+ * a typo can never open framing to everyone.
+ */
+export function parseFrameAncestors(raw: string | undefined): string[] {
+  const ok = /^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*(:\d{1,5})?$/
+  return [...new Set(String(raw ?? '').split(/[\s,]+/).map((x) => x.trim().toLowerCase().replace(/\/$/, '')).filter((x) => ok.test(x)))]
+}
