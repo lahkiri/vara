@@ -4,7 +4,7 @@ import { resolve, isAbsolute } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
 import { maliciousPackages } from './package-check.js'
 import { startBackground } from './process-registry.js'
-import { checkCommandAllowed } from './permissions.js'
+import { checkCommandAllowed, commandApproval } from './permissions.js'
 import { staysInside } from './real-path.js'
 import { scrubAll } from '../security/redact.js'
 
@@ -62,7 +62,8 @@ export const shellTool: Tool<{ command: string; cwd?: string; timeoutMs?: number
     'Run a shell command in the working directory. Session secrets are injected into the child environment automatically; never echo them. ' +
     'Use the cwd argument to run inside a subdirectory — do NOT build "cd /d ..." chains, they break on quoting and paths with spaces. ' +
     'Set background:true for a server or watcher that keeps running: it returns an id at once, and the process tool reads its output or stops it. ' +
-    'Blocked in plan mode. Publishing commands (git push, gh write, npm publish) are blocked unless the user enabled publishing.',
+    'Blocked in plan mode. Publishing commands (git push, gh write, npm publish) are blocked unless the user enabled publishing. ' +
+    'Commands that can lose work (recursive deletes, git reset --hard, sudo, curl | sh, …) wait for the user\'s yes; prefer a safer command.',
   readonly: false,
   schema: z
     .object({
@@ -83,6 +84,9 @@ export const shellTool: Tool<{ command: string; cwd?: string; timeoutMs?: number
   async execute(args, ctx): Promise<ToolResult> {
     const denial = checkCommandAllowed(args.command, ctx)
     if (denial.denied) return { ok: false, output: denial.reason }
+    // A risky command (or every command, by the owner's choice) waits for the owner's yes.
+    const approval = await commandApproval(args.command, ctx)
+    if (approval.denied) return { ok: false, output: approval.reason }
 
     // A package that OSV lists as malware is never installed from here (offline or slow: the command just runs).
     const bad = await maliciousPackages(args.command)

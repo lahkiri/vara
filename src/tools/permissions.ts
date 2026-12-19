@@ -16,10 +16,87 @@ export const PLAN_DENIED_TOOL_HINT =
   'The session switches to build mode when the user allows it.'
 
 /** Commands that must never run unless the user explicitly enabled publishing. */
-const PUBLISH_COMMANDS = /\b(git\s+push|gh\s+repo\s+(create|edit|delete)|gh\s+api\s+.*(POST|PATCH|DELETE)|npm\s+publish|yarn\s+publish|pnpm\s+publish|docker\s+push)\b/i
+// `git` may carry global options before `push` (`git -c k=v push`, `git -C dir push`, `git --no-pager push`).
+const PUBLISH_COMMANDS = /\b(git(\s+(-[cC]\s+\S+|--?[\w-]+(=\S+)?))*\s+push|gh\s+repo\s+(create|edit|delete)|gh\s+api\s+.*(POST|PATCH|DELETE)|npm\s+publish|yarn\s+publish|pnpm\s+publish|docker\s+push)\b/i
 
 /** Destructive commands we refuse outright. */
-const FORBIDDEN_COMMANDS = /\b(rm\s+-rf\s+\/(\s|$)|rm\s+-rf\s+~|mkfs|format\s+[cCdD]:|del\s+\/[fsq]\s+[cCdD]:\\|Remove-Item\s+-Recurse\s+-Force\s+[cCdD]:\\)/i
+const FORBIDDEN_COMMANDS = /\b(rm\s+-rf\s+\/(\s|$)|rm\s+-rf\s+~|mkfs|\bdd\s+[^|;&]*\bof=\/dev\/(sd|hd|nvme|disk|mmcblk|xvd|vd)|format\s+[cCdD]:|del\s+\/[fsq]\s+[cCdD]:\\|Remove-Item\s+-Recurse\s+-Force\s+[cCdD]:\\)/i
+
+/** Paths that are never a reasonable target for `rm` or `find -delete`: the root, the home folder, or everything in them. */
+const WHOLE_TREE = /^(\/|\/\*|~|~\/|~\/\*|\$\{?HOME\}?|\$\{?HOME\}?\/|\$\{?HOME\}?\/\*|--no-preserve-root)$/
+
+/** Split a command line into its simple commands (`a && b; c | d`), then into words without quotes. */
+function simpleCommands(command: string): string[][] {
+  return command
+    .split(/&&|\|\||[;&|\n]/)
+    .map((part) => (part.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^["']|["']$/g, '')))
+    .filter((words) => words.length > 0)
+}
+
+/** `rm … /`, `rm -rf ~`, `rm -r "$HOME"`, `find / -delete` and the like: aimed at the whole machine or the whole home folder. */
+function wipesWholeTree(command: string): boolean {
+  for (const words of simpleCommands(command)) {
+    const at = words.findIndex((w) => w === 'rm' || w === 'find')
+    if (at < 0) continue
+    const args = words.slice(at + 1)
+    if (words[at] === 'rm' && args.some((a) => WHOLE_TREE.test(a))) return true
+    if (words[at] === 'find' && WHOLE_TREE.test(args[0] ?? '') && args.some((a) => a === '-delete' || a === '-exec')) return true
+  }
+  return false
+}
+
+/**
+ * Commands that can lose work or change the machine. With `agent.shellApproval: risky` (the default) the owner
+ * is asked before each one; with nobody to ask, it is refused. Each pattern names what the owner is told.
+ */
+const RISKY_COMMANDS: Array<[RegExp, string]> = [
+  [/(^|[\s;&|(])rm\s+([^;&|]*\s)?(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b/, 'deletes a folder and everything in it'],
+  [/\bfind\b[^;&|]*\s-(delete|exec\s+rm)\b/, 'deletes every file it finds'],
+  [/\b(Remove-Item|rm|ri|del)\b[^;&|]*\s-Recurse\b/i, 'deletes a folder and everything in it'],
+  [/\b(rmdir|rd|del)\s+[^;&|]*\/[sS]\b/, 'deletes a folder and everything in it'],
+  [/\bgit\s+reset\s+[^;&|]*--hard\b/, 'throws away uncommitted changes'],
+  [/\bgit\s+clean\s+[^;&|]*-[a-zA-Z]*f/, 'deletes files git does not track'],
+  [/\bgit\s+(checkout|restore)\s+([^;&|]*\s)?(--\s+)?\.(\s|$)/, 'throws away uncommitted changes'],
+  [/\bgit\s+(stash\s+(drop|clear)|branch\s+[^;&|]*-D\b)/, 'deletes saved work'],
+  [/\bgit\b[^;&|]*\spush\b[^;&|]*(\s--force\b|\s-f\b|\s--force-with-lease\b)/, 'rewrites history on the remote'],
+  [/(^|[\s;&|(])(sudo|doas|su\s+-c)\s/, 'runs as administrator'],
+  [/\b(chmod|chown)\s+[^;&|]*-[a-zA-Z]*R/, 'changes permissions on a whole tree'],
+  [/\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^;&]*\|\s*(sudo\s+)?(sh|bash|zsh|iex|Invoke-Expression|python3?|node)\b/i, 'runs a script straight from the internet'],
+  [/\b(kill\s+-(9|KILL)|pkill|killall|taskkill\s+[^;&|]*\/[fF])\b/, 'stops other programs'],
+  [/\b(shutdown|reboot|poweroff|halt)\b|\bsystemctl\s+(stop|disable|mask|restart|poweroff|reboot)\b/, 'stops services or the machine'],
+  [/\bdocker\s+(system\s+prune|volume\s+(rm|prune)|rm\s|rmi\s|compose\s+down\s+[^;&|]*-v\b)/, 'deletes containers, images or volumes'],
+  [/\b(drop\s+(table|database|schema)|truncate\s+table)\b/i, 'deletes database data'],
+]
+
+export type ShellApproval = 'risky' | 'all' | 'off'
+
+/** Why a command is risky (shown to the owner), or null when it is an ordinary command. */
+export function riskyCommand(command: string): string | null {
+  for (const [re, why] of RISKY_COMMANDS) if (re.test(command)) return why
+  return null
+}
+
+/**
+ * The owner's yes for a command, according to `agent.shellApproval`. Runs after `checkCommandAllowed`, inside the
+ * tool, so the model cannot skip it. Nobody to ask (a headless run, a guest, a sub-agent) means no — never silent.
+ */
+export async function commandApproval(command: string, ctx: ToolContext): Promise<Denial> {
+  const policy: ShellApproval = ctx.shellApproval ?? 'risky'
+  if (policy === 'off') return { denied: false, reason: '' }
+  const why = policy === 'all' ? 'runs a command' : riskyCommand(command)
+  if (!why) return { denied: false, reason: '' }
+  if (!ctx.approveCommand) {
+    return {
+      denied: true,
+      reason:
+        `Refused: this command ${why}, and nobody is here to approve it: ${command.slice(0, 200)}. ` +
+        'Find a safer way, or ask the user to run it. (The owner can allow it: vara run --yes for a headless run, or Settings → Agent → Ask before commands.)',
+    }
+  }
+  const answer = await ctx.approveCommand({ action: 'shell', title: `Run a command that ${why}`, detail: command })
+  if (answer.approved) return { denied: false, reason: '' }
+  return { denied: true, reason: `The user declined this command${answer.note ? ` (${answer.note})` : ''}. Do not retry it; ask what they prefer.` }
+}
 
 export interface Denial {
   denied: boolean
@@ -41,7 +118,7 @@ export function checkModePolicy(tool: Tool<never>, ctx: ToolContext): Denial {
 
 /** Shell-level policy. Used by the shell tool itself and by any command runner. */
 export function checkCommandAllowed(command: string, ctx: ToolContext): Denial {
-  if (FORBIDDEN_COMMANDS.test(command)) {
+  if (FORBIDDEN_COMMANDS.test(command) || wipesWholeTree(command)) {
     return { denied: true, reason: `Refusing destructive command: ${command}` }
   }
   if (!ctx.allowPublish && PUBLISH_COMMANDS.test(command)) {

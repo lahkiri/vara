@@ -60,6 +60,7 @@ export function makeSessionRunner(opts: {
       routeModel: () => config().agent.cheapModel || undefined,
       ...costExtras(config),
       thinkingLevel: (m) => thinkingFor(config(), m).level,
+      shellApproval: () => config().agent.shellApproval,
       modePolicy: () => policyFor(config().modes, s.config.customMode),
       swarm: () => config().swarm,
       vision: (m) => visionFor(config(), m),

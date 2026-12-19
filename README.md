@@ -53,7 +53,7 @@ These are the real interface, produced by [scripts/capture-screens.ts](scripts/c
 | **Sign in, don't paste tokens** | OAuth sign-in for remote connectors (GitHub, Notion, Sentry, Supabase); tokens go straight into the vault. Tried only against a local test server so far — [docs/OAUTH.md](docs/OAUTH.md) says exactly what you do yourself. |
 | **Reachable from your phone** | `vara ui --public` on a server prints a link that works from anywhere; `vara ui` asks how you want to reach it. A native phone app is not built yet; the browser interface works on a phone. |
 | **From your phone, via Telegram, Discord or Slack** | Each is optional and off by default: you set up only the ones you use (Settings → Gateways), pair one private chat, and get Approve / Reject buttons for anything risky. See [docs/GATEWAY.md](docs/GATEWAY.md); not yet run against the real services. |
-| **Safety** | Permissions are enforced inside the tools, not in the prompt · encrypted secret vault · every output is scrubbed of secrets · unknown cost is `null`, never `0`. |
+| **Safety** | Permissions are enforced inside the tools, not in the prompt · commands that can lose work (recursive deletes, `git reset --hard`, `sudo`, `curl \| sh`…) wait for your yes, and headless runs refuse them unless you pass `--yes` (Settings → Agent → Ask before commands) · encrypted secret vault · every output is scrubbed of secrets · unknown cost is `null`, never `0`. |
 | **Share a session** | Invite people by link or QR into your host with exactly the powers you choose; see what they use. Your keys never leave your machine. |
 
 ---
@@ -111,7 +111,7 @@ vara           # start
 vara doctor    # check that everything works
 ```
 
-The installer verifies the download's SHA-256 before running anything and needs no administrator rights. To update, run `vara update` (it verifies the download, keeps the old version for `vara update --rollback`, and tells you when a new release exists — switch the notice off in Settings). You get stable releases, about once a week; to try development builds as they come out, set Settings → Updates → Update channel to Beta ([how releases work](docs/RELEASES.md)).
+The installer verifies the download's SHA-256 before running anything and needs no administrator rights. To update, run `vara update` (it verifies the download, keeps the old version for `vara update --rollback`, and tells you when a new release exists — switch the notice off in Settings). You get stable releases (a stable release is cut from tested betas, see [how releases work](docs/RELEASES.md)); to try development builds as they come out, set Settings → Updates → Update channel to Beta.
 
 Manual downloads are on the [Releases](https://github.com/lahkiri/vara/releases) page: `vara-win-x64.zip`, `vara-macos-arm64.tar.gz`, `vara-linux-x64.tar.gz`, with `SHA256SUMS.txt`. macOS on Intel and ARM builds for Windows/Linux are not published yet — use the source install below.
 
@@ -172,7 +172,7 @@ In any message, `@src/app.ts` attaches that file (inside the working folder only
 | `vara` · `vara -c` | Open the tool · reopen the latest session in this folder |
 | `vara resume <id>` · `vara sessions [--all]` | Resume a saved session · list sessions (this folder, or all) |
 | `vara setup` · `vara providers` · `vara settings` | Set up providers · show their status · open the settings screen |
-| `vara run "<task>" [--goal] [--plan] [--cwd dir] [--verify "npm test"] [--publish] [--provider p] [--model m]` | Headless run; prints events |
+| `vara run "<task>" [--goal] [--plan] [--cwd dir] [--verify "npm test"] [--publish] [--yes] [--provider p] [--model m]` | Headless run; prints events. Risky commands are refused (nobody is there to approve them) unless you pass `--yes` |
 | `vara ui` · `vara serve` | Browser interface · run VARA as a headless service (VPS, Docker, CI) — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | `vara ui --share` | Temporary **public** link through `cloudflared` or `ssh` — see below |
 | `vara update [--check] [--rollback]` | Update this install from the latest release (SHA-256 verified) · go back |

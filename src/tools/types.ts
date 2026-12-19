@@ -18,6 +18,10 @@ export interface ToolContext {
   admin?: AdminPort
   /** Ask the user to approve a change. Absent or refusing = denied: nothing is ever silent. */
   approve?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
+  /** When a shell command needs the owner's yes (agent.shellApproval). Absent = risky. */
+  shellApproval?: 'risky' | 'all' | 'off'
+  /** Ask the person watching to allow one command. Absent (headless, guest, sub-agent) = nobody to ask = refused. */
+  approveCommand?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
   /** Long files read without a range come back as an outline (default on). */
   smartRead?: boolean
   /** Full text of tool outputs that were shortened (for the `tool_output` tool). */

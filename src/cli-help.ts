@@ -27,13 +27,15 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
         usage: 'vara run "<objective>"',
         summary: 'run one task without the interface',
         details: [
-          'vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--provider <name>] [--model <id>]',
+          'vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--yes] [--provider <name>] [--model <id>]',
           '',
           '--goal             a longer goal instead of a single task',
           '--plan             read only: plan, change nothing',
           '--cwd <dir>        work in this folder (default: the current one)',
           '--verify <cmd>     a command that must pass before the task counts as done, e.g. "npm test"',
           '--publish          allow publishing steps (push, deploy)',
+          '--yes              run commands that would otherwise wait for a yes (recursive deletes, git reset --hard, sudo…);',
+          '                   without it they are refused, because nobody is here to answer',
           '--provider <name>  use this provider for this run (see: vara providers)',
           '--model <id>       use this model for this run',
         ],
@@ -155,7 +157,7 @@ export function cliUsage(width = 80): string {
   const w = Math.max(50, Math.min(width, 110))
   const left = Math.min(30, Math.max(...ALL.map((c) => c.usage.length)))
   const right = Math.max(20, w - 2 - left - 2)
-  const lines: string[] = [...wrap('VARA — an agent that works in your folder and checks its own work.', w), '']
+  const lines: string[] = [...wrap('VARA — a coding agent for your terminal and your browser, on your own provider key. It checks its own work.', w), '']
   for (const group of CLI_GROUPS) {
     lines.push(`${group.label}:`)
     for (const c of group.commands) {

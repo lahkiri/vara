@@ -81,6 +81,7 @@ Guests are unaffected: invites and powers work as in the rest of the docs (`vara
 - Login attempts are rate-limited (10 failures per 5 minutes per address).
 - The log never contains request URLs or message text — only start/stop lines and internal-error messages. The single exception is the one-time owner link printed on the first start (§3); a token you provide yourself is never printed.
 - Secrets live in the encrypted vault (`vara secret set`); the agent itself can never read a key, a token or the vault.
+- Commands that can lose work (recursive deletes, `git reset --hard`, `sudo`, `curl | sh`…) wait for the owner's yes in the browser (`agent.shellApproval: risky`, ARCHITECTURE §4). A guest's session has nobody to approve them, so they are refused there. Set `"shellApproval": "off"` under `agent` in `config.json` only where the working folder is disposable (a container per customer); a hosted customer cannot change it (§5.2).
 
 ## 5. Behind a reverse proxy (TLS)
 
@@ -158,7 +159,7 @@ Useful: `docker exec -it vara node dist/cli.js secret set OPENAI_API_KEY` (store
 
 Two shapes:
 
-- **One task, then exit** — no server at all: `OPENAI_API_KEY=… VARA_HOME=$RUNNER_TEMP/vara vara run "fix the failing test" --verify "npm test"` (see `vara --help`). Set `VARA_NO_UPDATE_CHECK=1`.
+- **One task, then exit** — no server at all: `OPENAI_API_KEY=… VARA_HOME=$RUNNER_TEMP/vara vara run "fix the failing test" --verify "npm test"` (see `vara --help`). Set `VARA_NO_UPDATE_CHECK=1`. Nobody answers questions there, so risky commands are refused; add `--yes` if the runner is disposable.
 - **A short-lived host** for a review session: `vara serve --port 0 --cwd "$PWD" --token-file …` and open it through your tunnel; stop it with SIGTERM.
 
 Use a throw-away `VARA_HOME`, a scoped API key, and never share a CI machine's host publicly.

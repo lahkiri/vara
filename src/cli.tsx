@@ -261,7 +261,7 @@ function enterFullscreen(fullscreen: boolean, mouse: boolean): () => void {
 
 async function headlessRun(args: string[]): Promise<void> {
   const objective = args.find((a) => !a.startsWith('--'))
-  if (!objective) fail('Usage: vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish]')
+  if (!objective) fail('Usage: vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--yes]')
 
   const flag = (name: string): string | undefined => {
     const i = args.indexOf(name)
@@ -294,6 +294,8 @@ async function headlessRun(args: string[]): Promise<void> {
     session,
     provider,
     thinkingLevel: (m) => thinkingFor(config, m).level,
+    // Nobody answers questions in a headless run: risky commands are refused unless --yes allows every command.
+    shellApproval: () => (args.includes('--yes') ? 'off' : config.agent.shellApproval),
     onEvent: (event) => {
       if (event.type === 'text') process.stdout.write(event.delta)
       else if (event.type === 'tool_start') process.stdout.write(`\n[${session.usage.turns}] > ${event.name} ${scrubAll(event.args).slice(0, 140)}\n`)

@@ -31,6 +31,8 @@ export async function runJob(job: Job, config: VaraConfig, provider: Provider, n
     const engine = new Engine({
       session,
       provider,
+      // Nobody is watching a scheduled run: commands that need a yes are refused (agent.shellApproval).
+      shellApproval: () => config.agent.shellApproval,
       onEvent: (e) => {
         if (e.type === 'text') text += e.delta
         else if (e.type === 'completed') text = `${e.summary}\n`

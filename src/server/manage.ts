@@ -283,7 +283,7 @@ export class Manager {
     const c = this.d.config()
     const b = (k: 'task' | 'goal') => ({ maxTurns: c.budgets[k].maxTurns, maxMinutes: Math.round(c.budgets[k].maxDurationMs / MIN), maxModelCalls: c.budgets[k].maxModelCalls })
     return {
-      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, cheapModel: c.agent.cheapModel, browser: c.agent.browser, desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
+      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, cheapModel: c.agent.cheapModel, browser: c.agent.browser, desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
       defaultVerifyCommand: c.defaultVerifyCommand,
       allowPublish: c.allowPublish,
       swarm: { maxTasks: c.swarm.maxTasks, maxParallel: c.swarm.maxParallel, maxModelCalls: c.swarm.maxModelCalls, maxCostUsd: c.swarm.maxCostUsd },
@@ -310,6 +310,7 @@ export class Manager {
             if (typeof ws['fetch'] === 'boolean') n.agent.webSearch.fetch = ws['fetch']
           }
           if (agent['defaultMode'] === 'plan' || agent['defaultMode'] === 'build') n.agent.defaultMode = agent['defaultMode']
+          if (agent['shellApproval'] === 'risky' || agent['shellApproval'] === 'all' || agent['shellApproval'] === 'off') n.agent.shellApproval = agent['shellApproval']
           if (typeof agent['cheapModel'] === 'string') n.agent.cheapModel = text(agent['cheapModel'], 200)
         }
         if (typeof body['defaultVerifyCommand'] === 'string') n = { ...n, defaultVerifyCommand: text(body['defaultVerifyCommand'], 500) }

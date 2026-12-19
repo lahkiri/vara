@@ -162,6 +162,16 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     toggle('webFetch', 'Agent', 'Read web pages', 'Let the agent read one web page as plain text. Private and local addresses are always refused.', (c) => c.agent.webSearch.fetch, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, fetch: v } } })),
     toggle('browser', 'Agent', 'Browser tool', 'Let the agent drive an isolated browser (needs Chrome, Edge or Chromium installed). Sites must be approved; passwords are never typed.', (c) => c.agent.browser, (c, v) => ({ ...c, agent: { ...c.agent, browser: v } })),
     toggle('desktop', 'Agent', 'Desktop control', 'Let the agent see the screen and use the mouse and keyboard (asks once per session; never in password or bank windows). Use only on a machine you can watch.', (c) => c.agent.desktop, (c, v) => ({ ...c, agent: { ...c.agent, desktop: v } })),
+    {
+      id: 'shellApproval',
+      group: 'Agent',
+      label: 'Ask before commands',
+      help: 'Risky: ask before a command that can lose work or change the machine (recursive deletes, git reset --hard, sudo, curl | sh…). All: before every command. Off: never — only where the folder is disposable.',
+      kind: 'choice',
+      options: ['risky', 'all', 'off'],
+      show: (c) => ({ risky: 'Risky commands', all: 'Every command', off: 'Never' })[c.agent.shellApproval],
+      cycle: (c) => ({ ...c, agent: { ...c.agent, shellApproval: ({ risky: 'all', all: 'off', off: 'risky' } as const)[c.agent.shellApproval] } }),
+    },
     toggle('publish', 'Agent', 'Allow publishing', 'Let the agent git push / write to GitHub. Keep off unless you trust the task.', (c) => c.allowPublish, (c, v) => ({ ...c, allowPublish: v })),
     {
       id: 'taskTurns',

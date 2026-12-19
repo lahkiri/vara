@@ -35,6 +35,11 @@ describe('hostedLock', () => {
     expect(r.agent.webSearch.enabled).toBe(false)
   })
 
+  it('a hosted customer cannot switch off the yes before risky commands', () => {
+    const r = hostedLock(base, { ...base, agent: { ...base.agent, shellApproval: 'off' } }, off, env)
+    expect(r.agent.shellApproval).toBe('risky')
+  })
+
   it('lets a task limit go down but never above the ceiling', () => {
     const up = hostedLock(base, { ...base, budgets: { ...base.budgets, task: { maxModelCalls: 5000, maxTurns: 5000, maxDurationMs: 999 * 60_000 } } }, off, env)
     expect(up.budgets.task).toEqual({ maxModelCalls: 80, maxTurns: 40, maxDurationMs: 30 * 60_000 })

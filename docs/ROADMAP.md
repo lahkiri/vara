@@ -101,6 +101,18 @@ Written *before* touching `engine.ts`. `permissions.ts` and `vault.ts` are **not
 
 **Proof:** `tests/memory*.test.ts`, `tests/skill-proposals.test.ts`, `tests/schedule.test.ts`; the defence-line tests are unchanged and pass.
 
+### R14 · A yes before risky commands — design note for the protected files (`permissions.ts`, `engine.ts`)
+
+Why: in build mode the `shell` tool ran any command without a question, and the only guard was a regular-expression list that `rm -rf /*`, `rm -fr ~`, `find / -delete` and `git -c k=v push` all slipped past. Other agents ask before commands; people will not leave theirs running on a machine they care about otherwise.
+
+**`src/tools/permissions.ts` — what changes and what must not:** no existing rule is removed or reordered. `checkCommandAllowed` gains a word-level check (`wipesWholeTree`: `rm`/`find -delete` aimed at the root or the home folder, any spelling, every command of a line) and `dd of=/dev/…`; the publishing pattern also matches git's own options before `push`. A new `commandApproval()` runs **after** `checkCommandAllowed`, inside the `shell` and `preview` tools, and can only refuse: `agent.shellApproval` = `risky` (default: the `RISKY_COMMANDS` list) · `all` · `off`. No approver means refused, as everywhere else.
+
+**`src/core/engine.ts` — one additive option, no new decision:** `EngineOptions.shellApproval` (a getter) is copied into the tool context, and `approveCommand` is the existing `requestApproval` — given only to the top-level run of an interactive session. Sub-agents inherit the option but never the approver.
+
+**Who sets it:** the owner only (`OWNER_ONLY_SETTINGS`; the hosted lock keeps the operator's value). `vara run --yes` → `off` for that run; `vara eval` → `off` (throwaway folder); `vara schedule` → the configured value with nobody to ask.
+
+**Proof:** `tests/shell-approval.test.ts` (fails on the code before this change: 49 of 62 cases), one case in `tests/hosted-lock.test.ts`; the defence-line tests are unchanged and pass.
+
 ## 3. Under study (do not implement before agreeing)
 
 | Item | Open question |
