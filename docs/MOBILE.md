@@ -102,6 +102,7 @@ Or **Settings → Devices → Sign out** from any of your devices.
 | `GET /api/inbox/events` | owner (any of their devices) | one SSE stream for every session: `pending` (what waits now), then `item`s: approval requests and answers, questions and answers, run states worth a notification |
 | `GET /api/approvals` | owner | every approval and question waiting in a running session |
 | `GET /api/sessions/:id/events` | whoever can read the session | the live session; `Last-Event-ID` / `?since=` resumes from the log |
+| `POST /api/sessions/import` | owner | a phone session moved here: `{uid (UUID), title, mode, history: [{role: user\|assistant, content}], costUsd, costPartial, phoneFiles}` → the new session, idle until the owner writes. Only words cross (no tool calls, system text or reasoning); at most 400 messages of 100,000 characters each; secrets are scrubbed. The same `uid` again returns the same session (`duplicate: true`). Hosts that have it list `session-import` in `capabilities` |
 
 **Retries are safe.** `POST /api/sessions` and `POST /api/sessions/:id/messages` accept a `clientMsgId` (8-64 letters, digits, `-`, `_`). The same id again returns the first result instead of a second session or message (kept 10 minutes in memory; a message is also found in the session log after a host restart). Answering an approval again with the same answer is accepted; the opposite answer gets `409 already approved by …`.
 

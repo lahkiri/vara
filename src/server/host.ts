@@ -19,7 +19,7 @@ import { cleanTitle, expandMentions, withBlocks } from '../tui/mentions.js'
 import { adoptStaged, neutralize, readAttachment } from '../core/attachments.js'
 import { Uploads, type UploadInfo } from './uploads.js'
 import { previews, type PreviewInfo } from '../preview/manager.js'
-import { listSessions, loadSession, saveSession, type SessionSummary } from '../core/store.js'
+import { findSessionByUid, listSessions, loadSession, saveSession, type SessionSummary } from '../core/store.js'
 import { sessionLog, type LogEvent, type LogRecord } from '../core/event-log.js'
 import { cleanWorkspaceInput, createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, updateWorkspace, type Workspace } from '../core/workspaces.js'
 import type { SharedNote } from '../core/chat-inbox.js'
@@ -40,6 +40,8 @@ export type HostEvent =
   /** The client missed events it can no longer get (host restarted, or it was away longer than the buffer): reload the session. */
   | { type: 'resync' }
   | { type: 'grant'; grant: unknown }
+  /** The session was moved here from a phone: its words came with it; its tool steps there are summarised. */
+  | { type: 'imported'; from: 'phone'; messages: number; phoneCostUsd: number | null; phoneCostPartial: boolean; phoneFiles: string[] }
 
 export interface StampedEvent {
   /**
@@ -663,6 +665,36 @@ export class VaraHost {
     return { ok: true, value: this.view(session, p) }
   }
 
+  /**
+   * A phone session moved to this computer (docs/MOBILE.md §4.3). Owner only. The bundle is checked first; the
+   * phone gives up ownership only after this answers. The words become this session's transcript and it waits,
+   * idle, for the owner's next message. Sending the same bundle again (same uid) returns the same session, so a
+   * retry after a lost answer never makes a second copy.
+   */
+  async importSession(p: Principal, input: Record<string, unknown>): Promise<Result<SessionView & { duplicate?: boolean }>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can move a session here')
+    const b = parseImport(input)
+    if ('error' in b) return fail(400, b.error)
+    const existing = await findSessionByUid(b.uid)
+    if (existing) {
+      const live = await this.load(existing)
+      if (live) return { ok: true, value: { ...this.view(live.session, p), duplicate: true } }
+    }
+    const cfg = this.opts.config()
+    const wanted = resolveModeChoice(cfg.modes, b.mode)
+    if (!wanted.ok) return fail(400, wanted.error)
+    const objective = b.history.filter((m) => m.role === 'user').at(-1)?.content ?? b.title
+    const session = createSession(CreateSessionInput.parse({ kind: 'task', mode: wanted.mode, objective, cwd: this.folder, auto: true }), cfg)
+    session.uid = b.uid
+    session.state = 'ready'
+    const at = new Date().toISOString()
+    session.transcript = b.history.map((m) => ({ role: m.role, content: m.content, at }))
+    await saveSession(session)
+    const live = this.adopt(session)
+    this.publish(live, { type: 'imported', from: 'phone', messages: b.history.length, phoneCostUsd: b.costUsd, phoneCostPartial: b.costPartial, phoneFiles: b.phoneFiles })
+    return { ok: true, value: this.view(session, p) }
+  }
+
   /* ---------- attachments ---------- */
 
   private whoKey(p: Principal): string {
@@ -1258,4 +1290,48 @@ function inboxEvent(e: HostEvent): InboxItem['event'] | null {
     default:
       return null
   }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const IMPORT_MAX_MESSAGES = 400
+const IMPORT_MAX_CHARS = 100_000
+
+type ImportBundle = {
+  uid: string
+  title: string
+  mode: string
+  history: Array<{ role: 'user' | 'assistant'; content: string }>
+  costUsd: number | null
+  costPartial: boolean
+  phoneFiles: string[]
+}
+
+/**
+ * The phone's bundle, checked field by field. Only words cross: user and assistant text, never tool calls,
+ * system prompts or provider reasoning, so an imported session cannot carry instructions dressed as the agent's
+ * own past tool results.
+ */
+export function parseImport(input: Record<string, unknown>): ImportBundle | { error: string } {
+  const uid = input['uid']
+  if (typeof uid !== 'string' || !UUID.test(uid)) return { error: 'uid must be a UUID' }
+  const title = typeof input['title'] === 'string' ? input['title'].trim().slice(0, 200) : ''
+  const mode = input['mode'] === 'plan' ? 'plan' : 'build'
+  const raw = input['history']
+  if (!Array.isArray(raw) || raw.length === 0) return { error: 'history must be a non-empty list' }
+  if (raw.length > IMPORT_MAX_MESSAGES) return { error: `history is longer than ${IMPORT_MAX_MESSAGES} messages` }
+  const history: ImportBundle['history'] = []
+  for (const m of raw) {
+    if (!m || typeof m !== 'object') return { error: 'each history entry must be an object' }
+    const role = (m as Record<string, unknown>)['role']
+    const content = (m as Record<string, unknown>)['content']
+    if (role !== 'user' && role !== 'assistant') return { error: 'history roles must be user or assistant' }
+    if (typeof content !== 'string') return { error: 'history content must be text' }
+    if (content.length > IMPORT_MAX_CHARS) return { error: `a history message is longer than ${IMPORT_MAX_CHARS} characters` }
+    history.push({ role, content: neutralize(scrubAll(content)) })
+  }
+  if (!history.some((m) => m.role === 'user')) return { error: 'history has no user message' }
+  const cost = input['costUsd']
+  const costUsd = typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null
+  const files = Array.isArray(input['phoneFiles']) ? input['phoneFiles'].filter((f): f is string => typeof f === 'string').slice(0, 500).map((f) => f.slice(0, 300)) : []
+  return { uid: uid.toLowerCase(), title: title || history[0]!.content.slice(0, 80), mode, history, costUsd, costPartial: input['costPartial'] === true, phoneFiles: files }
 }
