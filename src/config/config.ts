@@ -177,6 +177,11 @@ export const AgentSchema = z.object({
   browser: z.boolean().default(false),
   /** Offer the `desktop` tool (screen, mouse and keyboard). Off until the owner turns it on; still asks once per session. */
   desktop: z.boolean().default(false),
+  /**
+   * Names the owner lets back into the agent's shell although VARA uses them itself (security/shell-env.ts), e.g.
+   * OPENAI_API_KEY for a project whose tests call the API. Owner only; never VARA_* credentials.
+   */
+  shellPassthrough: z.array(z.string().min(1).max(80)).max(30).default([]),
   webSearch: WebSearchSchema.default({}),
 })
 
