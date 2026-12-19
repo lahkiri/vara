@@ -6,7 +6,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
-## Unreleased — VARA Mobile: what it costs, an offline outbox, reconnect after a restart
+## 2026-12-19 · v0.6.1 — VARA Mobile: what it costs, an offline outbox, reconnect after a restart
 - **VARA Mobile 0.6.1.** Each session shows what it has cost ("unknown", never 0). A message written with no connection waits in an outbox and is sent once, in order, when the computer is reachable again. Notifications reconnect after the phone restarts. The background service is no longer started where Android can refuse it (that would have crashed the app). The docs now say plainly that the app has not yet been run on a phone.
 
 ## 2026-12-19 · v0.6.0 — VARA Mobile on your phone, approvals that always arrive, a numbered session log, Claude 5.5 models, and a measured comparison with Claude Code
