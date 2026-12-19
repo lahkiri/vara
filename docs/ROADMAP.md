@@ -26,6 +26,20 @@ What is left, in what order, and how to do it safely. **Read this file before pr
 
 ## 2. Ready to do (by priority)
 
+### VARA Mobile: what comes after phase 1 (v0.6.x)
+Phase 1 (the phone as a client of your computer) is built: docs/MOBILE.md. The spec (§9) says a phase starts after the owner accepts the one before it, and phase 1 is accepted **on the Redmi A5**: so the first step is running it there.
+- **First:** run the app on the Redmi A5 and fill in docs/MOBILE-MEASUREMENTS.md (`android/tools/measure.sh`), and fix what that shows.
+- **Phase 2, done early:** the offline outbox (v0.6.1). One session followed from two devices in turn already works (the host owns sessions).
+- **Phase 2, open, each with its reason:**
+  - Moving a session between a computer and a server: which host owns it during the move, and how its log, files and approvals follow, is a design question.
+  - Full workspaces on the phone: the host has them (`/api/workspaces`), the app does not show them yet.
+  - Files and diffs in the app: needs a read-only file and diff view sized for a 3 GB phone.
+  - An audit log: which actions are recorded, kept how long, readable by whom.
+  - A cost screen across sessions (each session shows its cost since v0.6.1).
+  - Fix the spec's second list of defects (§8) before guests are exposed from the phone.
+- **Phase 3 (a light agent on the phone):** waits for phase 1 to work on the Redmi A5 (the owner's rule), then decisions on the tools (§6.4), where the provider key lives (Keystore) and the budget.
+- **Smaller:** more than one computer per phone; an in-app QR scanner without a library.
+
 ### ~~R2 · Automatic verify commands by project type~~ — done (`core/project.ts`: detects npm/pnpm/yarn/cargo/go/pytest, nothing when unsure)
 - **Idea:** detect `package.json` / `pyproject.toml` / `Cargo.toml` and suggest the verify command (`npm test` / `pytest` / `cargo test`) instead of leaving it empty.
 - **Proof:** a test per project type, and an explicit refusal when the type is unknown (no guessing).
@@ -168,7 +182,6 @@ Why: an approval nobody answered held the run forever; an approval asked before 
 | Switching provider inside one session between turns | One shared context window or one per model? Per-model pricing in the registry? |
 | MCP: OAuth for remote servers | Built (loopback + paste fallback, tokens in the vault only). Open: a device-code flow, scope step-up after a 403, sign-in for custom servers, and a real run against each service. |
 | Skills from external repositories | Trust in the source: are they run without review? |
-| VARA Mobile, phases 2–3 | Phase 1 (the phone as a client of your computer) is built (docs/MOBILE.md). Open: measuring it on the Redmi A5 acceptance phone (`android/tools/measure.sh`); live mirrors of a session to guests started from the phone; a light agent that runs on the phone itself (which models, which tools, how keys stay on the phone); more than one computer per phone; an in-app QR scanner without adding a dependency. |
 
 ## 4. Not on the table now
 

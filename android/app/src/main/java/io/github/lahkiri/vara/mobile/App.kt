@@ -16,14 +16,25 @@ class App : Application() {
         private set
     lateinit var client: HostClient
         private set
+    lateinit var outbox: Outbox
+        private set
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
         client = HostClient(prefs)
+        outbox = Outbox(prefs.textStore)
         Notify.channels(this)
-        if (prefs.paired && prefs.notifications) InboxService.start(this)
+        // The notification service is started from the screens (and after a reboot), never from here: this runs
+        // in the background too, when the system restarts the process, and Android refuses a foreground service
+        // started from the background, which would crash the app.
     }
+
+    /** Send what was written offline, in order (background thread). Returns the host's refusals to show. */
+    fun flushOutbox(sessionId: String? = null): List<String> =
+        outbox.flush({ item ->
+            client.call("POST", "/api/sessions/${item.sessionId}/messages", org.json.JSONObject().put("text", item.text).put("clientMsgId", item.clientMsgId))
+        }, sessionId).second.map { (item, why) -> "\"${item.text.take(40)}\": $why" }
 
     companion object {
         val io = Executors.newFixedThreadPool(3)
@@ -42,6 +53,13 @@ fun <T> Activity.work(job: () -> T, done: (T) -> Unit, failed: (String) -> Unit 
             r.fold(done) { e -> failed(friendly(this, e)) }
         }
     }
+}
+
+/** The cost line: unknown is never shown as zero; a total missing some calls says "at least". */
+fun costText(c: Context, costUsd: Double?, partial: Boolean): String = when {
+    costUsd == null -> c.getString(R.string.cost_unknown)
+    partial -> c.getString(R.string.cost_at_least, String.format(Locale.US, "%.4f", costUsd))
+    else -> c.getString(R.string.cost_is, String.format(Locale.US, "%.4f", costUsd))
 }
 
 fun friendly(c: Context, e: Throwable): String = when {
