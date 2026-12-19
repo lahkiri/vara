@@ -120,40 +120,91 @@ export function parseSse(buffer: string): { frames: Array<{ id: number | null; d
   return { frames, rest }
 }
 
+export interface StreamOptions {
+  /** No byte for this long (the host pings every 15 s) means the line is dead even if the socket looks open. */
+  idleMs?: number
+  fetchImpl?: typeof fetch
+  /** Where `online` / `visibilitychange` are heard (the browser window); absent in tests. */
+  wake?: { add: (fn: () => void) => () => void }
+}
+
+/** Wake a waiting stream when the network comes back or the tab is shown again (phones sleep tabs and drop sockets). */
+function browserWake(): StreamOptions['wake'] {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return undefined
+  return {
+    add(fn) {
+      const onVisible = (): void => {
+        if (document.visibilityState === 'visible') fn()
+      }
+      window.addEventListener('online', fn)
+      document.addEventListener('visibilitychange', onVisible)
+      return () => {
+        window.removeEventListener('online', fn)
+        document.removeEventListener('visibilitychange', onVisible)
+      }
+    },
+  }
+}
+
 /**
  * Live events of one session. Uses fetch (not EventSource) so the token stays in a header.
- * Reconnects with backoff and resumes after the last event id. Returns a stop function.
+ * Reconnects with backoff and resumes after the last event id. A line that goes quiet past
+ * `idleMs` is dropped and reopened (a tunnel or a phone network can leave a socket half-open
+ * forever). `onStatus(true, true)` marks a reconnect: the caller should reload what it shows,
+ * because events may have been missed while it was away. Returns a stop function.
  */
 export function streamEvents(
   sessionId: string,
-  handlers: { onEvent: (e: HostEvent) => void; onStatus: (connected: boolean) => void },
+  handlers: { onEvent: (e: HostEvent) => void; onStatus: (connected: boolean, reconnected?: boolean) => void },
+  opts: StreamOptions = {},
 ): () => void {
   let stopped = false
   let last = 0
   let controller: AbortController | null = null
+  let opened = 0
+  let wakeWait: (() => void) | null = null
+  const doFetch = opts.fetchImpl ?? fetch
+  const idleMs = opts.idleMs ?? 40_000
+  const wake = opts.wake ?? browserWake()
+  let lastByte = Date.now()
+  let connected = false
+  const unwake = wake?.add(() => {
+    // Back online or shown again: retry now instead of after the backoff, and drop a line that went quiet.
+    if (wakeWait) wakeWait()
+    else if (connected && Date.now() - lastByte > 20_000) controller?.abort()
+  })
 
   const run = async (): Promise<void> => {
     let delay = 500
     while (!stopped) {
       controller = new AbortController()
+      const ctl = controller
+      let idle: ReturnType<typeof setInterval> | null = null
       try {
-        const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/events?after=${last}`, {
+        const res = await doFetch(`/api/sessions/${encodeURIComponent(sessionId)}/events?after=${last}`, {
           headers: { authorization: `Bearer ${auth.get()}` },
-          signal: controller.signal,
+          signal: ctl.signal,
         })
         if (res.status === 401) {
           for (const l of unauthorizedListeners) l()
           return
         }
         if (!res.ok || !res.body) throw new ApiError(res.status, 'stream failed')
-        handlers.onStatus(true)
+        opened += 1
+        connected = true
+        lastByte = Date.now()
+        handlers.onStatus(true, opened > 1)
         delay = 500
+        idle = setInterval(() => {
+          if (Date.now() - lastByte > idleMs) ctl.abort()
+        }, Math.min(5_000, Math.max(10, idleMs / 4)))
         const reader = res.body.getReader()
         const dec = new TextDecoder()
         let buf = ''
         for (;;) {
           const { value, done } = await reader.read()
           if (done) break
+          lastByte = Date.now()
           buf += dec.decode(value, { stream: true })
           const { frames, rest } = parseSse(buf)
           buf = rest
@@ -174,19 +225,34 @@ export function streamEvents(
       } catch (err) {
         if (stopped) return
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+          connected = false
           handlers.onStatus(false)
           return
         }
+      } finally {
+        if (idle) clearInterval(idle)
       }
+      connected = false
       handlers.onStatus(false)
       if (stopped) return
-      await new Promise((r) => setTimeout(r, delay))
+      // A little randomness so many tabs do not all come back in the same instant after a host restart.
+      const wait = delay * (0.8 + Math.random() * 0.4)
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, wait)
+        wakeWait = () => {
+          clearTimeout(t)
+          resolve()
+        }
+      })
+      wakeWait = null
       delay = Math.min(delay * 2, 8000)
     }
   }
   void run()
   return () => {
     stopped = true
+    unwake?.()
+    wakeWait?.()
     controller?.abort()
   }
 }
