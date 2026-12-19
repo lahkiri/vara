@@ -32,6 +32,39 @@ class Prefs(context: Context) : HostConfig {
         get() = p.getBoolean("notifications", true)
         set(v) = p.edit().putBoolean("notifications", v).apply()
 
+    /** "system", "dark" or "light". */
+    var theme: String
+        get() = p.getString("theme", "system") ?: "system"
+        set(v) = p.edit().putString("theme", v).apply()
+
+    /** The first-run screen was answered (either way in, or "look around first"). */
+    var onboarded: Boolean
+        get() = p.getBoolean("onboarded", false)
+        set(v) = p.edit().putBoolean("onboarded", v).apply()
+
+    // The model for phone sessions. The key itself is stored only sealed by SecretBox, never in plain text.
+    var provider: String
+        get() = p.getString("provider", "anthropic") ?: "anthropic"
+        set(v) = p.edit().putString("provider", v).apply()
+    var model: String
+        get() = p.getString("model", "claude-opus-5-5") ?: "claude-opus-5-5"
+        set(v) = p.edit().putString("model", v).apply()
+    var baseUrl: String?
+        get() = p.getString("baseUrl", null)
+        set(v) = p.edit().putString("baseUrl", v).apply()
+    var sealedKey: String?
+        get() = p.getString("sealedKey", null)
+        set(v) = p.edit().putString("sealedKey", v).apply()
+    /** The last four characters, to tell keys apart. Not enough to use the key. */
+    var keyHint: String?
+        get() = p.getString("keyHint", null)
+        set(v) = p.edit().putString("keyHint", v).apply()
+    var budgetUsd: Double
+        get() = p.getFloat("budgetUsd", 0.5f).toDouble()
+        set(v) = p.edit().putFloat("budgetUsd", v.toFloat()).apply()
+
+    val hasKey: Boolean get() = sealedKey != null
+
     val paired: Boolean get() = deviceId != null && (localUrl != null || remoteUrl != null)
 
     /** For the outbox: messages written offline (text the user typed, no secrets of the app). */

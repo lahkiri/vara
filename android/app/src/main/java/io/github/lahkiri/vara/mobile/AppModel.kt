@@ -1,0 +1,511 @@
+package io.github.lahkiri.vara.mobile
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.lahkiri.vara.mobile.ui.AuditEntry
+import io.github.lahkiri.vara.mobile.ui.ChatActions
+import io.github.lahkiri.vara.mobile.ui.ChatItem
+import io.github.lahkiri.vara.mobile.ui.ChatState
+import io.github.lahkiri.vara.mobile.ui.Conn
+import io.github.lahkiri.vara.mobile.ui.CostRow
+import io.github.lahkiri.vara.mobile.ui.CostSummary
+import io.github.lahkiri.vara.mobile.ui.DeviceItem
+import io.github.lahkiri.vara.mobile.ui.FileEntry
+import io.github.lahkiri.vara.mobile.ui.Filter
+import io.github.lahkiri.vara.mobile.ui.HostInfo
+import io.github.lahkiri.vara.mobile.ui.InboxItem
+import io.github.lahkiri.vara.mobile.ui.Approval
+import io.github.lahkiri.vara.mobile.ui.Place
+import io.github.lahkiri.vara.mobile.ui.ProviderInfo
+import io.github.lahkiri.vara.mobile.ui.Question
+import io.github.lahkiri.vara.mobile.ui.SessionItem
+import io.github.lahkiri.vara.mobile.ui.Workspace
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * Everything the screens show, from both engines: this phone's sessions (the local engine) and the paired
+ * computer's (its API, with offline copies). The screens hold no logic; they read these values and call these
+ * functions. All network and file work runs on [App.io]; results are applied on the main thread.
+ */
+class AppModel(private val act: MainActivity) {
+    private val app = act.app
+    private val prefs = app.prefs
+    private val rt = app.local
+    val mirror = app.mirror
+
+    var sessions by mutableStateOf<List<SessionItem>>(emptyList())
+        private set
+    var inbox by mutableStateOf<List<InboxItem>>(emptyList())
+        private set
+    var host by mutableStateOf<HostInfo?>(null)
+        private set
+    var devices by mutableStateOf<List<DeviceItem>>(emptyList())
+        private set
+    var workspaces by mutableStateOf<List<Workspace>>(emptyList())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var filter by mutableStateOf(Filter.ALL)
+    /** Bumped when a setting changes, so screens reading [prefs] recompose. */
+    var version by mutableStateOf(0)
+        private set
+
+    private var remoteSessions: List<SessionItem> = emptyList()
+    private var remoteInbox: List<InboxItem> = emptyList()
+    private var localInbox: List<InboxItem> = emptyList()
+    private var localSessions: List<SessionItem> = emptyList()
+
+    fun touch() { version++ }
+
+    val provider: ProviderInfo?
+        get() = if (!prefs.hasKey) null else ProviderInfo(prefs.provider, prefs.model, prefs.baseUrl, true, prefs.keyHint)
+
+    val phoneReady: Boolean get() = prefs.hasKey
+
+    fun hostOffline(): HostInfo? = if (!prefs.paired) null else HostInfo(prefs.hostName ?: prefs.localUrl ?: "", null, prefs.hostFingerprint, prefs.localUrl, prefs.remoteUrl, Conn.CONNECTING, null)
+
+    private fun combine() {
+        sessions = (localSessions + remoteSessions).sortedByDescending { it.updatedAt }
+        inbox = localInbox + remoteInbox
+    }
+
+    /** This phone's sessions and what they wait for (files only, no network). */
+    fun refreshLocal() {
+        App.io.execute {
+            val metas = rt.store.list()
+            val items = metas.map { LocalViews.item(it) }
+            val waiting = ArrayList<InboxItem>()
+            for (m in metas) if (m.state == "waiting_user") {
+                val chat = LocalViews.chat(rt, m.id, null, act) ?: continue
+                for (ap in chat.approvals) waiting += InboxItem("p:" + m.id, Place.PHONE, m.title, approval = ap)
+                chat.question?.let { waiting += InboxItem("p:" + m.id, Place.PHONE, m.title, question = it) }
+            }
+            App.main.post {
+                localSessions = items
+                localInbox = waiting
+                combine()
+            }
+        }
+    }
+
+    /** Both engines. The computer's list falls back to the offline copy when it cannot be reached. */
+    fun refresh() {
+        refreshLocal()
+        if (!prefs.paired) {
+            host = null
+            remoteSessions = emptyList()
+            remoteInbox = emptyList()
+            combine()
+            return
+        }
+        if (host == null) host = hostOffline()
+        loading = true
+        val c = app.client
+        App.io.execute {
+            val r = runCatching {
+                val refused = if (app.outbox.items().isNotEmpty()) app.flushOutbox() else emptyList()
+                val pending = JSONArray(c.call("GET", "/api/approvals"))
+                val list = JSONArray(c.call("GET", "/api/sessions"))
+                val h = JSONObject(c.call("GET", "/api/host"))
+                mirror.saveList(list)
+                Triple(pending, list, h) to (refused to c.base)
+            }
+            App.main.post {
+                loading = false
+                r.onSuccess { (data, extra) ->
+                    val (pending, list, h) = data
+                    val (refused, base) = extra
+                    refused.forEach { act.toast(act.getString(R.string.outbox_refused) + " " + it) }
+                    val needs = HashSet<String>()
+                    val waiting = ArrayList<InboxItem>()
+                    for (i in 0 until pending.length()) {
+                        val it = pending.getJSONObject(i)
+                        val sid = it.getString("sessionId")
+                        needs += sid
+                        val e = it.getJSONObject("event")
+                        when (e.optString("type")) {
+                            "approval_request" -> {
+                                val q = e.getJSONObject("request")
+                                waiting += InboxItem("h:$sid", Place.COMPUTER, it.optString("title"), approval = Approval(q.getString("id"), q.optString("title"), q.optString("detail"), q.optString("expiresAt").ifEmpty { null }, q.optString("action").ifEmpty { null }))
+                            }
+                            "question" -> {
+                                val q = e.getJSONObject("question")
+                                waiting += InboxItem("h:$sid", Place.COMPUTER, it.optString("title"), question = Question(q.optString("id"), q.optString("text")))
+                            }
+                        }
+                    }
+                    remoteSessions = (0 until list.length()).map { RemoteViews.item(list.getJSONObject(it), needs, mirror) }
+                    remoteInbox = waiting
+                    val proto = h.optInt("protocolVersion", 0)
+                    host = HostInfo(
+                        h.optString("name").ifEmpty { prefs.hostName ?: "" }, h.optString("version").ifEmpty { null }, h.optString("fingerprint").ifEmpty { prefs.hostFingerprint },
+                        prefs.localUrl, prefs.remoteUrl, Conn.LIVE,
+                        act.getString(if (base == prefs.remoteUrl) R.string.via_public else R.string.via_local),
+                        protocolMismatch = if (proto != Protocol.PROTOCOL_VERSION) act.getString(R.string.s_protocol_mismatch, proto, Protocol.PROTOCOL_VERSION) else null,
+                    )
+                    combine()
+                }
+                r.onFailure { e ->
+                    val copy = mirror.list()
+                    remoteSessions = copy?.first?.let { arr -> (0 until arr.length()).map { RemoteViews.item(arr.getJSONObject(it), emptySet(), mirror) } } ?: remoteSessions
+                    remoteInbox = emptyList()
+                    host = hostOffline()?.copy(conn = Conn.OFFLINE, error = friendly(act, e))
+                    combine()
+                }
+            }
+        }
+    }
+
+    fun loadDevices() {
+        if (!prefs.paired) return
+        val c = app.client
+        App.io.execute {
+            val r = runCatching { JSONObject(c.call("GET", "/api/devices")).optJSONArray("devices") ?: JSONArray() }
+            App.main.post {
+                r.onSuccess { arr -> devices = (0 until arr.length()).map { arr.getJSONObject(it) }.map { DeviceItem(it.getString("id"), it.optString("name"), it.optString("kind"), it.optBoolean("current")) } }
+            }
+        }
+    }
+
+    fun loadWorkspaces() {
+        if (!prefs.paired) return
+        val c = app.client
+        App.io.execute {
+            val r = runCatching { JSONArray(c.call("GET", "/api/workspaces")) }
+            App.main.post { r.onSuccess { arr -> workspaces = (0 until arr.length()).map { arr.getJSONObject(it) }.map { Workspace(it.getString("id"), it.optString("name")) } } }
+        }
+    }
+
+    /** Approve or decline from the inbox. On the phone it is answered here; on the computer, the host records it. */
+    fun decide(item: InboxItem, approve: Boolean) {
+        val ap = item.approval ?: return
+        if (item.place == Place.PHONE) {
+            rt.decide(ap.id, approve) // the engine records the decision in the activity log
+            App.main.postDelayed({ refreshLocal() }, 400)
+            return
+        }
+        val sid = item.sessionKey.removePrefix("h:")
+        val c = app.client
+        act.work({ c.call("POST", "/api/sessions/$sid/approvals/${ap.id}", JSONObject().put("approved", approve)) }, { refresh() })
+    }
+
+    /** Spending, from what this phone recorded per call and what the computer reports per session. */
+    fun costSummary(): CostSummary {
+        val zone = ZoneId.systemDefault()
+        val today = Instant.now().atZone(zone).toLocalDate()
+        var dPhone = 0.0; var mPhone = 0.0; var dUnknown = false; var mUnknown = false
+        val phoneSessions = HashSet<String>()
+        for (e in rt.store.ledgerEntries()) {
+            val at = try { Instant.parse(e.optString("at")).atZone(zone).toLocalDate() } catch (_: Exception) { continue }
+            if (at.year != today.year || at.month != today.month) continue
+            phoneSessions += e.optString("session")
+            val c = if (e.isNull("costUsd")) null else e.optDouble("costUsd")
+            if (c == null) { mUnknown = true; if (at == today) dUnknown = true } else { mPhone += c; if (at == today) dPhone += c }
+        }
+        var dPc = 0.0; var mPc = 0.0; var pcN = 0; var pcUnknown = false
+        for (s in remoteSessions) {
+            val at = try { Instant.parse(s.updatedAt).atZone(zone).toLocalDate() } catch (_: Exception) { continue }
+            if (at.year != today.year || at.month != today.month) continue
+            pcN++
+            if (s.costUsd == null) pcUnknown = true else { mPc += s.costUsd; if (at == today) dPc += s.costUsd }
+            if (s.costPartial) pcUnknown = true
+        }
+        val rows = listOf(
+            CostRow(act.getString(R.string.place_phone), Place.PHONE, mPhone, mUnknown, phoneSessions.size),
+            CostRow(act.getString(R.string.place_computer), Place.COMPUTER, if (prefs.paired) mPc else null, pcUnknown, pcN),
+        )
+        return CostSummary(dPhone + dPc, dUnknown || pcUnknown, mPhone + mPc, mUnknown || pcUnknown, rows)
+    }
+
+    /** The activity log in the app's language; entries without a known code show as written. */
+    fun audit(): List<AuditEntry> = rt.store.auditEntries().map { e ->
+        val arg = e.optString("arg")
+        val tool = approvalTitle(act, e.optString("tool"), e.optString("tool"))
+        val what = when (e.optString("code")) {
+            "ap_ok" -> act.getString(R.string.au_approved, "$tool — $arg")
+            "ap_no" -> act.getString(R.string.au_declined, "$tool — $arg")
+            "ap_expired" -> act.getString(R.string.au_expired, "$tool — $arg")
+            "moved" -> act.getString(R.string.au_moved, arg)
+            "continued" -> act.getString(R.string.au_continued, arg)
+            "model" -> act.getString(R.string.au_model_set, arg)
+            "model_key" -> act.getString(R.string.au_model_set_key, arg)
+            "key_removed" -> act.getString(R.string.au_key_removed)
+            "paired" -> act.getString(R.string.au_paired, arg)
+            "signed_out" -> act.getString(R.string.au_signed_out, arg)
+            "unpaired" -> act.getString(R.string.au_unpaired, arg)
+            else -> e.optString("what")
+        }
+        val where = when {
+            e.has("session") -> act.getString(R.string.au_phone_session, e.optString("session").take(8))
+            e.has("hostKey") -> act.getString(R.string.au_host_key, e.optString("hostKey"))
+            e.optString("where") == "this phone" -> act.getString(R.string.place_phone)
+            e.optString("where").contains("computer") -> act.getString(R.string.place_computer)
+            else -> e.optString("where")
+        }
+        AuditEntry(e.optString("at"), what, where)
+    }
+
+    fun files(id: String): List<FileEntry> {
+        val ws = rt.store.workspace(id)
+        return ws.list().map { FileEntry(ws.rel(it), if (it.isFile) it.length() else 0, Instant.ofEpochMilli(it.lastModified()).toString(), it.isDirectory) }
+    }
+
+    fun fileText(id: String, path: String): String = try {
+        val f = rt.store.workspace(id).resolve(path)
+        if (f.length() <= 200_000) f.readText() else f.inputStream().use { input ->
+            // Only the start of a big file: enough to read, never the whole thing in memory.
+            val buf = ByteArray(200_000)
+            var n = 0
+            while (n < buf.size) { val r = input.read(buf, n, buf.size - n); if (r < 0) break; n += r }
+            String(buf, 0, n) + "\n…"
+        }
+    } catch (e: Exception) { e.message ?: "" }
+}
+
+/** One open conversation, on either engine. */
+abstract class ChatCtl(val key: String) {
+    var state by mutableStateOf<ChatState?>(null)
+        protected set
+    abstract fun start()
+    abstract fun close()
+    abstract fun actions(nav: Nav): ChatActions
+}
+
+/** What a chat can ask the app to do: open another screen. */
+interface Nav {
+    fun back()
+    fun openChat(key: String)
+    fun openFiles(sessionId: String)
+    fun openProvider()
+}
+
+/** A session on this phone: rebuilt from its log after each event, with the answer streamed in as it is written. */
+class LocalChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("p:$id") {
+    private val rt = act.app.local
+    private var off: (() -> Unit)? = null
+    private val live = StringBuilder()
+    private var base: ChatState? = null
+
+    override fun start() {
+        off = rt.listen { sid, e ->
+            if (sid != id) return@listen
+            val type = e.optString("type")
+            App.main.post {
+                if (type == "text" && e.has("delta")) {
+                    live.append(e.optString("delta"))
+                    show()
+                } else {
+                    if (type == "text" || type == "error" || type == "turn_end" || type == "tool_start") live.setLength(0)
+                    reload()
+                }
+            }
+        }
+        reload()
+    }
+
+    override fun close() { off?.invoke(); off = null }
+
+    private fun reload() {
+        App.io.execute {
+            val s = LocalViews.chat(rt, id, null, act)
+            App.main.post {
+                base = s
+                show()
+                model.refreshLocal()
+            }
+        }
+    }
+
+    private fun show() {
+        val b = base ?: return
+        state = if (live.isEmpty() || !b.running) b else b.copy(items = b.items + ChatItem.Assistant("live", live.toString(), streaming = true))
+    }
+
+    override fun actions(nav: Nav) = ChatActions(
+        back = nav::back,
+        send = { text -> send(text, nav) },
+        decide = { aid, ok -> rt.decide(aid, ok) }, // the engine records the decision in the activity log
+        pause = { rt.stop(id) },
+        stop = { rt.stop(id) },
+        moveToComputer = { moveToComputer(nav) },
+        files = { nav.openFiles(id) },
+        openMoved = { rt.store.meta(id)?.remoteId?.let { nav.openChat("h:$it") } },
+        retry = { reload() },
+    )
+
+    private fun send(text: String, nav: Nav) {
+        if (!act.app.prefs.hasKey) {
+            act.toast(act.getString(R.string.need_key))
+            nav.openProvider()
+            return
+        }
+        if (!rt.send(id, text, Protocol.clientMsgId())) act.toast(act.getString(R.string.still_working))
+    }
+
+    /** Spec §4.3: the bundle goes up and is checked by the computer; only then does this copy stop being the owner. */
+    private fun moveToComputer(nav: Nav) {
+        val app = act.app
+        if (!app.prefs.paired) {
+            act.toast(act.getString(R.string.move_need_pair))
+            return
+        }
+        val c = app.client
+        act.work({
+            val bundle = rt.engine.exportBundle(id)
+            JSONObject(c.call("POST", "/api/sessions/import", bundle)).getString("id")
+        }, { remoteId ->
+            rt.engine.markMoved(id, "computer", remoteId)
+            act.toast(act.getString(R.string.moved_done))
+            nav.openChat("h:$remoteId")
+        }, { err ->
+            // Nothing changed here: the session is still this phone's.
+            act.toast(act.getString(R.string.move_failed, err))
+        })
+    }
+}
+
+/** A session on the computer: its view, the live stream on top, and an offline copy saved after each change. */
+class RemoteChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("h:$id") {
+    private val app = act.app
+    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id)
+    private var stream: EventStream? = null
+    private var unsent: Pair<String, String>? = null
+    @Volatile private var closed = false
+
+    override fun start() = load()
+
+    override fun close() {
+        closed = true
+        stream?.stop()
+        stream = null
+    }
+
+    private fun publish() { state = rc.state(app.outbox.forSession(id)) }
+
+    private fun load() {
+        stream?.stop()
+        val c = app.client
+        App.io.execute {
+            val r = runCatching {
+                val lastSeq = JSONObject(c.call("GET", "/api/sessions/$id/log?since=0&limit=1")).optLong("lastSeq", 0)
+                lastSeq to JSONObject(c.call("GET", "/api/sessions/$id"))
+            }
+            r.onSuccess { (_, view) -> app.mirror.saveSession(id, view) }
+            App.main.post {
+                if (closed) return@post
+                r.onSuccess { (lastSeq, view) ->
+                    rc.load(view)
+                    rc.copyFrom = null
+                    rc.conn = Conn.CONNECTING
+                    publish()
+                    openStream(lastSeq)
+                }
+                r.onFailure { e ->
+                    val copy = app.mirror.session(id)
+                    if (copy != null) {
+                        rc.load(copy.first)
+                        rc.copyFrom = copy.second
+                    } else act.toast(friendly(act, e))
+                    rc.conn = Conn.OFFLINE
+                    publish()
+                }
+            }
+        }
+    }
+
+    private fun openStream(lastSeq: Long) {
+        val c = app.client
+        stream = EventStream(c, "/api/sessions/$id/events", lastSeq.toString(), { _, _, data ->
+            App.main.post {
+                if (closed) return@post
+                val e = try { JSONObject(data) } catch (_: Exception) { return@post }
+                if (e.optString("type") == "revoked") {
+                    act.toast(act.getString(R.string.err_signed_out))
+                    stream?.stop()
+                    return@post
+                }
+                if (e.optString("type") == "resync") return@post load()
+                if (rc.event(e)) refreshView()
+                publish()
+            }
+        }, { ok, _ ->
+            val refused = if (ok && app.outbox.forSession(id).isNotEmpty()) app.flushOutbox(id) else emptyList()
+            App.main.post {
+                if (closed) return@post
+                rc.conn = if (ok) Conn.LIVE else Conn.OFFLINE
+                refused.forEach { act.toast(act.getString(R.string.outbox_refused) + " " + it) }
+                publish()
+            }
+        }).start()
+    }
+
+    /** After a run stops: the cost changed, and the offline copy is brought up to date. */
+    private fun refreshView() {
+        val c = app.client
+        App.io.execute {
+            val r = runCatching { JSONObject(c.call("GET", "/api/sessions/$id")) }
+            r.onSuccess { app.mirror.saveSession(id, it) }
+            App.main.post { r.onSuccess { if (!closed) { rc.usage(it); publish() } } }
+        }
+    }
+
+    override fun actions(nav: Nav) = ChatActions(
+        back = nav::back,
+        send = ::send,
+        decide = { aid, ok ->
+            val c = app.client
+            act.work({ c.call("POST", "/api/sessions/$id/approvals/$aid", JSONObject().put("approved", ok)) }, { })
+        },
+        pause = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/pause") }, { act.toast(act.getString(R.string.paused_done)) }) },
+        stop = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/stop") }, { act.toast(act.getString(R.string.stopped_done)) }) },
+        continueHere = { continueHere(nav) },
+        retry = { load() },
+    )
+
+    private fun send(msg: String) {
+        val c = app.client
+        val box = app.outbox
+        // The same text sent again after a failure keeps its id: the host delivers it once.
+        val clientMsgId = unsent?.takeIf { it.first == msg }?.second ?: Protocol.clientMsgId()
+        unsent = msg to clientMsgId
+        rc.addOwn(msg, clientMsgId, queued = true)
+        publish()
+        App.io.execute {
+            val outcome: String? = try {
+                if (box.forSession(id).isNotEmpty()) app.flushOutbox(id)
+                if (box.forSession(id).isNotEmpty()) throw java.io.IOException("still offline")
+                c.call("POST", "/api/sessions/$id/messages", JSONObject().put("text", msg).put("clientMsgId", clientMsgId))
+                null
+            } catch (e: HttpError) {
+                friendly(act, e)
+            } catch (e: java.io.IOException) {
+                box.add(Outbox.Item(id, msg, clientMsgId))
+                "queued"
+            }
+            App.main.post {
+                when (outcome) {
+                    null -> { unsent = null; rc.addOwn(msg, clientMsgId, queued = false) }
+                    "queued" -> unsent = null
+                    else -> act.toast(outcome)
+                }
+                publish()
+            }
+        }
+    }
+
+    /** Spec §4.3, computer → phone: a new phone session from the words so far. The phone's limits apply from here. */
+    private fun continueHere(nav: Nav) {
+        if (!app.prefs.hasKey) {
+            act.toast(act.getString(R.string.need_key))
+            nav.openProvider()
+            return
+        }
+        val title = rc.title
+        val history = rc.history()
+        act.work({ app.local.createFrom(title, history) }, { m -> nav.openChat("p:" + m.id) })
+    }
+}

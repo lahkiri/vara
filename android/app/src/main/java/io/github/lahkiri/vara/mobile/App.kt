@@ -4,13 +4,12 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/** One client and one worker pool for the whole app. */
+/** One client, one local engine and one worker pool for the whole app. */
 class App : Application() {
     lateinit var prefs: Prefs
         private set
@@ -18,12 +17,20 @@ class App : Application() {
         private set
     lateinit var outbox: Outbox
         private set
+    lateinit var local: LocalRuntime
+        private set
+    lateinit var mirror: Mirror
+        private set
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
         client = HostClient(prefs)
         outbox = Outbox(prefs.textStore)
+        mirror = Mirror(filesDir)
+        local = LocalRuntime(this, prefs)
+        // A turn cut short by a killed process is reported as interrupted, and its open approvals as expired.
+        if (local.runningCount() == 0) App.io.execute { local.engine.recover() }
         Notify.channels(this)
         // The notification service is started from the screens (and after a reboot), never from here: this runs
         // in the background too, when the system restarts the process, and Android refuses a foreground service
@@ -55,13 +62,6 @@ fun <T> Activity.work(job: () -> T, done: (T) -> Unit, failed: (String) -> Unit 
     }
 }
 
-/** The cost line: unknown is never shown as zero; a total missing some calls says "at least". */
-fun costText(c: Context, costUsd: Double?, partial: Boolean): String = when {
-    costUsd == null -> c.getString(R.string.cost_unknown)
-    partial -> c.getString(R.string.cost_at_least, String.format(Locale.US, "%.4f", costUsd))
-    else -> c.getString(R.string.cost_is, String.format(Locale.US, "%.4f", costUsd))
-}
-
 fun friendly(c: Context, e: Throwable): String = when {
     e is HttpError && e.status == 410 -> c.getString(R.string.err_signed_out)
     e is HttpError -> e.message ?: c.getString(R.string.err_generic)
@@ -72,22 +72,6 @@ fun friendly(c: Context, e: Throwable): String = when {
 fun Context.toast(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show()
 
 /** Every screen follows the app's language choice (Arabic, English, or the phone's), right-to-left included. */
-abstract class BaseActivity : Activity() {
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(withLanguage(base))
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        actionBar?.setDisplayHomeAsUpEnabled(this !is MainActivity && this !is PairActivity)
-    }
-
-    override fun onNavigateUp(): Boolean {
-        finish()
-        return true
-    }
-}
-
 fun withLanguage(base: Context): Context {
     val lang = Prefs(base).language
     if (lang.isEmpty()) return base

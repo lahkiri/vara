@@ -126,8 +126,10 @@ object Notify {
     }
 
     private fun openApp(c: Context, sessionId: String?, req: Int): PendingIntent {
-        val i = if (sessionId != null) Intent(c, SessionActivity::class.java).putExtra("id", sessionId) else Intent(c, MainActivity::class.java)
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        // A phone session's id comes as "p:<id>"; anything else is a session on the computer.
+        val i = Intent(c, MainActivity::class.java)
+        if (sessionId != null) i.putExtra(MainActivity.EXTRA_OPEN, if (sessionId.startsWith("p:")) sessionId else "h:$sessionId")
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 

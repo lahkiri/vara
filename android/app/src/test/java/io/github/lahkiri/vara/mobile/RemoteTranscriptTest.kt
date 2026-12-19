@@ -1,0 +1,131 @@
+package io.github.lahkiri.vara.mobile
+
+import io.github.lahkiri.vara.mobile.ui.ChatItem
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/** A computer session on the phone's screen: the host's view, then its live events, then the offline copy. */
+class RemoteTranscriptTest {
+    private fun t() = RemoteTranscript({ ok, by -> (if (ok) "approved by " else "declined by ") + by }, "s1")
+    private fun ev(vararg kv: Pair<String, Any?>) = JSONObject().apply { for ((k, v) in kv) put(k, v) }
+
+    private val view = JSONObject("""{
+        "objective":"Fix the login bug","state":"waiting_user","stateReason":"approval",
+        "config":{"mode":"build","model":"m1"},
+        "usage":{"costUsd":0.42,"costPartial":true},
+        "transcript":[
+          {"role":"user","content":"Fix the login bug"},
+          {"role":"assistant","content":"Looking.","toolCalls":[{"id":"c1","name":"read_file","arguments":"{\"path\":\"src/login.ts\"}"}]},
+          {"role":"tool","content":"...file..."}
+        ],
+        "pendingApprovals":[{"id":"a1","title":"Run a command","detail":"npm test","expiresAt":"2026-12-19T15:00:00Z"}]
+    }""")
+
+    @Test fun viewBecomesChat() {
+        val r = t()
+        r.load(view)
+        val s = r.state(emptyList())
+        assertEquals("Fix the login bug", s.title)
+        assertEquals("build", s.mode)
+        assertEquals(0.42, s.costUsd!!, 1e-9)
+        assertTrue(s.costPartial)
+        assertEquals(listOf("User", "Assistant", "Tool"), s.items.map { it.javaClass.simpleName })
+        assertEquals("src/login.ts", (s.items[2] as ChatItem.Tool).summary)
+        assertEquals("npm test", s.approvals.single().detail)
+        assertTrue(s.canContinueHere)
+    }
+
+    @Test fun unknownCostStaysUnknown() {
+        val r = t()
+        r.load(JSONObject(view.toString()).put("usage", JSONObject().put("costUsd", JSONObject.NULL)))
+        assertNull(r.state(emptyList()).costUsd)
+    }
+
+    @Test fun streamedTextJoinsOneBubbleThenEnds() {
+        val r = t()
+        r.load(view)
+        r.event(ev("type" to "text", "delta" to "Hel"))
+        r.event(ev("type" to "text", "delta" to "lo"))
+        val live = r.state(emptyList()).items.last() as ChatItem.Assistant
+        assertEquals("Hello", live.text)
+        assertTrue(live.streaming)
+        assertTrue("a stopped run asks for a fresh view (cost)", r.event(ev("type" to "state", "state" to "ready")))
+        assertFalse((r.state(emptyList()).items.last() as ChatItem.Assistant).streaming)
+    }
+
+    @Test fun toolStepsAndApprovals() {
+        val r = t()
+        r.load(view)
+        r.event(ev("type" to "tool_start", "id" to "c2", "name" to "run_command", "args" to "{\"command\":\"npm test\"}"))
+        assertEquals("running", (r.state(emptyList()).items.last() as ChatItem.Tool).status)
+        r.event(ev("type" to "tool_end", "id" to "c2", "name" to "run_command", "ok" to false, "output" to "1 failing"))
+        val tool = r.state(emptyList()).items.last() as ChatItem.Tool
+        assertEquals("failed", tool.status)
+        assertEquals("npm test", tool.summary)
+        assertEquals("1 failing", tool.output)
+        r.event(ev("type" to "approval_resolved", "id" to "a1", "approved" to true, "by" to "Firefox"))
+        val s = r.state(emptyList())
+        assertTrue(s.approvals.isEmpty())
+        assertEquals("approved by Firefox", (s.items.last() as ChatItem.Notice).text)
+    }
+
+    @Test fun ownMessageIsShownOnceAndOthersAreNamed() {
+        val r = t()
+        r.load(view)
+        r.addOwn("run it", "m-1", queued = true)
+        r.event(ev("type" to "message", "text" to "run it", "clientMsgId" to "m-1", "author" to ev("id" to "owner", "name" to "Owner", "owner" to true)))
+        val mine = r.state(emptyList()).items.filterIsInstance<ChatItem.User>().filter { it.text == "run it" }
+        assertEquals(1, mine.size)
+        assertFalse(mine.single().queued)
+        r.event(ev("type" to "message", "text" to "looks good", "author" to ev("id" to "g1", "name" to "Sara", "owner" to false)))
+        assertEquals("Sara", (r.state(emptyList()).items.last() as ChatItem.User).author)
+    }
+
+    @Test fun outboxMessagesShowAsWaiting() {
+        val r = t()
+        r.load(view)
+        val s = r.state(listOf(Outbox.Item("s1", "while offline", "m-9")))
+        val last = s.items.last() as ChatItem.User
+        assertEquals("while offline", last.text)
+        assertTrue(last.queued)
+    }
+
+    @Test fun historyKeepsOnlyTheWords() {
+        val r = t()
+        r.load(view)
+        assertEquals(listOf("user" to "Fix the login bug", "assistant" to "Looking."), r.history())
+    }
+
+    @Test fun mirrorSavesReadsAndStaysInItsFolder() {
+        val root = Files.createTempDirectory("mirror").toFile()
+        val m = Mirror(root)
+        assertNull(m.list())
+        m.saveList(JSONArray().put(JSONObject().put("id", "s1")))
+        assertEquals("s1", m.list()!!.first.getJSONObject(0).getString("id"))
+        m.saveSession("../../escape", view)
+        assertTrue("a hostile id cannot leave the mirror folder", File(root, "mirror").listFiles()!!.all { it.parentFile == File(root, "mirror") })
+        assertFalse(File(root.parentFile, "escape").exists())
+        assertTrue(m.has("../../escape"))
+        assertEquals("Fix the login bug", m.session("../../escape")!!.first.getString("objective"))
+        File(root, "mirror/sessions.json").writeText("{torn")
+        assertNull("a damaged copy reads as none, not a crash", m.list())
+        m.clear()
+        assertEquals(0L, m.bytes())
+    }
+
+    @Test fun modelSettingsAreChecked() {
+        assertEquals(R.string.pv_need_key, Validate.provider("anthropic", "claude-opus-5-5", null, hasKey = false))
+        assertEquals(R.string.pv_need_model, Validate.provider("anthropic", " ", null, true))
+        assertEquals("the key is never sent over plain http", R.string.pv_https, Validate.provider("compatible", "m", "http://192.168.1.5:8000/v1", true))
+        assertEquals(R.string.pv_need_base, Validate.provider("compatible", "m", null, true))
+        assertEquals(R.string.err_generic, Validate.provider("evil", "m", "https://x.example", true))
+        assertNull(Validate.provider("openrouter", "some/model", "https://openrouter.ai/api/v1", true))
+    }
+}

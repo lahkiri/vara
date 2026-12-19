@@ -137,8 +137,14 @@ class LocalStore(val root: File) {
 
     fun ledgerEntries(): List<JSONObject> = if (!ledger.isFile) emptyList() else ledger.readLines().mapNotNull { try { JSONObject(it) } catch (_: Exception) { null } }
 
-    fun auditAdd(what: String, where: String) {
-        synchronized(audit) { audit.appendText(Json.obj("at" to now(), "what" to what, "where" to where).toString() + "\n") }
+    /**
+     * [what] and [where] are plain English for anyone reading the file; [code] and [arg] let the app show the entry
+     * in the user's language ("ap_ok", "moved", "paired", … see AppModel.audit).
+     */
+    fun auditAdd(what: String, where: String, code: String? = null, arg: String? = null, extra: JSONObject? = null) {
+        val j = Json.obj("at" to now(), "what" to what, "where" to where, "code" to code, "arg" to arg)
+        if (extra != null) for (k in extra.keys()) j.put(k, extra.get(k))
+        synchronized(audit) { audit.appendText(j.toString() + "\n") }
     }
 
     fun auditEntries(): List<JSONObject> = if (!audit.isFile) emptyList() else audit.readLines().mapNotNull { try { JSONObject(it) } catch (_: Exception) { null } }.reversed()

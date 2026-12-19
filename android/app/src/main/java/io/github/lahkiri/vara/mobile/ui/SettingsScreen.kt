@@ -1,0 +1,83 @@
+package io.github.lahkiri.vara.mobile.ui
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.lahkiri.vara.mobile.R
+
+data class SettingsState(
+    val language: String,
+    val theme: String,
+    val notifications: Boolean,
+    val provider: ProviderInfo?,
+    val budgetUsd: Double,
+    val offlineBytes: Long,
+    val version: String,
+    val protocol: Int,
+)
+
+class SettingsActions(
+    val language: () -> Unit,
+    val theme: () -> Unit,
+    val notifications: (Boolean) -> Unit,
+    val battery: () -> Unit,
+    val provider: () -> Unit,
+    val budget: () -> Unit,
+    val cost: () -> Unit,
+    val activity: () -> Unit,
+    val clearOffline: () -> Unit,
+)
+
+@Composable
+fun SettingsScreen(s: SettingsState, a: SettingsActions) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp)) }
+        item { SectionLabel(stringResource(R.string.set_phone_agent)) }
+        item {
+            Group {
+                ListRow(
+                    stringResource(R.string.set_model_key),
+                    subtitle = s.provider?.takeIf { it.hasKey }?.let { stringResource(R.string.d_phone_ready, it.model, providerName(it.provider)) } ?: stringResource(R.string.d_phone_no_key),
+                    icon = VIcons.Key, onClick = a.provider,
+                )
+                ListRow(stringResource(R.string.set_budget), subtitle = stringResource(R.string.set_budget_body, money(s.budgetUsd)), icon = VIcons.Coin, onClick = a.budget)
+            }
+        }
+        item { SectionLabel(stringResource(R.string.set_spend)) }
+        item {
+            Group {
+                ListRow(stringResource(R.string.cost_title), subtitle = stringResource(R.string.set_cost_body), icon = VIcons.Coin, onClick = a.cost)
+                ListRow(stringResource(R.string.audit_title), subtitle = stringResource(R.string.set_audit_body), icon = VIcons.History, onClick = a.activity)
+            }
+        }
+        item { SectionLabel(stringResource(R.string.set_look)) }
+        item {
+            Group {
+                ListRow(stringResource(R.string.s_language), subtitle = stringResource(when (s.language) { "ar" -> R.string.lang_ar; "en" -> R.string.lang_en; else -> R.string.lang_system }), onClick = a.language)
+                ListRow(stringResource(R.string.set_theme), subtitle = stringResource(when (s.theme) { "dark" -> R.string.theme_dark; "light" -> R.string.theme_light; else -> R.string.theme_system }), onClick = a.theme)
+            }
+        }
+        item { SectionLabel(stringResource(R.string.s_notifications)) }
+        item {
+            Group {
+                ListRow(stringResource(R.string.s_notify_switch), subtitle = stringResource(R.string.set_notify_body), trailing = { Switch(checked = s.notifications, onCheckedChange = a.notifications) })
+                ListRow(stringResource(R.string.s_battery_open), subtitle = stringResource(R.string.s_battery_help), onClick = a.battery)
+            }
+        }
+        item { SectionLabel(stringResource(R.string.set_storage)) }
+        item {
+            Group {
+                ListRow(stringResource(R.string.set_offline), subtitle = stringResource(R.string.set_offline_body, s.offlineBytes / 1024), icon = VIcons.History, onClick = a.clearOffline, trailing = { Text(stringResource(R.string.clear), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) })
+            }
+        }
+        item { Text(stringResource(R.string.s_version, s.version, s.protocol), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(20.dp)) }
+    }
+}

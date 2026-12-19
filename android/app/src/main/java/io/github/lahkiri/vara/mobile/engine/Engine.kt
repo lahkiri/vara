@@ -74,12 +74,12 @@ class Engine(
         while (true) {
             if (cancelled()) { setState(m, "paused", "stopped by you"); return m.state }
             if (m.pricedCalls > 0 && m.knownCostUsd >= m.budgetUsd) {
-                emit(m.id, "notice", Json.obj("text" to "Spending limit reached ($${"%.2f".format(java.util.Locale.US, m.budgetUsd)}).", "tone" to "warn"))
+                emit(m.id, "notice", Json.obj("text" to "Spending limit reached ($${"%.2f".format(java.util.Locale.US, m.budgetUsd)}).", "tone" to "warn", "code" to "budget", "arg" to "%.2f".format(java.util.Locale.US, m.budgetUsd)))
                 setState(m, "stopped", "budget")
                 return m.state
             }
             if (steps >= maxStepsPerMessage) {
-                emit(m.id, "notice", Json.obj("text" to "Step limit reached ($maxStepsPerMessage model calls for one message). Send a message to continue.", "tone" to "warn"))
+                emit(m.id, "notice", Json.obj("text" to "Step limit reached ($maxStepsPerMessage model calls for one message). Send a message to continue.", "tone" to "warn", "code" to "steps", "arg" to maxStepsPerMessage.toString()))
                 setState(m, "paused", "step limit")
                 return m.state
             }
@@ -112,14 +112,14 @@ class Engine(
             if (clean.isNotBlank()) emit(m.id, "text", Json.obj("text" to clean))
 
             if (turn.stop == "refusal") {
-                emit(m.id, "notice", Json.obj("text" to "The model declined this request" + (turn.refusal?.let { ": $it" } ?: "."), "tone" to "bad"))
+                emit(m.id, "notice", Json.obj("text" to "The model declined this request" + (turn.refusal?.let { ": $it" } ?: "."), "tone" to "bad", "code" to "refusal", "arg" to turn.refusal))
                 // A declined turn must not leave tool calls without answers in the log.
                 if (turn.calls.isNotEmpty()) closeCalls(m, turn.calls, "not run: the model declined")
                 setState(m, "ready", "declined")
                 return m.state
             }
             if (turn.calls.isEmpty()) {
-                if (turn.stop == "max_tokens") emit(m.id, "notice", Json.obj("text" to "The answer was cut at the output limit.", "tone" to "warn"))
+                if (turn.stop == "max_tokens") emit(m.id, "notice", Json.obj("text" to "The answer was cut at the output limit.", "tone" to "warn", "code" to "max_tokens"))
                 setState(m, "ready")
                 return m.state
             }
@@ -179,7 +179,9 @@ class Engine(
             setState(m, "waiting_user", "approval")
             val answer = approver.await(m.id, aid, approvalTimeoutMs, cancelled)
             emit(m.id, "approval_resolved", Json.obj("id" to aid, "approved" to (answer == true), "expired" to (answer == null), "by" to "this phone"))
-            store.auditAdd((if (answer == true) "Approved: " else if (answer == null) "Expired: " else "Declined: ") + "$title — ${tool.summary(call.input).take(120)}", "phone session ${m.id}")
+            val what = tool.summary(call.input).take(120)
+            store.auditAdd((if (answer == true) "Approved: " else if (answer == null) "Expired: " else "Declined: ") + "$title — $what", "phone session ${m.id}",
+                if (answer == true) "ap_ok" else if (answer == null) "ap_expired" else "ap_no", what, Json.obj("tool" to tool.name, "session" to m.id))
             setState(m, "running")
             if (answer == null) return fail("nobody answered the approval within ${approvalTimeoutMs / 60_000} minutes; it was not done", "denied")
             if (!answer) return fail("the user declined this action; do not retry it unless they ask", "denied")
@@ -286,6 +288,6 @@ class Engine(
         m.state = "moved"
         store.save(m)
         emit(id, "session_migrated", Json.obj("to" to to, "remoteId" to remoteId))
-        store.auditAdd("Moved “${m.title.take(80)}” to the computer", "phone session $id")
+        store.auditAdd("Moved “${m.title.take(80)}” to the computer", "phone session $id", "moved", m.title.take(80), Json.obj("session" to id))
     }
 }

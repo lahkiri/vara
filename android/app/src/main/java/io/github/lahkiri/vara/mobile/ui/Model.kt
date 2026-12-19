@@ -1,0 +1,112 @@
+package io.github.lahkiri.vara.mobile.ui
+
+/**
+ * What the screens show. Plain data, no Android or network types, so every screen can be rendered in a JVM test
+ * (Paparazzi) and driven by either engine: the computer's (over the API) or this phone's (the local engine).
+ */
+enum class Place { PHONE, COMPUTER, SERVER }
+
+enum class Conn { LIVE, CONNECTING, OFFLINE }
+
+data class SessionItem(
+    val key: String,
+    val place: Place,
+    val title: String,
+    val state: String,
+    val costUsd: Double?,
+    val costPartial: Boolean,
+    val updatedAt: String,
+    val needsYou: Boolean = false,
+    /** Mirrored on this phone: readable without a connection. */
+    val offlineCopy: Boolean = false,
+    /** A phone session that was handed to the computer (or the other way round): where it lives now. */
+    val movedTo: Place? = null,
+)
+
+data class Approval(
+    val id: String,
+    val title: String,
+    val detail: String,
+    val expiresAt: String?,
+    val tool: String? = null,
+)
+
+data class Question(val id: String, val text: String)
+
+sealed interface ChatItem {
+    val key: String
+    data class User(override val key: String, val text: String, val queued: Boolean = false, val author: String? = null) : ChatItem
+    data class Assistant(override val key: String, val text: String, val streaming: Boolean = false) : ChatItem
+    /** status: "running", "ok", "failed", "denied". */
+    data class Tool(override val key: String, val name: String, val summary: String, val status: String, val output: String = "") : ChatItem
+    /** tone: "info", "good", "warn", "bad". */
+    data class Notice(override val key: String, val text: String, val tone: String = "info") : ChatItem
+}
+
+data class ChatState(
+    val title: String,
+    val place: Place,
+    val state: String,
+    val stateReason: String? = null,
+    val mode: String? = null,
+    val model: String? = null,
+    val costUsd: Double? = null,
+    val costPartial: Boolean = false,
+    val budgetUsd: Double? = null,
+    val conn: Conn = Conn.LIVE,
+    /** When an offline copy is shown: the time it was saved. */
+    val copyFrom: String? = null,
+    val items: List<ChatItem> = emptyList(),
+    val approvals: List<Approval> = emptyList(),
+    val question: Question? = null,
+    val canMoveToComputer: Boolean = false,
+    val canContinueHere: Boolean = false,
+    val movedTo: Place? = null,
+    val running: Boolean = false,
+)
+
+/** One thing waiting for the user, from any session on any engine. */
+data class InboxItem(
+    val sessionKey: String,
+    val place: Place,
+    val sessionTitle: String,
+    val approval: Approval? = null,
+    val question: Question? = null,
+)
+
+data class HostInfo(
+    val name: String,
+    val version: String?,
+    val fingerprint: String?,
+    val localUrl: String?,
+    val remoteUrl: String?,
+    val conn: Conn,
+    val via: String?,
+    val error: String? = null,
+    val protocolMismatch: String? = null,
+)
+
+data class DeviceItem(val id: String, val name: String, val kind: String, val current: Boolean)
+
+/** The model this phone uses for its own sessions. The key itself never reaches the UI: only whether one is set. */
+data class ProviderInfo(
+    val provider: String,
+    val model: String,
+    val baseUrl: String?,
+    val hasKey: Boolean,
+    val keyHint: String? = null,
+)
+
+data class CostRow(val label: String, val place: Place?, val costUsd: Double?, val partial: Boolean, val sessions: Int)
+
+data class CostSummary(
+    val today: Double?,
+    val todayPartial: Boolean,
+    val month: Double?,
+    val monthPartial: Boolean,
+    val rows: List<CostRow>,
+)
+
+data class FileEntry(val path: String, val size: Long, val modified: String, val dir: Boolean)
+
+data class AuditEntry(val at: String, val what: String, val where: String)
