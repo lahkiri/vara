@@ -91,9 +91,14 @@ describe('approvals and questions that always arrive', () => {
       const second = await host.resolveApproval({ kind: 'owner' }, id, pending[0]!.id, false, 'laptop')
       expect(second).toMatchObject({ ok: false, status: 409 })
       expect((second as { error: string }).error).toBe('already approved by Redmi A5')
+      // let the approved command finish: on Windows a running child keeps its cwd locked
+      await expect.poll(async () => {
+        const v = await host.get({ kind: 'owner' }, id)
+        return v.ok ? (v.value as { state: string }).state : 'gone'
+      }, { timeout: 10_000 }).not.toBe('running')
     } finally {
       await host.closeAll()
-      await rm(dir, { recursive: true, force: true })
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
   })
 })
