@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { hostname } from 'node:os'
 import type { AddressInfo } from 'node:net'
 import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
 import { brandPage, featureMap, hostLang, hostedHints } from './features.js'
@@ -26,6 +27,14 @@ import { previews } from '../preview/manager.js'
  *   • failed logins and invite attempts are rate limited per address;
  *   • bodies are size limited, responses are never cached or sniffed.
  */
+
+
+/** Bumped when a change would break an app built for the previous one (VARA Mobile checks it after pairing). */
+export const PROTOCOL_VERSION = 1
+/** What this host offers apps, so an older app can hide what a host lacks and the reverse. */
+export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions'] as const
+/** A client's own request id, when it sent a valid-looking one (the host checks it). */
+const clientIdOf = (body: Record<string, unknown>): { clientMsgId?: string } => (typeof body['clientMsgId'] === 'string' ? { clientMsgId: body['clientMsgId'].slice(0, 80) } : {})
 
 export interface ServerOptions {
   host: VaraHost
@@ -431,6 +440,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', ...common, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, ...common })
     }
     if (a === 'models' && method === 'GET') return json(res, 200, host.models(p))
+    /* ---- for apps: who this host is, and the owner's inbox across sessions ---- */
+    if (a === 'host' && !b && method === 'GET') {
+      const base = { app: 'vara', version: VERSION, protocolVersion: PROTOCOL_VERSION, capabilities: CAPABILITIES }
+      if (p.kind !== 'owner') return json(res, 200, base)
+      return json(res, 200, { ...base, name: hostname().slice(0, 64), ...(opts.paired ? { fingerprint: opts.paired.fingerprint() } : {}) })
+    }
+    if (a === 'approvals' && !b && method === 'GET') return reply(host.pending(p))
+    if (a === 'inbox' && b === 'events' && method === 'GET') return inboxSse(req, res, who.token, p, who.paired?.id, who.device === true)
 
     /* ---- sessions ---- */
     if (a === 'sessions') {
@@ -439,12 +456,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const body = await readBody(req)
         const kind = body['kind'] === 'task' || body['kind'] === 'goal' || body['kind'] === 'auto' ? body['kind'] : undefined
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
-        return reply(await host.create(p, { message: str(body['message']), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}) }))
+        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}) }))
       }
       if (b && !c && method === 'GET') return reply(await host.get(p, b))
       if (b && c === 'messages' && method === 'POST') {
         const body = await readBody(req)
-        return reply(await host.send(p, b, str(body['text']), ids(body['attachments'])))
+        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId))
       }
       if (b && c === 'attachments' && parts[4] && method === 'GET') {
         const r = await host.attachment(p, b, parts[4])
@@ -620,30 +637,57 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     res.write(': connected\n\n')
     for (const e of sub.value.backlog) write(e)
     sub.value.live()
-    timers.push(setInterval(() => !closed && res.write(': ping\n\n'), 15_000))
-    // A paired device that is revoked is cut off at once (deviceStreams); one revoked from another process, within seconds.
+    guard(req, res, timers, () => closed, () => (write({ at: new Date().toISOString(), event: { type: 'revoked' } }), finish()), token, p, pairedId, remembered)
+    req.on('close', finish)
+  }
+
+  /** Keep a stream alive, and cut it when its token is revoked or expires (a paired device at once, others within seconds). */
+  const guard = (req: IncomingMessage, res: ServerResponse, timers: Array<ReturnType<typeof setInterval>>, isClosed: () => boolean, cut: () => void, token: string, p: Principal, pairedId?: string, remembered = false): void => {
+    timers.push(setInterval(() => !isClosed() && res.write(': ping\n\n'), 15_000))
     if (pairedId) {
       const set = deviceStreams.get(pairedId) ?? new Set<() => void>()
-      const cut = (): void => {
-        write({ at: new Date().toISOString(), event: { type: 'revoked' } })
-        finish()
-      }
       set.add(cut)
       deviceStreams.set(pairedId, set)
       req.on('close', () => set.delete(cut))
     }
-    // A guest or device revoked or expired mid-stream is cut off within seconds.
     if (p.kind === 'guest' || pairedId || remembered) {
       const still = (): boolean => (p.kind === 'guest' ? !!host.access.authenticate(token) : pairedId ? !!opts.paired?.authenticate(token) : !!opts.devices?.authenticate(token))
-      timers.push(
-        setInterval(() => {
-          if (!still()) {
-            write({ at: new Date().toISOString(), event: { type: 'revoked' } })
-            finish()
-          }
-        }, 5_000),
-      )
+      timers.push(setInterval(() => !isClosed() && !still() && cut(), 5_000))
     }
+  }
+
+  /**
+   * `GET /api/inbox/events`: the owner's notifications across every session (what waits first, then new items).
+   * A phone keeps this one stream open instead of one per session. Each item has a stream-wide id; a reconnect
+   * gets what still waits again (`pending`), so nothing that needs an answer is lost while it was away.
+   */
+  const inboxSse = (req: IncomingMessage, res: ServerResponse, token: string, p: Principal, pairedId?: string, remembered = false): void => {
+    let closed = false
+    let n = 0
+    const timers: Array<ReturnType<typeof setInterval>> = []
+    let close: (() => void) | undefined
+    const finish = (): void => {
+      if (closed) return
+      closed = true
+      for (const t of timers) clearInterval(t)
+      close?.()
+      try {
+        res.end()
+      } catch {
+        /* gone */
+      }
+    }
+    const write = (kind: string, data: unknown): void => {
+      if (closed) return
+      res.write(`event: ${kind}\nid: ${++n}\ndata: ${JSON.stringify(data)}\n\n`)
+    }
+    const sub = host.inboxSubscribe(p, (item) => write('item', item))
+    if (!sub.ok) return void json(res, sub.status, { error: sub.error })
+    close = sub.value.close
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
+    res.write(': connected\n\n')
+    write('pending', { items: sub.value.pending })
+    guard(req, res, timers, () => closed, () => (write('revoked', {}), finish()), token, p, pairedId, remembered)
     req.on('close', finish)
   }
 

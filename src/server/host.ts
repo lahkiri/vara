@@ -35,7 +35,7 @@ import { AccessStore, authorize, type Action, type Principal, type SessionRef, t
 /** What clients receive: engine events plus what only the host knows. */
 export type HostEvent =
   | EngineEvent
-  | { type: 'message'; author: { id: string; name: string; owner: boolean }; text: string }
+  | { type: 'message'; author: { id: string; name: string; owner: boolean }; text: string; clientMsgId?: string }
   | { type: 'revoked' }
   /** The client missed events it can no longer get (host restarted, or it was away longer than the buffer): reload the session. */
   | { type: 'resync' }
@@ -53,6 +53,29 @@ export interface StampedEvent {
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409; error: string }
+
+/**
+ * What the owner's phone is told about across every session (`GET /api/inbox/events`): the agent needs an answer,
+ * an answer was given (on any device), or a run ended. Nothing else, so a phone can keep this open all day.
+ */
+export interface InboxItem {
+  sessionId: string
+  title: string
+  at: string
+  /** The event's number in that session's log. */
+  seq?: number
+  event:
+    | { type: 'approval_request'; request: { id: string; action: string; title: string; detail: string; at: string; expiresAt?: string } }
+    | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean }
+    | { type: 'question'; question: { id: string; text: string; at: string } }
+    | { type: 'question_answered'; id: string }
+    | { type: 'state'; state: string; reason?: string }
+}
+/** Run states worth a notification. */
+const INBOX_STATES = new Set(['waiting_user', 'completed', 'failed', 'paused', 'stopped', 'interrupted', 'ready'])
+/** A client's own id for a request, so a retry after a lost answer does not do it twice. */
+const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/
+const ONCE_TTL = 10 * 60_000
 const fail = (status: 400 | 403 | 404 | 409, error: string): { ok: false; status: 400 | 403 | 404 | 409; error: string } => ({ ok: false, status, error })
 
 interface Live {
@@ -310,7 +333,10 @@ export class VaraHost {
   private adopt(session: Session): Live {
     const live: Live = { session, runner: null as never, unlog: () => {}, listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
     live.runner = this.newRunner(live)
-    live.unlog = sessionLog(session.id).subscribe((r) => this.deliver(live, { ...(r.seq !== undefined ? { id: r.seq } : {}), at: r.at, event: r.event as HostEvent }))
+    live.unlog = sessionLog(session.id).subscribe((r) => {
+      this.deliver(live, { ...(r.seq !== undefined ? { id: r.seq } : {}), at: r.at, event: r.event as HostEvent })
+      this.toInbox(live, r.seq, r.at, r.event as HostEvent)
+    })
     this.live.set(session.id, live)
     return live
   }
@@ -348,6 +374,72 @@ export class VaraHost {
   /** What only the host knows (who wrote a message, a stop) goes into the session log like the engine's events. */
   private publish(live: Live, event: HostEvent): void {
     sessionLog(live.session.id).append(event as LogEvent)
+  }
+
+  private readonly inbox = new Set<(item: InboxItem) => void>()
+  private readonly once = new Map<string, { at: number; result: Promise<Result<unknown>> }>()
+
+  private toInbox(live: Live, seq: number | undefined, at: string, e: HostEvent): void {
+    if (!this.inbox.size) return
+    const item = inboxEvent(e)
+    if (!item) return
+    const out: InboxItem = { sessionId: live.session.id, title: cleanTitle(scrubAll(live.session.config.objective)), at, ...(seq !== undefined ? { seq } : {}), event: item }
+    for (const fn of this.inbox) {
+      try {
+        fn(out)
+      } catch {
+        this.inbox.delete(fn)
+      }
+    }
+  }
+
+  /** The owner's inbox across sessions: what waits now (`pending`), then every new item through `listen` until it is closed. */
+  inboxSubscribe(p: Principal, listen: (item: InboxItem) => void): Result<{ pending: InboxItem[]; close: () => void }> {
+    const d = authorize(p, 'admin')
+    if (!d.ok) return fail(403, d.reason)
+    this.inbox.add(listen)
+    return { ok: true, value: { pending: this.pendingAll(), close: () => this.inbox.delete(listen) } }
+  }
+
+  /** Every approval and question waiting in a running session (owner only; `GET /api/approvals`). */
+  pending(p: Principal): Result<InboxItem[]> {
+    const d = authorize(p, 'admin')
+    if (!d.ok) return fail(403, d.reason)
+    return { ok: true, value: this.pendingAll() }
+  }
+
+  private pendingAll(): InboxItem[] {
+    const out: InboxItem[] = []
+    for (const live of this.live.values()) {
+      const s = live.session
+      const title = cleanTitle(scrubAll(s.config.objective))
+      for (const r of s.pendingApprovals ?? []) out.push({ sessionId: s.id, title, at: r.at, event: { type: 'approval_request', request: { id: r.id, action: r.action, title: scrubAll(r.title), detail: scrubAll(r.detail), at: r.at, ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}) } } })
+      if (s.pendingQuestion) out.push({ sessionId: s.id, title, at: s.pendingQuestion.at, event: { type: 'question', question: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } })
+    }
+    return out.sort((a, b) => a.at.localeCompare(b.at))
+  }
+
+  /**
+   * Run `fn` once per client id: a retry with the same id (the phone lost the answer, a double tap) gets the
+   * first result instead of a second message or session. Failed tries may be retried. Kept 10 minutes in memory.
+   */
+  private idempotent<T>(p: Principal, scope: string, clientId: string | undefined, fn: () => Promise<Result<T>>): Promise<Result<T>> {
+    if (clientId === undefined) return fn()
+    if (!CLIENT_ID.test(clientId)) return Promise.resolve(fail(400, 'clientMsgId must be 8-64 letters, digits, - or _'))
+    const t = Date.now()
+    if (this.once.size > 2000) for (const [k, v] of this.once) if (t - v.at > ONCE_TTL || this.once.size > 2000) this.once.delete(k)
+    const key = `${this.whoKey(p)}|${scope}|${clientId}`
+    const hit = this.once.get(key)
+    if (hit && t - hit.at <= ONCE_TTL) return hit.result as Promise<Result<T>>
+    const result = fn()
+    this.once.set(key, { at: t, result })
+    void result.then(
+      (r) => {
+        if (!r.ok) this.once.delete(key)
+      },
+      () => this.once.delete(key),
+    )
+    return result
   }
 
   private deliver(live: Live, stamped: StampedEvent): void {
@@ -521,7 +613,11 @@ export class VaraHost {
     })
   }
 
-  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string }): Promise<Result<SessionView>> {
+  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string }): Promise<Result<SessionView>> {
+    return this.idempotent(p, 'create', input.clientMsgId, () => this.createOnce(p, input))
+  }
+
+  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string }): Promise<Result<SessionView>> {
     const typed = neutralize(input.message.trim())
     if (!typed) return fail(400, 'write a message first')
     // Workspaces are the owner's: a guest cannot start a chat in one, or learn that one exists.
@@ -562,7 +658,7 @@ export class VaraHost {
     await adoptStaged(session.id, text)
     await saveSession(session)
     const live = this.adopt(session)
-    this.publish(live, { type: 'message', author: authorOf(p), text: typed })
+    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(input.clientMsgId ? { clientMsgId: input.clientMsgId } : {}) })
     void this.run(live)
     return { ok: true, value: this.view(session, p) }
   }
@@ -639,7 +735,11 @@ export class VaraHost {
     return u ? { usage: u } : {}
   }
 
-  async send(p: Principal, id: string, text: string, attachments?: string[]): Promise<Result<{ queued: boolean }>> {
+  async send(p: Principal, id: string, text: string, attachments?: string[], clientMsgId?: string): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
+    return this.idempotent(p, `send:${id}`, clientMsgId, () => this.sendOnce(p, id, text, attachments, clientMsgId))
+  }
+
+  private async sendOnce(p: Principal, id: string, text: string, attachments: string[] | undefined, clientMsgId: string | undefined): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     const ref = refOf(live.session)
@@ -648,6 +748,8 @@ export class VaraHost {
     if (!typed && !attachments?.length) return fail(400, 'write a message first')
     const d = authorize(p, 'session.send', ref, await this.usageOf(p))
     if (!d.ok) return fail(403, d.reason)
+    // Already delivered before a host restart (the in-memory record is gone, the log still has it): not again.
+    if (clientMsgId && sessionLog(id).recent().some((r) => r.event.type === 'message' && r.event.clientMsgId === clientMsgId && (r.event.author as { id?: string } | undefined)?.id === authorOf(p).id)) return { ok: true, value: { queued: false, duplicate: true } }
     const mentioned = p.kind === 'owner' ? (await expandMentions(typed, this.folder, { dropped: false })).text : typed
     const claimed = this.claimUploads(p, attachments)
     if (!Array.isArray(claimed)) return claimed
@@ -658,7 +760,7 @@ export class VaraHost {
     if (p.kind === 'guest') this.enforceGrant(live, p)
     // Others in a shared session must be able to tell who said what — the model too.
     const delivered = p.kind === 'guest' && ref.shared && !ref.participantId ? `[from ${p.name}] ${message}` : message
-    this.publish(live, { type: 'message', author: authorOf(p), text: typed })
+    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(clientMsgId ? { clientMsgId } : {}) })
     const wasRunning = live.runner.isRunning
     live.runner.send(delivered)
     if (!wasRunning) void this.run(live)
@@ -1028,6 +1130,8 @@ export class VaraHost {
     // The first answer wins; a second one (another device, a late tap) is told it was already decided.
     if (!live.runner.resolveApproval(approvalId, approved, undefined, by ?? (p.kind === 'owner' ? 'owner' : p.name))) {
       const done = sessionLog(id).recent().reverse().find((r) => r.event.type === 'approval_resolved' && r.event.id === approvalId)
+      // The same answer from the same device again (a retry after a lost reply) is not a conflict.
+      if (done && done.event.approved === approved && !done.event.expired && (done.event.by ?? 'owner') === (by ?? (p.kind === 'owner' ? 'owner' : p.name))) return { ok: true, value: true }
       if (done) return fail(409, `already ${done.event.approved ? 'approved' : 'declined'}${done.event.by ? ` by ${String(done.event.by)}` : ''}`)
       return fail(404, 'no such request')
     }
@@ -1135,5 +1239,23 @@ function isDir(path: string): boolean {
     return statSync(path).isDirectory()
   } catch {
     return false
+  }
+}
+
+/** The inbox form of a session event, or null when it is not one the phone is told about. */
+function inboxEvent(e: HostEvent): InboxItem['event'] | null {
+  switch (e.type) {
+    case 'approval_request':
+      return { type: 'approval_request', request: { id: e.request.id, action: e.request.action, title: scrubAll(e.request.title), detail: scrubAll(e.request.detail), at: e.request.at, ...(e.request.expiresAt ? { expiresAt: e.request.expiresAt } : {}) } }
+    case 'approval_resolved':
+      return { type: 'approval_resolved', id: e.id, approved: e.approved, ...(e.by ? { by: e.by } : {}), ...(e.expired ? { expired: true } : {}) }
+    case 'question':
+      return { type: 'question', question: { id: e.question.id, text: scrubAll(e.question.text), at: e.question.at } }
+    case 'question_answered':
+      return { type: 'question_answered', id: e.id }
+    case 'state':
+      return INBOX_STATES.has(e.state) ? { type: 'state', state: e.state, ...(e.reason ? { reason: scrubAll(e.reason) } : {}) } : null
+    default:
+      return null
   }
 }

@@ -69,3 +69,10 @@ vara devices revoke d_…      # يتوقف رمزه الآن وتنقطع بث�
 | `GET /api/pair/pending` · `POST /api/pair/:id/accept\|reject` | المالك | القرار |
 | `POST /api/device/challenge` · `POST /api/device/session` | الجهاز | الدخول |
 | `GET /api/devices` · `DELETE /api/devices/:id` | المالك (من أي جهاز له) | القائمة والإخراج |
+| `GET /api/host` | أي مسجّل | `{app, version, protocolVersion, capabilities}`؛ ويحصل المالك أيضًا على اسم الجهاز وبصمة مفتاح المضيف |
+| `GET /api/inbox/events` | المالك (من أي جهاز له) | بث SSE واحد لكل الجلسات: `pending` (ما ينتظر الآن)، ثم `item`: طلبات الموافقة وإجاباتها، والأسئلة وإجاباتها، وحالات التشغيل التي تستحق إشعارًا |
+| `GET /api/approvals` | المالك | كل موافقة وسؤال ينتظران في جلسة جارية |
+| `GET /api/sessions/:id/events` | من يستطيع قراءة الجلسة | الجلسة حيّة؛ `Last-Event-ID` أو `?since=` يستأنف من السجل |
+
+**إعادة المحاولة آمنة.** يقبل `POST /api/sessions` و`POST /api/sessions/:id/messages` الحقل `clientMsgId` (من 8 إلى 64 حرفًا أو رقمًا أو `-` أو `_`). المعرّف نفسه مرة ثانية يعيد النتيجة الأولى بدل جلسة أو رسالة ثانية (يُحفظ 10 دقائق في الذاكرة؛ وتُكتشف الرسالة أيضًا في سجل الجلسة بعد إعادة تشغيل المضيف). إعادة الإجابة نفسها على موافقة مقبولة؛ والإجابة المعاكسة تُرد بـ `409 already approved by …`.
+
