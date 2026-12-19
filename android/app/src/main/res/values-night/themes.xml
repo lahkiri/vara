@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Vara" parent="@android:style/Theme.Material">
+        <item name="android:colorPrimary">#7A5AF8</item>
+        <item name="android:colorPrimaryDark">#0C0C0E</item>
+        <item name="android:colorAccent">#9E85FF</item>
+    </style>
+</resources>

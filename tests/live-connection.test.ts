@@ -8,6 +8,7 @@ import type { Provider, ProviderEvent } from '../src/llm/provider.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost, type StampedEvent } from '../src/server/host.js'
+import { dropSessionLog } from '../src/core/event-log.js'
 
 /**
  * A host behind a tunnel or on a phone network can lose its line without the socket ever
@@ -112,7 +113,7 @@ describe('event ids across a host restart', () => {
     return sub.value.backlog
   }
 
-  it('a restarted host hands out later ids, and a tab resuming from before the restart is told to reload', async () => {
+  it('a restarted host continues the same numbers: a tab resumes exactly where it was; an old clock-based id is told to reload', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'vara-live-'))
     const make = () => new VaraHost({ config: () => DEFAULT_CONFIG, provider: () => new Echo(), hub: new McpHub(), access: new AccessStore(join(dir, 'host')), cwd: dir })
     const first = make()
@@ -124,20 +125,29 @@ describe('event ids across a host restart', () => {
       const before = await backlog(first, id, 0)
       expect(before.length).toBeGreaterThan(1)
       expect(before.every((e) => e.event.type !== 'resync')).toBe(true)
-      const lastSeen = Math.max(...before.map((e) => e.id))
+      // numbered 1, 2, 3… with no gap
+      const ids = before.map((e) => e.id!)
+      expect(ids).toEqual(ids.map((_, i) => ids[0]! + i))
+      const lastSeen = Math.max(...ids)
       await first.closeAll()
+      dropSessionLog(id) // a new process: the log is read back from disk
 
       const second = make()
       try {
         await second.send({ kind: 'owner' }, id, 'and again')
-        await expect.poll(async () => ((await second.get({ kind: 'owner' }, id)) as { ok: true; value: { state: string } }).value.state, { timeout: 5000 }).toBe('ready')
+        // the second run has ended once its own `ready` is in the log
+        await expect.poll(async () => (await backlog(second, id, lastSeen)).some((e) => e.event.type === 'state' && (e.event as { state?: string }).state === 'ready'), { timeout: 5000 }).toBe(true)
         const after = await backlog(second, id, lastSeen)
-        // nothing new is hidden behind an old id, and the gap is announced first
-        expect(after[0]!.event.type).toBe('resync')
+        // exactly what came after, nothing lost, nothing repeated, no reload needed
         expect(after.length).toBeGreaterThan(1)
-        expect(after.slice(1).every((e) => e.id > lastSeen)).toBe(true)
-        // a tab that is up to date is not told to reload
-        const now = Math.max(...after.map((e) => e.id))
+        expect(after.every((e) => e.event.type !== 'resync')).toBe(true)
+        expect(after.map((e) => e.id)).toEqual(after.map((_, i) => lastSeen + 1 + i))
+        expect(after.some((e) => e.event.type === 'message')).toBe(true)
+        // a tab from before numbered logs (clock-based ids) must reload
+        const old = await backlog(second, id, Date.now() * 1000)
+        expect(old.map((e) => e.event.type)).toEqual(['resync'])
+        // a tab that is up to date gets nothing
+        const now = Math.max(...after.map((e) => e.id!))
         expect(await backlog(second, id, now)).toEqual([])
       } finally {
         await second.closeAll()

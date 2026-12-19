@@ -137,6 +137,30 @@ Why: every shell command inherited all of `process.env` plus every vault secret 
 
 **Proof:** `tests/shell-env.test.ts` (the two engine cases fail on the code before this change).
 
+### R18 · A numbered session log that clients sync on — design note for the protected file (`engine.ts`)
+
+Why: the phone app (VARA Mobile) must resume a live session after a dropped connection with nothing lost or repeated, and follow it across host restarts. The engine wrote events fire-and-forget (order on disk not guaranteed), without numbers, and never stored the streamed text; the host numbered events separately, in memory, from the clock.
+
+**`src/core/engine.ts` — what changes and what must not:** `emit` hands every event (text and reasoning included) to `sessionLog(id).append()` (`core/event-log.ts`) instead of `appendEvent`; ephemeral sub-agent sessions still store nothing. The log numbers events (`seq`) the moment they are appended, writes them in order, groups text deltas per 100 ms (live clients get the same grouped records), keeps reasoning live only, fdatasyncs approvals, answers, completions and errors, and scrubs what it stores. The engine's behaviour, its callbacks and the transcript are unchanged. The host now delivers to clients from the log (SSE `id` = `seq`; `Last-Event-ID`, `?after=`, `?since=`; `GET /api/sessions/:id/log` pages it); an id the log never handed out (an old clock-based one) gets `resync`.
+
+**Proof:** `tests/event-log.test.ts`, `tests/live-connection.test.ts` (resume across a restart), `tests/server.test.ts` (resume by header and by query, `/log` paging and access).
+
+### R19 · An honest lifecycle — design note for the protected file (`engine.ts`)
+
+Why: a pause stopped the model but not the rest of the turn's tool calls (a write queued after the pause still ran); a message to a completed, failed or stopped session started a new run with fresh limits without saying so; and a message queued during a run lived only in memory until the next safe point, so a crash lost it.
+
+**`src/core/engine.ts` — what changes and what must not:** the tool loop checks `stopped` before each call; a call not run gets a result saying so (the model API needs one per call). `sessionStarted` emits `reopened` (from which state, the new run's limits) and a state reason when the session had ended; nothing else about the run changes. `queueFollowUp` marks the follow-up `queued` and saves the session at once; `run` delivers saved `queued` follow-ups that were never shown to the model; applying one clears the mark. Old sessions (no mark) are untouched.
+
+**Proof:** `tests/lifecycle-honest.test.ts` (all three cases fail on the code before this change).
+
+### R20 · Approvals and questions that always arrive — design note for the protected file (`engine.ts`)
+
+Why: an approval nobody answered held the run forever; an approval asked before a gateway began listening never reached it; `ask_user` reached no gateway; a long detail was cut at 1,500 characters without a word; and a second answer from another device was not told the first had won.
+
+**`src/core/engine.ts` — what changes and what must not:** `requestApproval` gives each request `expiresAt` from the new `EngineOptions.approvalTimeoutMs` (config `agent.approvalTimeoutMin`, default 15, 0 = as long as the run), saves the session at once, and declines the request on its own at that time (`approval_resolved` with `by: "timeout"`, `expired: true`); `resolveApproval` takes who decided (`by`), and stopping a run declines with `by: "stop"`. A question from `ask_user` (top-level runs only) becomes `session.pendingQuestion` and a `question` event; the next message clears it with `question_answered`. What may run, and when an approval is asked, are unchanged. The host answers a second decision with 409 "already approved by …"; gateways get waiting approvals and the question when they start listening, each once, and a detail over 3,000 characters is cut with a visible note.
+
+**Proof:** `tests/approvals-arrive.test.ts`, `tests/telegram.test.ts`.
+
 ## 3. Under study (do not implement before agreeing)
 
 | Item | Open question |
@@ -144,6 +168,7 @@ Why: every shell command inherited all of `process.env` plus every vault secret 
 | Switching provider inside one session between turns | One shared context window or one per model? Per-model pricing in the registry? |
 | MCP: OAuth for remote servers | Built (loopback + paste fallback, tokens in the vault only). Open: a device-code flow, scope step-up after a 403, sign-in for custom servers, and a real run against each service. |
 | Skills from external repositories | Trust in the source: are they run without review? |
+| VARA Mobile, phases 2–3 | Phase 1 (the phone as a client of your computer) is built (docs/MOBILE.md). Open: measuring it on the Redmi A5 acceptance phone (`android/tools/measure.sh`); live mirrors of a session to guests started from the phone; a light agent that runs on the phone itself (which models, which tools, how keys stay on the phone); more than one computer per phone; an in-app QR scanner without adding a dependency. |
 
 ## 4. Not on the table now
 

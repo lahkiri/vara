@@ -20,7 +20,18 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
     commands: [
       { name: '', usage: 'vara', summary: 'start the terminal interface' },
       { name: '-c', usage: 'vara -c', summary: 'reopen the latest session in this folder', details: ['Same as: vara --continue'] },
-      { name: 'resume', usage: 'vara resume <id>', summary: 'reopen a saved session from any folder' },
+      {
+        name: 'resume',
+        usage: 'vara resume <id>',
+        summary: 'reopen a saved session from any folder',
+        details: ['vara resume <id> [--headless ["<message>"]]', '', '--headless   continue without the interface (a paused or interrupted run, or with a message)', '             exit codes as for vara run'],
+      },
+      {
+        name: 'send',
+        usage: 'vara send <id> "<message>"',
+        summary: 'send a saved session a message and run it without the interface',
+        details: ['vara send <id> "<message>"', '', 'Same agent and exit codes as vara run.'],
+      },
       { name: 'sessions', usage: 'vara sessions [--all]', summary: 'list sessions here (--all: every folder)' },
       {
         name: 'run',
@@ -38,6 +49,8 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
           '                   without it they are refused, because nobody is here to answer',
           '--provider <name>  use this provider for this run (see: vara providers)',
           '--model <id>       use this model for this run',
+          '',
+          'Exit codes: 0 done · 1 failed · 3 waiting for you (a question or an approval) · 4 paused, stopped or interrupted',
         ],
       },
       { name: 'ui', usage: 'vara ui', summary: 'open VARA in your browser', details: ['vara ui [--lan] [--port N]', '', '--lan      reachable from your local network', '--port N   use this port (default: the next free one)', '', 'To share a temporary public link: vara help share'] },
@@ -74,6 +87,19 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
       },
       { name: 'invite', usage: 'vara invite --preset <role>', summary: 'invite a viewer, participant or collaborator', details: ['vara invite --preset viewer|participant|collaborator […]'] },
       { name: 'guests', usage: 'vara guests [revoke <id>]', summary: 'who has access; revoke someone' },
+      {
+        name: 'devices',
+        usage: 'vara devices [pair | revoke <id>]',
+        summary: 'pair your phone with this host; list or revoke paired devices',
+        details: [
+          'vara devices              paired phones and tablets, and this host\'s key fingerprint',
+          'vara devices pair         show a QR for the VARA app, then accept or reject the phone here',
+          'vara devices revoke <id>  its token stops working at once; open streams are cut',
+          '',
+          'Pairing needs a running host the phone can reach on the same network (vara ui --lan).',
+          'After pairing, the phone also works through the public link (vara ui --share). Guide: docs/MOBILE.md',
+        ],
+      },
       {
         name: 'serve',
         usage: 'vara serve',
@@ -181,6 +207,18 @@ export function findCliCommand(word: string): CliCommand | undefined {
   const w = word.trim().toLowerCase()
   const name = ALL.some((c) => c.name === w) ? w : ALIASES[w]
   return name === undefined ? undefined : ALL.find((c) => c.name === name)
+}
+
+/**
+ * `vara <command> … --help` (or `-h`) anywhere after the command asks for help: the
+ * command must not run. Returns the text to print, or null when help was not asked.
+ * `vara update --help` used to update, `vara invite --help` created a real invite.
+ */
+export function helpAfterCommand(args: string[]): string | null {
+  const [cmd, ...rest] = args
+  if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') return null
+  if (!rest.some((a) => a === '--help' || a === '-h')) return null
+  return cliCommandHelp(cmd) ?? unknownCommandMessage(cmd)
 }
 
 /** `vara help <word>`: usage, summary and every flag of one command. */

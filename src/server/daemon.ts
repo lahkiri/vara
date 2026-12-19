@@ -71,7 +71,11 @@ export function parseServeSettings(args: string[], env: Env, opts: { daemon: boo
 
   // --public means "reachable from anywhere by this machine's IP": the same listener as --lan, said honestly.
   const lan = args.includes('--lan') || args.includes('--public')
-  const bindText = flag(args, '--bind') ?? e('VARA_BIND')
+  // --local means this machine only, whatever VARA_BIND says (pairing a phone relies on "local" being local).
+  const local = args.includes('--local')
+  if (local && (lan || flag(args, '--bind') !== undefined)) throw new Error('use either --local or --lan / --public / --bind <address>, not both')
+  if (local && e('VARA_BIND') && !isLoopback(e('VARA_BIND')!)) warnings.push(`--local: ignoring VARA_BIND=${e('VARA_BIND')}; listening on 127.0.0.1 only.`)
+  const bindText = local ? '127.0.0.1' : (flag(args, '--bind') ?? e('VARA_BIND'))
   if (lan && bindText) throw new Error('use either --lan / --public or --bind <address>, not both')
   const bind = (bindText ?? (lan ? '0.0.0.0' : '127.0.0.1')).trim()
   if (!bind || /\s/.test(bind)) throw new Error('--bind needs an address such as 127.0.0.1 or 0.0.0.0')

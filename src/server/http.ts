@@ -1,10 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { hostname } from 'node:os'
 import type { AddressInfo } from 'node:net'
 import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
 import { brandPage, featureMap, hostLang, hostedHints } from './features.js'
 import { taskCaps } from '../config/hosted.js'
 import type { DeviceStore } from './devices.js'
+import { pairingLink, type PairedDevices, type PairedDevice } from './paired.js'
 import type { StampedEvent, VaraHost } from './host.js'
 import type { Manager } from './manage.js'
 import { REPO_URL, VERSION } from '../version.js'
@@ -26,6 +28,14 @@ import { previews } from '../preview/manager.js'
  *   • bodies are size limited, responses are never cached or sniffed.
  */
 
+
+/** Bumped when a change would break an app built for the previous one (VARA Mobile checks it after pairing). */
+export const PROTOCOL_VERSION = 1
+/** What this host offers apps, so an older app can hide what a host lacks and the reverse. */
+export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions'] as const
+/** A client's own request id, when it sent a valid-looking one (the host checks it). */
+const clientIdOf = (body: Record<string, unknown>): { clientMsgId?: string } => (typeof body['clientMsgId'] === 'string' ? { clientMsgId: body['clientMsgId'].slice(0, 80) } : {})
+
 export interface ServerOptions {
   host: VaraHost
   /** Providers, models, settings, skills and MCP — owner only. Without it those routes answer 404. */
@@ -36,6 +46,10 @@ export interface ServerOptions {
   ownerTokenDigest?: Buffer
   /** Remembered devices (hosted plans): device tokens that act as the owner. See devices.ts. */
   devices?: DeviceStore
+  /** Paired devices (the phone app): keys of their own, QR pairing, revocable. See paired.ts. */
+  paired?: PairedDevices
+  /** Where a phone can reach this host: on the network (to pair) and, when a public link is open, from outside. */
+  pairAddresses?: () => { local?: string; remote?: string }
   /** Behind a reverse proxy that appends X-Forwarded-For: rate-limit the real client, not the proxy. */
   trustProxy?: boolean
   bind?: string
@@ -144,6 +158,18 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const host = opts.host
   const failures = new RateLimit(opts.limits?.failures ?? 10, 5 * 60_000)
   const joins = new RateLimit(opts.limits?.joins ?? 20, 5 * 60_000)
+  // Pairing and device sign-in from one address: a few tries per 5 minutes.
+  const pairing = new RateLimit(opts.limits?.joins ?? 20, 5 * 60_000)
+  // Open event streams of paired devices: revoking one closes them at once.
+  const deviceStreams = new Map<string, Set<() => void>>()
+  if (opts.paired) {
+    const previous = opts.paired.onRevoke
+    opts.paired.onRevoke = (id) => {
+      previous?.(id)
+      for (const close of deviceStreams.get(id) ?? []) close()
+      deviceStreams.delete(id)
+    }
+  }
 
   const off = (feature: string): boolean => opts.disabled?.has(feature) ?? false
   const OFF_MESSAGE = 'That feature is turned off on this host.'
@@ -171,7 +197,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
   }
 
-  const principalOf = (req: IncomingMessage, url: URL): { principal: Principal; token: string; device?: boolean } | null => {
+  const principalOf = (req: IncomingMessage, url: URL): { principal: Principal; token: string; device?: boolean; paired?: PairedDevice } | null => {
     const auth = req.headers.authorization
     let token = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : ''
     // EventSource cannot set headers; allow the token in the query for the event stream only.
@@ -180,6 +206,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     const isOwner = opts.ownerTokenDigest ? timingSafeEqual(sha(token), opts.ownerTokenDigest) : !!opts.ownerToken && safeEqual(token, opts.ownerToken)
     if (isOwner) return { principal: { kind: 'owner' }, token }
     if (opts.devices?.authenticate(token)) return { principal: { kind: 'owner' }, token, device: true }
+    const paired = opts.paired?.authenticate(token)
+    if (paired) return { principal: { kind: 'owner' }, token, paired }
     const guest = host.access.authenticate(token)
     if (!guest) return null
     host.access.touch(guest.id)
@@ -240,6 +268,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const str = (v: unknown, max = 20_000): string => (typeof v === 'string' ? v.slice(0, max) : '')
 
   const origin = (req: IncomingMessage): string => `http://${req.headers.host ?? ''}`
+  /** The token-free device routes: /api/pair/complete, /api/pair/status, /api/device/challenge, /api/device/session. */
+  const a2 = (url: URL): string => {
+    const m = /^\/api\/(pair|device)\/(complete|status|challenge|session)$/.exec(url.pathname)
+    return m ? `${m[1]}-${m[2]}` : ''
+  }
 
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     res.setHeader('x-content-type-options', 'nosniff')
@@ -301,8 +334,42 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
     /* ---- everything else needs a token ---- */
     if (failures.blocked(ip)) return json(res, 429, { error: 'too many failed attempts, try again later' })
+    /* ---- pairing a device and signing it in (no token yet: the code, then the device's own key) ---- */
+    if (a2(url) === 'pair-complete' || a2(url) === 'pair-status' || a2(url) === 'device-challenge' || a2(url) === 'device-session') {
+      const pd = opts.paired
+      if (!pd) return json(res, 404, { error: 'not found' })
+      if (!pairing.hit(ip)) return json(res, 429, { error: 'too many attempts, try again later' })
+      if (a2(url) === 'pair-complete' && method === 'POST') {
+        // Pairing happens on the host's own network (or machine), never through the public link.
+        if (viaTunnel) return json(res, 403, { error: 'pair on the same network as the host first; the public link is for paired devices' })
+        const body = await readBody(req)
+        const r = pd.requestPairing({ code: str(body['code'], 40), name: str(body['name'], 80), publicKey: str(body['publicKey'], 400), nonce: str(body['nonce'], 200) })
+        if (!r.ok) {
+          failures.hit(ip)
+          return json(res, 400, { error: r.error })
+        }
+        return json(res, 200, { requestId: r.requestId, poll: r.poll, hostKey: r.hostKey, hostSignature: r.hostSignature, fingerprint: r.fingerprint, state: 'waiting' })
+      }
+      if (a2(url) === 'pair-status' && method === 'GET') return json(res, 200, pd.pairingStatus(str(url.searchParams.get('r'), 40), str(url.searchParams.get('p'), 80)))
+      if (a2(url) === 'device-challenge' && method === 'POST') {
+        const c = pd.challenge(str((await readBody(req))['deviceId'], 40))
+        return c ? json(res, 200, c) : json(res, 404, { error: 'unknown or revoked device' })
+      }
+      if (a2(url) === 'device-session' && method === 'POST') {
+        const body = await readBody(req)
+        const t = pd.signIn(str(body['deviceId'], 40), str(body['nonce'], 80), str(body['signature'], 300))
+        if (!t) {
+          failures.hit(ip)
+          return json(res, 401, { error: 'signature refused' })
+        }
+        return json(res, 200, t)
+      }
+      return json(res, 404, { error: 'not found' })
+    }
+
     const who = principalOf(req, url)
-    if (who && viaTunnel && who.principal.kind === 'owner') {
+    // The owner token never works through the public link; a paired device signs in with its own key and may.
+    if (who && viaTunnel && who.principal.kind === 'owner' && !who.paired) {
       failures.hit(ip)
       return json(res, 403, { error: 'the host owner works from the host machine, not through the public link' })
     }
@@ -323,12 +390,43 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const r = await planInfo()
       return r ? json(res, 200, r) : json(res, 404, { error: 'no plan on this host' })
     }
+    /* ---- paired devices: start pairing, decide, list, revoke ---- */
+    if (a === 'pair' && opts.paired) {
+      // Adding a device is done from the host itself, by the owner — never by a paired device, never through the public link.
+      if (p.kind !== 'owner' || who.paired || viaTunnel) return json(res, 403, { error: 'pair a new device from the host machine' })
+      if (b === 'start' && method === 'POST') {
+        const r = opts.paired.startPairing()
+        const where = opts.pairAddresses?.() ?? {}
+        // A host that listens on this machine only cannot be reached by a phone: say so instead of showing a QR that fails.
+        const address = where.local ?? origin(req)
+        const reachable = !!where.local
+        return json(res, 200, { ...r, address, ...(where.remote ? { remote: where.remote } : {}), link: pairingLink(address, r.code, r.fingerprint, where.remote), reachable })
+      }
+      if (b === 'pending' && method === 'GET') return json(res, 200, { requests: opts.paired.waiting() })
+      if (b && (c === 'accept' || c === 'reject') && method === 'POST') {
+        const r = opts.paired.decide(b, c === 'accept')
+        return r.ok ? json(res, 200, { ok: true, ...(r.device ? { device: { id: r.device.id, name: r.device.name } } : {}) }) : json(res, 404, { error: r.error })
+      }
+    }
+    if (a === 'devices' && method === 'GET') {
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      const pairedList = (opts.paired?.list() ?? []).map((d) => ({ id: d.id, name: d.name, kind: 'paired', alg: d.alg, createdAt: d.createdAt, lastSeen: d.lastSeen, current: who.paired?.id === d.id }))
+      const remembered = (opts.devices?.list() ?? []).map((d) => ({ id: d.id, name: d.name, kind: 'remembered', createdAt: d.createdAt, lastSeen: d.lastSeen, current: !!who.device && opts.devices!.idOf(who.token) === d.id }))
+      return json(res, 200, { devices: [...pairedList, ...remembered], fingerprint: opts.paired?.fingerprint() ?? null })
+    }
+    if (a === 'devices' && b && !c && method === 'DELETE') {
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      // Any of the owner's devices may sign out a lost one; it takes effect at once.
+      const done = opts.paired?.revoke(b) || opts.devices?.revokeId(b) || false
+      if (done) for (const close of deviceStreams.get(b) ?? []) close()
+      return done ? json(res, 200, { ok: true }) : json(res, 404, { error: 'no such device' })
+    }
     /* ---- remembered devices (hosted) ---- */
     if (a === 'device' && !b) {
       if (!opts.devices) return json(res, 404, { error: 'not found' })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       // Only the owner's own link may add a device: a device cannot make more of itself.
-      if (method === 'POST') return who.device ? json(res, 403, { error: 'already a remembered device' }) : json(res, 200, opts.devices.issue())
+      if (method === 'POST') return who.device || who.paired ? json(res, 403, { error: 'already a remembered device' }) : json(res, 200, opts.devices.issue(`${ip}|${String(req.headers['user-agent'] ?? '').slice(0, 200)}`, String(req.headers['user-agent'] ?? '')))
       if (method === 'DELETE') return json(res, 200, { ok: who.device ? opts.devices.revoke(who.token) : false })
     }
     if (a === 'me' && method === 'GET') {
@@ -342,6 +440,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', ...common, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, ...common })
     }
     if (a === 'models' && method === 'GET') return json(res, 200, host.models(p))
+    /* ---- for apps: who this host is, and the owner's inbox across sessions ---- */
+    if (a === 'host' && !b && method === 'GET') {
+      const base = { app: 'vara', version: VERSION, protocolVersion: PROTOCOL_VERSION, capabilities: CAPABILITIES }
+      if (p.kind !== 'owner') return json(res, 200, base)
+      return json(res, 200, { ...base, name: hostname().slice(0, 64), ...(opts.paired ? { fingerprint: opts.paired.fingerprint() } : {}) })
+    }
+    if (a === 'approvals' && !b && method === 'GET') return reply(host.pending(p))
+    if (a === 'inbox' && b === 'events' && method === 'GET') return inboxSse(req, res, who.token, p, who.paired?.id, who.device === true)
 
     /* ---- sessions ---- */
     if (a === 'sessions') {
@@ -350,12 +456,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const body = await readBody(req)
         const kind = body['kind'] === 'task' || body['kind'] === 'goal' || body['kind'] === 'auto' ? body['kind'] : undefined
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
-        return reply(await host.create(p, { message: str(body['message']), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}) }))
+        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}) }))
       }
       if (b && !c && method === 'GET') return reply(await host.get(p, b))
       if (b && c === 'messages' && method === 'POST') {
         const body = await readBody(req)
-        return reply(await host.send(p, b, str(body['text']), ids(body['attachments'])))
+        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId))
       }
       if (b && c === 'attachments' && parts[4] && method === 'GET') {
         const r = await host.attachment(p, b, parts[4])
@@ -372,7 +478,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (b && c === 'model' && method === 'POST') return reply(await host.setModel(p, b, str((await readBody(req))['model'], 200)))
       if (b && c === 'share' && method === 'POST' && off('team')) return json(res, 403, { error: OFF_MESSAGE })
       if (b && c === 'share' && method === 'POST') return reply(await host.share(p, b, (await readBody(req))['shared'] === true))
-      if (b && c === 'events' && method === 'GET') return sse(req, res, url, who.token, p, b)
+      if (b && c === 'events' && method === 'GET') return sse(req, res, url, who.token, p, b, who.paired?.id, who.device === true)
+      if (b && c === 'log' && method === 'GET') {
+        // A page of the numbered session log, for a first sync or a mirror (VARA Mobile spec §7.2).
+        const since = Number(url.searchParams.get('since') ?? 0)
+        const limit = Number(url.searchParams.get('limit') ?? 500)
+        if (!Number.isInteger(since) || since < 0 || !Number.isInteger(limit) || limit < 1) return json(res, 400, { error: 'since must be a whole number ≥ 0 and limit ≥ 1' })
+        return reply(await host.logPage(p, b, since, Math.min(limit, 1000)))
+      }
       if (b && c === 'preview') {
         if (method === 'GET') return reply(await host.previewState(p, b))
         if (method === 'POST') return reply(await host.previewStart(p, b, str((await readBody(req))['command'], 500)))
@@ -386,7 +499,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if ((body['kind'] !== 'skill' && body['kind'] !== 'mcp') || typeof body['name'] !== 'string' || typeof body['enabled'] !== 'boolean') return json(res, 400, { error: 'kind (skill|mcp), name and enabled are required' })
         return reply(await host.setToggle(p, b, body['kind'], str(body['name'], 80), body['enabled']))
       }
-      if (b && c === 'approvals' && parts[4] && method === 'POST') return reply(await host.resolveApproval(p, b, parts[4], (await readBody(req))['approved'] === true))
+      if (b && c === 'approvals' && parts[4] && method === 'POST') return reply(await host.resolveApproval(p, b, parts[4], (await readBody(req))['approved'] === true, who.paired?.name))
       if (b && c === 'agents' && parts[4] === 'cancel' && method === 'POST') {
         const task = (await readBody(req))['id']
         return reply(await host.cancelAgents(p, b, typeof task === 'string' && task ? str(task, 40) : undefined))
@@ -490,8 +603,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     return json(res, 404, { error: 'not found' })
   }
 
-  const sse = async (req: IncomingMessage, res: ServerResponse, url: URL, token: string, p: Principal, id: string): Promise<void> => {
-    const after = Number(url.searchParams.get('after') ?? req.headers['last-event-id'] ?? 0) || 0
+  const sse = async (req: IncomingMessage, res: ServerResponse, url: URL, token: string, p: Principal, id: string, pairedId?: string, remembered = false): Promise<void> => {
+    // Resume point: `Last-Event-ID` (what EventSource sends on reconnect), `?after=` or `?since=` — the last seq the client has.
+    const after = Number(url.searchParams.get('after') ?? url.searchParams.get('since') ?? req.headers['last-event-id'] ?? 0) || 0
     let closed = false
     const timers: Array<ReturnType<typeof setInterval>> = []
     const finish = (): void => {
@@ -508,7 +622,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     let unsub: (() => void) | undefined
     const write = (e: StampedEvent): void => {
       if (closed) return
-      res.write(`id: ${e.id}\ndata: ${JSON.stringify({ at: e.at, ...e.event })}\n\n`)
+      // Live-only events (reasoning, revoked, resync) carry no id, so a client's resume point stays on the log.
+      res.write(`${e.id !== undefined ? `id: ${e.id}\n` : ''}data: ${JSON.stringify({ at: e.at, ...(e.id !== undefined ? { seq: e.id } : {}), ...e.event })}\n\n`)
     }
     const sub = await host.subscribe(p, id, after, { send: write, close: finish })
     if (!sub.ok) return json(res, sub.status, { error: sub.error })
@@ -521,18 +636,58 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     })
     res.write(': connected\n\n')
     for (const e of sub.value.backlog) write(e)
-    timers.push(setInterval(() => !closed && res.write(': ping\n\n'), 15_000))
-    // A guest revoked or expired mid-stream is cut off within seconds.
-    if (p.kind === 'guest') {
-      timers.push(
-        setInterval(() => {
-          if (!host.access.authenticate(token)) {
-            write({ id: Date.now(), at: new Date().toISOString(), event: { type: 'revoked' } })
-            finish()
-          }
-        }, 5_000),
-      )
+    sub.value.live()
+    guard(req, res, timers, () => closed, () => (write({ at: new Date().toISOString(), event: { type: 'revoked' } }), finish()), token, p, pairedId, remembered)
+    req.on('close', finish)
+  }
+
+  /** Keep a stream alive, and cut it when its token is revoked or expires (a paired device at once, others within seconds). */
+  const guard = (req: IncomingMessage, res: ServerResponse, timers: Array<ReturnType<typeof setInterval>>, isClosed: () => boolean, cut: () => void, token: string, p: Principal, pairedId?: string, remembered = false): void => {
+    timers.push(setInterval(() => !isClosed() && res.write(': ping\n\n'), 15_000))
+    if (pairedId) {
+      const set = deviceStreams.get(pairedId) ?? new Set<() => void>()
+      set.add(cut)
+      deviceStreams.set(pairedId, set)
+      req.on('close', () => set.delete(cut))
     }
+    if (p.kind === 'guest' || pairedId || remembered) {
+      const still = (): boolean => (p.kind === 'guest' ? !!host.access.authenticate(token) : pairedId ? !!opts.paired?.authenticate(token) : !!opts.devices?.authenticate(token))
+      timers.push(setInterval(() => !isClosed() && !still() && cut(), 5_000))
+    }
+  }
+
+  /**
+   * `GET /api/inbox/events`: the owner's notifications across every session (what waits first, then new items).
+   * A phone keeps this one stream open instead of one per session. Each item has a stream-wide id; a reconnect
+   * gets what still waits again (`pending`), so nothing that needs an answer is lost while it was away.
+   */
+  const inboxSse = (req: IncomingMessage, res: ServerResponse, token: string, p: Principal, pairedId?: string, remembered = false): void => {
+    let closed = false
+    let n = 0
+    const timers: Array<ReturnType<typeof setInterval>> = []
+    let close: (() => void) | undefined
+    const finish = (): void => {
+      if (closed) return
+      closed = true
+      for (const t of timers) clearInterval(t)
+      close?.()
+      try {
+        res.end()
+      } catch {
+        /* gone */
+      }
+    }
+    const write = (kind: string, data: unknown): void => {
+      if (closed) return
+      res.write(`event: ${kind}\nid: ${++n}\ndata: ${JSON.stringify(data)}\n\n`)
+    }
+    const sub = host.inboxSubscribe(p, (item) => write('item', item))
+    if (!sub.ok) return void json(res, sub.status, { error: sub.error })
+    close = sub.value.close
+    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
+    res.write(': connected\n\n')
+    write('pending', { items: sub.value.pending })
+    guard(req, res, timers, () => closed, () => (write('revoked', {}), finish()), token, p, pairedId, remembered)
     req.on('close', finish)
   }
 

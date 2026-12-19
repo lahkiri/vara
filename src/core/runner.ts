@@ -1,3 +1,4 @@
+import { sessionLog, type LogEvent } from './event-log.js'
 import type { EngineEvent, Session } from './types.js'
 import { Engine, type EngineOptions } from './engine.js'
 import type { Provider } from '../llm/provider.js'
@@ -27,7 +28,7 @@ export class SessionRunner {
     private readonly model: string | undefined,
     private readonly onEvent: (event: EngineEvent) => void,
     private readonly contextSettings?: () => ContextSettings,
-    private readonly extras: Pick<EngineOptions, 'loadSkills' | 'budgetFor' | 'routeModel' | 'thinkingLevel' | 'shellApproval' | 'modePolicy' | 'swarm' | 'vision' | 'admin' | 'interactive' | 'extraTools' | 'internalSecretNames' | 'memoryBlock' | 'mcpSummary' | 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> = {},
+    private readonly extras: Pick<EngineOptions, 'loadSkills' | 'budgetFor' | 'routeModel' | 'thinkingLevel' | 'shellApproval' | 'approvalTimeoutMs' | 'modePolicy' | 'swarm' | 'vision' | 'admin' | 'interactive' | 'extraTools' | 'internalSecretNames' | 'memoryBlock' | 'mcpSummary' | 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> = {},
   ) {}
 
   get isRunning(): boolean {
@@ -53,8 +54,8 @@ export class SessionRunner {
   }
 
   /** Answer an approval the agent is waiting on. */
-  resolveApproval(id: string, approved: boolean, note?: string): boolean {
-    return this.engine?.resolveApproval(id, approved, note) ?? false
+  resolveApproval(id: string, approved: boolean, note?: string, by?: string): boolean {
+    return this.engine?.resolveApproval(id, approved, note, by) ?? false
   }
 
   /** Cancel one running sub-agent (by its task id) or, with no id, the whole swarm. False when none is running. */
@@ -85,7 +86,11 @@ export class SessionRunner {
     const engine = new Engine({ session: this.session, provider: this.provider, model: this.model, contextSettings: this.contextSettings, ...this.extras, onEvent: this.onEvent })
     const result = await engine.compactNow(focus)
     await saveSession(this.session)
-    if (result) this.onEvent({ type: 'compacted', folded: result.folded, savedTokens: result.savedTokens, auto: false })
+    if (result) {
+      const event: EngineEvent = { type: 'compacted', folded: result.folded, savedTokens: result.savedTokens, auto: false }
+      this.onEvent(event)
+      sessionLog(this.session.id).append(event as unknown as LogEvent)
+    }
     return result
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "vara",
-  "version": "0.5.9-beta.2",
+  "version": "0.6.0",
   "description": "VARA — a terminal coding agent that works with any provider, proves its results, and cuts your token bill.",
   "type": "module",
   "bin": {
@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "ink": "^5.1.0",
+    "qrcode-generator": "^1.4.4",
     "react": "^18.3.1",
     "zod": "^3.24.1"
   },
@@ -35,7 +36,6 @@
     "@types/react-dom": "^18.3.7",
     "esbuild": "^0.28.2",
     "ink-testing-library": "^4.0.0",
-    "qrcode-generator": "^1.4.4",
     "react-dom": "^18.3.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",

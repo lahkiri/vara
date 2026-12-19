@@ -51,20 +51,26 @@ export function hostAgentPort(host: VaraHost): AgentPort {
     async resolveApproval(id, approvalId, approved) {
       await host.resolveApproval(OWNER, id, approvalId, approved)
     },
-    async watch(id, events) {
-      // After a huge id: nothing from the past is replayed, only what happens from now on.
-      const sub = must(
-        await host.subscribe(OWNER, id, Number.MAX_SAFE_INTEGER, {
-          send: ({ event }) => {
-            const e = event as unknown as Record<string, unknown>
-            if (e['type'] === 'text' && typeof e['delta'] === 'string') events.onText(e['delta'])
-            else if (e['type'] === 'state') events.onState(String(e['state']), typeof e['reason'] === 'string' ? e['reason'] : undefined)
-            else if (e['type'] === 'approval_request') events.onApproval(e['request'] as { id: string; title: string; detail: string })
-            else if (e['type'] === 'completed' && typeof e['summary'] === 'string') events.onCompleted(e['summary'])
-          },
-          close: () => {},
-        }),
-      )
+    async watch(id, events, opts) {
+      const deliver = (event: unknown): void => {
+        const e = event as Record<string, unknown>
+        if (e['type'] === 'text' && typeof e['delta'] === 'string') events.onText(e['delta'])
+        else if (e['type'] === 'state') events.onState(String(e['state']), typeof e['reason'] === 'string' ? e['reason'] : undefined)
+        else if (e['type'] === 'approval_request') events.onApproval(e['request'] as { id: string; title: string; detail: string; expiresAt?: string })
+        else if (e['type'] === 'question') events.onQuestion(String((e['question'] as { text?: unknown })?.text ?? ''))
+        else if (e['type'] === 'completed' && typeof e['summary'] === 'string') events.onCompleted(e['summary'])
+      }
+      // fromStart: everything this session did since it was loaded; otherwise only what happens from now on (-1).
+      const sub = must(await host.subscribe(OWNER, id, opts?.fromStart ? 0 : -1, { send: ({ event }) => deliver(event), close: () => {} }))
+      for (const e of sub.backlog) deliver(e.event)
+      // What is already waiting (an approval asked before this chat listened, a question) is sent now, not lost.
+      const view = await host.get(OWNER, id)
+      if (view.ok) {
+        const v = view.value as { pendingApprovals?: Array<{ id: string; title: string; detail: string; expiresAt?: string }>; pendingQuestion?: { text: string } }
+        for (const r of v.pendingApprovals ?? []) events.onApproval(r)
+        if (v.pendingQuestion) events.onQuestion(v.pendingQuestion.text)
+      }
+      sub.live()
       return sub.unsubscribe
     },
   }

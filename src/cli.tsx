@@ -16,21 +16,27 @@ import { memoryCommand, skillsCommand } from './owner-commands.js'
 import { scheduleCommand } from './schedule/command.js'
 import { connectorsCommand } from './mcp/connectors-cli.js'
 import { ensureStore, listSessions, loadSession, saveSession } from './core/store.js'
+import { driveHeadless, exitCodeFor } from './headless.js'
 import { createSession, CreateSessionInput } from './core/session.js'
 import { buildProvider } from './runtime.js'
-import { makeSessionRunner } from './core/runner-factory.js'
 import { McpHub } from './mcp/hub.js'
 import { setSecret, listSecrets, deleteSecret } from './security/vault.js'
 import { getMasterKey } from './security/vault.js'
-import { scrubAll } from './security/redact.js'
 import { formatUsd } from './llm/cost.js'
 import type { Session } from './core/types.js'
-import { cliCommandHelp, cliUsage, unknownCommandMessage } from './cli-help.js'
+import { cliCommandHelp, cliUsage, helpAfterCommand, unknownCommandMessage } from './cli-help.js'
 
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
   const cmd = args[0]
+
+  // `vara <command> --help` explains and never runs the command (before anything is created or changed).
+  const help = helpAfterCommand(args)
+  if (help !== null) {
+    console.log(help)
+    return
+  }
 
   await ensureStore()
 
@@ -83,8 +89,13 @@ async function main(): Promise<void> {
   }
   if (cmd === 'resume') {
     const id = args[1]
-    if (!id) return fail('Usage: vara resume <session-id>')
+    if (!id) return fail('Usage: vara resume <session-id> [--headless ["<message>"]]')
+    if (args.includes('--headless')) return headlessResume(id, args.slice(2).find((a) => !a.startsWith('--')))
     await startTui(id)
+    return
+  }
+  if (cmd === 'send') {
+    await headlessResume(args[1], args.slice(2).find((a) => !a.startsWith('--')))
     return
   }
   if (cmd === 'run') {
@@ -105,6 +116,11 @@ async function main(): Promise<void> {
   }
   if (cmd === 'guests') {
     await guestsCommand(args.slice(1))
+    return
+  }
+  if (cmd === 'devices') {
+    const { devicesCommand } = await import('./server/devices-cli.js')
+    await devicesCommand(args.slice(1))
     return
   }
   if (cmd === 'connectors') {
@@ -292,48 +308,42 @@ async function headlessRun(args: string[]): Promise<void> {
   const session = createSession(parsed, config)
   await saveSession(session)
 
+  await runHeadless(session, config)
+}
+
+/**
+ * Drive a session without the interface and exit with a code that says how it ended
+ * (0 done, 1 failed, 3 waiting for you, 4 paused or stopped — see src/headless.ts).
+ * `vara run` used to exit 0 whatever happened.
+ */
+async function runHeadless(session: Session, config: VaraConfig, message?: string): Promise<void> {
   const { provider } = await buildProvider(config)
   // The same assembly as the terminal and the browser (skills, the cost engine, MCP, budgets, routing),
   // so a headless run is the same agent people use — it used to get a bare engine without them.
   const hub = new McpHub()
   await hub.sync(config.mcp.servers as never)
-  const runConfig = config
-  const runner = makeSessionRunner({
+  const ended = await driveHeadless({
     session,
-    provider: () => provider,
-    config: () => runConfig,
+    config,
+    provider,
     hub,
-    onEvent: (event) => {
-      if (event.type === 'text') process.stdout.write(event.delta)
-      else if (event.type === 'tool_start') process.stdout.write(`\n[${session.usage.turns}] > ${event.name} ${scrubAll(event.args).slice(0, 140)}\n`)
-      else if (event.type === 'tool_end') process.stdout.write(`${event.ok ? '  ok' : '  FAIL'}: ${scrubAll(event.output).split('\n')[0]}\n`)
-      else if (event.type === 'state') process.stdout.write(`\n-- ${event.state}${event.reason ? `: ${event.reason}` : ''} --\n`)
-      else if (event.type === 'completed') process.stdout.write(`\n== COMPLETED ==\n${event.summary}\n`)
-      else if (event.type === 'budget_warning') process.stdout.write(`\n** ${event.message}\n`)
-      else if (event.type === 'session_summary') {
-        process.stdout.write(`\n== SESSION SUMMARY ==\n${event.summary}\n`)
-        for (const r of event.requirements) {
-          process.stdout.write(`  ${r.verified ? '[x]' : '[ ]'} ${r.id}. ${r.text.slice(0, 160)}\n`)
-        }
-        process.stdout.write(`  ${event.turns} turns, ${event.toolCalls} tool calls, ${Math.round(event.elapsedMs / 1000)}s\n`)
-        process.stdout.write(
-          event.costUsd === null || event.costUsd === undefined
-            ? '  cost: unknown (no usage or pricing available)\n'
-            : `  cost: ${formatUsd(event.costUsd)}${event.costPartial ? ' (partial — some calls unpriced)' : ''}\n`,
-        )
-      } else if (event.type === 'error') process.stderr.write(`\n!! ${event.message}\n`)
-    },
-  })
+    message,
+    out: (t) => process.stdout.write(t),
+    err: (t) => process.stderr.write(t),
+    onRunner: (runner) => process.on('SIGINT', () => runner.pause()),
+  }).finally(() => hub.closeAll())
+  console.log(`\nSession ${ended.id} → ${ended.state}${ended.stateReason ? ` (${ended.stateReason})` : ''}`)
+  process.exitCode = exitCodeFor(ended.state)
+}
 
-  process.on('SIGINT', () => runner.pause())
-
-  try {
-    await runner.start()
-  } finally {
-    hub.closeAll()
-  }
-  await saveSession(session)
-  console.log(`\nSession ${session.id} → ${session.state}${session.stateReason ? ` (${session.stateReason})` : ''}`)
+/** `vara resume <id> --headless ["message"]` and `vara send <id> "message"`: continue a saved session without the interface. */
+async function headlessResume(id: string | undefined, message: string | undefined): Promise<void> {
+  if (!id) return fail('Usage: vara send <session-id> "<message>"   or   vara resume <session-id> --headless ["<message>"]')
+  const session = await loadSession(id)
+  if (!session) return fail(`No session ${id} — see: vara sessions --all`)
+  const resumable = session.state === 'interrupted' || session.state === 'paused'
+  if (!message && !resumable) return fail(`Session ${id} is ${session.state}: say what to do next, e.g. vara send ${id} "continue with the tests"`)
+  await runHeadless(session, await loadConfig(), message)
 }
 
 /* ---------------- setup & providers ---------------- */
@@ -389,10 +399,9 @@ async function secretCommand(args: string[]): Promise<void> {
   if (sub === 'set') {
     const name = args[1]
     if (!name) fail('Usage: vara secret set <NAME>')
-    const readline = await import('node:readline/promises')
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-    const value = (await rl.question(`Value for ${name}: `)).trim()
-    rl.close()
+    // Typed without being shown: the value never lands on the screen, the scrollback or a recording.
+    const { readHidden } = await import('./security/hidden-input.js')
+    const value = (await readHidden(`Value for ${name} (hidden): `).catch(() => fail('Cancelled.'))).trim()
     if (!value) fail('Empty value.')
     const ref = await setSecret(name, value)
     const { protection } = await getMasterKey()

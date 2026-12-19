@@ -75,6 +75,8 @@ export interface FollowUp {
   at: string
   /** Turn number at which this instruction was injected into the model context. */
   appliedAtTurn?: number
+  /** Arrived and saved, not yet shown to the model: a run that restarts after a crash delivers it. */
+  queued?: boolean
 }
 
 /** Limits of one run of work. 0 in any field = no limit for it (core/budget.ts). */
@@ -187,7 +189,10 @@ export interface SessionConfig {
 }
 
 export interface Session {
+  /** Short id: shown to people, the folder name, the key in URLs. */
   id: string
+  /** Full UUID, unique across devices (absent on sessions saved before 0.6; given on the next save). */
+  uid?: string
   createdAt: string
   updatedAt: string
   state: SessionState
@@ -222,6 +227,8 @@ export interface Session {
   }
   /** Approvals the agent is waiting on right now (cleared when the run ends). */
   pendingApprovals?: ApprovalRequest[]
+  /** The `ask_user` question still waiting for an answer (cleared by the next message). */
+  pendingQuestion?: PendingQuestion
   /** The intent of the latest turn (set by the router; absent on old sessions). */
   intent?: SessionIntent
   /** What the cost engine avoided — shown by /cost. */
@@ -246,6 +253,15 @@ export interface ApprovalRequest {
   title: string
   /** The exact thing that would happen (full command line, full skill text…). */
   detail: string
+  at: string
+  /** When it is declined on its own if nobody answers (absent: waits as long as the run lives). */
+  expiresAt?: string
+}
+
+/** The question the agent asked with `ask_user`, waiting for the user's next message. */
+export interface PendingQuestion {
+  id: string
+  text: string
   at: string
 }
 
@@ -308,6 +324,8 @@ export type EngineEvent =
     }
   | { type: 'swarm_report'; swarm: number; merged: string; modelCalls: number; costUsd: number | null; done: number; failed: number; skipped: number }
   | { type: 'followup_applied'; id: string; turn: number }
+  /** A message reopened a session that had ended (completed / failed / stopped): a new run, with these limits. */
+  | { type: 'reopened'; from: SessionState; limits: string }
   | { type: 'evidence'; record: EvidenceRecord }
   | { type: 'verification'; ok: boolean; detail: string }
   | { type: 'completed'; summary: string }
@@ -332,4 +350,9 @@ export type EngineEvent =
   | { type: 'route'; tier: 'strong' | 'standard' | 'cheap'; model: string; phase: string; reason: string }
   | { type: 'usage_limit'; percent: number; level: 'warn' | 'high' | 'critical'; message: string; eco: boolean }
   | { type: 'approval_request'; request: ApprovalRequest }
-  | { type: 'approval_resolved'; id: string; approved: boolean }
+  /** `by`: who decided (a person, a device, or `timeout` when nobody answered in time). */
+  | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean }
+  /** The agent asked the user something (`ask_user`); every client shows it, gateways included. */
+  | { type: 'question'; question: PendingQuestion }
+  /** The user's next message answered the pending question. */
+  | { type: 'question_answered'; id: string }

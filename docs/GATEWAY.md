@@ -20,7 +20,7 @@ Pairing: send `pair <code>` to your bot **in a direct message** (Telegram also a
 
 ## Using it
 
-Write what you want done; VARA answers when its turn ends. `/new` starts a fresh session, `/stop` pauses the agent, `/undo` puts back its last file change, `/unpair` disconnects the chat. When the agent needs permission you get **Approve / Reject** buttons; nothing risky happens without that tap.
+Write what you want done; VARA answers when its turn ends. `/new` starts a fresh session, `/stop` pauses the agent, `/undo` puts back its last file change, `/unpair` disconnects the chat. When the agent needs permission you get **Approve / Reject** buttons; nothing risky happens without that tap. A request that waited before the chat was listening is sent when it starts listening, and each one only once. A detail longer than 3,000 characters is cut **visibly** ("cut: 3000 of N characters shown — read it all in VARA"), never silently. Nobody answering is a no: after the time set in Settings → Agent → An approval waits (15 minutes by default) the request is declined on its own, and the message says by when. When the agent asks you something (`ask_user`), the question arrives here too, and your next message is the answer.
 
 ## How it is kept safe
 

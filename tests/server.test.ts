@@ -336,6 +336,51 @@ describe('server — owner sessions, sharing and invites', () => {
     const resumed = await read(g.accessToken, Math.max(...ids))
     expect(resumed).not.toContain('"type":"message"')
   })
+
+  it('stream ids are the session log numbers: Last-Event-ID and ?since= resume exactly after them', async () => {
+    const created = await api('/api/sessions', ownerToken, { json: { message: 'count with me' } })
+    const id = created.body.id as string
+    await waitFor(async () => (await api(`/api/sessions/${id}`, ownerToken)).body.state === 'ready')
+    const read = async (query: string, headers: Record<string, string> = {}) => {
+      const ctl = new AbortController()
+      const res = await fetch(`${base}/api/sessions/${id}/events${query}`, { signal: ctl.signal, headers: { authorization: `Bearer ${ownerToken}`, ...headers } })
+      const reader = res.body!.getReader()
+      const dec = new TextDecoder()
+      let text = ''
+      const end = Date.now() + 500
+      while (Date.now() < end) {
+        const { value } = await Promise.race([reader.read(), new Promise<{ value: undefined }>((r) => setTimeout(() => r({ value: undefined }), 120))])
+        if (value) text += dec.decode(value)
+      }
+      ctl.abort()
+      return [...text.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]))
+    }
+    const all = await read('?after=0')
+    expect(all.length).toBeGreaterThan(3)
+    expect(all).toEqual(all.map((_, i) => all[0]! + i))
+    const mid = all[1]!
+    expect(await read('', { 'last-event-id': String(mid) })).toEqual(all.filter((n) => n > mid))
+    expect(await read(`?since=${mid}`)).toEqual(all.filter((n) => n > mid))
+  })
+
+  it('GET /log pages through the numbered log; a guest without access gets 404', async () => {
+    const created = await api('/api/sessions', ownerToken, { json: { message: 'page me' } })
+    const id = created.body.id as string
+    await waitFor(async () => (await api(`/api/sessions/${id}`, ownerToken)).body.state === 'ready')
+    const first = await api(`/api/sessions/${id}/log?since=0&limit=2`, ownerToken)
+    expect(first.status).toBe(200)
+    const events = first.body.events as Array<{ seq: number; type: string }>
+    expect(events.map((e) => e.seq)).toEqual([1, 2])
+    expect(first.body.more).toBe(true)
+    const rest = await api(`/api/sessions/${id}/log?since=2&limit=1000`, ownerToken)
+    const all = [...events, ...(rest.body.events as Array<{ seq: number }>)]
+    expect(all.map((e) => e.seq)).toEqual(all.map((_, i) => i + 1))
+    expect(rest.body.lastSeq).toBe(all.length)
+    expect(rest.body.more).toBe(false)
+    expect((await api(`/api/sessions/${id}/log?since=-1`, ownerToken)).status).toBe(400)
+    const g = await joinAs((await invite('viewer')).token, 'Mallory')
+    expect((await api(`/api/sessions/${id}/log?since=0`, g.accessToken)).status).toBe(404)
+  })
 })
 
 describe('server — invite links carry the address guests can reach', () => {

@@ -10,8 +10,9 @@ describe('vara run is assembled like the interactive agent', () => {
   const src = readFileSync(new URL('../src/cli.tsx', import.meta.url), 'utf8')
   const headless = src.slice(src.indexOf('async function headlessRun'), src.indexOf('/* ---------------- setup & providers'))
 
-  it('builds its agent with makeSessionRunner', () => {
-    expect(headless).toMatch(/makeSessionRunner\(/)
+  it('builds its agent with makeSessionRunner (through src/headless.ts)', () => {
+    expect(headless).toMatch(/driveHeadless\(/)
+    expect(readFileSync(new URL('../src/headless.ts', import.meta.url), 'utf8')).toMatch(/makeSessionRunner\(/)
   })
 
   it('does not build a bare Engine', () => {
