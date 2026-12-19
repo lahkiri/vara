@@ -38,7 +38,7 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
         usage: 'vara run "<objective>"',
         summary: 'run one task without the interface',
         details: [
-          'vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--yes] [--provider <name>] [--model <id>]',
+          'vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--yes] [--permissions <mode>] [--provider <name>] [--model <id>]',
           '',
           '--goal             a longer goal instead of a single task',
           '--plan             read only: plan, change nothing',
@@ -47,6 +47,8 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
           '--publish          allow publishing steps (push, deploy)',
           '--yes              run commands that would otherwise wait for a yes (recursive deletes, git reset --hard, sudo…);',
           '                   without it they are refused, because nobody is here to answer',
+          '--permissions <m>  how freely the agent acts in this run: ask (every command asks), risky (default),',
+          '                   auto (no command asks) or bypass (nothing asks, publishing allowed); /permissions in the terminal',
           '--provider <name>  use this provider for this run (see: vara providers)',
           '--model <id>       use this model for this run',
           '',
