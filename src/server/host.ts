@@ -20,6 +20,7 @@ import { adoptStaged, neutralize, readAttachment } from '../core/attachments.js'
 import { Uploads, type UploadInfo } from './uploads.js'
 import { previews, type PreviewInfo } from '../preview/manager.js'
 import { listSessions, loadSession, saveSession, type SessionSummary } from '../core/store.js'
+import { sessionLog, type LogEvent, type LogRecord } from '../core/event-log.js'
 import { cleanWorkspaceInput, createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, updateWorkspace, type Workspace } from '../core/workspaces.js'
 import type { SharedNote } from '../core/chat-inbox.js'
 import { SessionRunner } from '../core/runner.js'
@@ -42,10 +43,11 @@ export type HostEvent =
 
 export interface StampedEvent {
   /**
-   * Increasing per session, and across host restarts: a session's counter starts from the clock
-   * (ms × 1000), so an open tab that resumes with `after=<id>` after a restart is never ahead of it.
+   * The event's number in the session log (event-log.ts `seq`): increasing by one, stored, the same
+   * across host restarts. Absent for live-only events (reasoning, `revoked`, `resync`), which carry no
+   * place in the log.
    */
-  id: number
+  id?: number
   at: string
   event: HostEvent
 }
@@ -53,15 +55,11 @@ export interface StampedEvent {
 export type Result<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409; error: string }
 const fail = (status: 400 | 403 | 404 | 409, error: string): { ok: false; status: 400 | 403 | 404 | 409; error: string } => ({ ok: false, status, error })
 
-const EVENT_BUFFER = 2_000
-/** The first event id of a session loaded now: later than any id a previous run of the host can have handed out. */
-export const firstEventId = (now = Date.now()): number => now * 1000
-
 interface Live {
   session: Session
   runner: SessionRunner
-  events: StampedEvent[]
-  nextId: number
+  /** Stops delivering this session's log to the listeners below. */
+  unlog: () => void
   listeners: Set<{ principal: Principal; send: (e: StampedEvent) => void; close: () => void }>
   /** Provider generation the runner was built with. */
   pv: number
@@ -308,8 +306,9 @@ export class VaraHost {
   }
 
   private adopt(session: Session): Live {
-    const live: Live = { session, runner: null as never, events: [], nextId: firstEventId(), listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
+    const live: Live = { session, runner: null as never, unlog: () => {}, listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
     live.runner = this.newRunner(live)
+    live.unlog = sessionLog(session.id).subscribe((r) => this.deliver(live, { ...(r.seq !== undefined ? { id: r.seq } : {}), at: r.at, event: r.event as HostEvent }))
     this.live.set(session.id, live)
     return live
   }
@@ -320,7 +319,8 @@ export class VaraHost {
       provider: this.opts.provider,
       config: this.opts.config,
       hub: this.opts.hub,
-      onEvent: (e) => this.publish(live, e),
+      // The engine writes every event to the session log; listeners get them from there (adopt).
+      onEvent: () => {},
       // Only the owner's own sessions may change the host's setup — never a guest's agent.
       ...(this.opts.applyConfig && !live.session.participant
         ? { applyConfig: this.opts.applyConfig, onShared: (target: string, note: SharedNote) => this.noteShared(target, note), ...(this.opts.update ? { update: () => (this.opts.config().updates.check ? this.opts.update?.() : undefined) } : {}), ...(this.opts.hostStatus ? { host: this.opts.hostStatus } : {}) }
@@ -343,10 +343,13 @@ export class VaraHost {
     live.pv = v
   }
 
+  /** What only the host knows (who wrote a message, a stop) goes into the session log like the engine's events. */
   private publish(live: Live, event: HostEvent): void {
-    const stamped: StampedEvent = { id: live.nextId++, at: new Date().toISOString(), event }
-    live.events.push(stamped)
-    if (live.events.length > EVENT_BUFFER) live.events.splice(0, live.events.length - EVENT_BUFFER)
+    sessionLog(live.session.id).append(event as LogEvent)
+  }
+
+  private deliver(live: Live, stamped: StampedEvent): void {
+    const event = stamped.event
     for (const l of live.listeners) {
       // The model's private reasoning stream is for the owner only.
       if (event.type === 'thinking' && l.principal.kind !== 'owner') continue
@@ -790,17 +793,70 @@ export class VaraHost {
     id: string,
     after: number,
     handlers: { send: (e: StampedEvent) => void; close: () => void },
-  ): Promise<Result<{ backlog: StampedEvent[]; unsubscribe: () => void }>> {
+  ): Promise<Result<{ backlog: StampedEvent[]; unsubscribe: () => void; live: () => void }>> {
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     if (!authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
-    const listener = { principal: p, ...handlers }
+    const log = sessionLog(id)
+    log.flushText()
+    const visible = (r: LogRecord): boolean => !(r.event.type === 'thinking' && p.kind !== 'owner')
+    const stamp = (r: LogRecord): StampedEvent => ({ ...(r.seq !== undefined ? { id: r.seq } : {}), at: r.at, event: r.event as HostEvent })
+    // Listen first and hold what arrives, so nothing between the backlog and the live stream is lost or doubled.
+    const held: StampedEvent[] = []
+    let open = false
+    let lastSent = Math.max(after, 0)
+    const pass = (e: StampedEvent): void => {
+      if (e.id !== undefined) {
+        if (e.id <= lastSent) return
+        lastSent = e.id
+      }
+      handlers.send(e)
+    }
+    const listener = { principal: p, close: handlers.close, send: (e: StampedEvent) => (open ? pass(e) : void held.push(e)) }
     live.listeners.add(listener)
-    const backlog = live.events.filter((e) => e.id > after && !(e.event.type === 'thinking' && p.kind !== 'owner'))
-    // Resuming from an id older than what is kept here means events were lost in between: say so first.
-    const oldest = live.events[0]?.id ?? live.nextId
-    if (after > 0 && after < oldest - 1) backlog.unshift({ id: oldest - 1, at: new Date().toISOString(), event: { type: 'resync' } })
-    return { ok: true, value: { backlog, unsubscribe: () => live.listeners.delete(listener) } }
+    let backlog: StampedEvent[]
+    if (after < 0) {
+      // From now on only (a gateway watching a chat): nothing from the past.
+      backlog = []
+      lastSent = log.lastSeq
+    } else if (after > log.lastSeq) {
+      // A number this log never handed out: a tab from before numbered logs (its ids were clock-based)
+      // or from another host. It cannot resume from there; it must reload the session.
+      backlog = [{ at: new Date().toISOString(), event: { type: 'resync' } }]
+    } else if (after <= 0) {
+      // No cursor: the recent tail kept in memory (what this host saw), as before; the saved session holds the rest.
+      backlog = (log.fromMemory(Math.max(0, log.oldestInMemory - 1)) ?? []).filter(visible).map(stamp)
+    } else {
+      // A cursor: exactly what came after it, from memory or from disk, across restarts.
+      backlog = (await log.since(after)).filter(visible).map(stamp)
+    }
+    for (const e of backlog) if (e.id !== undefined) lastSent = Math.max(lastSent, e.id)
+    return {
+      ok: true,
+      value: {
+        backlog,
+        unsubscribe: () => live.listeners.delete(listener),
+        // The caller has written the backlog: deliver what was held (minus what the backlog had), then go live.
+        live: () => {
+          if (open) return
+          open = true
+          for (const e of held.splice(0)) pass(e)
+        },
+      },
+    }
+  }
+
+  /**
+   * A page of the session's numbered log after `since` (at most `limit`), and the last number so far.
+   * Guests never see the owner's private reasoning (it is not stored anyway).
+   */
+  async logPage(p: Principal, id: string, since: number, limit: number): Promise<Result<{ events: Array<{ seq: number; at: string } & Record<string, unknown>>; lastSeq: number; more: boolean }>> {
+    const live = await this.load(id)
+    if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
+    const log = sessionLog(id)
+    const page = await log.since(since, limit + 1)
+    const events = page.slice(0, limit).filter((r) => r.seq !== undefined).map((r) => ({ ...r.event, seq: r.seq!, at: r.at }))
+    return { ok: true, value: { events, lastSeq: log.lastSeq, more: page.length > limit } }
   }
 
   /**
@@ -823,7 +879,7 @@ export class VaraHost {
       for (const l of [...live.listeners]) {
         if (l.principal.kind === 'guest' && l.principal.id === guestId) {
           try {
-            l.send({ id: live.nextId++, at: new Date().toISOString(), event: { type: 'revoked' } })
+            l.send({ at: new Date().toISOString(), event: { type: 'revoked' } })
           } catch {
             /* already gone */
           }
@@ -1045,6 +1101,10 @@ export class VaraHost {
     for (const live of this.live.values()) {
       live.runner.pause()
       for (const l of live.listeners) l.close()
+      live.unlog()
+      const log = sessionLog(live.session.id)
+      log.flushText()
+      await log.drain()
       try {
         await saveSession(live.session)
       } catch {

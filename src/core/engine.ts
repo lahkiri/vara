@@ -38,7 +38,8 @@ import type { ToolContext } from '../tools/types.js'
 import { getSecretsForScope } from '../security/vault.js'
 import { registerSecret, scrubAll } from '../security/redact.js'
 import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
-import { appendEvent, saveSession } from './store.js'
+import { saveSession } from './store.js'
+import { sessionLog, type LogEvent } from './event-log.js'
 import { contextStatus, estimateTokens, type ContextSettings } from './context.js'
 import { DEFAULT_CONFIG } from '../config/config.js'
 import { decideRoute, DEFAULT_ROUTER, tierRank, type RouteDecision, type RouterSettings, type Tier } from './router.js'
@@ -284,15 +285,14 @@ export class Engine {
     this.options = options
     this.currentProvider = options.provider
     this.outputStore = new OutputStore(options.ephemeral ? null : joinPath(sessionDir(options.session.id), 'outputs'))
-    // Wrap the frontend callback so every meaningful event also lands in the
-    // append-only audit log (events.jsonl). High-frequency text deltas are
-    // excluded — the full text lives in the session transcript — and log
-    // failures are swallowed: accounting must never break execution.
+    // Wrap the frontend callback so every event also lands in the append-only,
+    // numbered log (events.jsonl). Log failures are swallowed: accounting must
+    // never break execution.
     this.emit = (event: EngineEvent) => {
       options.onEvent?.(event)
-      // 'text' and 'thinking' are high-frequency transient streams — excluded
-      // (the full text lives in the transcript; reasoning is not evidence).
-      if (!this.ephemeral && event.type !== 'text' && event.type !== 'thinking') void appendEvent(this.session.id, event).catch(() => {})
+      // The numbered session log (event-log.ts): stored in order, text grouped, reasoning live only.
+      // Sub-agents' sessions are ephemeral: their parent reports them.
+      if (!this.ephemeral) sessionLog(this.session.id).append(event as unknown as LogEvent)
     }
   }
 

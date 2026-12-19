@@ -137,6 +137,14 @@ Why: every shell command inherited all of `process.env` plus every vault secret 
 
 **Proof:** `tests/shell-env.test.ts` (the two engine cases fail on the code before this change).
 
+### R18 · A numbered session log that clients sync on — design note for the protected file (`engine.ts`)
+
+Why: the phone app (VARA Mobile) must resume a live session after a dropped connection with nothing lost or repeated, and follow it across host restarts. The engine wrote events fire-and-forget (order on disk not guaranteed), without numbers, and never stored the streamed text; the host numbered events separately, in memory, from the clock.
+
+**`src/core/engine.ts` — what changes and what must not:** `emit` hands every event (text and reasoning included) to `sessionLog(id).append()` (`core/event-log.ts`) instead of `appendEvent`; ephemeral sub-agent sessions still store nothing. The log numbers events (`seq`) the moment they are appended, writes them in order, groups text deltas per 100 ms (live clients get the same grouped records), keeps reasoning live only, fdatasyncs approvals, answers, completions and errors, and scrubs what it stores. The engine's behaviour, its callbacks and the transcript are unchanged. The host now delivers to clients from the log (SSE `id` = `seq`; `Last-Event-ID`, `?after=`, `?since=`; `GET /api/sessions/:id/log` pages it); an id the log never handed out (an old clock-based one) gets `resync`.
+
+**Proof:** `tests/event-log.test.ts`, `tests/live-connection.test.ts` (resume across a restart), `tests/server.test.ts` (resume by header and by query, `/log` paging and access).
+
 ## 3. Under study (do not implement before agreeing)
 
 | Item | Open question |

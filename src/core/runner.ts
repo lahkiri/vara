@@ -1,3 +1,4 @@
+import { sessionLog, type LogEvent } from './event-log.js'
 import type { EngineEvent, Session } from './types.js'
 import { Engine, type EngineOptions } from './engine.js'
 import type { Provider } from '../llm/provider.js'
@@ -85,7 +86,11 @@ export class SessionRunner {
     const engine = new Engine({ session: this.session, provider: this.provider, model: this.model, contextSettings: this.contextSettings, ...this.extras, onEvent: this.onEvent })
     const result = await engine.compactNow(focus)
     await saveSession(this.session)
-    if (result) this.onEvent({ type: 'compacted', folded: result.folded, savedTokens: result.savedTokens, auto: false })
+    if (result) {
+      const event: EngineEvent = { type: 'compacted', folded: result.folded, savedTokens: result.savedTokens, auto: false }
+      this.onEvent(event)
+      sessionLog(this.session.id).append(event as unknown as LogEvent)
+    }
     return result
   }
 

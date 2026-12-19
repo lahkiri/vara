@@ -524,6 +524,8 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
     └── events.jsonl        # complete event log (append-only)
 ```
 
+**The event log is numbered** (`core/event-log.ts`): every line has `seq` (1, 2, 3… per session), written in order the moment the event happens. Streamed text is stored grouped (one record per 100 ms of streaming), so the joined records rebuild the reply exactly; the model's reasoning is never stored. Approvals, answers, completions and errors are flushed to disk (fdatasync) before anything else is written. A line cut short by a crash is skipped, not fatal. Live clients get the same records with the same numbers: the SSE `id` is the `seq`, so a client that reconnects with `Last-Event-ID` (or `?after=` / `?since=`) gets exactly what came after, from memory or from disk, across host restarts; `GET /api/sessions/:id/log?since=&limit=` pages through the log for a first sync. Logs written before numbering count their lines as 1, 2, 3…, and new events continue after them. What is written to `state.json` and `events.jsonl` is scrubbed of secrets.
+
 **The choice:** state is kept as a snapshot plus an event log, not one log that overwrites itself. Resume reads the snapshot; the log stays for archive and diagnosis — so a crash mid-write cannot corrupt history. Snapshots are saved atomically (write, then rename), so a second reader never sees a half-written file.
 
 Sessions are filtered by `cwd` (with a Windows-safe comparison) — `vara sessions` lists the current folder's sessions only (`--all` for every folder).
