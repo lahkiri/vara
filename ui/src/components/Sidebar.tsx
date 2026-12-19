@@ -132,15 +132,14 @@ export function Sidebar({
           </div>
         </div>
 
-        <button className="new-btn" onClick={() => go({ page: 'home' })}>
-          <Icon name="plus" size={16} /> {t('newSession')}
-        </button>
-
-        <button className="search-btn" onClick={() => (onClose(), onPalette())} aria-label={t('pal_title')}>
-          <Icon name="command" size={15} />
-          <span>{t('pal_short')}</span>
-          <span className="kbds"><kbd>Ctrl</kbd><kbd>K</kbd></span>
-        </button>
+        <div className="sb-actions">
+          <button className="new-btn" onClick={() => go({ page: 'home' })}>
+            <Icon name="plus" size={16} /> {t('newSession')}
+          </button>
+          <button className="search-btn icon-btn" onClick={() => (onClose(), onPalette())} aria-label={t('pal_title')} title={`${t('pal_title')} (Ctrl K)`}>
+            <Icon name="command" size={15} />
+          </button>
+        </div>
 
         {workspaces && onWorkspace ? <WorkspacePicker list={workspaces} current={workspace ?? null} onPick={onWorkspace} onChanged={() => onWorkspacesChanged?.()} /> : null}
 

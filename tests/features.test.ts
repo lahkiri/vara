@@ -196,6 +196,9 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
       const a = await fetch(`http://127.0.0.1:${closed.port}/api/health`)
       expect(a.headers.get('x-frame-options')).toBe('DENY')
       expect(a.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+      // The interface's fonts are bundled as data: URIs; without font-src they fall back to default-src 'self' and never load.
+      expect(a.headers.get('content-security-policy')).toContain("font-src 'self' data:")
+      expect(a.headers.get('content-security-policy')).not.toMatch(/font-src[^;]*(https?:|\*)/)
       const b = await fetch(`http://127.0.0.1:${open.port}/api/health`)
       expect(b.headers.get('x-frame-options')).toBeNull()
       expect(b.headers.get('content-security-policy')).toContain('frame-ancestors https://panel.example.test;')

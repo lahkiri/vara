@@ -9,7 +9,7 @@ import { Composer } from './Composer'
 import { VaraNotice, homeWords, isSimple } from './Simple'
 import type { Route } from './Sidebar'
 import { useToast } from './toast'
-import { Button, Icon, StateBadge } from './ui'
+import { Button, Icon, PermissionSelect, StateBadge } from './ui'
 
 const SUGGESTIONS = ['Explain how this project is organised', 'Find and fix the failing tests', 'Review my latest changes', 'Keep the build green and tell me when it breaks']
 
@@ -27,6 +27,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
   const customModes = useResource<ModeRow[]>(owner ? '/api/manage/modes' : null)
   const [mode, setMode] = useState<string>(guest ? guest.grant.mode : 'build')
   const [model, setModel] = useState<string>('')
+  const [perm, setPerm] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
   const canPickMode = !guest || (guest.grant.canChangeMode && guest.grant.mode === 'build')
   const modelList = models && models.allowed !== 'any' ? models.allowed : []
@@ -41,7 +42,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
     setError(null)
     try {
       // Simple hosted interface: the host decides the kind (it understands each message), the mode (the owner's default) and the model.
-      const choice = simple ? {} : { kind, mode, ...(model ? { model } : {}) }
+      const choice = simple ? {} : { kind, mode, ...(model ? { model } : {}), ...(owner && perm ? { permissions: perm } : {}) }
       const v = await api<SessionView>('POST', '/api/sessions', { message, ...choice, ...(attachments.length ? { attachments } : {}), ...(workspace ? { workspaceId: workspace.id } : {}) })
       onOpen(v.id)
     } catch (e) {
@@ -115,6 +116,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
                       {mode === 'plan' ? t('mode_plan') : mode === 'build' ? t('mode_build') : mode}
                     </span>
                   )}
+                  {owner ? <PermissionSelect value={perm} onChange={setPerm} allowDefault /> : null}
                   {canPickModel && modelList.length > 1 ? (
                     <select value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('model')}>
                       <option value="">{models?.current}</option>
