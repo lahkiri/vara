@@ -1,7 +1,6 @@
 package io.github.lahkiri.vara.mobile.ui
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -37,8 +36,32 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     private val ar get() = lang == "ar"
 
-    private fun shot(content: @Composable () -> Unit) = paparazzi.snapshot {
-        VaraTheme(if (dark) "dark" else "light") { Surface(color = MaterialTheme.colorScheme.background) { content() } }
+    // The same root the app uses (VaraTheme draws the background and sets the text colour). Wrapping screens in
+    // an extra Surface here once hid a bug: text with no colour was black on the dark welcome screen.
+    private fun shot(content: @Composable () -> Unit) = paparazzi.snapshot { VaraTheme(if (dark) "dark" else "light") { content() } }
+
+    @Test fun textWithNoColourIsReadableOnTheBackground() {
+        var seen: androidx.compose.ui.graphics.Color? = null
+        var expected: androidx.compose.ui.graphics.Color? = null
+        paparazzi.snapshot {
+            VaraTheme(if (dark) "dark" else "light") {
+                seen = androidx.compose.material3.LocalContentColor.current
+                expected = MaterialTheme.colorScheme.onBackground
+            }
+        }
+        org.junit.Assert.assertEquals(expected, seen)
+    }
+
+    @Test fun homeStart() = shot {
+        AppShell(Tab.SESSIONS, 0, {}) { HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), {}, {}, {}, {}, {}) }
+    }
+
+    @Test fun chatThinking() = shot {
+        ChatScreen(Fixtures.phoneChat(ar).copy(running = true, approvals = emptyList(), items = listOf(ChatItem.User("u", if (ar) "مرحبا" else "Hello")), budgetUsd = -1.0), ChatActions({}, {}, { _, _ -> }, {}, {}, setLimit = {}, pickModel = {}))
+    }
+
+    @Test fun limitDialog() = shot {
+        VaraDialog(DialogSpec.Choice(if (ar) "حد الإنفاق لكل جلسة" else "Spending limit per session", listOf(if (ar) "بلا حد" else "No limit", "$0.10", "$0.50", "$5.00", if (ar) "مبلغ آخر…" else "Another amount…"), 2, {}, if (ar) "تتوقف جلسة الهاتف عن مناداة الموديل حين تبلغ تكلفتها المعروفة الحد." else "A phone session stops making model calls when its known cost reaches the limit.")) {}
     }
 
     @Test fun home() = shot {

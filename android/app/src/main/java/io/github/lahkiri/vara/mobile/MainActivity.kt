@@ -1,7 +1,6 @@
 package io.github.lahkiri.vara.mobile
 
 import android.Manifest
-import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -20,6 +19,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.lahkiri.vara.mobile.ui.AppShell
+import io.github.lahkiri.vara.mobile.engine.Budget
+import io.github.lahkiri.vara.mobile.ui.VaraDialog
+import io.github.lahkiri.vara.mobile.ui.DialogSpec
 import io.github.lahkiri.vara.mobile.ui.AuditScreen
 import io.github.lahkiri.vara.mobile.ui.ChatScreen
 import io.github.lahkiri.vara.mobile.ui.CostScreen
@@ -82,6 +84,7 @@ class MainActivity : ComponentActivity(), Nav {
     private var newError by mutableStateOf<String?>(null)
     private var openFile by mutableStateOf<FileEntry?>(null)
     private var openFileText by mutableStateOf<String?>(null)
+    private var dialog by mutableStateOf<DialogSpec?>(null)
     @Volatile private var polling = false
     private val refresher = Runnable { model.refresh(); schedule() }
 
@@ -230,8 +233,10 @@ class MainActivity : ComponentActivity(), Nav {
                     onPhone = { onboard(); openProvider() },
                     onComputer = { onboard(); push(Screen.Pair) },
                     onSkip = { onboard() },
+                    onLanguage = ::switchLanguage,
                 )
             }
+            dialog?.let { d -> VaraDialog(d) { dialog = null } }
         }
     }
 
@@ -245,12 +250,16 @@ class MainActivity : ComponentActivity(), Nav {
         AppShell(t, model.inbox.size, ::tab) {
             when (t) {
                 Tab.SESSIONS -> HomeScreen(
-                    HomeState(model.sessions, model.filter, model.host, model.phoneReady, LocalDate.now().toString(), model.loading),
+                    HomeState(
+                        model.sessions, model.filter, model.host, model.phoneReady, LocalDate.now().toString(), model.loading,
+                        startPlace = if (model.phoneReady || model.host == null) Place.PHONE else Place.COMPUTER,
+                    ),
                     onFilter = { model.filter = it },
                     onOpen = { openChat(it.key) },
                     onNew = ::newSession,
                     onHost = { tab(Tab.DEVICES) },
                     onRefresh = { model.refresh() },
+                    onStart = { place, text -> startSession(place, "build", text, null) },
                 )
                 Tab.INBOX -> InboxScreen(model.inbox, { openChat(it.sessionKey) }, model::decide)
                 Tab.DEVICES -> {
@@ -281,10 +290,14 @@ class MainActivity : ComponentActivity(), Nav {
         if (text.isBlank()) return
         newError = null
         if (place == Place.PHONE) {
-            if (!app.prefs.hasKey) return openProvider()
+            if (!app.prefs.hasKey) {
+                toast(getString(R.string.need_key))
+                return openProvider()
+            }
             val m = app.local.create(text.lineSequence().first().take(80), mode)
             app.local.send(m.id, text, Protocol.clientMsgId())
             openChat("p:" + m.id)
+            (chat as? LocalChat)?.expect(text)
             return
         }
         val c = app.client
@@ -296,7 +309,8 @@ class MainActivity : ComponentActivity(), Nav {
             openChat("h:" + it.getString("id"))
         }, {
             newBusy = false
-            newError = it
+            // From the new-session form the error shows there; from the home screen's box, as a toast.
+            if (top == Screen.NewSession) newError = it else toast(it)
         })
     }
 
@@ -432,23 +446,17 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     private fun signOut(d: DeviceItem) {
-        AlertDialog.Builder(this)
-            .setMessage(getString(R.string.s_sign_out_confirm, d.name))
-            .setPositiveButton(R.string.s_sign_out) { _, _ ->
-                val c = app.client
-                work({ c.call("DELETE", "/api/devices/${d.id}") }, {
-                    app.local.store.auditAdd("Signed out ${d.name}", "the computer", "signed_out", d.name)
-                    model.loadDevices()
-                })
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        dialog = DialogSpec.Confirm(getString(R.string.s_sign_out_confirm, d.name), getString(R.string.s_sign_out), danger = true) {
+            val c = app.client
+            work({ c.call("DELETE", "/api/devices/${d.id}") }, {
+                app.local.store.auditAdd("Signed out ${d.name}", "the computer", "signed_out", d.name)
+                model.loadDevices()
+            })
+        }
     }
 
     private fun confirmUnpair() {
-        AlertDialog.Builder(this)
-            .setMessage(R.string.s_unpair_confirm)
-            .setPositiveButton(R.string.s_unpair_go) { _, _ ->
+        dialog = DialogSpec.Confirm(getString(R.string.s_unpair_confirm), getString(R.string.s_unpair_go), danger = true) {
                 val c = app.client
                 val prefs = app.prefs
                 val me = prefs.deviceId
@@ -466,15 +474,38 @@ class MainActivity : ComponentActivity(), Nav {
                         model.refresh()
                     }
                 }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
     }
 
     // ---- settings ----
 
     private fun choose(title: Int, labels: List<String>, current: Int, pick: (Int) -> Unit) {
-        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels.toTypedArray(), current) { d, i -> d.dismiss(); pick(i) }.setNegativeButton(android.R.string.cancel, null).show()
+        dialog = DialogSpec.Choice(getString(title), labels, current, pick)
+    }
+
+    fun showDialog(d: DialogSpec) {
+        dialog = d
+    }
+
+    /** From the welcome screen: Arabic ⇄ English in one tap (Settings has the full choice, including the phone's). */
+    private fun switchLanguage() {
+        val shown = resources.configuration.locales[0].language
+        app.prefs.language = if (shown == "ar") "en" else "ar"
+        recreate()
+    }
+
+    /**
+     * The limit choices: no limit, a few amounts, or any amount typed. [current] is a dollar amount, or a negative
+     * number for no limit. Used for the default (Settings) and for one session (the chat's cost label).
+     */
+    fun pickLimit(title: Int, current: Double, set: (Double) -> Unit) {
+        val values = listOf(Budget.NONE, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0)
+        val labels = values.map { if (it < 0) getString(R.string.no_limit) else "$" + money(it) } + getString(R.string.budget_custom)
+        val at = values.indexOfFirst { if (it < 0) current < 0 else it == current }.let { if (it >= 0) it else values.size }
+        dialog = DialogSpec.Choice(getString(title), labels, at, { i ->
+            if (i < values.size) set(values[i])
+            else dialog = DialogSpec.Amount(getString(title), current.takeIf { it > 0 }) { set(it) }
+        }, getString(R.string.budget_explain))
     }
 
     private fun pickLanguage() {
@@ -498,9 +529,8 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     private fun pickBudget() {
-        val values = listOf(0.1, 0.25, 0.5, 1.0, 2.0, 5.0)
-        choose(R.string.set_budget, values.map { "$" + money(it) }, values.indexOf(app.prefs.budgetUsd)) { i ->
-            app.prefs.budgetUsd = values[i]
+        pickLimit(R.string.set_budget, app.prefs.budgetUsd) {
+            app.prefs.budgetUsd = it
             model.touch()
         }
     }

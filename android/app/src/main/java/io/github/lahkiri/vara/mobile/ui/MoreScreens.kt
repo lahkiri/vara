@@ -119,8 +119,12 @@ fun AuditScreen(entries: List<AuditEntry>, back: () -> Unit) {
  * the computer. Either can be added later from Devices.
  */
 @Composable
-fun WelcomeScreen(onPhone: () -> Unit, onComputer: () -> Unit, onSkip: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 32.dp)) {
+fun WelcomeScreen(onPhone: () -> Unit, onComputer: () -> Unit, onSkip: () -> Unit, onLanguage: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp)) {
+        // The first screen follows the phone's language; one tap switches to the other one.
+        if (onLanguage != null) androidx.compose.material3.TextButton(onClick = onLanguage, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.lang_switch))
+        }
         Text("VARA", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 56.sp, lineHeight = 60.sp, letterSpacing = (-1.5).sp), color = MaterialTheme.colorScheme.primary)
         Text(stringResource(R.string.welcome_line), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
         Text(stringResource(R.string.welcome_body), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(top = 10.dp))

@@ -28,8 +28,8 @@ The size grew from 74 KB to about 1.3 MB with the move to Compose. Start-up time
 
 | What | Status |
 | --- | --- |
-| The app started on a real phone | **0.6.1: yes**, by the owner on the Redmi A5 (the pairing screen opened). **0.7: not yet** |
-| A phone session with a real model key | **not yet**: the phone engine has run only with scripted models and a local fake provider |
+| The app started on a real phone | **0.6.1: yes**, by the owner on the Redmi A5 (the pairing screen opened). **0.7.0: yes**, by the owner on the Redmi A5 (welcome, settings, a new phone session and a chat; screenshots, not measurements) |
+| A phone session with a real model key | **0.7.0: yes**, by the owner: an OpenAI-compatible provider (OpenRouter) with a free DeepSeek model answered a greeting. Its cost showed as unknown (the app has no price for that model). Found on the phone and fixed in 0.7.1: text with no colour was black on the dark welcome screen; the limit dialog was the grey system one; the chat showed nothing while the model was thinking. |
 | Cold start time | **not measured** |
 | Memory with the app open / with only the notification service | **not measured** |
 | Battery use per hour with the screen off and notifications on | **not measured** |

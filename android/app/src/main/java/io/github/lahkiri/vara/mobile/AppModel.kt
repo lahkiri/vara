@@ -289,6 +289,8 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
     private var off: (() -> Unit)? = null
     private val live = StringBuilder()
     private var base: ChatState? = null
+    /** A message just sent, shown at once until the log has it (0.7.0 showed an empty chat for that moment). */
+    private var pending: String? = null
 
     override fun start() {
         off = rt.listen { sid, e ->
@@ -322,7 +324,18 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
 
     private fun show() {
         val b = base ?: return
-        state = if (live.isEmpty() || !b.running) b else b.copy(items = b.items + ChatItem.Assistant("live", live.toString(), streaming = true))
+        val p = pending
+        if (p != null && b.items.any { it is ChatItem.User && it.text == p }) pending = null
+        var items = b.items
+        pending?.let { items = items + ChatItem.User("pending", it) }
+        if (live.isNotEmpty() && b.running) items = items + ChatItem.Assistant("live", live.toString(), streaming = true)
+        state = b.copy(items = items, running = b.running || pending != null)
+    }
+
+    /** startSession sends the first message before this chat opens: show it until the log catches up. */
+    fun expect(text: String) {
+        pending = text.trim()
+        show()
     }
 
     override fun actions(nav: Nav) = ChatActions(
@@ -335,6 +348,11 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
         files = { nav.openFiles(id) },
         openMoved = { rt.store.meta(id)?.remoteId?.let { nav.openChat("h:$it") } },
         retry = { reload() },
+        setLimit = {
+            val current = rt.store.meta(id)?.budgetUsd ?: act.app.prefs.budgetUsd
+            act.pickLimit(R.string.budget_this_session, current) { v -> App.io.execute { rt.engine.setBudget(id, v); App.main.post { reload() } } }
+        },
+        pickModel = nav::openProvider,
     )
 
     private fun send(text: String, nav: Nav) {
@@ -343,7 +361,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             nav.openProvider()
             return
         }
-        if (!rt.send(id, text, Protocol.clientMsgId())) act.toast(act.getString(R.string.still_working))
+        if (!rt.send(id, text, Protocol.clientMsgId())) act.toast(act.getString(R.string.still_working)) else expect(text)
     }
 
     /** Spec §4.3: the bundle goes up and is checked by the computer; only then does this copy stop being the owner. */

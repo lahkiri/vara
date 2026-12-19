@@ -35,6 +35,14 @@ class Engine(
     fun create(title: String, mode: String, provider: String, model: String, budgetUsd: Double): Meta =
         store.create(title, if (mode == "plan") "plan" else "build", provider, model, budgetUsd)
 
+    /** Changes a session's spending limit ([Budget.NONE] = no limit). The next model call checks the new one. */
+    fun setBudget(id: String, budgetUsd: Double) {
+        val m = store.meta(id) ?: throw IllegalArgumentException("no such session")
+        m.budgetUsd = if (Budget.limited(budgetUsd)) budgetUsd else Budget.NONE
+        store.save(m)
+        emit(id, "budget", Json.obj("budgetUsd" to m.budgetUsd))
+    }
+
     private fun emit(id: String, type: String, payload: JSONObject = JSONObject()): JSONObject {
         val e = store.append(id, type, payload)
         listener(id, e)
@@ -73,7 +81,7 @@ class Engine(
         var steps = 0
         while (true) {
             if (cancelled()) { setState(m, "paused", "stopped by you"); return m.state }
-            if (m.pricedCalls > 0 && m.knownCostUsd >= m.budgetUsd) {
+            if (Budget.limited(m.budgetUsd) && m.pricedCalls > 0 && m.knownCostUsd >= m.budgetUsd) {
                 emit(m.id, "notice", Json.obj("text" to "Spending limit reached ($${"%.2f".format(java.util.Locale.US, m.budgetUsd)}).", "tone" to "warn", "code" to "budget", "arg" to "%.2f".format(java.util.Locale.US, m.budgetUsd)))
                 setState(m, "stopped", "budget")
                 return m.state
@@ -295,4 +303,10 @@ class Engine(
         emit(id, "session_migrated", Json.obj("to" to to, "remoteId" to remoteId))
         store.auditAdd("Moved “${m.title.take(80)}” to the computer", "phone session $id", "moved", m.title.take(80), Json.obj("session" to id))
     }
+}
+
+/** A session's spending limit in dollars. [NONE] is an explicit "no limit" chosen by the user, never a default. */
+object Budget {
+    const val NONE = -1.0
+    fun limited(v: Double): Boolean = v >= 0.0 && !v.isNaN() && !v.isInfinite()
 }
