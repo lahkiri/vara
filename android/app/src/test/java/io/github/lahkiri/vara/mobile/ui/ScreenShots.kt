@@ -68,6 +68,13 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         TerminalScreen("Terminal · Alpine Linux", listOf("$ node --version", "v24.11.1", "$ npm i -g typescript", "added 1 package in 3s", "$ tsc --version", "Version 5.9.3"), TerminalActions({}, {}, {}, {}))
     }
 
+    @Test fun updatesAvailable() = shot {
+        UpdatesScreen(
+            UpdatesState("0.7.1-beta.1", 7010001, "beta", offer = UpdateOffer("v0.8.0-beta.4", "0.8.0-beta.4", true, true, false, 1_402_394, "- **Linux on the phone.** The full VARA, shell and npm.\n- **Updates inside the app.**"), coreTag = "v0.7.1-beta.1"),
+            UpdatesActions({}, {}, {}, {}, {}, {}, {}),
+        )
+    }
+
     @Test fun homeStart() = shot {
         AppShell(Tab.SESSIONS, 0, {}) { HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), {}, {}, {}, {}, {}) }
     }

@@ -318,4 +318,27 @@
     <string name="up_channel_body">الرسمية: إصدارات مختبرة. بيتا: كل تغيير على المشروع فور بنائه (قد ينكسر).</string>
     <string name="up_stable">الرسمية</string>
     <string name="up_beta">بيتا</string>
+
+    <!-- التحديثات -->
+    <string name="up_title">التحديثات</string>
+    <string name="up_installed">المثبت</string>
+    <string name="up_installed_body">VARA %1$s (البناء %2$d)</string>
+    <string name="up_stable_body">الإصدارات الرسمية، مختبرة قبل نشرها.</string>
+    <string name="up_beta_body">كل تغيير على المشروع فور بنائه. أحدث الميزات أولًا؛ وقد ينكسر.</string>
+    <string name="up_checking">جارٍ الفحص…</string>
+    <string name="up_last_checked">فُحص %1$s.</string>
+    <string name="up_never_checked">لم يُفحص بعد.</string>
+    <string name="up_available">VARA %1$s متاح</string>
+    <string name="up_size">%1$.1f م.ب</string>
+    <string name="up_current">لديك الأحدث في هذه القناة (%1$s).</string>
+    <string name="up_older">أحدث ما في هذه القناة %1$s، وهو أقدم مما لديك. سيُعرض عندما يصير أحدث.</string>
+    <string name="up_download">نزّل</string>
+    <string name="up_install">ثبّت</string>
+    <string name="up_check">افحص الآن</string>
+    <string name="up_confirm_note">يعرض أندرويد شاشة التثبيت: أكّد هناك. جلساتك وإعداداتك تبقى.</string>
+    <string name="up_whats_new">ما الجديد</string>
+    <string name="up_trust">يُنزَّل من إصدارات المشروع على GitHub عبر HTTPS ويُطابَق ببصمة SHA-256 الموجودة في update.json للإصدار. ولا يثبّته أندرويد إلا إن كان موقّعًا بنفس مفتاح هذا التطبيق.</string>
+    <string name="up_need_permission">اسمح لـ VARA بتثبيت التطبيقات (يسألك أندرويد مرة واحدة)، ثم اضغط «ثبّت» مجددًا.</string>
+    <string name="up_bad_file">الملف المنزَّل لا يطابق بصمته المنشورة فحُذف. حاول مجددًا.</string>
+    <string name="set_updates_available">تحديث متاح: %1$s</string>
 </resources>

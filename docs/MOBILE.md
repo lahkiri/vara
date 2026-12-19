@@ -15,6 +15,8 @@ A computer session can be **shared**: the computer owns it, and the phone keeps 
 
 Download `vara-mobile-<version>.apk` from the [latest release](https://github.com/lahkiri/vara/releases) on your phone and open it. Android asks once to allow installs from your browser or file manager. Requirements: Android 8.0 or newer.
 
+**Updates inside the app** (Settings → Updates, from 0.8): choose the **official** channel (tested releases) or **beta** (every change merged into the project's `dev` branch is built, signed and published as a pre-release within minutes, with the same files). The app reads the channel's `update.json`, shows the version, its build number and what's new, downloads the APK over HTTPS, keeps it only if its SHA-256 matches, and opens Android's installer: you always confirm the install there (Android does not let an app install silently), and Android refuses any APK not signed with the same key. The app checks quietly once a day and the Settings line says when something newer exists. A beta build is never replaced by an older official one; the official channel offers itself again once it is newer. The same channel updates the VARA core in the phone's Linux (§1c).
+
 Every release is signed with the same key, so a newer APK installs over the old one and keeps your pairing. Certificate SHA-256: `40:9C:EF:DC:BB:29:BC:7E:B8:6C:2E:2D:99:39:C3:F2:28:19:D2:3A:68:52:29:14:BD:C0:43:4E:C0:F8:B5:F3`.
 
 **What the app does:**
@@ -27,7 +29,7 @@ Every release is signed with the same key, so a newer APK installs over the old 
 | Chat | The answer streams in as it is written; tool steps fold into one line each and expand to show their output; code blocks read left to right in Arabic too. Approve or decline with the exact action shown. While the agent works, "Thinking…" shows until its first words, and the send button becomes a stop button. See the cost ("unknown" is never shown as 0) and the spending limit; on a phone session, tap them to change this session's limit, and tap the model to change it. Phone sessions add the session's files and "Move to my computer"; computer sessions add "Continue on this phone". A message written with no connection waits in an outbox and is sent once, in order, when the computer is reachable again. |
 | Needs you | Everything waiting for you, from every session on both places: approvals (approve or decline here) and questions. |
 | Devices | This phone's engine (provider, model, key ending) and the paired computer (connection, address, host key, signed-in devices: sign out a lost one; unpair). |
-| Settings | Language (Arabic / English / same as the phone), theme (dark / light / same as the phone), notifications, battery settings, the phone's model and key, the spending limit per phone session, the cost summary, the activity log, and the size of offline copies (clear them). |
+| Settings | Language (Arabic / English / same as the phone), theme (dark / light / same as the phone), notifications, battery settings, the phone's model and key, the spending limit per phone session, the cost summary, the activity log, the size of offline copies (clear them), Linux on this phone (§1c) and Updates. |
 | Notifications | Approvals and questions from phone sessions and from the computer; finished, failed or waiting sessions. Tapping opens the session. There are no approve buttons on a notification: you decide in the app, where the full action is shown. |
 
 The whole interface is in Arabic and English, and lays out right to left in Arabic.
