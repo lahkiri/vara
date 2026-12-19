@@ -187,7 +187,10 @@ export interface SessionConfig {
 }
 
 export interface Session {
+  /** Short id: shown to people, the folder name, the key in URLs. */
   id: string
+  /** Full UUID, unique across devices (absent on sessions saved before 0.6; given on the next save). */
+  uid?: string
   createdAt: string
   updatedAt: string
   state: SessionState

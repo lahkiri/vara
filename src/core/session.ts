@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { sessionDir } from '../config/paths.js'
 import { z } from 'zod'
 import type { Mode, Session, SessionKind } from './types.js'
 import { budgetFor, type VaraConfig } from '../config/config.js'
@@ -19,6 +21,20 @@ export const CreateSessionInput = z.object({
 
 export type CreateSessionInput = z.infer<typeof CreateSessionInput>
 
+/**
+ * A new session's identity: a full UUID (`uid`, unique across devices — what sync and import will key on)
+ * and the short id shown everywhere and used as the folder name. The short id is re-drawn while a folder with
+ * that name exists, so a new session can never write over another one.
+ */
+export function newSessionIdentity(exists: (id: string) => boolean = (id) => existsSync(sessionDir(id))): { id: string; uid: string } {
+  for (let i = 0; i < 64; i++) {
+    const uid = randomUUID()
+    const id = uid.slice(0, 8)
+    if (!exists(id)) return { id, uid }
+  }
+  throw new Error('could not find a free session id')
+}
+
 export function createSession(input: CreateSessionInput, config: VaraConfig): Session {
   const now = new Date().toISOString()
   // A session must NEVER start with an empty requirement list: an empty list
@@ -29,7 +45,7 @@ export function createSession(input: CreateSessionInput, config: VaraConfig): Se
     ? [...input.acceptance]
     : [`The stated objective is achieved and verified: ${input.objective}`]
   return {
-    id: randomUUID().slice(0, 8),
+    ...newSessionIdentity(),
     createdAt: now,
     updatedAt: now,
     state: 'idle',
