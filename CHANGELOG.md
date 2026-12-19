@@ -7,6 +7,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased — VARA Mobile 0.7: the full app
+- **Moving a phone session to the computer.** The computer accepts it: `POST /api/sessions/import` (owner only) takes the phone's words, checks them (UUID, roles, sizes, secrets scrubbed) and opens an idle session that continues on the next message. Sending it again returns the same session.
 - **An agent that runs on the phone itself.** (`android/…/engine/`) Phone sessions call the model straight from the phone with your own key (Anthropic's Messages API, or any OpenAI-compatible service). Its tools are a closed list: read, write, edit, delete and search files in the session's own folder, fetch public web pages, keep notes, ask you. There is no shell, git, npm or code execution, and no local network. Plan mode offers no tool that changes anything and refuses one that arrives anyway. Every file change waits for your approval, and a web host needs approval the first time. A spending limit per session stops new model calls. A model with no known price shows its cost as unknown, never as zero. The key and anything shaped like a key are scrubbed before anything is written to the log. A session the system killed mid-turn reopens as interrupted, never as finished. The tests use scripted models and a local fake provider only.
 
 ## 2026-12-19 · v0.6.1 — VARA Mobile: what it costs, an offline outbox, reconnect after a restart

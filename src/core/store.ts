@@ -66,6 +66,15 @@ export async function appendEvent(sessionId: string, event: EngineEvent): Promis
   await appendFile(file, line, 'utf8')
 }
 
+/** The short id of the session with this uid, or null. Reads each session's state file (a few KB each). */
+export async function findSessionByUid(uid: string): Promise<string | null> {
+  if (!existsSync(sessionsDir)) return null
+  for (const entry of await readdir(sessionsDir, { withFileTypes: true })) {
+    if (entry.isDirectory() && (await storedUid(entry.name)) === uid) return entry.name
+  }
+  return null
+}
+
 /** The uid stored for a short id (null when there is none yet, or the file cannot be read). */
 async function storedUid(id: string): Promise<string | null> {
   const file = sessionStateFile(id)
