@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -52,9 +53,17 @@ describe('the shell environment', () => {
     expect(values.map((v) => v.name)).toEqual(expect.arrayContaining(['ANTHROPIC_API_KEY', 'VARA_OWNER_TOKEN', 'TELEGRAM_BOT_TOKEN', 'GITHUB_TOKEN']))
   })
 
-  it("a guest's session gets no vault secrets at all", () => {
-    const { env } = buildShellEnv({ PATH: '/bin' }, { GITHUB_TOKEN: 'ghp_projecttoken1', DATABASE_URL: 'postgres://u:p@h/db' }, { internal: [], guest: true })
-    expect(env).toEqual({ PATH: '/bin' })
+  it("a guest's session gets no vault secrets and only the basic variables", () => {
+    const { env } = buildShellEnv({ PATH: '/bin', HOME: '/h', LANG: 'C.UTF-8', AWS_SECRET_ACCESS_KEY: 'owner-aws', DATABASE_URL: 'postgres://owner' }, { GITHUB_TOKEN: 'ghp_projecttoken1' }, { internal: [], guest: true })
+    expect(env).toEqual({ PATH: '/bin', HOME: '/h', LANG: 'C.UTF-8' })
+  })
+
+  it('the owner can let a provider key back into the shell, never a VARA credential', () => {
+    const c = { ...config, agent: { ...config.agent, shellPassthrough: ['OPENAI_API_KEY', 'VARA_OWNER_TOKEN', 'VARA_PLAN_KEY'] } } as VaraConfig
+    const internal = internalSecretNames(c, {})
+    expect(internal).not.toContain('OPENAI_API_KEY')
+    const { env } = buildShellEnv({ OPENAI_API_KEY: 'sk-proj-x', VARA_OWNER_TOKEN: 'o', VARA_PLAN_KEY: 'p' }, {}, { internal, guest: false })
+    expect(env).toEqual({ OPENAI_API_KEY: 'sk-proj-x' })
   })
 
   it('every gateway bot token is on the list', () => {
@@ -69,8 +78,15 @@ describe('the shell environment', () => {
     try {
       const shell = (id: string) => ({ content: '', toolCalls: [{ id, name: 'shell', arguments: JSON.stringify({ command: 'env | cut -d= -f1 | sort' }) }] })
       const owner = session()
-      await new Engine({ session: owner, provider: new Scripted([shell('a'), { content: 'done', toolCalls: [] }]) }).run()
-      const out = owner.transcript.find((m) => m.toolName === 'shell')!.content
+      // A background command goes through the same environment.
+      const bg = { content: '', toolCalls: [{ id: 'bg', name: 'shell', arguments: JSON.stringify({ command: 'env > bg-env.txt', background: true }) }] }
+      await new Engine({ session: owner, provider: new Scripted([shell('a'), bg, { content: 'done', toolCalls: [] }]) }).run()
+      await new Promise((r) => setTimeout(r, 300))
+      const bgEnv = readFileSync(join(work, 'bg-env.txt'), 'utf8')
+      expect(bgEnv).toContain('PATH=')
+      expect(bgEnv).not.toContain('TELEGRAM_BOT_TOKEN')
+      expect(bgEnv).not.toContain('ANTHROPIC_API_KEY')
+      const out = owner.transcript.filter((m) => m.toolName === 'shell').map((m) => m.content).join('\n')
       expect(out).toContain('PATH')
       expect(out).toContain('PROJECT_DB_URL')
       expect(out).not.toContain('TELEGRAM_BOT_TOKEN')

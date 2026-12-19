@@ -36,7 +36,7 @@ import { runVerificationCommand } from '../tools/shell-tool.js'
 import type { ToolContext } from '../tools/types.js'
 import { getSecretsForScope } from '../security/vault.js'
 import { registerSecret, scrubAll } from '../security/redact.js'
-import { buildShellEnv } from '../security/shell-env.js'
+import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
 import { appendEvent, saveSession } from './store.js'
 import { contextStatus, estimateTokens, type ContextSettings } from './context.js'
 import { DEFAULT_CONFIG } from '../config/config.js'
@@ -375,7 +375,7 @@ export class Engine {
       this.emit({ type: 'error', message: scrubAll(`Secret vault unavailable — continuing without session secrets: ${(err as Error).message.split('\n')[0]}`) })
     }
     // Commands get the project's environment, not VARA's own credentials; a guest's session gets no vault secrets (R17).
-    const built = buildShellEnv(process.env, secrets, { internal: this.options.internalSecretNames?.() ?? [], guest: !!this.session.participant })
+    const built = buildShellEnv(process.env, secrets, { internal: this.options.internalSecretNames?.() ?? VARA_OWN_NAMES, guest: !!this.session.participant })
     for (const { name, value } of built.values) registerSecret(value, name)
     this.env = built.env
   }
