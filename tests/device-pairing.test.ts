@@ -119,7 +119,10 @@ describe('pairing a phone', () => {
     // The phone checks it reached the host whose fingerprint it scanned.
     expect(fingerprintOf(done.body.hostKey)).toBe(start.body.fingerprint)
     const hostKey = createPublicKey({ key: Buffer.from(done.body.hostKey, 'base64'), format: 'der', type: 'spki' })
-    expect(verify(null, Buffer.from(pairPayload(nonce, start.body.code)), hostKey, Buffer.from(done.body.hostSignature, 'base64'))).toBe(true)
+    expect(verify('sha256', Buffer.from(pairPayload(nonce, start.body.code, p.spki)), hostKey, Buffer.from(done.body.hostSignature, 'base64'))).toBe(true)
+    // Someone between the phone and the host who swapped in their own key cannot pass this off as the phone's.
+    const swapped = phone()
+    expect(verify('sha256', Buffer.from(pairPayload(nonce, start.body.code, swapped.spki)), hostKey, Buffer.from(done.body.hostSignature, 'base64'))).toBe(false)
 
     // Not trusted until the owner says yes on the host.
     expect((await call('GET', `/api/pair/status?r=${done.body.requestId}&p=${done.body.poll}`)).body.state).toBe('waiting')
@@ -298,5 +301,17 @@ describe('vara devices (terminal)', () => {
     const { writeFileSync } = await import('node:fs')
     writeFileSync(join(hostDir, 'running.json'), JSON.stringify({ pid: process.pid, port: 7777, baseUrl: 'http://127.0.0.1:7777' }))
     await expect(devicesCommand(['pair'], { out: () => {} })).rejects.toThrow(/--lan/)
+  })
+})
+
+describe('the host key', () => {
+  it('is P-256, and a pre-release Ed25519 host key is replaced by one', async () => {
+    const { mkdirSync, writeFileSync } = await import('node:fs')
+    const d = join(dir, 'legacy-host')
+    mkdirSync(d, { recursive: true })
+    writeFileSync(join(d, 'host-identity.pem'), generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }))
+    const key = createPublicKey({ key: Buffer.from(new PairedDevices(d).hostPublicKey(), 'base64'), format: 'der', type: 'spki' })
+    expect(key.asymmetricKeyType).toBe('ec')
+    expect(key.asymmetricKeyDetails?.namedCurve).toBe('prime256v1')
   })
 })
