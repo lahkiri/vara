@@ -151,7 +151,16 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   config = hostedLock(config, config)
   const applyConfig = async (wanted: VaraConfig): Promise<VaraConfig> => {
     const next = hostedLock(config, wanted)
-    const built = (await buildProvider(next)).provider
+    let built: Provider
+    try {
+      built = (await buildProvider(next)).provider
+      providerReady = true
+    } catch (err) {
+      // A host that started with no model takes the steps that lead to one (add a provider, its key, choose it)
+      // even while the active one still cannot be built. Once a model works, a change that breaks it is refused.
+      if (providerReady) throw err
+      built = noProvider()
+    }
     config = next
     provider = built
     providerVersion++
