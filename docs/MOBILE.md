@@ -16,7 +16,7 @@ Every release is signed with the same key, so a newer APK installs over the old 
 | --- | --- |
 | Pair a computer | Open the QR as a link (most camera apps do), paste the link, or type the address, code and host key. |
 | Home | See what needs you across all sessions, your sessions with their state, and start a new task. |
-| Session | Watch it live (it resumes where it left off after a drop), write to the agent, approve or decline with the exact command shown, answer its questions, pause or end it. |
+| Session | Watch it live (it resumes where it left off after a drop), see what it has cost ("unknown" is never shown as 0), write to the agent (a message written with no connection waits in an outbox and is sent once, in order, when the computer is reachable again), approve or decline with the exact command shown, answer its questions, pause or end it. |
 | Notifications | One connection to your computer. You get a notification when an approval or a question is waiting, or when a task finishes, fails or waits for you. Tapping it opens the session. There are no approve buttons on the notification: you decide in the app, where the full command is shown. |
 | Settings | The computer and its key, the public link (update it when a quick tunnel changes), signed-in devices (sign out a lost one), notifications, battery settings, language (Arabic / English / same as the phone), and unpairing. |
 
@@ -75,9 +75,10 @@ Or **Settings → Devices → Sign out** from any of your devices.
 
 ## 6. Limits (stated plainly)
 
+- **The app has not been launched on any phone or emulator yet.** What has run is its protocol and client code: JVM tests, and in CI the app's own pairing, sign-in, streams, retries and outbox code against a real `vara serve` host. The screens, the Keystore key, the notification service and the right-to-left layouts have not been seen running. The first run on a real phone is the acceptance test.
 - **Not measured on the acceptance phone yet.** Start-up time, memory and battery use on the Redmi A5 (3 GB) have not been measured: this build machine has no Android emulator or phone. Run `android/tools/measure.sh` with the phone connected to get them. Results go in [MOBILE-MEASUREMENTS.md](MOBILE-MEASUREMENTS.md).
-- **No QR scanner inside the app.** The QR is a `vara://pair` link that most camera apps (Xiaomi's included) offer to open. If yours does not, paste the link or type the three values.
-- **Notifications need a connection.** There is no push service (no Google account, no third party). A foreground service keeps one connection to your computer, with a quiet "Connected" notification. Xiaomi/Redmi may stop it unless VARA's battery saver is set to "No restrictions" (Settings → Open battery settings). When the computer is off or unreachable, nothing arrives.
+- **No QR scanner inside the app.** The QR is a `vara://pair` link that many camera apps offer to open (not checked on the Redmi camera yet). If yours does not, paste the link or type the three values.
+- **Notifications need a connection.** There is no push service (no Google account, no third party). A foreground service keeps one connection to your computer, with a quiet "Connected" notification. Xiaomi/Redmi may stop it unless VARA's battery saver is set to "No restrictions" (Settings → Open battery settings). When the computer is off or unreachable, nothing arrives. After the phone restarts, the app reconnects by itself (if notifications are on); if Android refuses that, it reconnects the next time you open the app.
 - **One computer per phone** for now.
 - **Not built yet (phases 2–3 of the spec):** live mirrors of a session to guests from the phone, and a light agent that runs on the phone itself. The phone and the computer already share the same sessions: open one on either and you see the same thing, live.
 

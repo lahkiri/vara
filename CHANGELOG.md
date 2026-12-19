@@ -6,6 +6,9 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
+## Unreleased — VARA Mobile: what it costs, an offline outbox, reconnect after a restart
+- **VARA Mobile 0.6.1.** Each session shows what it has cost ("unknown", never 0). A message written with no connection waits in an outbox and is sent once, in order, when the computer is reachable again. Notifications reconnect after the phone restarts. The background service is no longer started where Android can refuse it (that would have crashed the app). The docs now say plainly that the app has not yet been run on a phone.
+
 ## 2026-12-19 · v0.6.0 — VARA Mobile on your phone, approvals that always arrive, a numbered session log, Claude 5.5 models, and a measured comparison with Claude Code
 - **VARA Mobile for Android.** (`android/`, a 74 KB APK, no libraries) Pair by QR link, home with what needs you and your sessions, live sessions that resume after a drop, approve/decline with the full command, answer questions, notifications through one direct connection (no push service), devices, Arabic and English with right-to-left. CI builds it and runs its client against a real host; each release attaches a signed APK. Not yet measured on the acceptance phone (docs/MOBILE-MEASUREMENTS.md).
 - **Pairing cannot be hijacked on the LAN.** The host's signature now also covers the fingerprint of the phone key it received, so a machine on the LAN cannot swap in its own key; the host key is P-256 so every Android version can check it. Shared protocol test vectors (`protocol/vectors.json`) keep the host and the app in step.

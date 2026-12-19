@@ -98,4 +98,9 @@
     <string name="s_unpair_go">Unpair</string>
     <string name="s_unpair_confirm">Unpair? You will have to pair again with a new code.</string>
     <string name="s_version">App %1$s · protocol %2$d</string>
+    <string name="cost_unknown">cost unknown</string>
+    <string name="cost_at_least">at least $%1$s</string>
+    <string name="cost_is">$%1$s</string>
+    <string name="outbox_waiting">Waiting to be sent when the computer is reachable (%1$d):</string>
+    <string name="outbox_refused">Not sent, the computer refused it:</string>
 </resources>

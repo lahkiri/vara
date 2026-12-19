@@ -35,6 +35,8 @@ class InboxService : Service() {
         if (stream == null) {
             stream = EventStream(app.client, "/api/inbox/events", null, { event, _, data -> handle(event, data) }, { ok, _ ->
                 Notify.updateOngoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", ok)
+                // Back online: what was written offline goes now, in order.
+                if (ok && app.outbox.items().isNotEmpty()) for (why in app.flushOutbox()) Notify.message(this, "outbox:$why", getString(R.string.outbox_refused), why, null)
             }).start()
         }
         return START_STICKY
@@ -94,9 +96,16 @@ class InboxService : Service() {
     companion object {
         const val ACTION_STOP = "stop"
 
+        /** Start it if the phone is paired and notifications are on. Never throws: a refused start is not a crash. */
         fun start(c: Context) {
-            val i = Intent(c, InboxService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
+            val prefs = Prefs(c)
+            if (!prefs.paired || !prefs.notifications) return
+            try {
+                c.startForegroundService(Intent(c, InboxService::class.java))
+            } catch (e: IllegalStateException) {
+                // Android refuses a foreground service started from the background; the app starts it when opened.
+            } catch (e: SecurityException) {
+            }
         }
 
         fun stop(c: Context) {

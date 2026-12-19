@@ -51,6 +51,7 @@ class MainActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         if (!app.prefs.paired) return
+        InboxService.start(this)
         refresh()
         schedule()
     }
@@ -82,7 +83,10 @@ class MainActivity : BaseActivity() {
     private fun refresh() {
         val c = app.client
         val host = app.prefs.hostName ?: app.prefs.localUrl ?: app.prefs.remoteUrl ?: ""
+        val a = app
         work({
+            val refused = if (a.outbox.items().isNotEmpty()) a.flushOutbox() else emptyList()
+            refused.forEach { App.main.post { toast(getString(R.string.outbox_refused) + " " + it) } }
             val pending = JSONArray(c.call("GET", "/api/approvals"))
             val sessions = JSONArray(c.call("GET", "/api/sessions"))
             Triple(pending, sessions, c.base)
@@ -123,7 +127,8 @@ class MainActivity : BaseActivity() {
             val s = items.getJSONObject(i)
             val card = card()
             card.addView(text(s.optString("objective").take(160), bold = true))
-            card.addView(text("${stateLabel(this, s.optString("state"))} · ${s.optString("updatedAt").take(16).replace('T', ' ')}", 13f, muted = true))
+            val cost = if (s.isNull("costUsd")) null else s.optDouble("costUsd")
+            card.addView(text("${stateLabel(this, s.optString("state"))} · ${costText(this, cost, s.optInt("unpricedCalls") > 0)} · ${s.optString("updatedAt").take(16).replace('T', ' ')}", 13f, muted = true))
             val id = s.getString("id")
             card.setOnClickListener { open(id) }
             list.addView(card)

@@ -81,19 +81,41 @@ class SessionActivity : BaseActivity() {
             lastSeq to JSONObject(c.call("GET", "/api/sessions/$id"))
         }, { (lastSeq, s) ->
             render(s)
+            val a = app
             stream = EventStream(c, "/api/sessions/$id/events", lastSeq.toString(), { _, _, data -> App.main.post { onEvent(data) } }, { ok, err ->
-                App.main.post { if (!isFinishing) status.text = if (ok) stateLine(lastState) else getString(R.string.reconnecting, err ?: "") }
+                // Connected again: messages written while offline go now, in order, each once.
+                val refused = if (ok && a.outbox.forSession(id).isNotEmpty()) a.flushOutbox(id) else emptyList()
+                App.main.post {
+                    if (isFinishing) return@post
+                    status.text = if (ok) stateLine(lastState) else getString(R.string.reconnecting, err ?: "")
+                    refused.forEach { toast(getString(R.string.outbox_refused) + " " + it) }
+                    if (ok) showQueued()
+                }
             }).start()
+            showQueued()
         })
     }
 
     private var lastState = ""
+    private var cost = ""
 
-    private fun stateLine(state: String): String = stateLabel(this, state)
+    private fun stateLine(state: String): String = stateLabel(this, state) + (if (cost.isNotEmpty()) " · $cost" else "")
+
+    private fun costOf(s: JSONObject) {
+        val u = s.optJSONObject("usage") ?: return
+        cost = costText(this, if (u.isNull("costUsd")) null else u.optDouble("costUsd"), u.optBoolean("costPartial"))
+    }
+
+    /** The cost changes after each model call: read it again when a run stops. */
+    private fun refreshCost() {
+        val c = app.client
+        work({ JSONObject(c.call("GET", "/api/sessions/$id")) }, { costOf(it); status.text = stateLine(lastState) }, {})
+    }
 
     private fun render(s: JSONObject) {
         title = s.optString("objective").take(60)
         lastState = s.optString("state")
+        costOf(s)
         status.text = stateLine(lastState) + (s.optString("stateReason").takeIf { it.isNotEmpty() }?.let { " — $it" } ?: "")
         log.removeAllViews()
         tools.clear()
@@ -140,7 +162,10 @@ class SessionActivity : BaseActivity() {
             "state" -> {
                 lastState = e.optString("state")
                 status.text = stateLine(lastState) + (e.optString("reason").takeIf { it.isNotEmpty() }?.let { " — $it" } ?: "")
-                if (lastState != "running") live = null
+                if (lastState != "running") {
+                    live = null
+                    refreshCost()
+                }
             }
             "approval_request" -> approvalCard(e.getJSONObject("request"))
             "approval_resolved" -> {
@@ -214,15 +239,53 @@ class SessionActivity : BaseActivity() {
         val msg = input.text.toString().trim()
         if (msg.isEmpty()) return
         val c = app.client
+        val box = app.outbox
         // Sending the same text again after a failure reuses its id: the host delivers it once even if the
         // first try did arrive and only the answer was lost.
         val clientMsgId = unsent?.takeIf { it.first == msg }?.second ?: Protocol.clientMsgId()
         unsent = msg to clientMsgId
         input.setText("")
-        work({ c.call("POST", "/api/sessions/$id/messages", JSONObject().put("text", msg).put("clientMsgId", clientMsgId)) }, { unsent = null }, { err ->
-            input.setText(msg)
-            toast(err)
-        })
+        App.io.execute {
+            val outcome: String? = try {
+                // Anything already waiting goes first, so the order holds.
+                if (box.forSession(id).isNotEmpty()) app.flushOutbox(id)
+                if (box.forSession(id).isNotEmpty()) throw java.io.IOException("still offline")
+                c.call("POST", "/api/sessions/$id/messages", JSONObject().put("text", msg).put("clientMsgId", clientMsgId))
+                null
+            } catch (e: HttpError) {
+                friendly(this, e)
+            } catch (e: java.io.IOException) {
+                // The computer cannot be reached: keep it, with its id, and send it when the connection is back.
+                box.add(Outbox.Item(id, msg, clientMsgId))
+                "queued"
+            }
+            App.main.post {
+                if (isFinishing) return@post
+                when (outcome) {
+                    null -> unsent = null
+                    "queued" -> {
+                        unsent = null
+                        showQueued()
+                    }
+                    else -> {
+                        input.setText(msg)
+                        toast(outcome)
+                    }
+                }
+            }
+        }
+    }
+
+    private var queuedView: TextView? = null
+
+    /** What waits in the outbox for this session, shown under the conversation until it is sent. */
+    private fun showQueued() {
+        val waiting = app.outbox.forSession(id)
+        queuedView?.let { log.removeView(it) }
+        queuedView = null
+        if (waiting.isEmpty()) return
+        queuedView = text(getString(R.string.outbox_waiting, waiting.size) + "\n" + waiting.joinToString("\n") { "• " + it.text.take(80) }, 13f, muted = true).also { log.addView(it) }
+        scrollDown()
     }
 
     private fun scrollDown() {
