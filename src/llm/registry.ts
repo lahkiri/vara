@@ -33,6 +33,11 @@ export interface ModelSpec {
   maxOutputTokens?: number
   supportsTools?: boolean
   pricing?: ModelPricing
+  /**
+   * A second rate card for long prompts (Claude Haiku 5.5: prompts over 100K
+   * tokens). "Prompt" = input + cache-read + cache-write tokens of one call.
+   */
+  longPrompt?: { aboveTokens: number; pricing: ModelPricing }
   /** When the pricing above was last confirmed. */
   pricingAsOf?: string
 }
@@ -142,7 +147,26 @@ const MODELS: ModelSpec[] = [
     pricing: { inputPer1M: 0.55, outputPer1M: 2.19, cachedInputPer1M: 0.14 },
     pricingAsOf: '2025-01-20',
   },
+  // Claude models current in December 2026. Rates from
+  // https://platform.claude.com/docs/en/about-claude/pricing (5-minute cache writes).
+  ...claude('claude-haiku-5-5', 1_000_000, 128_000, { inputPer1M: 0.1, outputPer1M: 0.5, cachedInputPer1M: 0.01, cacheWritePer1M: 0.125 },
+    { aboveTokens: 100_000, pricing: { inputPer1M: 0.5, outputPer1M: 2.5, cachedInputPer1M: 0.05, cacheWritePer1M: 0.625 } }),
+  ...claude('claude-haiku-4-5', 200_000, 64_000, { inputPer1M: 1, outputPer1M: 5, cachedInputPer1M: 0.1, cacheWritePer1M: 1.25 }),
+  ...claude('claude-sonnet-5-5', 1_000_000, 128_000, { inputPer1M: 2, outputPer1M: 10, cachedInputPer1M: 0.1, cacheWritePer1M: 2.5 }),
+  ...claude('claude-sonnet-5', 1_000_000, 128_000, { inputPer1M: 2, outputPer1M: 10, cachedInputPer1M: 0.2, cacheWritePer1M: 2.5 }),
+  ...claude('claude-sonnet-4-6', 1_000_000, 64_000, { inputPer1M: 3, outputPer1M: 15, cachedInputPer1M: 0.3, cacheWritePer1M: 3.75 }),
+  ...claude('claude-sonnet-4-5', 200_000, 64_000, { inputPer1M: 3, outputPer1M: 15, cachedInputPer1M: 0.3, cacheWritePer1M: 3.75 }),
+  ...claude('claude-opus-5-5', 1_000_000, 128_000, { inputPer1M: 4, outputPer1M: 20, cachedInputPer1M: 0.2, cacheWritePer1M: 5 }),
+  ...claude('claude-opus-5', 1_000_000, 128_000, { inputPer1M: 5, outputPer1M: 25, cachedInputPer1M: 0.5, cacheWritePer1M: 6.25 }),
+  ...claude('claude-opus-4-8', 1_000_000, 128_000, { inputPer1M: 5, outputPer1M: 25, cachedInputPer1M: 0.5, cacheWritePer1M: 6.25 }),
+  ...claude('claude-opus-4-7', 1_000_000, 128_000, { inputPer1M: 5, outputPer1M: 25, cachedInputPer1M: 0.5, cacheWritePer1M: 6.25 }),
+  ...claude('claude-opus-4-6', 1_000_000, 128_000, { inputPer1M: 5, outputPer1M: 25, cachedInputPer1M: 0.5, cacheWritePer1M: 6.25 }),
+  ...claude('claude-fable-5-2', 1_000_000, 128_000, { inputPer1M: 8, outputPer1M: 40, cachedInputPer1M: 0.2, cacheWritePer1M: 10 }),
 ]
+
+function claude(id: string, contextWindow: number, maxOutputTokens: number, pricing: ModelPricing, longPrompt?: ModelSpec['longPrompt']): ModelSpec[] {
+  return [{ id, providerId: 'anthropic', contextWindow, maxOutputTokens, supportsTools: true, pricing, ...(longPrompt ? { longPrompt } : {}), pricingAsOf: '2026-12-13' }]
+}
 
 /**
  * Find a registry entry for a model id. Matching is exact after normalisation,

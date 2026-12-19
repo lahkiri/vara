@@ -2,7 +2,7 @@
 
 **English** · [العربية](README.ar.md)
 
-> **Read this first — what is proven, and what is not.** The code is built and tested: typecheck, the 850+ case Vitest suite and the build are green in CI on Linux, Windows and macOS, and the screenshots in this file are produced by a script rather than mocked. But **the cost and quality claims have not been measured against a real provider yet**: `vara eval` has only run offline with a scripted model, and no live result is published. Anything described as "not yet run against the real service" (gateways, OAuth) was tried against a local stand-in only. Every unverified claim below is marked where it appears.
+> **Read this first — what is measured, and what is not.** The code is built and tested: typecheck, the 850+ case Vitest suite and the build are green in CI on Linux, Windows and macOS, and the screenshots in this file are produced by a script rather than mocked. **VARA has been measured against Claude Code** on 13 real bug fixes, with Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 ([docs/BENCHMARK.md](docs/BENCHMARK.md), 2026-12-19). Both agents solved 13 of 13. At list price VARA spent 12% less in total: even on Haiku, 34% less on Sonnet, 6% less on Opus. Each pair ran once, and much of the gap comes from cache-write pricing; the report explains both. VARA's whole side of the test cost $0.91 on an API key capped at $1. The maintainer has tried the Telegram, Discord and Slack gateways on the real services (2026-12-19). **Not measured yet:** long sessions and large repositories, where the cost engine is meant to save the most. OAuth sign-in has only been tried against a local stand-in. Every claim that is not verified is marked where it appears.
 
 A coding agent for your terminal and your browser that runs on **your own provider key**. It does the work of the paid tools at a much smaller bill, because everything sent to the model passes through a cost-saving engine. You give it a message; it works out whether that is a chat, a question, a task or an ongoing goal, does the work, and proves the result with recorded evidence — not with the model's say-so.
 
@@ -35,7 +35,7 @@ These are the real interface, produced by [scripts/capture-screens.ts](scripts/c
 | | |
 | --- | --- |
 | **Understands what you want** | Every message is classified: `chat` (answered without tools) · `question` (reads the project, answers) · `task` (does the work and proves it) · `goal` (keeps going). When unsure it picks the least powerful option, so a guess never changes your files. The model can still `escalate`. |
-| **A smaller bill** | Provider prompt caching, compaction of old tool output, no re-reading of unchanged files, a cheaper model for chat/questions/sub-agents, thinking only for real work. `/cost` shows what was saved. **v2:** a model router with a quality floor you set, long-output compression, repo map, summaries of old turns, a limit meter with pace ("lasts N hours") and a savings report — measured offline in [docs/COST.md](docs/COST.md); `vara eval` checks ON vs OFF on 19 coding tasks for quality *and* cost ([docs/EVAL.md](docs/EVAL.md) — only the offline harness has run; no real-provider result is published yet). |
+| **A smaller bill** | Provider prompt caching, compaction of old tool output, no re-reading of unchanged files, a cheaper model for chat/questions/sub-agents, thinking only for real work. `/cost` shows what was saved. **v2:** a model router with a quality floor you set, long-output compression, repo map, summaries of old turns, a limit meter with pace ("lasts N hours") and a savings report — measured offline in [docs/COST.md](docs/COST.md); `vara eval` checks ON vs OFF on 19 coding tasks for quality *and* cost ([docs/EVAL.md](docs/EVAL.md): offline, plus a small live check). Against another agent: [docs/BENCHMARK.md](docs/BENCHMARK.md), VARA vs Claude Code on 13 real bug fixes with the same models. |
 | **Any provider** | OpenAI · Anthropic · OpenRouter · DeepSeek · Groq · Gemini · Mistral · xAI · Together · Ollama · LM Studio · any custom OpenAI-compatible or Anthropic endpoint. Every model has a tested status (works / failed / untested) and an editable context window. |
 | **Sub-agent swarm** | The `delegate` tool runs up to 4 sub-agents (3 at a time) with named roles (researcher, reviewer, implementer, tester), a shared task list and dependencies, a call/cost budget, live status in the browser — and returns one merged report. |
 | **Your own modes** | Beyond plan/build: named modes with tool and command allow/deny lists. A mode can only narrow plan or build, never widen it. |
@@ -52,8 +52,8 @@ These are the real interface, produced by [scripts/capture-screens.ts](scripts/c
 | **Point at things** | `/skill-name` runs a skill; `@skill`, `@mcp-server`, `@agents` (parallel sub-agents), `@web`, `@browser` tell the agent what to use. Tab completes them in the terminal; the browser has the same menus. |
 | **Sign in, don't paste tokens** | OAuth sign-in for remote connectors (GitHub, Notion, Sentry, Supabase); tokens go straight into the vault. Tried only against a local test server so far — [docs/OAUTH.md](docs/OAUTH.md) says exactly what you do yourself. |
 | **Reachable from your phone** | `vara ui --public` on a server prints a link that works from anywhere; `vara ui` asks how you want to reach it. A native phone app is not built yet; the browser interface works on a phone. |
-| **From your phone, via Telegram, Discord or Slack** | Each is optional and off by default: you set up only the ones you use (Settings → Gateways), pair one private chat, and get Approve / Reject buttons for anything risky. See [docs/GATEWAY.md](docs/GATEWAY.md); not yet run against the real services. |
-| **Safety** | Permissions are enforced inside the tools, not in the prompt · encrypted secret vault · every output is scrubbed of secrets · unknown cost is `null`, never `0`. |
+| **From your phone, via Telegram, Discord or Slack** | Each is optional and off by default: you set up only the ones you use (Settings → Gateways), pair one private chat, and get Approve / Reject buttons for anything risky. See [docs/GATEWAY.md](docs/GATEWAY.md); tried by the maintainer on the real services (2026-12-19). |
+| **Safety** | Permissions are enforced inside the tools, not in the prompt · commands that can lose work (recursive deletes, `git reset --hard`, `sudo`, `curl \| sh`…) wait for your yes, and headless runs refuse them unless you pass `--yes` (Settings → Agent → Ask before commands) · encrypted secret vault · every output is scrubbed of secrets · unknown cost is `null`, never `0`. |
 | **Share a session** | Invite people by link or QR into your host with exactly the powers you choose; see what they use. Your keys never leave your machine. |
 
 ---
@@ -111,7 +111,7 @@ vara           # start
 vara doctor    # check that everything works
 ```
 
-The installer verifies the download's SHA-256 before running anything and needs no administrator rights. To update, run `vara update` (it verifies the download, keeps the old version for `vara update --rollback`, and tells you when a new release exists — switch the notice off in Settings). You get stable releases, about once a week; to try development builds as they come out, set Settings → Updates → Update channel to Beta ([how releases work](docs/RELEASES.md)).
+The installer verifies the download's SHA-256 before running anything and needs no administrator rights. To update, run `vara update` (it verifies the download, keeps the old version for `vara update --rollback`, and tells you when a new release exists — switch the notice off in Settings). You get stable releases (a stable release is cut from tested betas, see [how releases work](docs/RELEASES.md)); to try development builds as they come out, set Settings → Updates → Update channel to Beta.
 
 Manual downloads are on the [Releases](https://github.com/lahkiri/vara/releases) page: `vara-win-x64.zip`, `vara-macos-arm64.tar.gz`, `vara-linux-x64.tar.gz`, with `SHA256SUMS.txt`. macOS on Intel and ARM builds for Windows/Linux are not published yet — use the source install below.
 
@@ -171,8 +171,8 @@ In any message, `@src/app.ts` attaches that file (inside the working folder only
 | --- | --- |
 | `vara` · `vara -c` | Open the tool · reopen the latest session in this folder |
 | `vara resume <id>` · `vara sessions [--all]` | Resume a saved session · list sessions (this folder, or all) |
-| `vara setup` · `vara providers` | Set up providers · show their status |
-| `vara run "<task>" [--goal] [--plan] [--cwd dir] [--verify "npm test"] [--publish] [--provider p] [--model m]` | Headless run; prints events |
+| `vara setup` · `vara providers` · `vara settings` | Set up providers · show their status · open the settings screen |
+| `vara run "<task>" [--goal] [--plan] [--cwd dir] [--verify "npm test"] [--publish] [--yes] [--provider p] [--model m]` | Headless run; prints events. Risky commands are refused (nobody is there to approve them) unless you pass `--yes` |
 | `vara ui` · `vara serve` | Browser interface · run VARA as a headless service (VPS, Docker, CI) — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | `vara ui --share` | Temporary **public** link through `cloudflared` or `ssh` — see below |
 | `vara update [--check] [--rollback]` | Update this install from the latest release (SHA-256 verified) · go back |
@@ -183,7 +183,7 @@ In any message, `@src/app.ts` attaches that file (inside the working folder only
 | `vara eval --offline` · `vara eval --provider <name> --yes` | Measure the cost engine ON vs OFF on small coding tasks: pass rate, tokens, cost, time → JSON + Markdown report ([docs/EVAL.md](docs/EVAL.md)) |
 | `vara memory [list\|add\|edit\|remove]` · `vara skills [proposals\|show\|approve\|reject]` | Memory notes · skills the agent proposed (off until enabled; nothing installs until you approve) |
 | `vara schedule [enable\|add\|list\|run\|logs\|tick\|daemon…]` | Recurring headless runs on an interval or cron spec — off by default, read-only unless `--build`, local owner only |
-| `vara doctor [--server] [--offline]` · `vara --version` | Check the install, including one tiny request that proves the provider accepts your key (`--offline`: skip it; `--server`: also a service setup) · print the version |
+| `vara doctor [--server] [--offline]` · `vara --version` · `vara help [command]` | Check the install, including one tiny request that proves the provider accepts your key (`--offline`: skip it; `--server`: also a service setup) · print the version · every command by group, or all the flags of one |
 
 `VARA_HOME` overrides the data folder (default `~/.vara`).
 
@@ -224,6 +224,7 @@ English is the default; Arabic versions are in `docs/ar/` and the `*.ar.md` file
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How everything works and why |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Running VARA on a PC, a VPS, Docker or a CI box (systemd, compose, TLS proxy) |
+| [docs/BENCHMARK.md](docs/BENCHMARK.md) | VARA vs Claude Code on 13 real bug fixes, Haiku / Sonnet / Opus 5.5: every run, every token, every cent of a $1 budget |
 | [docs/EVAL.md](docs/EVAL.md) | `vara eval`: does the cost engine save money without lowering quality — method, results, what is not measured |
 | [docs/WEB-SEARCH.md](docs/WEB-SEARCH.md) | Live web search and page reading for the agent: no paid API, runs from your machine, safety limits, what was verified |
 | [docs/HERMES-COMPARISON.md](docs/HERMES-COMPARISON.md) | What we learned from Hermes Agent: what VARA has, what it lacks, and the order we will close the gaps |

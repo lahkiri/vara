@@ -3,7 +3,7 @@ import React from 'react'
 import { render } from 'ink'
 import { App } from './tui/App.js'
 import { loadConfig, saveConfig, DEFAULT_CONFIG, persistConfig, type VaraConfig } from './config/config.js'
-import { activate, activeProviderName, defaultModelFor } from './config/providers.js'
+import { activate, activeProviderName, defaultModelFor, thinkingFor } from './config/providers.js'
 import { keySource } from './runtime.js'
 import { SetupApp } from './tui/setup.js'
 import { applyTheme } from './tui/theme.js'
@@ -18,50 +18,15 @@ import { connectorsCommand } from './mcp/connectors-cli.js'
 import { ensureStore, listSessions, loadSession, saveSession } from './core/store.js'
 import { createSession, CreateSessionInput } from './core/session.js'
 import { buildProvider } from './runtime.js'
-import { Engine } from './core/engine.js'
+import { makeSessionRunner } from './core/runner-factory.js'
+import { McpHub } from './mcp/hub.js'
 import { setSecret, listSecrets, deleteSecret } from './security/vault.js'
 import { getMasterKey } from './security/vault.js'
 import { scrubAll } from './security/redact.js'
 import { formatUsd } from './llm/cost.js'
 import type { Session } from './core/types.js'
+import { cliCommandHelp, cliUsage, unknownCommandMessage } from './cli-help.js'
 
-const USAGE = `VARA — an autonomous agent execution engine.
-
-Usage:
-  vara                                 start the TUI (start screen: new session or pick a recent one)
-  vara -c | --continue                 reopen the most recent session in this directory
-  vara resume <session-id>             resume a saved session (any directory)
-  vara sessions [--all]                list sessions in this directory (--all: every directory)
-  vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--provider <name>] [--model <id>]
-                                       headless run (no TUI), prints events
-  vara ui [--lan] [--port N]           open VARA in your browser (local web interface)
-  vara update [--check] [--rollback]   update this install from the latest GitHub release (SHA-256 verified)
-  vara serve [--public | --lan | --local] [--port N] [--bind ADDR] [--public-host NAME] [--cwd DIR] [--token-file F] [--rotate-token] [--trust-proxy] [--log text|json|journal]
-                                       run VARA as a headless service (VPS, Docker, CI); also configured by VARA_PORT, VARA_BIND,
-                                       VARA_PUBLIC_HOST, VARA_CWD, VARA_OWNER_TOKEN[_FILE], VARA_LOG, VARA_TRUST_PROXY. See docs/DEPLOYMENT.md
-  vara ui --share [--share-via cloudflared|ssh] [--share-minutes N] [--share-preset viewer|participant|collaborator]
-                                       temporary PUBLIC link through a tunnel you already have (no VARA relay)
-  vara invite --preset viewer|participant|collaborator [...]   invite someone into your host
-  vara guests [revoke <id>]            who has access, what they use
-  vara eval --offline | --provider <name> [--model a,b] [--repeat N] [--yes]
-                                       measure the cost engine ON vs OFF on small coding tasks: quality, tokens, cost (see docs/EVAL.md)
-  vara connectors [list|add|remove|login|logout <id>]   ready-made MCP connectors (login = browser sign-in)
-  vara memory [list|add|edit|remove]   notes that persist between sessions (off until config.memory.enabled)
-  vara skills [proposals|show|approve|reject]   skills the agent proposed — nothing installs until you approve
-  vara schedule [add|list|run|logs|tick|daemon…]   recurring headless runs (off until you run: vara schedule enable; local owner only)
-  vara doctor [--server] [--offline]   check the install (interface, provider, git, ripgrep); asks the model for a few words to prove
-                                       the key works (--offline: skip that); --server also checks a service setup
-  vara --version                       print the version
-  vara setup                           add providers, fetch & test their models, pick one (TUI)
-  vara providers                       list providers, key status and model health
-  vara secret set <NAME>               store a secret in the encrypted vault
-  vara secret list                     list stored secrets (names only)
-  vara secret delete <NAME>            remove a secret
-  vara config init                     write the default config to ~/.vara/config.json
-  vara config show                     print the config (secrets never shown)
-
-Env: VARA_HOME overrides ~/.vara`
-  .trim()
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
@@ -86,7 +51,13 @@ async function main(): Promise<void> {
     return
   }
   if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
-    console.log(USAGE)
+    const about = args[1]
+    if (!about) console.log(cliUsage(process.stdout.columns ?? 80))
+    else console.log(cliCommandHelp(about) ?? unknownCommandMessage(about))
+    return
+  }
+  if (cmd === 'settings') {
+    await startTui(undefined, { openSettings: true })
     return
   }
   if (cmd === 'sessions') {
@@ -179,7 +150,7 @@ async function main(): Promise<void> {
     await configCommand(args.slice(1))
     return
   }
-  fail(`Unknown command: ${cmd}\n\n${USAGE}`)
+  fail(unknownCommandMessage(cmd))
 }
 
 function fail(message: string): never {
@@ -195,7 +166,7 @@ function normalizeDir(dir: string): string {
 
 /* ---------------- TUI ---------------- */
 
-async function startTui(sessionId?: string): Promise<void> {
+async function startTui(sessionId?: string, opts: { openSettings?: boolean } = {}): Promise<void> {
   let config = await loadConfig()
 
   let session: Session | null = null
@@ -235,7 +206,7 @@ Opening setup…
   const restoreScreen = enterFullscreen(config.ui.fullscreen, config.ui.mouse)
   try {
     const app = render(
-      <App session={session} provider={provider} config={config} autoStart={session?.state === 'idle'} />,
+      <App session={session} provider={provider} config={config} autoStart={session?.state === 'idle'} openSettings={opts.openSettings} />,
       { exitOnCtrlC: false },
     )
     await app.waitUntilExit()
@@ -291,7 +262,7 @@ function enterFullscreen(fullscreen: boolean, mouse: boolean): () => void {
 
 async function headlessRun(args: string[]): Promise<void> {
   const objective = args.find((a) => !a.startsWith('--'))
-  if (!objective) fail('Usage: vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish]')
+  if (!objective) fail('Usage: vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--yes]')
 
   const flag = (name: string): string | undefined => {
     const i = args.indexOf(name)
@@ -316,13 +287,22 @@ async function headlessRun(args: string[]): Promise<void> {
     allowPublish: args.includes('--publish') || config.allowPublish,
     model: flag('--model') ?? config.provider.model,
   })
+  // Nobody answers questions in a headless run: risky commands are refused unless --yes allows every command.
+  if (args.includes('--yes')) config = { ...config, agent: { ...config.agent, shellApproval: 'off' } }
   const session = createSession(parsed, config)
   await saveSession(session)
 
   const { provider } = await buildProvider(config)
-  const engine = new Engine({
+  // The same assembly as the terminal and the browser (skills, the cost engine, MCP, budgets, routing),
+  // so a headless run is the same agent people use — it used to get a bare engine without them.
+  const hub = new McpHub()
+  await hub.sync(config.mcp.servers as never)
+  const runConfig = config
+  const runner = makeSessionRunner({
     session,
-    provider,
+    provider: () => provider,
+    config: () => runConfig,
+    hub,
     onEvent: (event) => {
       if (event.type === 'text') process.stdout.write(event.delta)
       else if (event.type === 'tool_start') process.stdout.write(`\n[${session.usage.turns}] > ${event.name} ${scrubAll(event.args).slice(0, 140)}\n`)
@@ -345,12 +325,13 @@ async function headlessRun(args: string[]): Promise<void> {
     },
   })
 
-  process.on('SIGINT', () => {
-    engine.stop()
-    session.state = 'paused'
-  })
+  process.on('SIGINT', () => runner.pause())
 
-  await engine.run()
+  try {
+    await runner.start()
+  } finally {
+    hub.closeAll()
+  }
   await saveSession(session)
   console.log(`\nSession ${session.id} → ${session.state}${session.stateReason ? ` (${session.stateReason})` : ''}`)
 }

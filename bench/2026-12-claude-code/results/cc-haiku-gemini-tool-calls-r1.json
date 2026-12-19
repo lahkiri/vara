@@ -1,0 +1,49 @@
+{
+  "agent": "cc",
+  "model": "claude-haiku-5-5",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": "1",
+  "at": "2026-12-19T03:50:12.996Z",
+  "varaCommit": "87b02ab",
+  "diff": "2 files changed, 85 insertions(+), 4 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 116320,
+  "exit": 0,
+  "state": "success",
+  "isError": false,
+  "calls": 9,
+  "toolCalls": 8,
+  "tokens": {
+    "input": 14,
+    "output": 4644,
+    "read": 131408,
+    "w5": 0,
+    "w1h": 12529
+  },
+  "costUsd": 0.006143280000000001,
+  "recomputedUsd": 0.006143280000000001,
+  "modelUsage": {
+    "claude-haiku-5-5": {
+      "inputTokens": 14,
+      "outputTokens": 4644,
+      "cacheReadInputTokens": 131408,
+      "cacheCreationInputTokens": 12529,
+      "webSearchRequests": 0,
+      "costUSD": 0.006143280000000001,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 731,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 12529,
+      "canonicalModel": "claude-haiku-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "result": "Fixed. Gemini tool calls that arrive without `index` are now kept as separate calls, and OpenAI-style indexed streams merge exactly as before.\n\n**Cause:** In `openaiProvider` (`src/llm/openai.ts`), tool-call fragments were stored by `tc.index`. Gemini omits `index`, so every call landed under the key `undefined`, and each call's name was appended onto the same entry. That produced `read_fileread_fileshell`.\n\n**Fix:** Each fragment's slot is now chosen as follows:\n- If `index` is present, it is keyed by index, as before.\n- Otherwise, a new `id` starts a new call.\n- Otherwise, an id-less fragment continues the most recent call.\n\nI also made `index` optional in the chunk type, since Gemini omits it.\n\n**Tests:** I added `tests/openai-tool-calls.test.ts` with two cases:\n- Three whole Gemini-style calls without `index` come out as three separate calls.\n- Interleaved, indexed, arguments-split OpenAI-style fragments still merge into one call per index.\n\n`tests/openai-tool-calls.test.ts` and `tests/provider-usage.test.ts` pass (9 tests), and `npx tsc --noEmit` passes. I did not run the full suite.\n\nI haven't committed anything.",
+  "audit": []
+}

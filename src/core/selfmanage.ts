@@ -4,6 +4,7 @@ import { resolveModeChoice } from './modes.js'
 import { discoverAllSkills, validSkillName, writeSkill } from './skills.js'
 import { serverFromInput } from '../mcp/input.js'
 import { makeSystemPort, type SystemDeps, type SystemPort } from './systeminfo.js'
+import { disabledFeatures } from '../server/features.js'
 
 /**
  * What the agent may ask to change about ITSELF. Every method is only ever
@@ -27,7 +28,7 @@ const MCP_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,30}$/
  * The one implementation, shared by the terminal and the browser host. The
  * front end only supplies how a new config is applied and saved.
  */
-export function makeAdminPort(deps: { session: Session; config: () => VaraConfig; apply: (next: VaraConfig) => Promise<void>; system?: Omit<SystemDeps, 'session' | 'config' | 'apply'> }): AdminPort {
+export function makeAdminPort(deps: { session: Session; config: () => VaraConfig; apply: (next: VaraConfig) => Promise<VaraConfig | void>; system?: Omit<SystemDeps, 'session' | 'config' | 'apply'> }): AdminPort {
   const { session, config, apply } = deps
   return {
     ...(deps.system ? { system: makeSystemPort({ session, config, apply, ...deps.system }) } : {}),
@@ -53,6 +54,7 @@ export function makeAdminPort(deps: { session: Session; config: () => VaraConfig
       return `Skill "${name}" is now ${enabled ? 'on' : 'off'} everywhere.`
     },
     async mcp(action, name, input, scope = 'global') {
+      if (disabledFeatures().has('mcp')) throw new Error('MCP servers are turned off on this host.')
       if (!MCP_NAME.test(name)) throw new Error('MCP server name: letters, digits, "-" or "_" (max 31).')
       const c = config()
       if (scope === 'session' && (action === 'enable' || action === 'disable')) {

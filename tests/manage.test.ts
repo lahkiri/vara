@@ -201,9 +201,19 @@ describe('manager — settings', () => {
     expect(config.context.windowTokens).toBeUndefined()
   })
 
+  it('a limit can be switched off with 0 (no limit), for a task and a goal', async () => {
+    const r = await manager.patchSettings({ budgets: { task: { maxTurns: 0, maxMinutes: 0, maxModelCalls: 0 }, goal: { maxModelCalls: 0 } } })
+    expect(r.ok).toBe(true)
+    expect(config.budgets.task).toEqual({ maxTurns: 0, maxDurationMs: 0, maxModelCalls: 0 })
+    expect(config.budgets.goal.maxModelCalls).toBe(0)
+    expect((await manager.patchSettings({ budgets: { task: { maxTurns: 25, maxMinutes: 30, maxModelCalls: 100 } } })).ok).toBe(true)
+    expect(config.budgets.task).toEqual({ maxTurns: 25, maxDurationMs: 30 * 60_000, maxModelCalls: 100 })
+  })
+
   it('rejects nonsense with a message that names the field and changes nothing', async () => {
     const before = config
-    expect(await manager.patchSettings({ budgets: { task: { maxTurns: 0 } } })).toMatchObject({ ok: false, error: expect.stringContaining('Max turns') })
+    expect(await manager.patchSettings({ budgets: { task: { maxTurns: -1 } } })).toMatchObject({ ok: false, error: expect.stringContaining('Max turns') })
+    expect(await manager.patchSettings({ budgets: { task: { maxTurns: 2.5 } } })).toMatchObject({ ok: false, error: expect.stringContaining('Max turns') })
     expect(await manager.patchSettings({ budgets: { goal: { maxMinutes: 'x' } } })).toMatchObject({ ok: false })
     expect(config).toBe(before)
   })

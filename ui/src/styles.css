@@ -323,3 +323,8 @@ table.data td.actions { white-space: nowrap; text-align: end; }
 .approval-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
 .approval-detail { max-height: 220px; overflow: auto; margin: 0; padding: 8px 10px; background: var(--surface); border-radius: var(--radius-sm); font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.limit-cell { display: inline-flex; align-items: center; gap: 10px; }
+.ws-picker { display: flex; gap: 6px; align-items: center; padding: 4px 8px 6px; }
+.ws-picker select { flex: 1; min-width: 0; }
+.ws-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12px; }
+.ws-dialog textarea { min-height: 140px; width: 100%; }

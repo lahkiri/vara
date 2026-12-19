@@ -1,8 +1,13 @@
-import { useT, type Key } from '../i18n'
+import { useContext } from 'react'
+import { PlanUsage, simpleFlag } from './Simple'
+import { LangContext, useT, type Key } from '../i18n'
 import { changedFiles, formatCost, formatTokens, relativeTime } from '../transcript'
 import type { Insights, McpServerRow, SessionView, SkillRow } from '../types'
 import { SessionTools } from './SessionTools'
 import { Icon } from './ui'
+import { useResource } from '../hooks'
+import { WorkspaceMove } from './Workspaces'
+import type { Workspace } from '../types'
 import { AgentsPanel, type SwarmLimitsView } from './AgentsPanel'
 import type { SideTab } from '../layout'
 import type { SwarmRunModel } from '../swarm-model'
@@ -17,13 +22,26 @@ function Gauge({ value, max, label, tone }: { value: number; max: number; label:
       <div className="gauge-label">
         <span>{label}</span>
         <span className="muted num">
-          {formatTokens(value)} / {formatTokens(max)}
+          {formatTokens(value)} / {max > 0 ? formatTokens(max) : '∞'}
         </span>
       </div>
       <div className="gauge" role="meter" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max} aria-label={label}>
         <i className={t ? `g-${t}` : ''} style={{ width: `${pct}%` }} />
       </div>
     </div>
+  )
+}
+
+/** Which workspace this chat is in (the owner's own chats). Hidden when the host has workspaces off or there are none. */
+function WorkspaceSection({ view }: { view: SessionView }) {
+  const t = useT()
+  const list = useResource<Workspace[]>('/api/workspaces')
+  if (!list.data?.length) return null
+  return (
+    <section>
+      <h3>{t('ws_title')}</h3>
+      <WorkspaceMove sessionId={view.id} current={view.workspaceId} list={list.data} onMoved={() => window.dispatchEvent(new Event('vara:sessions-changed'))} />
+    </section>
   )
 }
 
@@ -234,12 +252,15 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
   const files = changedFiles(view).length
   const live = swarm.some((r) => r.live)
   const agentsN = swarm.length ? swarm[swarm.length - 1]!.agents.length : 0
+  const simple = simpleFlag.on
+  const { lang } = useContext(LangContext)
+  // Simple hosted interface: no sub-agents and no per-session tool switches to show.
   const tabs: Array<[PanelTab, Key]> = [
     ['proof', 'tab_proof'],
     ['cost', 'tab_cost'],
-    ['agents', 'tab_agents'],
+    ...(simple ? [] : ([['agents', 'tab_agents']] as Array<[PanelTab, Key]>)),
     ['files', 'tab_files'],
-    ...(tools ? ([['tools', 'tab_tools']] as Array<[PanelTab, Key]>) : []),
+    ...(tools && !simple ? ([['tools', 'tab_tools']] as Array<[PanelTab, Key]>) : []),
   ]
   const cur = tabs.some(([id]) => id === tab) ? tab : 'proof'
   const onKey = (e: React.KeyboardEvent): void => {
@@ -258,7 +279,7 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
       <div className="panel-tabs" role="tablist" aria-label={t('details')} onKeyDown={onKey}>
         {tabs.map(([id, label]) => (
           <button key={id} role="tab" id={`ptab-${id}`} aria-controls={`ppane-${id}`} aria-selected={cur === id} tabIndex={cur === id ? 0 : -1} className={cur === id ? 'on' : ''} onClick={() => onTab(id)}>
-            {t(label)}
+            {simple && id === 'cost' ? (lang === 'ar' ? 'الاستهلاك' : 'Usage') : t(label)}
             {id === 'files' && files ? <span className="count">{files}</span> : null}
             {id === 'agents' && agentsN ? <span className={`count${live ? ' count-live' : ''}`}>{agentsN}</span> : null}
           </button>
@@ -270,8 +291,9 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
         ) : null}
       </div>
       <div className="panel-body" role="tabpanel" id={`ppane-${cur}`} aria-labelledby={`ptab-${cur}`}>
+        {cur === 'proof' && owner && !view.participant && !simple ? <WorkspaceSection view={view} /> : null}
         {cur === 'proof' ? <Proof view={view} insights={insights} /> : null}
-        {cur === 'cost' ? <Cost view={view} insights={insights} /> : null}
+        {cur === 'cost' ? simple ? <PlanUsage view={view} /> : <Cost view={view} insights={insights} /> : null}
         {cur === 'agents' ? <AgentsPanel runs={swarm} limits={swarmLimits ?? null} canControl={view.can.pause} busy={busy} onPause={onPause} onStop={onStop} onCancel={onCancelAgents} /> : null}
         {cur === 'files' ? <Files view={view} /> : null}
         {cur === 'tools' && tools ? <SessionTools view={view} skills={tools.skills} servers={tools.servers} onToggle={tools.onToggle} /> : null}

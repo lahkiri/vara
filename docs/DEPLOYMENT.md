@@ -44,7 +44,17 @@ Flags win over environment variables; both win over the defaults. An **empty** v
 | `--token T` | `VARA_OWNER_TOKEN` | — | Your own owner token as a value (visible in `ps` when a flag: prefer the file) |
 | `--rotate-token` | — | — | Replace the generated token (the old one stops working) |
 | `--trust-proxy` | `VARA_TRUST_PROXY=1` | off | Count failed logins per real client behind a reverse proxy (§5) |
-| — | `VARA_DISABLE=team,gateways,tunnel,desktop,browser` | — | Turn features off for the whole host: `team` (guests, invite links, shared sessions), `gateways` (Telegram, Discord, Slack), `tunnel` (public share links), `desktop` (computer control), `browser` (the browser tool). The host refuses them (403) and the web interface hides them. Meant for hosted setups where a plan decides what a person gets |
+| — | `VARA_FRAME_ANCESTORS=https://panel.example.com` | none | Pages allowed to show the interface in a frame (https origins, spaces or commas). Unset = no framing (§5.1) |
+| — | `VARA_LANG=ar` | — | The interface language for browsers that have not picked one (`en` or `ar`). A person's own choice still wins |
+| — | `VARA_DISABLE=team,gateways,tunnel,desktop,browser,providers,mcp,connectors,folder,subagents,goals,expert,workspaces` | — | Turn features off for the whole host: `team` (guests, invite links, shared sessions), `gateways` (Telegram, Discord, Slack), `tunnel` (public share links), `desktop` (computer control), `browser` (the browser tool), `providers` (adding, editing or removing providers, keys and models; reading the list stays), `mcp` (MCP servers, also through the agent itself), `connectors` (ready-made connectors), `folder` (changing the working folder), `subagents` (the `delegate` tool), `goals` (the goal intent: a goal runs as a task), `expert` (the simple hosted interface and the hosted settings lock, §5.2), `workspaces` (the owner's workspaces). The host refuses them (403) and the web interface hides them. Meant for hosted setups where a plan decides what a person gets. These shape what a plan offers; they are not a sandbox — isolate the host itself (one container per person) |
+| — | `VARA_BRAND=Name` | — | Hosted: the product's name in the page title, icon letter, sidebar and sign-in page instead of VARA (40 characters) |
+| — | `VARA_OPERATOR=Name`, `VARA_SUBJECT=bot` | —, `project` | Hosted: the operator's name ("managed by …", "in …'s panel") and what the person's folder is (`bot` for a bot host; anything else reads as a project), for the simple interface's words and suggestions |
+| — | `VARA_THEME=midnight` | — | Hosted: the interface theme for browsers that have not picked one |
+| — | `VARA_SIGNIN_URL=/path` or `https://…` | — | Hosted: where a visitor without a valid link is sent to get one (the panel page with the "open" button). The sign-in page then shows the brand and one button instead of terminal instructions |
+| — | `VARA_REMEMBER_DAYS=30` | off | Hosted: after the owner's link was opened once, the browser keeps a device token of its own (never the owner token) for this many days without use, 1–365 (§5.2) |
+| — | `VARA_PLAN_URL=https://…` + `VARA_PLAN_KEY_ENV=NAME` | — | Hosted: the operator's plan endpoint (GET, sent `x-api-key` from the variable named by `VARA_PLAN_KEY_ENV`). The usage tab then shows the conversation and the plan in plan tokens instead of dollars (§5.2) |
+| — | `VARA_CAP_TASK_CALLS`, `VARA_CAP_TASK_TURNS`, `VARA_CAP_TASK_MINUTES` | 300 / 60 / 60 | Hosted (`expert` off): the most one task may use. The person can lower these in Settings, never raise them |
+| — | `VARA_HOST_NOTE_FILE=/path` | — | The operator's note, added to the system prompt (6000 characters at most): what this host is and how its tools are meant to be used |
 | — | `VARA_ALLOW_NO_PROVIDER=1` | off | Start the host without a model key (like `vara ui`): the owner adds a provider in Settings. For hosted setups where the person brings a key after the first login |
 | `--log MODE` | `VARA_LOG` | `text` (`journal` under systemd) | `text`, `json` (one object per line) or `journal` (syslog priority prefixes) |
 | — | `VARA_NO_UPDATE_CHECK=1` | — | No daily "update available" request |
@@ -71,6 +81,7 @@ Guests are unaffected: invites and powers work as in the rest of the docs (`vara
 - Login attempts are rate-limited (10 failures per 5 minutes per address).
 - The log never contains request URLs or message text — only start/stop lines and internal-error messages. The single exception is the one-time owner link printed on the first start (§3); a token you provide yourself is never printed.
 - Secrets live in the encrypted vault (`vara secret set`); the agent itself can never read a key, a token or the vault.
+- Commands that can lose work (recursive deletes, `git reset --hard`, `sudo`, `curl | sh`…) wait for the owner's yes in the browser (`agent.shellApproval: risky`, ARCHITECTURE §4). A guest's session has nobody to approve them, so they are refused there. Set `"shellApproval": "off"` under `agent` in `config.json` only where the working folder is disposable (a container per customer); a hosted customer cannot change it (§5.2).
 
 ## 5. Behind a reverse proxy (TLS)
 
@@ -88,6 +99,31 @@ What the proxy **must** do (both example files do it):
 4. **Overwrite `X-Forwarded-For`** with the address it saw. With `VARA_TRUST_PROXY=1` VARA uses the *last* entry for the login limit. Without that flag every visitor looks like the proxy, so a stranger's failed logins could lock you out. Only turn the flag on when the proxy is the only way in (bind `127.0.0.1`, or a firewall): otherwise anyone can forge the header.
 
 Files: [`deploy/Caddyfile`](../deploy/Caddyfile) (automatic HTTPS, shortest) and [`deploy/nginx.conf`](../deploy/nginx.conf) (with the `map` it needs for the upgrade header).
+
+### 5.1 Behind a hosting panel (one VARA per customer)
+
+For a service that gives each customer their own agent:
+
+1. **One container per customer**, each with its own `vara serve`, its own data volume and CPU, memory and disk limits. `VARA_DISABLE` only shapes what a plan offers; the container is the isolation.
+2. **One subdomain per customer** (for example `c123.agent.example.com`) on a wildcard certificate, proxied to that container as in §5, with `VARA_PUBLIC_HOST` set to that name. VARA's paths are absolute (`/api/...`), so serve it at the root of a host, not under a path prefix.
+3. **The panel creates the owner token** (`openssl rand -base64 32`), writes it to the container's `VARA_OWNER_TOKEN_FILE`, and keeps it only server side.
+4. **The panel's button opens** `https://c123.agent.example.com/#token=<token>`. The part after `#` never reaches a server or a log; the interface moves it into the tab's sessionStorage and clears it from the address bar. Show the button only to the account that owns the server.
+5. **Inside the panel's own page instead of a new tab**: set `VARA_FRAME_ANCESTORS=https://panel.example.com`. Keep the panel and the agents under the same site (`*.example.com`): browsers partition the storage of a cross-site frame.
+6. **The model key and the bill**: point the provider at your own metering proxy, so the real key stays out of the customer's container and every token is counted against the plan; set `VARA_DISABLE=providers` so the customer cannot swap it. The credential the container holds must be that customer's own proxy token, limited to their plan's quota: the customer owns the container and can read anything in it.
+
+Do not authenticate by trusting a header the proxy adds: VARA always checks the owner token itself.
+
+### 5.2 The simple hosted interface (`VARA_DISABLE=expert`)
+
+For customers who are not developers, and for plans the operator pays for:
+
+- **One plain interface.** No mode, model or intent pickers, no status bar or command palette; one settings page (language, read-only mode, web search, memory, the task limits, the connected tools); tool steps in plain words. The interface follows `VARA_LANG`, `VARA_BRAND` and `VARA_THEME`.
+- **The hosted lock** (`src/config/hosted.ts`). The operator owns every setting that changes what the host costs or reaches: providers and the model, MCP servers, routing, the swarm and goal limits, schedules, publishing, the browser and desktop tools, updates. A change to any of them, from the interface, the API or the agent changing itself, is put back to what the host had. The person keeps the language and look, memory, skills, web search, the default mode, and the limits of one task, which they may lower but not raise past `VARA_CAP_TASK_*`.
+- **Sign in once.** With `VARA_REMEMBER_DAYS`, the panel's link (`/#token=…`) is traded for a device token (`vd_…`, only its hash is kept in `devices.json`); the plain address then works in that browser. A device token expires after the given days without use, cannot create another device, ends on sign-out, and every device is signed out when the owner token changes. Without a valid token the visitor sees the brand's sign-in page, which sends them to `VARA_SIGNIN_URL`.
+- **Plan usage, not dollars.** With `VARA_PLAN_URL`, `GET /api/plan` (owner only, cached 15 s) relays the operator's answer: `{ plan, balance: { total, plan, trial, topup }, limits: { daily, weekly, monthly } | null, used: { day, week, month }, weights: { input, cacheRead, cacheWrite, output } }`. The usage tab shows what is left and what this conversation used, counted with those weights.
+- **Credit where it is due.** A line on the home page and an "About VARA" item in the sidebar say the agent runs on VARA, list what running it yourself adds, and link to the repository (`/api/me` → `project`).
+
+None of this is the spending limit. The customer owns the container and can read the proxy token in it, so the limit must live in the operator's metering proxy: check each call's worst case (prompt size and `max_tokens`) against what is left before forwarding it, count calls still running, and keep a ceiling for the whole host. [FIELD-REPORT.md](FIELD-REPORT.md) describes one such proxy in production and what testing it found.
 
 ## 6. A Linux VPS with systemd
 
@@ -123,7 +159,7 @@ Useful: `docker exec -it vara node dist/cli.js secret set OPENAI_API_KEY` (store
 
 Two shapes:
 
-- **One task, then exit** — no server at all: `OPENAI_API_KEY=… VARA_HOME=$RUNNER_TEMP/vara vara run "fix the failing test" --verify "npm test"` (see `vara --help`). Set `VARA_NO_UPDATE_CHECK=1`.
+- **One task, then exit** — no server at all: `OPENAI_API_KEY=… VARA_HOME=$RUNNER_TEMP/vara vara run "fix the failing test" --verify "npm test"` (see `vara --help`). Set `VARA_NO_UPDATE_CHECK=1`. Nobody answers questions there, so risky commands are refused; add `--yes` if the runner is disposable.
 - **A short-lived host** for a review session: `vara serve --port 0 --cwd "$PWD" --token-file …` and open it through your tunnel; stop it with SIGTERM.
 
 Use a throw-away `VARA_HOME`, a scoped API key, and never share a CI machine's host publicly.

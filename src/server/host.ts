@@ -1,6 +1,8 @@
+import { disabledFeatures } from './features.js'
 import type { EngineEvent, Session } from '../core/types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
+import { buildShellEnv, internalSecretNames } from '../security/shell-env.js'
 import { activeProviderName } from '../config/providers.js'
 import { existsSync, statSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
@@ -8,6 +10,7 @@ import { dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { contextStatus, estimateSessionTokens } from '../core/context.js'
+import { runUsage } from '../core/budget.js'
 import { contextSettingsFor } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
 import { closeAllBrowsers } from '../tools/browser-tool.js'
@@ -17,6 +20,8 @@ import { adoptStaged, neutralize, readAttachment } from '../core/attachments.js'
 import { Uploads, type UploadInfo } from './uploads.js'
 import { previews, type PreviewInfo } from '../preview/manager.js'
 import { listSessions, loadSession, saveSession, type SessionSummary } from '../core/store.js'
+import { cleanWorkspaceInput, createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, updateWorkspace, type Workspace } from '../core/workspaces.js'
+import type { SharedNote } from '../core/chat-inbox.js'
 import { SessionRunner } from '../core/runner.js'
 import { makeSessionRunner } from '../core/runner-factory.js'
 import type { McpHub } from '../mcp/hub.js'
@@ -31,10 +36,15 @@ export type HostEvent =
   | EngineEvent
   | { type: 'message'; author: { id: string; name: string; owner: boolean }; text: string }
   | { type: 'revoked' }
+  /** The client missed events it can no longer get (host restarted, or it was away longer than the buffer): reload the session. */
+  | { type: 'resync' }
   | { type: 'grant'; grant: unknown }
 
 export interface StampedEvent {
-  /** Increasing per session; clients resume with `after=<id>`. */
+  /**
+   * Increasing per session, and across host restarts: a session's counter starts from the clock
+   * (ms × 1000), so an open tab that resumes with `after=<id>` after a restart is never ahead of it.
+   */
   id: number
   at: string
   event: HostEvent
@@ -44,6 +54,8 @@ export type Result<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 
 const fail = (status: 400 | 403 | 404 | 409, error: string): { ok: false; status: 400 | 403 | 404 | 409; error: string } => ({ ok: false, status, error })
 
 const EVENT_BUFFER = 2_000
+/** The first event id of a session loaded now: later than any id a previous run of the host can have handed out. */
+export const firstEventId = (now = Date.now()): number => now * 1000
 
 interface Live {
   session: Session
@@ -67,7 +79,7 @@ export interface HostOptions {
   /** Bumps whenever the active provider/model/key changes, so idle runners are rebuilt. */
   providerVersion?: () => number
   /** Apply and save a changed config (what the owner's settings do). Lets the owner's agent manage itself, with approval. */
-  applyConfig?: (next: VaraConfig) => Promise<void>
+  applyConfig?: (next: VaraConfig) => Promise<VaraConfig | void>
   /** What this host reports about itself to the owner's agent (never a token, an invite or a link). */
   hostStatus?: () => import('../core/systeminfo.js').HostStatus | undefined
 }
@@ -88,7 +100,9 @@ export interface SessionView {
   intent?: string
   shared: boolean
   participant?: { id: string; name: string }
-  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null }
+  /** Owner only. */
+  workspaceId?: string
+  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null }
   /** Skills and MCP servers switched off for this session only. */
   disabledSkills: string[]
   disabledMcp: string[]
@@ -162,6 +176,87 @@ export class VaraHost {
     return { ok: true, value: { current: target } }
   }
 
+  /* ---------- workspaces (owner only) ---------- */
+
+  /** Every workspace, with how many chats it has. */
+  async workspaces(p: Principal): Promise<Result<Array<Workspace & { sessions: number }>>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    const rows = await this.summaries()
+    return { ok: true, value: (await listWorkspaces()).map((w) => ({ ...w, sessions: rows.filter((r) => r.workspaceId === w.id).length })) }
+  }
+
+  /** A workspace folder must exist and stay inside the area this host allows. */
+  private checkWorkspaceFolder(folder: string | undefined): string | undefined | { error: string; status: 400 | 403 } {
+    if (!folder) return undefined
+    const target = resolve(folder)
+    if (!this.withinRoot(target)) return { status: 403, error: 'that folder is outside the area this host allows' }
+    if (!isDir(target)) return { status: 400, error: 'that folder does not exist' }
+    return target
+  }
+
+  async createWorkspace(p: Principal, body: Record<string, unknown>): Promise<Result<Workspace>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    try {
+      const input = cleanWorkspaceInput(body)
+      const folder = this.checkWorkspaceFolder(input.folder)
+      if (typeof folder === 'object') return fail(folder.status, folder.error)
+      return { ok: true, value: await createWorkspace({ name: input.name!, ...(input.instructions !== undefined ? { instructions: input.instructions } : {}), ...(folder ? { folder } : {}) }) }
+    } catch (err) {
+      return fail(400, (err as Error).message)
+    }
+  }
+
+  async updateWorkspace(p: Principal, id: string, body: Record<string, unknown>): Promise<Result<Workspace>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    try {
+      const patch = cleanWorkspaceInput(body, true)
+      if (patch.folder !== undefined) {
+        const folder = this.checkWorkspaceFolder(patch.folder)
+        if (typeof folder === 'object') return fail(folder.status, folder.error)
+        patch.folder = folder ?? ''
+      }
+      const ws = await updateWorkspace(id, patch)
+      return ws ? { ok: true, value: ws } : fail(404, 'no such workspace')
+    } catch (err) {
+      return fail(400, (err as Error).message)
+    }
+  }
+
+  /** Remove a workspace. Its chats are kept and belong to no workspace again. */
+  async deleteWorkspace(p: Principal, id: string): Promise<Result<true>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    if (!(await deleteWorkspace(id))) return fail(404, 'no such workspace')
+    for (const live of this.live.values()) {
+      if (live.session.workspaceId !== id) continue
+      delete live.session.workspaceId
+      if (!live.runner.isRunning) await saveSession(live.session)
+    }
+    return { ok: true, value: true }
+  }
+
+  /** Put a chat in a workspace, or take it out (null). The owner's chats only. */
+  async moveToWorkspace(p: Principal, id: string, workspaceId: string | null): Promise<Result<true>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    if (live.session.participant) return fail(400, "a guest's chat cannot go into a workspace")
+    if (workspaceId && !(await getWorkspace(workspaceId))) return fail(404, 'no such workspace')
+    if (workspaceId) live.session.workspaceId = workspaceId
+    else delete live.session.workspaceId
+    if (!live.runner.isRunning) await saveSession(live.session)
+    return { ok: true, value: true }
+  }
+
+  /** Before each run: the workspace's current name and instructions, or none if it was deleted. */
+  private async syncWorkspace(s: Session): Promise<void> {
+    const ws = s.participant ? undefined : await getWorkspace(s.workspaceId)
+    if (ws) s.config.workspace = { id: ws.id, name: ws.name, instructions: ws.instructions }
+    else {
+      delete s.config.workspace
+      if (s.workspaceId && !s.participant) delete s.workspaceId
+    }
+  }
+
   /** Owner: list sub-folders of a folder, so the interface can offer a folder picker. */
   async browse(p: Principal, path: string): Promise<Result<{ path: string; parent: string | null; dirs: string[] }>> {
     const d = authorize(p, 'admin')
@@ -213,7 +308,7 @@ export class VaraHost {
   }
 
   private adopt(session: Session): Live {
-    const live: Live = { session, runner: null as never, events: [], nextId: 1, listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
+    const live: Live = { session, runner: null as never, events: [], nextId: firstEventId(), listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
     live.runner = this.newRunner(live)
     this.live.set(session.id, live)
     return live
@@ -228,9 +323,16 @@ export class VaraHost {
       onEvent: (e) => this.publish(live, e),
       // Only the owner's own sessions may change the host's setup — never a guest's agent.
       ...(this.opts.applyConfig && !live.session.participant
-        ? { applyConfig: this.opts.applyConfig, ...(this.opts.update ? { update: () => (this.opts.config().updates.check ? this.opts.update?.() : undefined) } : {}), ...(this.opts.hostStatus ? { host: this.opts.hostStatus } : {}) }
+        ? { applyConfig: this.opts.applyConfig, onShared: (target: string, note: SharedNote) => this.noteShared(target, note), ...(this.opts.update ? { update: () => (this.opts.config().updates.check ? this.opts.update?.() : undefined) } : {}), ...(this.opts.hostStatus ? { host: this.opts.hostStatus } : {}) }
         : {}),
     })
+  }
+
+  /** Another chat's agent left a note here: whoever has this chat open sees it now; the model sees it with the next message. */
+  private noteShared(target: string, note: SharedNote): void {
+    const live = this.live.get(target)
+    if (!live) return
+    this.publish(live, { type: 'message', author: { id: `chat:${note.fromId}`, name: `Shared from chat ${note.fromId}`, owner: false }, text: scrubAll(note.text) })
   }
 
   /** An idle session picks up a provider/model/key change before its next turn. */
@@ -290,6 +392,7 @@ export class VaraHost {
         model: s.config.model,
         intent: s.intent,
         shared: s.shared === true,
+        ...(s.workspaceId ? { workspaceId: s.workspaceId } : { workspaceId: undefined }),
       }
     })
   }
@@ -301,13 +404,23 @@ export class VaraHost {
   /* ---------- queries ---------- */
 
   /** Sessions of the current folder; the owner may ask for every folder. */
-  async list(p: Principal, everyFolder = false): Promise<Result<SessionSummary[]>> {
+  async list(p: Principal, everyFolder = false, workspaceId?: string): Promise<Result<SessionSummary[]>> {
     const d = authorize(p, 'session.list')
     if (!d.ok) return fail(403, d.reason)
     const every = everyFolder && p.kind === 'owner'
-    const all = (await this.summaries()).filter((r) => every || this.sameFolder(r.cwd, this.folder))
+    // A workspace shows its chats from every folder; only the owner has workspaces.
+    const inWorkspace = p.kind === 'owner' && workspaceId ? workspaceId : undefined
+    const known = p.kind === 'owner' ? new Set((await listWorkspaces()).map((w) => w.id)) : new Set<string>()
+    const all = (await this.summaries()).filter((r) => (inWorkspace ? r.workspaceId === inWorkspace : every || this.sameFolder(r.cwd, this.folder)))
     const rows = all.filter((r) => authorize(p, 'session.read', { id: r.id, ...(r.participant ? { participantId: r.participant.id } : {}), shared: r.shared }).ok)
-    return { ok: true, value: rows.map((r) => ({ ...r, objective: cleanTitle(scrubAll(r.objective)) })) }
+    return {
+      ok: true,
+      value: rows.map((r) => {
+        const { workspaceId: w, ...rest } = r
+        // Guests never learn the owner's workspaces; a deleted workspace is simply none.
+        return { ...rest, ...(w && known.has(w) ? { workspaceId: w } : {}), objective: cleanTitle(scrubAll(r.objective)) }
+      }),
+    }
   }
 
   async get(p: Principal, id: string): Promise<Result<SessionView>> {
@@ -334,6 +447,7 @@ export class VaraHost {
       ...(s.intent ? { intent: s.intent } : {}),
       shared: s.shared === true,
       ...(s.participant ? { participant: s.participant } : {}),
+      ...(p.kind === 'owner' && s.workspaceId ? { workspaceId: s.workspaceId } : {}),
       usage: {
         turns: s.usage.turns,
         modelCalls: s.usage.modelCalls,
@@ -342,6 +456,8 @@ export class VaraHost {
         costPartial: s.usage.costPartial,
         inputTokens: s.usage.inputTokens,
         outputTokens: s.usage.outputTokens,
+        cacheReadTokens: s.usage.cachedInputTokens ?? null,
+        cacheWriteTokens: s.usage.cacheWriteTokens ?? null,
       },
       disabledSkills: s.config.disabledSkills ?? [],
       disabledMcp: s.config.disabledMcp ?? [],
@@ -399,11 +515,15 @@ export class VaraHost {
     })
   }
 
-  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[] }): Promise<Result<SessionView>> {
+  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string }): Promise<Result<SessionView>> {
     const typed = neutralize(input.message.trim())
     if (!typed) return fail(400, 'write a message first')
+    // Workspaces are the owner's: a guest cannot start a chat in one, or learn that one exists.
+    const ws = input.workspaceId && p.kind === 'owner' ? await getWorkspace(input.workspaceId) : undefined
+    if (input.workspaceId && p.kind === 'owner' && !ws) return fail(404, 'no such workspace')
+    const folder = ws?.folder && this.withinRoot(ws.folder) && isDir(ws.folder) ? resolve(ws.folder) : this.folder
     // Only the owner may pull host files into a prompt with @path.
-    const mentioned = p.kind === 'owner' ? (await expandMentions(typed, this.folder, { dropped: false })).text : typed
+    const mentioned = p.kind === 'owner' ? (await expandMentions(typed, folder, { dropped: false })).text : typed
     const claimed = this.claimUploads(p, input.attachments)
     if (!Array.isArray(claimed)) return claimed
     const text = withBlocks(mentioned, claimed)
@@ -420,10 +540,10 @@ export class VaraHost {
 
     const auto = (input.kind ?? 'auto') === 'auto'
     const parsed = CreateSessionInput.parse({
-      kind: auto ? 'task' : input.kind,
+      kind: auto || (input.kind === 'goal' && disabledFeatures().has('goals')) ? 'task' : input.kind,
       mode: wantMode,
       objective: text,
-      cwd: this.folder,
+      cwd: folder,
       verifyCommand: cfg.defaultVerifyCommand || undefined,
       model,
       auto,
@@ -432,6 +552,7 @@ export class VaraHost {
     const session = createSession(parsed, cfg)
     if (wanted.customMode) session.config.customMode = wanted.customMode
     if (p.kind === 'guest') session.participant = { id: p.id, name: p.name }
+    if (ws) session.workspaceId = ws.id
     await adoptStaged(session.id, text)
     await saveSession(session)
     const live = this.adopt(session)
@@ -484,7 +605,9 @@ export class VaraHost {
     const cmd = command.trim()
     if (!cmd) return fail(400, 'write the command that starts your dev server, e.g. npm run dev')
     try {
-      const preview = await previews.start(id, { command: cmd, cwd: s.config.cwd })
+      // The owner's own command, but still without VARA's credentials in its environment (security/shell-env.ts).
+      const env = buildShellEnv(process.env, {}, { internal: internalSecretNames(this.opts.config()), guest: false }).env
+      const preview = await previews.start(id, { command: cmd, cwd: s.config.cwd, env })
       return { ok: true, value: { preview, logs: previews.logs(id, 80) } }
     } catch (err) {
       return fail(400, scrubAll((err as Error).message))
@@ -550,6 +673,7 @@ export class VaraHost {
 
   private async run(live: Live): Promise<void> {
     try {
+      await this.syncWorkspace(live.session)
       await live.runner.start()
     } catch (err) {
       this.publish(live, { type: 'error', message: scrubAll((err as Error).message) })
@@ -673,6 +797,9 @@ export class VaraHost {
     const listener = { principal: p, ...handlers }
     live.listeners.add(listener)
     const backlog = live.events.filter((e) => e.id > after && !(e.event.type === 'thinking' && p.kind !== 'owner'))
+    // Resuming from an id older than what is kept here means events were lost in between: say so first.
+    const oldest = live.events[0]?.id ?? live.nextId
+    if (after > 0 && after < oldest - 1) backlog.unshift({ id: oldest - 1, at: new Date().toISOString(), event: { type: 'resync' } })
     return { ok: true, value: { backlog, unsubscribe: () => live.listeners.delete(listener) } }
   }
 
@@ -778,10 +905,11 @@ export class VaraHost {
           usedTokens: used,
           percent: ctx.requestBudgetTokens ? Math.min(100, Math.round((used / ctx.requestBudgetTokens) * 100)) : 0,
         },
+        // This run's spend against its limits; 0 = no limit (core/budget.ts).
         budget: {
-          turns: u.turns,
+          turns: runUsage(s).turns,
           maxTurns: s.config.budget.maxTurns,
-          modelCalls: u.modelCalls,
+          modelCalls: runUsage(s).modelCalls,
           maxModelCalls: s.config.budget.maxModelCalls,
           maxMinutes: Math.round(s.config.budget.maxDurationMs / 60_000),
           evidence: s.evidence.length,
@@ -818,6 +946,7 @@ export class VaraHost {
   async setToggle(p: Principal, id: string, kind: 'skill' | 'mcp', name: string, enabled: boolean): Promise<Result<true>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
+    if (kind === 'mcp' && disabledFeatures().has('mcp')) return fail(403, 'MCP servers are managed by the host')
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     const known = kind === 'mcp' ? Object.keys(this.opts.config().mcp.servers).includes(name) : (await discoverAllSkills(live.session.config.cwd, [])).some((s) => s.name === name)
@@ -860,6 +989,7 @@ export class VaraHost {
   async setKind(p: Principal, id: string, kind: 'task' | 'goal'): Promise<Result<true>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
+    if (kind === 'goal' && disabledFeatures().has('goals')) return fail(403, 'goals are turned off on this host')
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     const cfg = this.opts.config()
@@ -930,3 +1060,12 @@ function authorOf(p: Principal): { id: string; name: string; owner: boolean } {
 }
 
 export type { Action }
+
+/** Is this path an existing directory? */
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}

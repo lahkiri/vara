@@ -101,6 +101,42 @@ Written *before* touching `engine.ts`. `permissions.ts` and `vault.ts` are **not
 
 **Proof:** `tests/memory*.test.ts`, `tests/skill-proposals.test.ts`, `tests/schedule.test.ts`; the defence-line tests are unchanged and pass.
 
+### R14 · A yes before risky commands — design note for the protected files (`permissions.ts`, `engine.ts`)
+
+Why: in build mode the `shell` tool ran any command without a question, and the only guard was a regular-expression list that `rm -rf /*`, `rm -fr ~`, `find / -delete` and `git -c k=v push` all slipped past. Other agents ask before commands; people will not leave theirs running on a machine they care about otherwise.
+
+**`src/tools/permissions.ts` — what changes and what must not:** no existing rule is removed or reordered. `checkCommandAllowed` gains a word-level check (`wipesWholeTree`: `rm`/`find -delete` aimed at the root or the home folder, any spelling, every command of a line) and `dd of=/dev/…`; the publishing pattern also matches git's own options before `push`. A new `commandApproval()` runs **after** `checkCommandAllowed`, inside the `shell` and `preview` tools, and can only refuse: `agent.shellApproval` = `risky` (default: the `RISKY_COMMANDS` list) · `all` · `off`. No approver means refused, as everywhere else.
+
+**`src/core/engine.ts` — one additive option, no new decision:** `EngineOptions.shellApproval` (a getter) is copied into the tool context, and `approveCommand` is the existing `requestApproval` — given only to the top-level run of an interactive session. Sub-agents inherit the option but never the approver.
+
+**Who sets it:** the owner only (`OWNER_ONLY_SETTINGS`; the hosted lock keeps the operator's value). `vara run --yes` → `off` for that run; `vara eval` → `off` (throwaway folder); `vara schedule` → the configured value with nobody to ask.
+
+**Proof:** `tests/shell-approval.test.ts` (fails on the code before this change: 49 of 62 cases), one case in `tests/hosted-lock.test.ts`; the defence-line tests are unchanged and pass.
+
+### R15 · Limits you set or switch off — design note for the protected file (`engine.ts`)
+
+Why: people hit "Budget exhausted" on work that was nowhere near done, and could not do much about it. Three causes: a limit could not be switched off (every field had a minimum of 1); turns and model calls added up over the whole life of a session, so a long conversation that did a little work now and then paused a fresh request at once, and "continue" paused again straight away; and a session kept the limits it was created with, so raising them in Settings did not help a paused session.
+
+**`src/core/engine.ts` — the budget arithmetic moves out, one decision changes:** `checkBudget` and `warnBudget` call `budgetSpent` / `budgetShare` in the new `src/core/budget.ts`. There, a limit of `0` means no limit (it stays `0` in the config and in saved sessions; `Infinity` would become `null` in JSON) and usage is counted from the start of the current run (`usage.runStartTurns`, `usage.runStartModelCalls`, set when a run starts). When a top-level run starts and the engine was given `budgetFor`, the session takes the limits set now. Sub-agents keep the budget their parent gives them; `vara eval` and scheduled runs, which set their own budget and pass no `budgetFor`, are unchanged. The `[STATE]` note shows this run's turn (`turn 3/60`, or `turn 3` with no limit).
+
+**What must not change:** the warnings at 70/80/90% and the honest report on exhaustion; the hosted lock (on a hosted plan `0` becomes the operator's ceiling, never "no limit"); the agent cannot switch its own limits off (its settings tool still requires at least 1). Only a person, in Settings, can choose 0.
+
+**Proof:** `tests/budget-off.test.ts` (5 of 6 fail on the code before this change; the sixth guards the agent's own settings), one case each in `tests/manage.test.ts` and `tests/hosted-lock.test.ts`.
+### R16 · A question never writes, even through `delegate` — design note for the protected file (`engine.ts`)
+
+Why: `delegate` is offered to questions, and the read-only rule for sub-agents was tied to plan mode only. In a build session a question could start a "work" sub-agent with write tools and the shell, so asking something could change files.
+
+**`src/core/engine.ts` — one decision moved, nothing removed:** in `spawnSubagents`, `readOnly` is `mode === 'plan' || intent === 'question'`; when read-only, the children are created in `plan` mode and `planSwarm` turns every task into `explore`. Plan and task/goal behaviour are unchanged.
+
+**Proof:** `tests/question-delegate.test.ts` (fails on the code before this change: the child was offered `write_file`); the swarm tests pass unchanged.
+### R17 · Commands do not see VARA's own credentials — design note for the protected file (`engine.ts`)
+
+Why: every shell command inherited all of `process.env` plus every vault secret in scope, so a command the model wrote could read the provider keys, the gateway bot tokens and the owner token, including in a guest's session. And `prepareEnv` cleared the global scrub list at each run start, so a session starting dropped the secrets of every other running session (and the parent's after each sub-agent).
+
+**`src/core/engine.ts` — what changes and what must not:** `prepareEnv` no longer calls `clearSecrets()`; it builds the environment with `buildShellEnv` (`security/shell-env.ts`): `process.env` and the vault secrets minus VARA's own names (built-in list, `VARA_*` credentials, and `EngineOptions.internalSecretNames`, a new additive getter the runner factory fills from the config), minus any name in the owner's `agent.shellPassthrough`, and no vault secret and only basic variables when the session has a `participant`. Scheduled runs and the host's preview button use the same builder. Every value, hidden or not, is registered for scrubbing. A guest's sub-agents inherit `participant`. Nothing else in the run changes; the stored transcript is not rewritten.
+
+**Proof:** `tests/shell-env.test.ts` (the two engine cases fail on the code before this change).
+
 ## 3. Under study (do not implement before agreeing)
 
 | Item | Open question |

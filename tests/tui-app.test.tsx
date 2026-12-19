@@ -304,6 +304,13 @@ describe('TUI — providers and models', () => {
 })
 
 describe('TUI — settings, themes, skills, help', () => {
+  it('vara settings opens straight on the settings screen', async () => {
+    const { lastFrame, unmount } = render(<App session={null} provider={new FakeProvider([])} config={testConfig} autoStart={false} openSettings />)
+    await vi.waitFor(() => expect(lastFrame()).toContain('Settings'))
+    expect(lastFrame()).toContain('Theme')
+    unmount()
+  })
+
   it('Ctrl+O opens settings; → on Theme switches the live palette; Esc closes', async () => {
     const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([]))
     stdin.write(CTRL_O)
@@ -344,15 +351,30 @@ describe('TUI — settings, themes, skills, help', () => {
     unmount()
   })
 
-  it('/help opens a help view that any key closes', async () => {
+  it('/help groups the commands, filters as you type, and Esc closes it', async () => {
     const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([]))
     stdin.write('/help')
     await settle()
     stdin.write(ENTER)
-    await vi.waitFor(() => expect(lastFrame()).toContain('any key closes'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('type to filter'))
+    expect(lastFrame()).toContain('Sessions')
     await settle()
-    stdin.write('x')
-    await vi.waitFor(() => expect(lastFrame()).not.toContain('any key closes'))
+    stdin.write('undo')
+    await vi.waitFor(() => expect(lastFrame()).toMatch(/2 of \d+ commands/))
+    expect(lastFrame()).toContain('/checkpoints')
+    expect(lastFrame()).not.toContain('/theme')
+    stdin.write(ESC)
+    await vi.waitFor(() => expect(lastFrame()).not.toContain('type to filter'))
+    unmount()
+  })
+
+  it('/help <word> opens already filtered', async () => {
+    const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([]))
+    stdin.write('/help cost')
+    await settle()
+    stdin.write(ENTER)
+    await vi.waitFor(() => expect(lastFrame()).toContain('/savings'))
+    expect(lastFrame()).not.toContain('/resume')
     unmount()
   })
 })

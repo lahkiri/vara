@@ -248,6 +248,9 @@ export function contextOrigin(config: VaraConfig, name: string, modelId: string)
   return { windowTokens: 64_000, origin: 'assumed' }
 }
 
+/** Share of a long-prompt price threshold a request may fill (estimated tokens). */
+export const LONG_PROMPT_MARGIN = 0.7
+
 /**
  * Context settings for one model, resolved smartly:
  *   window: manual → API-reported → built-in registry → marked fallback
@@ -260,11 +263,18 @@ export function contextSettingsFor(config: VaraConfig, modelId: string): Context
   const windowTokens = m?.contextWindow ?? config.context.windowTokens
   const window = windowTokens ?? contextWindowFromPattern(modelId) ?? 64_000
   const reserve = m?.maxOutputTokens ?? Math.min(config.context.maxOutputTokens, Math.max(256, Math.floor(window / 4)))
+  // A model that bills long prompts at a higher rate: keep requests under that size unless the
+  // window was set by hand. VARA counts ~4 characters per token while the provider's tokenizer
+  // counts more (code especially), hence the margin.
+  const tier = findModel(modelId)?.longPrompt
+  const manual = (m?.contextWindow && m.contextSource === 'manual') || !!config.context.windowTokens
+  const promptCapTokens = tier && !manual ? Math.floor(tier.aboveTokens * LONG_PROMPT_MARGIN) : undefined
   return {
     ...(windowTokens ? { windowTokens, windowOrigin: m?.contextSource === 'discovered' ? ('detected' as const) : ('configured' as const) } : {}),
     maxOutputTokens: reserve,
     autoCompact: config.context.autoCompact,
     autoCompactAt: config.context.autoCompactAt,
+    ...(promptCapTokens ? { promptCapTokens } : {}),
   }
 }
 

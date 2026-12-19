@@ -60,6 +60,13 @@ export interface TranscriptMessage {
   compacted?: boolean
   /** True once the message was folded into the session summary (the model no longer sees it; the history keeps it). */
   summarized?: boolean
+  /**
+   * The [STATE] note that was sent right after this message, kept so later
+   * requests repeat it byte for byte. A request is then the previous one plus
+   * new messages (append-only), which keeps provider caches and conversation-
+   * bound thinking blocks (Claude 5.5) valid. Never shown in the transcript.
+   */
+  stateNote?: string
 }
 
 export interface FollowUp {
@@ -70,6 +77,7 @@ export interface FollowUp {
   appliedAtTurn?: number
 }
 
+/** Limits of one run of work. 0 in any field = no limit for it (core/budget.ts). */
 export interface Budget {
   maxTurns: number
   maxDurationMs: number
@@ -83,6 +91,9 @@ export interface Usage {
   toolCalls: number
   startedAt: string
   elapsedMs: number
+  /** Turns and model calls already spent when the current run of work began (budgets count from here; core/budget.ts). */
+  runStartTurns?: number
+  runStartModelCalls?: number
   /**
    * Cost Truth Foundation.
    *
@@ -166,6 +177,8 @@ export interface SessionConfig {
   model?: string
   /** Whether the agent may push / publish (gh, git push). Default false. */
   allowPublish: boolean
+  /** The workspace this session belongs to, as it was when the current run started (core/workspaces.ts). */
+  workspace?: { id: string; name: string; instructions: string }
   /**
    * True when the user did not force TASK/GOAL: every message is routed (chat /
    * question / task / goal) by intent. False pins the session to `kind`.
@@ -186,6 +199,8 @@ export interface Session {
   activeRequirements?: string[]
   /** Why the session is in its current state (e.g. "waiting for decision on X"). */
   stateReason?: string
+  /** Workspace it belongs to (core/workspaces.ts); absent = none. */
+  workspaceId?: string
   config: SessionConfig
   transcript: TranscriptMessage[]
   followUps: FollowUp[]

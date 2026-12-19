@@ -12,3 +12,15 @@ export const VERSION: string = (() => {
     return 'dev'
   }
 })()
+
+/** The project's source repository (package.json `repository`, so a fork points at its own), shown by hosted interfaces. */
+export const REPO_URL: string = (() => {
+  const fallback = 'https://github.com/lahkiri/vara'
+  try {
+    const r = (createRequire(import.meta.url)('../package.json') as { repository?: string | { url?: string } }).repository
+    const url = String(typeof r === 'string' ? r : (r?.url ?? '')).replace(/^git\+/, '').replace(/\.git$/, '')
+    return /^https:\/\/[^\s"'<>]+$/.test(url) ? url : fallback
+  } catch {
+    return fallback
+  }
+})()

@@ -20,11 +20,14 @@ import type { HostStatus } from '../core/systeminfo.js'
 import { McpHub } from '../mcp/hub.js'
 import { AccessStore, presetGrant, type Grant, type GrantPreset } from './access.js'
 import { VaraHost } from './host.js'
-import { newOwnerToken, startServer } from './http.js'
+import { newOwnerToken, parseFrameAncestors, startServer } from './http.js'
 import { DEFAULT_SHARE_MINUTES, Sharing } from './share.js'
 import { PROVIDERS } from './tunnel.js'
 import { hostGateway } from '../gateway/run.js'
 import { askExposure, exposureArgs, exposureDecided, publicIp } from './expose.js'
+import { hostedLock } from '../config/hosted.js'
+import { DeviceStore, rememberDays } from './devices.js'
+import { createHash } from 'node:crypto'
 import { disabledFeatures } from './features.js'
 
 /** Stands in until the owner adds a provider in the browser; every request says what to do. */
@@ -139,13 +142,17 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   mkdirSync(hostDir, { recursive: true })
   const access = new AccessStore()
   // Build the provider FIRST: a change that cannot work (no key, bad URL) is refused before it is saved.
-  const applyConfig = async (next: VaraConfig): Promise<void> => {
+  // A hosted plan (VARA_DISABLE=expert): the operator's settings win over any change, from any path.
+  config = hostedLock(config, config)
+  const applyConfig = async (wanted: VaraConfig): Promise<VaraConfig> => {
+    const next = hostedLock(config, wanted)
     const built = (await buildProvider(next)).provider
     config = next
     provider = built
     providerVersion++
     await persistConfig(next)
     void hub.sync(next.mcp.servers as never)
+    return next
   }
   // One quiet request per day, in the background: the host never waits for it.
   let updateNotice: UpdateNotice | null = null
@@ -196,6 +203,9 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   const wantShare = args.includes('--share')
   const allowedHosts: string[] = publicHost ? [publicHost] : []
   const publicHosts: string[] = []
+  // Hosted plans: a browser may trade the owner's link for its own remembered device token (VARA_REMEMBER_DAYS).
+  const remember = rememberDays()
+  const devices = remember ? new DeviceStore(hostDir, auth ? auth.digest : createHash('sha256').update(ownerToken!).digest(), remember) : undefined
   const disabled = disabledFeatures()
   if (disabled.size) say(`Turned off on this host: ${[...disabled].join(', ')}`)
   let sharing: Sharing | null = null
@@ -211,6 +221,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
         host,
         manager,
         ...(auth ? { ownerTokenDigest: auth.digest } : { ownerToken: ownerToken! }),
+        ...(devices ? { devices } : {}),
         trustProxy: settings.trustProxy,
         publicUrl: () => guestBase,
         bind: settings.bind,
@@ -218,6 +229,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
         allowedHosts,
         publicHosts,
         disabled,
+        frameAncestors: parseFrameAncestors(env['VARA_FRAME_ANCESTORS']),
         share: () => {
           const s = sharing?.current()
           return s ? { url: s.url, ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}) } : undefined
@@ -255,6 +267,8 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
       writeFileSync(hostInfoFile(), JSON.stringify({ pid: process.pid, port: server.port, baseUrl: guestBase ?? baseUrl } satisfies HostInfo))
     },
     onEnd: (why) => say(`${daemon ? '' : '\n'}[vara] Public link closed: ${why}. Guests can no longer reach this host from outside; the host keeps running locally.`),
+    // A quick tunnel comes back under a new address, so the old links stop working: say so plainly.
+    onRestart: (info, why) => say(`${daemon ? '' : '\n'}[vara] Public link dropped (${why}) and was reopened: ${info.url}\n       The old address no longer works. Guests need a new invite made on this address.`),
   })
 
   let ownerUrl: string | undefined

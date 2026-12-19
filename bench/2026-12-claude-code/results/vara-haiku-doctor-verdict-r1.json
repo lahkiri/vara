@@ -1,0 +1,41 @@
+{
+  "agent": "vara",
+  "model": "claude-haiku-5-5",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": "1",
+  "at": "2026-12-19T04:04:43.579Z",
+  "varaCommit": "87b02ab",
+  "diff": "2 files changed, 56 insertions(+), 8 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 101844,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "`vara doctor` now checks the provider with one real request instead of trusting a stored key. Unless `--offline` is given, it calls the existing `checkModel` (the same check `vara setup` uses) and reports the result through a new exported pure function `providerVerdict(label, r)` in src/doctor.tsx: an answered model is ok with \"answered in <N>ms\"; a 429/unknown result is an optional warning; a refusal is a hard failure whose detail points to `vara setup`. With no key, the existing \"no API key — run: vara setup\" line is unchanged. With `--offline`, the provider is not contacted. Added tests/doctor-provider.test.ts covering the three verdict cases.",
+  "calls": 8,
+  "toolCalls": 13,
+  "turns": 8,
+  "tokens": {
+    "input": 32,
+    "output": 4823,
+    "read": 127362,
+    "w5": 24722,
+    "w1h": 0
+  },
+  "costUsd": 0.00677857,
+  "meterRequests": 8,
+  "varaLedger": {
+    "tokens": {
+      "input": 32,
+      "output": 4823,
+      "read": 127362,
+      "w5": 24722
+    },
+    "costUsd": 0.00677857,
+    "calls": 8
+  },
+  "audit": []
+}

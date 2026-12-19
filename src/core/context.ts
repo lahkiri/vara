@@ -23,6 +23,13 @@ export interface ContextSettings {
   /** Fold old turns into a summary on its own once the history fills `autoCompactAt` of the request budget. Default on. */
   autoCompact?: boolean
   autoCompactAt?: number
+  /**
+   * Never let a request grow past this many (estimated) tokens, whatever the
+   * window. Set for models whose price jumps above a prompt size (Claude Haiku
+   * 5.5: 5× above 100K tokens), so a long session folds old turns instead of
+   * paying the higher rate on every call.
+   */
+  promptCapTokens?: number
 }
 
 export type ContextSource = 'configured' | 'detected' | 'fallback'
@@ -93,7 +100,10 @@ export function contextStatus(session: Session, settings: ContextSettings): Cont
     windowTokens,
     source,
     maxOutputTokens: settings.maxOutputTokens,
-    requestBudgetTokens: Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS),
+    requestBudgetTokens: Math.max(
+      0,
+      Math.min(windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS, settings.promptCapTokens ?? Number.POSITIVE_INFINITY),
+    ),
   }
 }
 

@@ -30,7 +30,7 @@ import { HomeScreen, type DraftKind, type RecentSession } from './home.js'
 import { SettingsScreen, type SkillRow } from './settings.js'
 import { memoryReply, proposalReply } from './memory-commands.js'
 import { discoverAllSkills, discoverSkills, scaffoldSkill, type Skill } from '../core/skills.js'
-import { helpText } from './commands.js'
+import { HelpView } from './help.js'
 import { ZodError } from 'zod'
 import { VERSION } from '../version.js'
 import { McpHub } from '../mcp/hub.js'
@@ -54,6 +54,7 @@ import { resolveKey, type Overlay } from './keymap.js'
 import { agentLine, agentsText, applyAgentEvent, isBusy, swarmSummaryLine, type SwarmView } from './agents.js'
 import { AgentsScreen } from './agents-view.js'
 import { costCommand, sessionEngineLines } from '../core/cost-report.js'
+import { ofLimit, runUsage } from '../core/budget.js'
 
 interface Props {
   /** null → welcome flow: the first message becomes a new session's objective. */
@@ -61,6 +62,8 @@ interface Props {
   provider: Provider
   config: VaraConfig
   autoStart: boolean
+  /** Open with the settings screen showing (`vara settings`). */
+  openSettings?: boolean
 }
 
 /**
@@ -80,7 +83,7 @@ function costLabel(usage: Session['usage']): string {
 /** Terminals shorter than this hide the sidebar (it would out-grow the frame). */
 const SIDEBAR_MIN_ROWS = 30
 
-export function App({ session, provider: initialProvider, config: initialConfig, autoStart }: Props): React.ReactElement {
+export function App({ session, provider: initialProvider, config: initialConfig, autoStart, openSettings }: Props): React.ReactElement {
   const { exit } = useApp()
   // The active provider/config are state: /providers, /model and /provider
   // swap them live, so every async callback reads them through refs.
@@ -107,11 +110,12 @@ export function App({ session, provider: initialProvider, config: initialConfig,
   const [tick, setTick] = useState(0)
   const [spinnerFrame, setSpinnerFrame] = useState(0)
   const [escArmed, setEscArmed] = useState(false)
-  const [overlay, setOverlay] = useState<Overlay>(null)
+  const [overlay, setOverlay] = useState<Overlay>(openSettings ? 'settings' : null)
   // --- scrollback: the transcript is a viewport, not an endless scroll ---
   const [scrollOffset, setScrollOffset] = useState(0)
   const [termRows, setTermRows] = useState(process.stdout.rows ?? 30)
   const [termColumns, setTermColumns] = useState(process.stdout.columns ?? 100)
+  const [helpQuery, setHelpQuery] = useState('')
   const [sidebarOn, setSidebarOn] = useState(true)
   // --- start screen: shown with no session, or as a "+ New" tab (Ctrl+N) ---
   const [homeOpen, setHomeOpen] = useState(false)
@@ -966,6 +970,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
     switch (cmd) {
       case '':
       case 'help':
+        setHelpQuery(rest.join(' '))
         setOverlay('help')
         return
       case 'palette':
@@ -1446,7 +1451,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
       case 'status':
         push({
           kind: 'note',
-          text: `turns ${cur.usage.turns}/${cur.config.budget.maxTurns} · model calls ${cur.usage.modelCalls}/${cur.config.budget.maxModelCalls} · elapsed budget ${Math.round(cur.config.budget.maxDurationMs / 60000)}min · evidence ${cur.evidence.length} · context ~${formatTokens(ut)}/${formatTokens(c.requestBudgetTokens)} tok · cost ${costLabel(cur.usage)}`,
+          text: `turns ${ofLimit(runUsage(cur).turns, cur.config.budget.maxTurns)} · model calls ${ofLimit(runUsage(cur).modelCalls, cur.config.budget.maxModelCalls)} · time budget ${cur.config.budget.maxDurationMs > 0 ? `${Math.round(cur.config.budget.maxDurationMs / 60000)}min` : 'no limit'} · evidence ${cur.evidence.length} · context ~${formatTokens(ut)}/${formatTokens(c.requestBudgetTokens)} tok · cost ${costLabel(cur.usage)}`,
           color: 'gray',
         })
         return
@@ -1519,7 +1524,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         onClose={() => setOverlay(null)}
       />
     ) : overlay === 'help' ? (
-      <HelpView onClose={() => setOverlay(null)} />
+      <HelpView columns={termColumns} rows={Math.max(6, termRows - 12)} initialQuery={helpQuery} onClose={() => setOverlay(null)} />
     ) : overlay === 'providers' || overlay === 'models' ? (
       <ProviderManager
         config={config}
@@ -1784,20 +1789,6 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           {hints}
         </Text>
       </Box>
-    </Box>
-  )
-}
-
-/** /help: keys and commands in one box. Any key closes it. */
-function HelpView({ onClose }: { onClose: () => void }): React.ReactElement {
-  useInput(() => onClose())
-  return (
-    <Box flexDirection="column" borderStyle="round" borderColor={theme.brand} paddingX={1} marginBottom={1} overflow="hidden">
-      <Text bold color={theme.brand}>
-        Help
-      </Text>
-      <Text>{helpText()}</Text>
-      <Text color={theme.muted}>any key closes</Text>
     </Box>
   )
 }

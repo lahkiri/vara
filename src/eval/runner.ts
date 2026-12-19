@@ -7,6 +7,7 @@ import { Engine } from '../core/engine.js'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import type { RouterSettings } from '../core/router.js'
 import { UsageMeter } from '../core/usage-meter.js'
+import type { ThinkLevel } from '../llm/capabilities.js'
 import type { Provider } from '../llm/provider.js'
 import { scriptedProvider } from './scripted.js'
 import type { EvalTask } from './tasks.js'
@@ -58,6 +59,8 @@ export interface RunOptions {
   provider?: Provider
   /** Router settings for the ON arm (the user's own routing; absent = no routing). */
   router?: () => RouterSettings
+  /** The thinking level the user set for a model (both arms get the same one). */
+  thinkingLevel?: (model: string) => ThinkLevel | undefined
   maxTurns: number
   maxModelCalls: number
   /** Wall-clock budget per run. */
@@ -116,8 +119,11 @@ export async function runOne(opts: RunOptions): Promise<RunResult> {
       session,
       provider,
       model: opts.model,
+      ...(opts.thinkingLevel ? { thinkingLevel: opts.thinkingLevel } : {}),
       ephemeral: true,
       interactive: false,
+      // The fixture lives in a throwaway folder: nothing there needs a yes, and nobody is watching to give one.
+      shellApproval: () => 'off',
       ...(on ? { meter, costSettings: () => COST_ON, ...(opts.router ? { router: opts.router } : {}) } : {}),
     })
     await engine.run()

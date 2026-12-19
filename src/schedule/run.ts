@@ -5,6 +5,7 @@ import { Engine } from '../core/engine.js'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { saveSession } from '../core/store.js'
 import { scrubAll } from '../security/redact.js'
+import { internalSecretNames } from '../security/shell-env.js'
 import { appendLog, dueJobs, nextAfter, updateJob, type Job } from './store.js'
 
 /**
@@ -31,6 +32,9 @@ export async function runJob(job: Job, config: VaraConfig, provider: Provider, n
     const engine = new Engine({
       session,
       provider,
+      // Nobody is watching a scheduled run: commands that need a yes are refused (agent.shellApproval).
+      shellApproval: () => config.agent.shellApproval,
+      internalSecretNames: () => internalSecretNames(config),
       onEvent: (e) => {
         if (e.type === 'text') text += e.delta
         else if (e.type === 'completed') text = `${e.summary}\n`

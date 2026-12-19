@@ -42,6 +42,9 @@ function posInt(text: string, min = 1): number | undefined {
   const n = Number(text.trim())
   return Number.isInteger(n) && n >= min ? n : undefined
 }
+/** A work budget: a whole number, or 0 (also "off" / "none") for no limit. */
+const budgetInt = (text: string): number | undefined => (/^(off|none|no limit|∞)$/i.test(text.trim()) ? 0 : posInt(text, 0))
+const limitText = (n: number): string => (n > 0 ? String(n) : 'no limit')
 
 const SECTION_LABELS: Array<[keyof SidebarSections, string, string]> = [
   ['session', 'Session info', 'intent, mode, provider and model'],
@@ -162,70 +165,90 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     toggle('webFetch', 'Agent', 'Read web pages', 'Let the agent read one web page as plain text. Private and local addresses are always refused.', (c) => c.agent.webSearch.fetch, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, fetch: v } } })),
     toggle('browser', 'Agent', 'Browser tool', 'Let the agent drive an isolated browser (needs Chrome, Edge or Chromium installed). Sites must be approved; passwords are never typed.', (c) => c.agent.browser, (c, v) => ({ ...c, agent: { ...c.agent, browser: v } })),
     toggle('desktop', 'Agent', 'Desktop control', 'Let the agent see the screen and use the mouse and keyboard (asks once per session; never in password or bank windows). Use only on a machine you can watch.', (c) => c.agent.desktop, (c, v) => ({ ...c, agent: { ...c.agent, desktop: v } })),
+    {
+      id: 'shellApproval',
+      group: 'Agent',
+      label: 'Ask before commands',
+      help: 'Risky: ask before a command that can lose work or change the machine (recursive deletes, git reset --hard, sudo, curl | sh…). All: before every command. Off: never — only where the folder is disposable.',
+      kind: 'choice',
+      options: ['risky', 'all', 'off'],
+      show: (c) => ({ risky: 'Risky commands', all: 'Every command', off: 'Never' })[c.agent.shellApproval],
+      cycle: (c) => ({ ...c, agent: { ...c.agent, shellApproval: ({ risky: 'all', all: 'off', off: 'risky' } as const)[c.agent.shellApproval] } }),
+    },
+    {
+      id: 'otherChats',
+      group: 'Agent',
+      label: 'Other chats',
+      help: "Whether a chat's agent may read other chats and leave notes for them (you approve each note). Off: never — reading another chat costs tokens. Workspace: chats in the same workspace. All: every chat on this machine. A guest's chat never reaches others, and nothing is shared into a guest's chat.",
+      kind: 'choice',
+      options: ['off', 'workspace', 'all'],
+      show: (c) => ({ off: 'Off', workspace: 'Same workspace', all: 'All chats' })[c.agent.otherChats],
+      cycle: (c) => ({ ...c, agent: { ...c.agent, otherChats: ({ off: 'workspace', workspace: 'all', all: 'off' } as const)[c.agent.otherChats] } }),
+    },
     toggle('publish', 'Agent', 'Allow publishing', 'Let the agent git push / write to GitHub. Keep off unless you trust the task.', (c) => c.allowPublish, (c, v) => ({ ...c, allowPublish: v })),
     {
       id: 'taskTurns',
       group: 'Budgets',
       label: 'Task: max turns',
-      help: 'A task pauses after this many turns.',
+      help: 'A task pauses after this many turns in one run. 0 = no limit.',
       kind: 'number',
-      show: (c) => String(c.budgets.task.maxTurns),
+      show: (c) => limitText(c.budgets.task.maxTurns),
       edit: (c) => String(c.budgets.task.maxTurns),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number ≥ 1.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxTurns: n } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number, 0 for no limit.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxTurns: n } } }
       },
     },
     {
       id: 'taskMinutes',
       group: 'Budgets',
       label: 'Task: max minutes',
-      help: 'Wall-clock limit for one task.',
+      help: 'Wall-clock limit for one run of a task. 0 = no limit.',
       kind: 'number',
-      show: (c) => `${minutes(c.budgets.task.maxDurationMs)} min`,
+      show: (c) => (c.budgets.task.maxDurationMs > 0 ? `${minutes(c.budgets.task.maxDurationMs)} min` : 'no limit'),
       edit: (c) => minutes(c.budgets.task.maxDurationMs),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number of minutes ≥ 1.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxDurationMs: n * 60_000 } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number of minutes, 0 for no limit.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxDurationMs: n * 60_000 } } }
       },
     },
     {
       id: 'taskCalls',
       group: 'Budgets',
       label: 'Task: max model calls',
-      help: 'Hard cap on requests to the model.',
+      help: 'Hard cap on requests to the model in one run. 0 = no limit.',
       kind: 'number',
-      show: (c) => String(c.budgets.task.maxModelCalls),
+      show: (c) => limitText(c.budgets.task.maxModelCalls),
       edit: (c) => String(c.budgets.task.maxModelCalls),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number ≥ 1.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxModelCalls: n } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number, 0 for no limit.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxModelCalls: n } } }
       },
     },
     {
       id: 'goalTurns',
       group: 'Budgets',
       label: 'Goal: max turns',
-      help: 'A goal pauses after this many cycles.',
+      help: 'A goal pauses after this many cycles in one run. 0 = no limit.',
       kind: 'number',
-      show: (c) => String(c.budgets.goal.maxTurns),
+      show: (c) => limitText(c.budgets.goal.maxTurns),
       edit: (c) => String(c.budgets.goal.maxTurns),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number ≥ 1.' : { ...c, budgets: { ...c.budgets, goal: { ...c.budgets.goal, maxTurns: n } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number, 0 for no limit.' : { ...c, budgets: { ...c.budgets, goal: { ...c.budgets.goal, maxTurns: n } } }
       },
     },
     {
       id: 'goalMinutes',
       group: 'Budgets',
       label: 'Goal: max minutes',
-      help: 'Wall-clock limit for one goal run.',
+      help: 'Wall-clock limit for one goal run. 0 = no limit.',
       kind: 'number',
-      show: (c) => `${minutes(c.budgets.goal.maxDurationMs)} min`,
+      show: (c) => (c.budgets.goal.maxDurationMs > 0 ? `${minutes(c.budgets.goal.maxDurationMs)} min` : 'no limit'),
       edit: (c) => minutes(c.budgets.goal.maxDurationMs),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number of minutes ≥ 1.' : { ...c, budgets: { ...c.budgets, goal: { ...c.budgets.goal, maxDurationMs: n * 60_000 } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number of minutes, 0 for no limit.' : { ...c, budgets: { ...c.budgets, goal: { ...c.budgets.goal, maxDurationMs: n * 60_000 } } }
       },
     },
     {

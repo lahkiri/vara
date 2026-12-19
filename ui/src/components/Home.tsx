@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { api } from '../api'
 import type { Cmd } from '../commands'
 import { useResource } from '../hooks'
-import { useT } from '../i18n'
+import { LangContext, useT } from '../i18n'
 import { relativeTime } from '../transcript'
-import type { Me, ModeRow, ModelsInfo, ProvidersState, SessionSummary, SessionView } from '../types'
+import type { Me, ModeRow, ModelsInfo, ProvidersState, SessionSummary, SessionView, Workspace } from '../types'
 import { Composer } from './Composer'
+import { VaraNotice, homeWords, isSimple } from './Simple'
 import type { Route } from './Sidebar'
 import { useToast } from './toast'
 import { Button, Icon, StateBadge } from './ui'
@@ -13,7 +14,7 @@ import { Button, Icon, StateBadge } from './ui'
 const SUGGESTIONS = ['Explain how this project is organised', 'Find and fix the failing tests', 'Review my latest changes', 'Keep the build green and tell me when it breaks']
 
 /** The start screen: type anything, nothing else is required. */
-export function Home({ me, models, sessions, commands, go, onOpen, onToggleSidebar }: { me: Me; models: ModelsInfo | null; sessions: SessionSummary[]; commands: Cmd[]; go: (r: Route) => void; onOpen: (id: string) => void; onToggleSidebar: () => void }) {
+export function Home({ me, models, sessions, commands, go, onOpen, onToggleSidebar, workspace }: { me: Me; models: ModelsInfo | null; sessions: SessionSummary[]; commands: Cmd[]; go: (r: Route) => void; onOpen: (id: string) => void; onToggleSidebar: () => void; /** New chats start in this workspace. */ workspace?: Workspace }) {
   const t = useT()
   const toast = useToast()
   const owner = me.role === 'owner'
@@ -31,11 +32,17 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
   const modelList = models && models.allowed !== 'any' ? models.allowed : []
   const canPickModel = !guest || guest.grant.modelPolicy !== 'locked'
   const recent = sessions.slice(0, 6)
+  const simple = isSimple(me)
+  const { lang } = useContext(LangContext)
+  const hw = homeWords(lang)
+  const suggestions = simple ? hw.suggestions : SUGGESTIONS
 
   const create = async (message: string, attachments: string[] = []): Promise<void> => {
     setError(null)
     try {
-      const v = await api<SessionView>('POST', '/api/sessions', { message, kind, mode, ...(model ? { model } : {}), ...(attachments.length ? { attachments } : {}) })
+      // Simple hosted interface: the host decides the kind (it understands each message), the mode (the owner's default) and the model.
+      const choice = simple ? {} : { kind, mode, ...(model ? { model } : {}) }
+      const v = await api<SessionView>('POST', '/api/sessions', { message, ...choice, ...(attachments.length ? { attachments } : {}), ...(workspace ? { workspaceId: workspace.id } : {}) })
       onOpen(v.id)
     } catch (e) {
       setError((e as Error).message)
@@ -53,8 +60,14 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
       <div className="home-inner">
         {/* No hero mark: the wordmark in the sidebar is the identity. A 64px logo above a headline is a
             landing page, and this is the window you work in. */}
-        <h1>{t('home_title')}</h1>
-        <p className="muted">{t('home_sub')}</p>
+        <h1>{simple ? hw.title : t('home_title')}</h1>
+        <p className="muted">{simple ? hw.sub : t('home_sub')}</p>
+        {workspace ? (
+          <p className="ws-chip" dir="auto">
+            <Icon name="folder" size={14} /> {t('ws_in', { name: workspace.name })}
+          </p>
+        ) : null}
+        {simple ? <VaraNotice me={me} /> : null}
 
         {needsKey ? (
           <div className="setup-note" role="alert">
@@ -79,8 +92,9 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
               files={owner}
               onUnknownCommand={(n) => toast(t('cmd_unknown', { n }), 'err')}
               onSend={create}
+              {...(simple ? { placeholder: hw.placeholder } : {})}
               controls={
-                <>
+                simple ? null : <>
                   <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} aria-label={t('kind')}>
                     <option value="auto">{t('kind_auto')}</option>
                     <option value="task">{t('kind_task')}</option>
@@ -122,7 +136,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
             />
             {error ? <div className="inline-error" role="alert">{error}</div> : null}
             <div className="suggestions">
-              {SUGGESTIONS.map((s) => (
+              {suggestions.map((s) => (
                 <button key={s} className="suggestion" dir="auto" onClick={() => void create(s).catch(() => {})}>
                   {s}
                 </button>

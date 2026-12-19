@@ -2,10 +2,11 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { api, auth, onUnauthorized } from '../api'
 import { makeRegistry, RegistryContext, useRegisterCommands, type Cmd } from '../commands'
 import { useMe, useResource, useSessions } from '../hooks'
-import { LangContext, applyLang, savedLang, useT, type Lang } from '../i18n'
+import { LangContext, applyLang, hasSavedLang, savedLang, useT, type Lang } from '../i18n'
 import { DEFAULT_PREFS, PrefsContext, savedPrefs, storePrefs, type Prefs } from '../prefs'
-import { THEMES, applyTheme, savedTheme, type Theme } from '../theme'
-import type { ModelsInfo, ProvidersState } from '../types'
+import { THEMES, applyAccent, applyTheme, hasSavedTheme, savedTheme, type Theme } from '../theme'
+import { HostedSignIn, forgetDevice, hostMeta, rememberDevice, isSimple, simpleFlag } from './Simple'
+import type { ModelsInfo, ProvidersState, Workspace } from '../types'
 import { Team } from './Admin'
 import { Home } from './Home'
 import { FolderDialog, type FolderInfo } from './Folder'
@@ -43,6 +44,7 @@ function bootstrap(): { invite: string | null } {
   if (token) {
     auth.set(token, 'session')
     history.replaceState(null, '', location.pathname)
+    void rememberDevice(token)
   }
   const m = /^\/join\/([\w-]+)$/.exec(location.pathname)
   return { invite: m ? m[1]! : null }
@@ -58,8 +60,11 @@ function hideUpdate(): void {
 }
 
 export function App() {
-  const [lang, setLangState] = useState<Lang>(savedLang)
-  const [theme, setTheme] = useState<Theme>(savedTheme)
+  // A hosted page suggests its language and theme before anyone signs in (browsers that chose their own keep it).
+  const [lang, setLangState] = useState<Lang>(() => (!hasSavedLang() && hostMeta().lang) || savedLang())
+  // Read before the first render stores a language: only a browser with no choice of its own follows the host's VARA_LANG.
+  const [langChosen] = useState(hasSavedLang)
+  const [theme, setTheme] = useState<Theme>(() => (!hasSavedTheme() && THEMES.find((x) => x.id === hostMeta().theme)) || savedTheme())
   const [prefs, setPrefsState] = useState<Prefs>(() => (typeof localStorage === 'undefined' ? DEFAULT_PREFS : savedPrefs()))
   const [authed, setAuthed] = useState(() => !!auth.get())
   const [invite, setInvite] = useState<string | null>(boot.invite)
@@ -76,6 +81,22 @@ export function App() {
     setScopeAllState(v)
     try {
       localStorage.setItem('vara.scope', v ? 'all' : 'here')
+    } catch {
+      /* a convenience */
+    }
+  }, [])
+  const [workspace, setWorkspaceState] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('vara.workspace') || null
+    } catch {
+      return null
+    }
+  })
+  const setWorkspace = useCallback((id: string | null) => {
+    setWorkspaceState(id)
+    try {
+      if (id) localStorage.setItem('vara.workspace', id)
+      else localStorage.removeItem('vara.workspace')
     } catch {
       /* a convenience */
     }
@@ -105,7 +126,30 @@ export function App() {
   }, [])
 
   const { me, error: meError } = useMe(authed)
-  const { sessions, reload: reloadSessions, loaded: sessionsLoaded } = useSessions(!!me, scopeAll)
+  // Workspaces are the owner's; a guest never asks for them.
+  const ownerMe = me?.role === 'owner'
+  const workspaces = useResource<Workspace[]>(ownerMe ? '/api/workspaces' : null)
+  const wsList = ownerMe ? (workspaces.data ?? []) : []
+  const activeWorkspace = ownerMe && workspace && wsList.some((w) => w.id === workspace) ? workspace : null
+  const { sessions, reload: reloadSessions, loaded: sessionsLoaded } = useSessions(!!me, scopeAll, activeWorkspace)
+
+  useEffect(() => {
+    if (me?.lang && !langChosen) setLangState(me.lang)
+  }, [me?.lang, langChosen])
+
+  // The simple hosted interface (VARA_DISABLE=expert): a class for the stylesheet, the host's theme and name.
+  simpleFlag.on = isSimple(me)
+  simpleFlag.mark = me?.brand?.trim().charAt(0).toUpperCase() || 'V'
+  useEffect(() => {
+    if (!me) return
+    document.documentElement.classList.toggle('simple', isSimple(me))
+    if (me.brand) document.title = me.brand
+    if (isSimple(me)) applyAccent('blue')
+    if (me.theme && (isSimple(me) || !hasSavedTheme())) {
+      const th = THEMES.find((x) => x.id === me.theme)
+      if (th) setTheme(th)
+    }
+  }, [me])
 
   useEffect(() => {
     if (!me) return
@@ -124,7 +168,7 @@ export function App() {
   if (!authed) {
     return (
       <LangContext.Provider value={ctx}>
-        <SignIn />
+        {hostMeta().brand ? <HostedSignIn meta={hostMeta()} /> : <SignIn />}
       </LangContext.Provider>
     )
   }
@@ -149,7 +193,11 @@ export function App() {
               scopeAll={scopeAll}
               setScopeAll={setScopeAll}
               sessionsLoaded={sessionsLoaded}
-              signOut={() => (auth.clear(), setAuthed(false))}
+              signOut={() => void forgetDevice().then(() => setAuthed(false))}
+              workspaces={wsList}
+              workspace={activeWorkspace}
+              setWorkspace={setWorkspace}
+              reloadWorkspaces={workspaces.reload}
             />
           </ToastHost>
         </RegistryContext.Provider>
@@ -174,6 +222,10 @@ function Shell({
   setScopeAll,
   sessionsLoaded,
   signOut,
+  workspaces,
+  workspace,
+  setWorkspace,
+  reloadWorkspaces,
 }: {
   me: ReturnType<typeof useMe>['me']
   meError: string | null
@@ -190,6 +242,10 @@ function Shell({
   setScopeAll: (v: boolean) => void
   sessionsLoaded: boolean
   signOut: () => void
+  workspaces: Workspace[]
+  workspace: string | null
+  setWorkspace: (id: string | null) => void
+  reloadWorkspaces: () => void
 }) {
   const t = useT()
   const toast = useToast()
@@ -304,6 +360,11 @@ function Shell({
     window.addEventListener('vara:help', on)
     return () => window.removeEventListener('vara:help', on)
   }, [])
+  useEffect(() => {
+    const on = (): void => (reloadSessions(), reloadWorkspaces())
+    window.addEventListener('vara:sessions-changed', on)
+    return () => window.removeEventListener('vara:sessions-changed', on)
+  }, [reloadSessions, reloadWorkspaces])
 
   if (meError && !me) {
     return (
@@ -345,11 +406,11 @@ function Shell({
         navOpen={navOpen}
         sessionsLoaded={sessionsLoaded}
         folderName={(folder?.current ?? me.host.folder).split(/[\\/]/).filter(Boolean).pop() ?? ''}
-        nav={({ openIds, onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={page} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} openIds={openIds} onSplit={onSplit} {...(owner && folder ? { folder: folder.current, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
+        nav={({ openIds, onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={page} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} openIds={openIds} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
         renderSession={(id, role) => <SessionPage key={id} id={id} role={role} me={me} models={models} onChanged={reloadSessions} onToggleSidebar={toggle} go={setRoute} />}
         page={
           <>
-            {page.page === 'home' ? <Home me={me} models={models} sessions={sessions} commands={globals} go={setRoute} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
+            {page.page === 'home' ? <Home me={me} models={models} sessions={sessions} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
             {page.page === 'team' ? <Team models={models} onOpenSession={open} onToggleSidebar={toggle} /> : null}
             {page.page === 'settings' ? <Settings me={me} tab={page.tab ?? (owner ? 'models' : 'look')} onTab={(tab) => setRoute({ page: 'settings', tab })} theme={theme} onTheme={setTheme} onToggleSidebar={toggle} /> : null}
           </>

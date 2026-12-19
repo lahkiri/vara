@@ -1,3 +1,4 @@
+import { SimpleSettings, isSimple } from './Simple'
 import { useContext, useState } from 'react'
 import { LangContext, useT, type Lang } from '../i18n'
 import { useResource } from '../hooks'
@@ -175,7 +176,14 @@ function About({ me }: { me: Me }) {
 export function Settings({ me, tab, onTab, theme, onTheme, onToggleSidebar }: { me: Me; tab: SettingsTab; onTab: (t: SettingsTab) => void; theme: Theme; onTheme: (t: Theme) => void; onToggleSidebar: () => void }) {
   const t = useT()
   const owner = me.role === 'owner'
-  const tabs = owner ? OWNER_TABS.filter((x) => x !== 'gateways' || me.features?.gateways !== false) : GUEST_TABS
+  if (owner && isSimple(me)) return <SimpleSettings me={me} onToggleSidebar={onToggleSidebar} />
+  // A tab whose feature the host turned off (VARA_DISABLE) is not shown; 'models' is the providers screen.
+  const hidden = (x: SettingsTab): boolean =>
+    (x === 'gateways' && me.features?.gateways === false) ||
+    (x === 'models' && me.features?.providers === false) ||
+    (x === 'mcp' && me.features?.mcp === false) ||
+    (x === 'connectors' && me.features?.connectors === false)
+  const tabs = owner ? OWNER_TABS.filter((x) => !hidden(x)) : GUEST_TABS
   const active = tabs.includes(tab) ? tab : tabs[0]!
   const providers = useResource<ProvidersState>(owner && (active === 'models' || active === 'agent') ? '/api/manage/providers' : null)
   const settings = useResource<SettingsState>(owner && active === 'agent' ? '/api/manage/settings' : null)

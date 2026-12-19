@@ -1,4 +1,5 @@
 import { mentionHint } from './capability-mentions.js'
+import { disabledFeatures } from '../server/features.js'
 import { randomUUID } from 'node:crypto'
 import type {
   Budget,
@@ -12,6 +13,7 @@ import type {
   TranscriptMessage,
 } from './types.js'
 import { classifyIntent, isWorkIntent } from './intent.js'
+import { budgetShare, budgetSpent } from './budget.js'
 import { skillIndex, type Skill } from './skills.js'
 import { describePolicy, type ModePolicy } from './modes.js'
 import { resolveImages } from './attachments.js'
@@ -34,7 +36,8 @@ import type { ThinkLevel } from '../llm/capabilities.js'
 import { runVerificationCommand } from '../tools/shell-tool.js'
 import type { ToolContext } from '../tools/types.js'
 import { getSecretsForScope } from '../security/vault.js'
-import { clearSecrets, registerSecret, scrubAll } from '../security/redact.js'
+import { registerSecret, scrubAll } from '../security/redact.js'
+import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
 import { appendEvent, saveSession } from './store.js'
 import { contextStatus, estimateTokens, type ContextSettings } from './context.js'
 import { DEFAULT_CONFIG } from '../config/config.js'
@@ -163,10 +166,14 @@ export interface EngineOptions {
   swarm?: () => Partial<SwarmLimits> | undefined
   /** The agent may change its own setup through this port, after the user approves each change. */
   admin?: AdminPort
+  /** Which shell commands wait for the owner's yes (config agent.shellApproval). Absent = risky. */
+  shellApproval?: () => 'risky' | 'all' | 'off'
   /** A person is watching and can answer approval requests (false for headless runs). */
   interactive?: boolean
   /** Tools from connected MCP servers (read live each turn). */
   extraTools?: () => Tool<never>[]
+  /** Secret and variable names VARA uses for its own connections, kept out of the shell's environment (R17). */
+  internalSecretNames?: () => string[]
   /** The memory block for the system prompt (core/memory.ts); empty when memory is off or has no notes. Owner sessions only: sub-agents do not get it. */
   memoryBlock?: () => string
   /** One line per connected MCP server, for the prompt. */
@@ -357,7 +364,8 @@ export class Engine {
   }
 
   private async prepareEnv(): Promise<void> {
-    clearSecrets()
+    // The scrub list only grows: clearing it here dropped the secrets of every other session running in this
+    // process, and the parent's after each sub-agent (R17).
     const scope = `session:${this.session.id}`
     // A broken vault must not take the whole run down: continue without session
     // secrets, and say so.
@@ -367,12 +375,10 @@ export class Engine {
     } catch (err) {
       this.emit({ type: 'error', message: scrubAll(`Secret vault unavailable — continuing without session secrets: ${(err as Error).message.split('\n')[0]}`) })
     }
-    const env: Record<string, string> = { ...process.env } as Record<string, string>
-    for (const [name, value] of Object.entries(secrets)) {
-      env[name] = value
-      registerSecret(value, name)
-    }
-    this.env = env
+    // Commands get the project's environment, not VARA's own credentials; a guest's session gets no vault secrets (R17).
+    const built = buildShellEnv(process.env, secrets, { internal: this.options.internalSecretNames?.() ?? VARA_OWN_NAMES, guest: !!this.session.participant })
+    for (const { name, value } of built.values) registerSecret(value, name)
+    this.env = built.env
   }
 
   private toolContext(): ToolContext {
@@ -385,10 +391,13 @@ export class Engine {
       allowPublish: this.session.config.allowPublish,
       ...(this.options.modePolicy?.() ? { modePolicy: this.options.modePolicy() } : {}),
       ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
+      // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
+      shellApproval: this.options.shellApproval?.() ?? 'risky',
+      ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
       skills: this.skills,
       outputs: this.outputStore,
       smartRead: this.options.costSettings?.().smartRead ?? false,
-      ...(this.depth === 0 ? { spawn: (tasks) => this.spawnSubagents(tasks) } : {}),
+      ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { spawn: (tasks) => this.spawnSubagents(tasks) } : {}),
     }
   }
 
@@ -435,6 +444,12 @@ export class Engine {
       this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens },
     ).requestBudgetTokens
 
+    // The volatile situation (turn counter, recent evidence) is sent right after the newest
+    // message and KEPT there: later requests repeat each earlier note where it was sent, so the
+    // conversation only ever grows at the end (caches and bound thinking blocks stay valid).
+    const last = msgs[msgs.length - 1]
+    if (last && isWorkIntent(this.intent) && this.depth === 0) last.stateNote = buildStateNote(this.session)
+
     // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
     // output is dropped first (it is the least reusable); the most recent
     // messages always survive so the model keeps its working state.
@@ -455,6 +470,7 @@ export class Engine {
         ...(m.toolCallId ? { toolCallId: m.toolCallId } : {}),
         ...(m.reasoning?.length ? { reasoning: m.reasoning } : {}),
       }
+      const note: ModelMessage | null = m.stateNote ? { role: 'user', content: m.stateNote } : null
       // A tool result is allowed to be replaced with a marker (cheaper), never
       // silently dropped — dropping it would orphan its assistant tool_call.
       // Likewise an assistant message carrying toolCalls must never be dropped:
@@ -472,14 +488,16 @@ export class Engine {
         continue
       }
       used += cost
+      // Built newest → oldest and reversed below: pushing the note first puts it right AFTER its message.
+      if (note) {
+        kept.push(note)
+        used += estimateTokens(note.content)
+      }
       kept.push(msg)
       if (i === 0) firstKept = true
     }
     const out = kept.reverse()
     if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
-    // The volatile situation (turn counter, recent evidence) rides at the END so
-    // the system prompt and the conversation before it stay cache-identical.
-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
     return out
   }
 
@@ -520,7 +538,7 @@ export class Engine {
     // "@skill", "@server", "@agents", "@web" in the user's words become an explicit instruction to the model.
     if (message.role === 'user' && message.content.includes('@')) {
       const mcpServers = [...(this.mcpSummary?.() ?? '').matchAll(/^- ([^s:(]+)/gm)].map((m) => m[1]!)
-      const hint = mentionHint(message.content, { skills: this.skills.map((k) => k.name), mcpServers })
+      const hint = mentionHint(message.content, { skills: this.skills.map((k) => k.name), mcpServers, ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}) })
       if (hint) message = { ...message, content: message.content + hint }
     }
     this.session.transcript.push({ ...message, at: new Date().toISOString() })
@@ -677,12 +695,15 @@ export class Engine {
   }
 
   private setIntent(intent: SessionIntent, reason: string): void {
+    // A host without goals (`VARA_DISABLE=goals`) runs every piece of work as a bounded task.
+    if (intent === 'goal' && disabledFeatures().has('goals')) intent = 'task'
     this.intent = intent
     this.session.intent = intent
     this.emit({ type: 'intent', intent, reason })
   }
 
   private applyKind(kind: SessionKind): void {
+    if (kind === 'goal' && disabledFeatures().has('goals')) kind = 'task'
     if (this.session.config.kind === kind) return
     this.session.config.kind = kind
     const budget = this.budgetFor?.(kind) ?? (kind === 'task' ? DEFAULT_CONFIG.budgets.task : DEFAULT_CONFIG.budgets.goal)
@@ -707,13 +728,8 @@ export class Engine {
    * work, at 90% force a checkpoint report. Each warning fires once.
    */
   private warnBudget(): void {
-    const b = this.session.config.budget
     const elapsed = Date.now() - new Date(this.session.usage.startedAt).getTime()
-    const ratio = Math.max(
-      this.session.usage.turns / b.maxTurns,
-      elapsed / b.maxDurationMs,
-      this.session.usage.modelCalls / b.maxModelCalls,
-    )
+    const ratio = budgetShare(this.session, elapsed)
     const percent = Math.floor(ratio * 100)
     let message: string | null = null
     if (percent >= 90 && this.lastBudgetWarning < 90) {
@@ -744,12 +760,7 @@ export class Engine {
   }
 
   private checkBudget(): string | null {
-    const b = this.session.config.budget
-    const elapsed = Date.now() - new Date(this.session.usage.startedAt).getTime()
-    if (this.session.usage.turns >= b.maxTurns) return `Budget exhausted: reached ${b.maxTurns} turns.`
-    if (elapsed >= b.maxDurationMs) return `Budget exhausted: reached ${Math.round(b.maxDurationMs / 60_000)} minutes.`
-    if (this.session.usage.modelCalls >= b.maxModelCalls) return `Budget exhausted: reached ${b.maxModelCalls} model calls.`
-    return null
+    return budgetSpent(this.session, Date.now() - new Date(this.session.usage.startedAt).getTime())
   }
 
   private async sessionStarted(): Promise<void> {
@@ -763,6 +774,11 @@ export class Engine {
       })
     }
     this.session.usage.startedAt = new Date().toISOString()
+    // Budgets bound this run of work, with the limits set now (core/budget.ts): a changed setting
+    // reaches a paused session, and "continue" gets a fresh allowance instead of pausing at once.
+    this.session.usage.runStartTurns = this.session.usage.turns
+    this.session.usage.runStartModelCalls = this.session.usage.modelCalls
+    if (this.depth === 0 && this.budgetFor) this.session.config.budget = { ...this.budgetFor(this.session.config.kind) }
     this.session.lastProgressTurn = this.session.usage.turns
     this.setState('running')
     await this.save()
@@ -774,7 +790,7 @@ export class Engine {
     const hasSkills = this.skills.length > 0
     const extra = this.extraTools?.() ?? []
     const policy = this.options.modePolicy?.()
-    const toolSet = { hasSkills, extra, canDelegate: this.depth === 0, canManage: !!this.options.admin && this.depth === 0, ...(policy ? { policy } : {}) }
+    const toolSet = { hasSkills, extra, canDelegate: this.depth === 0 && !disabledFeatures().has('subagents'), canManage: !!this.options.admin && this.depth === 0, ...(policy ? { policy } : {}) }
     const allowed = new Set(toolsFor(this.intent, this.session.config.mode, toolSet).map((t) => t.name))
 
     // Cost routing (core/router.ts): the model for THIS turn, with a visible reason.
@@ -808,6 +824,7 @@ export class Engine {
       ...(memoryText ? { memory: memoryText } : {}),
       ...(extra.some((t) => t.name === 'web_search' || t.name === 'web_fetch') && this.intent !== 'chat' ? { web: true } : {}),
       subagent: this.depth > 0,
+      ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}),
       ...(this.options.admin?.system && this.depth === 0 ? { selfManage: true } : {}),
       ...(policy ? { modeNote: describePolicy(policy) } : {}),
     })
@@ -841,7 +858,7 @@ export class Engine {
             await this.save()
             return 'stop'
           }
-          this.recordModelCall(undefined, `Provider error: ${event.message}`)
+          this.recordModelCall(event.usage, `Provider error: ${event.message}`)
           this.addMessage({ role: 'assistant', content: assistantText || '(no output)' })
           this.setState('paused', `Model error: ${event.message}`)
           this.emit({ type: 'error', message: event.message })
@@ -1156,8 +1173,10 @@ export class Engine {
    */
   private async spawnSubagents(inputs: SwarmTaskInput[]): Promise<string> {
     const limits = clampLimits(this.options.swarm?.())
-    const parentMode = this.session.config.mode
-    const planned = planSwarm(inputs, limits, { readOnly: parentMode === 'plan' })
+    // A question never changes anything, even in a build session: its sub-agents only read, like plan mode's (R16).
+    const readOnly = this.session.config.mode === 'plan' || this.intent === 'question'
+    const parentMode = readOnly ? 'plan' : this.session.config.mode
+    const planned = planSwarm(inputs, limits, { readOnly })
     if (!planned.ok) return `Swarm plan rejected: ${planned.error}`
     const swarm = ++this.swarmCount
     this.swarmCancelled = false
@@ -1181,6 +1200,8 @@ export class Engine {
           DEFAULT_CONFIG,
         )
         if (this.session.config.customMode) child.config.customMode = this.session.config.customMode
+        // A guest's sub-agents are the guest's too: no vault secrets in their shell either (R17).
+        if (this.session.participant) child.participant = this.session.participant
         child.config.disabledSkills = this.session.config.disabledSkills
         child.config.disabledMcp = this.session.config.disabledMcp
         // The sub-agent sees the shared plan and what the tasks it waits for found.

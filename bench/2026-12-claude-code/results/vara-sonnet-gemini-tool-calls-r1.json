@@ -1,0 +1,42 @@
+{
+  "agent": "vara",
+  "model": "claude-sonnet-5-5",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": "1",
+  "at": "2026-12-19T04:26:45.888Z",
+  "varaCommit": "87b02ab",
+  "diff": "1 file changed, 12 insertions(+), 3 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 41696,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "In src/llm/openai.ts, tool-call deltas without an `index` (Gemini) are now keyed by id. A new id starts a new call. A chunk with no id continues the last call. Calls that carry `index` go through the same path as before. I did not add a test and did not run any test file, so the Gemini case has not been exercised against a stream.",
+  "calls": 5,
+  "toolCalls": 5,
+  "turns": 5,
+  "tokens": {
+    "input": 20,
+    "output": 1190,
+    "read": 37388,
+    "w5": 5767
+  },
+  "costUsd": 0.030096300000000003,
+  "meterRequests": 5,
+  "varaLedger": {
+    "tokens": {
+      "input": 20,
+      "output": 1190,
+      "read": 37388,
+      "w5": 5767
+    },
+    "costUsd": 0.030096300000000003,
+    "calls": 5
+  },
+  "audit": [],
+  "meterIncludedVoidAttemptUsd": 0.0577524,
+  "note": "Rerun after the harness hold was fixed. costUsd is this attempt only (VARA ledger = meter rows after 04:25Z); the void first attempt is in results/invalid/."
+}

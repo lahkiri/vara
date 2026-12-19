@@ -88,7 +88,7 @@ There are exactly **three** runtime dependencies (`ink`, `react`, `zod`). The HT
 
 0. **Intent routing** (`routeIntent`, using `classifyIntent` in `intent.ts`) — before the first turn: what kind of message is this? A session pinned by hand (TASK/GOAL) is not classified; unfinished work stays work; anything else is classified, and the model has the last word through the `escalate` tool. Chat has no tools, a question has read tools, work has all tools. **A text-only reply in chat/question ends the turn** (`ready`) — no repeating.
 1. **Late instructions** — any follow-up the user typed while it worked is injected at the start of the next safe turn, and its turn is recorded (`appliedAtTurn`) so it is transparent.
-2. **Budget check** — `maxTurns` / `maxDurationMs` / `maxModelCalls`. Warnings at 70% (review requirements), 80% (stop non-essential work) and 90% (mandatory checkpoint report); each fires once.
+2. **Budget check** — `maxTurns` / `maxDurationMs` / `maxModelCalls`, counted from the start of the current run, with the limits set now; `0` = no limit (`core/budget.ts`, ROADMAP R15). Warnings at 70% (review requirements), 80% (stop non-essential work) and 90% (mandatory checkpoint report); each fires once.
 3. **Model call** — system message (`prompt.ts`) + transcript (compacted) + follow-ups.
 4. **Tool execution** — every call goes through the single `authorize()` (see §4). The result is recorded as a `tool` message.
 5. **Stall detection** — turns with no text, no tools and no evidence move the session to `waiting_user` instead of burning budget; the stall counter only resets on real progress (a successful tool or a completion claim).
@@ -127,9 +127,9 @@ There are exactly **three** runtime dependencies (`ink`, `react`, `zod`). The HT
 | `read_file` `list_dir` `glob` `grep` | ✓ | ✓ |
 | `git_status` `git_diff` `git_log` | ✓ | ✓ |
 | `write_file` `edit_file` `delete_file` | ✗ | ✓ |
-| `shell` | ✗ (forbidden outright — it would bypass the write ban) | ✓ with command policy |
+| `shell` | ✗ (forbidden outright — it would bypass the write ban) | ✓ with command policy; risky commands wait for the owner's yes (step 5) |
 | `git_commit` | ✗ | ✓ |
-| `gh` | ✗ | ✓ (writes need publishing enabled) |
+| `gh` | ✗ | ✓ (writes need publishing enabled; VARA decides from the arguments what is a write: only known reads such as `repo view`, `pr list`, `search`, `api` with GET pass without it) |
 | `ask_user` | ✓ — pauses the session until you answer | ✓ |
 | `delegate` `skill` `escalate` | ✓ | ✓ |
 | `switch_mode` | ✓ (needs approval) | ✓ (needs approval) |
@@ -143,9 +143,14 @@ There are exactly **three** runtime dependencies (`ink`, `react`, `zod`). The HT
 2. A per-tool `guard` (injects `cwd`, checks paths…).
 3. `checkModePolicy` — the session's **custom mode** (§7.6.1) can only add refusals: tool allow/deny lists, hidden from the model as well.
 4. `checkCommandAllowed`:
-   - **Always destructive:** `rm -rf /`, `mkfs`, `format C:` … → flat refusal.
-   - **Publishing:** `git push`, `gh repo create/edit/delete`, `gh api POST/PATCH/DELETE`, `npm publish`, `docker push` … → refused unless `allowPublish` is on for that session.
-   - **Custom-mode command lists** (`allowCommands` / `denyCommands`), evaluated last. With an allow list, substitution and redirection (`` ` ``, `$()`, `<`, `>`) are refused because they hide a second command.
+   - **Always destructive:** `rm` or `find -delete` aimed at the root or the home folder in any spelling (`rm -rf /*`, `rm -fr ~`, `rm -r "$HOME"`, `--no-preserve-root`, `find / -delete`), `dd of=/dev/sd…`, `mkfs`, `format C:` … → flat refusal. Each command of a line (`a && b; c | d`) is checked with its quotes removed.
+   - **Publishing:** `git push` (also behind git's own options: `git -c k=v push`, `git -C dir push`), `gh repo create/edit/delete`, `gh api POST/PATCH/DELETE`, `npm publish`, `docker push` … → refused unless `allowPublish` is on for that session.
+   - **Custom-mode command lists** (`allowCommands` / `denyCommands`), evaluated last. With an allow list, substitution and redirection (`` ` ``, `$()`, `<`, `>`) are refused because they hide a second command. A line splits on `&&`, `||`, `;`, `|`, `|&` and a single `&` (also inside quotes, so `curl "…?a=1&b=2"` counts as two parts, as quoted `;` and `|` already did). A deny list is also matched against what is inside `$()`, backticks and `sh -c "…"`, with paths (`/bin/rm`), `\rm`, `X=1` and wrapper words (`env`, `sudo`, `xargs`, `timeout`…) taken off. **A deny list is an accident guard, not a sandbox** (`python3 -c`, scripts and aliases are out of its sight); an allow list is the real restriction, and neither replaces running untrusted work in a container.
+5. `commandApproval` — run by the `shell` and `preview` tools themselves, after step 4, so the model cannot skip it. `agent.shellApproval` (owner only; the agent cannot change it) decides which commands need a yes:
+   - **`risky` (default):** commands that can lose work or change the machine — recursive deletes (`rm -r`, `find -delete`, `Remove-Item -Recurse`, `rmdir /s`), `git reset --hard`, `git clean -f`, `git checkout -- .`, `git push --force`, `sudo`, `chmod/chown -R`, `curl … | sh`, `kill -9`/`pkill`, `shutdown`/`systemctl stop`, `docker system prune`/`rm`, `DROP TABLE`. The list is `RISKY_COMMANDS` in `permissions.ts`; each entry says what the owner is told.
+   - **`all`:** every command asks. **`off`:** none asks — only where the folder is disposable (a container per customer, a CI box).
+   - **Who answers:** the person watching, through the same approval card as §7.7 (terminal: `/approve` · `/deny`; browser: Allow · Decline). A headless run (`vara run`, `vara schedule`), a guest's session and a sub-agent have nobody to ask, so the command is **refused** with a way out, never run silently and never left waiting. `vara run --yes` turns the questions off for that run; `vara eval` turns them off because each task runs in a throwaway folder.
+   - A regular-expression list cannot catch every way to lose work (a script can do anything its author wrote). It is a guard for the common cases, not a sandbox: on a machine that matters, keep guests on Plan and use `all` when you are unsure.
 
 ---
 
@@ -201,7 +206,19 @@ Interfaces show `unknown` honestly (with a `+` when part of the cost is unpriced
 
 ## 7.1 Thinking (`llm/capabilities.ts`)
 
-`thinkingSupport({type, baseUrl, model})` decides from the model id and endpoint whether the model supports thinking and by which mechanism: `effort` (OpenAI o-series/gpt-5, Gemini), `budget` (Claude: extended-thinking token budget), `openrouter`. An unknown model means no support, so **no parameter is sent**. The level is stored per model (`models[id].thinking`) and sent only on **work** turns. With Anthropic, signed thinking blocks are kept (`reasoning`) and returned with tool turns, as the API requires.
+`thinkingSupport({type, baseUrl, model})` decides from the model id and endpoint whether the model supports thinking and by which mechanism: `effort` (OpenAI o-series/gpt-5, Gemini), `budget` (Claude 3.7 and 4.0–4.5: extended-thinking token budget), `adaptive` (newer Claude: adaptive thinking + `output_config.effort`), `openrouter`. An unknown model means no support, so **no parameter is sent**. The level is stored per model (`models[id].thinking`) and sent only on **work** turns. With Anthropic, signed thinking blocks are kept (`reasoning`) and returned with tool turns, as the API requires.
+
+For Claude, `claudeThinkStyle()` reads the generation from the id and `anthropicThinkingPlan()` builds every thinking-related field of the request:
+
+| Style | Models | Work turn | Turn without thinking |
+| --- | --- | --- | --- |
+| `budget` | 3.7, 4.0–4.5 | `{type:'enabled', budget_tokens}` | no field |
+| `opt-in` | Opus 4.6–4.8, Sonnet 4.6 | `adaptive` + effort | no field |
+| `default-on` | Opus 5, Sonnet 5 | `adaptive` + effort | `{type:'disabled'}` |
+| `always-on` | Fable 5 | `adaptive` + effort | `adaptive` + effort `low` (cannot be switched off) |
+| `bound` | Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.1+, later generations | `adaptive` + effort + `block_binding: drop_block` + beta header | the same with effort `low` |
+
+`bound` models tie each thinking block to the exact conversation before it. VARA compacts and trims old turns, so a replayed block can stop matching; `drop_block` makes the API drop that block instead of rejecting the request. `display: 'summarized'` is sent so the reasoning stream is not empty (it changes what is shown, not what is billed). A `refusal` stop reason (a safety classifier declined) is reported as an error, not as an empty answer.
 
 ## 7.2 The cost-saving engine (in `engine.ts` and `anthropic.ts`)
 
@@ -268,6 +285,8 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 - **Changes, each behind `ctx.approve()` with the exact change on the card:** `skill_delete`, `mode_manage` (create / replace / delete a custom mode), `setting_change` (an allow-list: `agent.autoIntent|defaultMode|cheapModel`, `ui.*`, `swarm.*`, `updates.check`, task/goal budgets — **never** `allowPublish`, `agent.browser`, `agent.desktop`, the verify command, providers, keys), `connector_manage` (a connector that needs a token only connects when the token is already in the vault). With `skill_write`, `skill_toggle`, `mcp_manage` and `switch_mode` from above, "make me a skill", "install an MCP server", "turn off skill Q here", "switch to mode M" are all things the agent does itself, after a yes.
 - **Prompt and skills:** `SELF_MANAGE_NOTE` (static, so the prompt stays cache-stable) is added only when the port exists; built-in skills `create-skill`, `setup-mcp` and `vara-environment` teach the procedure.
 
+**Other chats (`agent.otherChats`, owner only; `core/chat-inbox.ts`, tested in `tests/other-chats.test.ts`).** One switch decides how far a chat reaches into the others: `off` (the default: reading another chat's messages costs tokens), `workspace` (chats in the same workspace; a chat in none reaches none) or `all`. `otherChatAccess()` is the single check, used by every path: `vara_system` `session` with `transcript` or `evidence` (the short `summary` and the `sessions` list stay available), `session_search` (never in a guest's chat), and the two tools offered only while the switch is on, in the owner's own top-level chats: `chat_read` (`list` / `read`: scrubbed, no thinking blocks, capped, fenced as untrusted data) and `chat_share` (behind `ctx.approve()`). A shared note goes to the target's `inbox.jsonl`, never into its `state.json`, and starts nothing: `SessionRunner.send()` adds one line to the next message someone sends there saying notes wait (who from, never their text), and that chat's agent reads them once with `chat_read` `notes`, fenced as `<shared-note>` and marked as information. So a note never becomes part of the user's request, is never repeated in the `[STATE]` note, and costs nothing unless read; the web host also shows it in that chat at once. Nothing is shared into a guest's chat or a chat shared with guests, and a guest's chat reaches nothing. The setting is in `OWNER_ONLY_SETTINGS` and the hosted lock.
+
 **The privacy rule — enforced in code, tested in `tests/system-privacy.test.ts`:** no tool in this family can return a secret. The vault is asked for **names only** (`namesOnly`: the listing's `hint` carries the first characters of a value and is never passed on); provider keys are `vault | env | none` plus the secret's *name*; MCP `env`, headers and `secretEnv` are listed by name, URLs lose credentials, query and fragment, and arguments after `--token`/`--api-key`/… are hidden; everything else — other sessions' transcripts, skill bodies, server errors — goes through `scrubSystem` (`security/redact.ts`: everything `scrubAll` removes plus `password=…`-style assignments, JWTs, well-known token shapes and VARA's own 43-character token format) and transcripts are wrapped as `UNTRUSTED_SESSION_DATA`. No query takes a path: a session is found by id through the session store (an id is `[A-Za-z0-9-]{3,64}`), so nothing here can open `~/.vara/vault` or `~/.vara/host`. Sessions of other folders are readable only because only the owner's agent has the port.
 
 **Per-session switches:** `config.disabledSkills` and `config.disabledMcp` hide a skill (from the prompt, so `/skill-name` refuses it) or an MCP server (its tools and its line in the prompt) for one session only. Browser: *Tools* tab of the side panel (`POST /api/sessions/:id/toggle`); terminal: `/disable <name>` and `/enable <name>`.
@@ -279,7 +298,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 | File | Responsibility |
 | --- | --- |
 | `access.ts` | Roles and powers (`Grant`), invites and guests (tokens stored only as SHA-256), and `authorize()` — **the single decision point** |
-| `host.ts` | `VaraHost`: hosts sessions and runners, a per-session event buffer (replay with `after=id`), per-guest usage, per-session extras (insights, markdown export, stop, task↔goal, project file search for `@`) |
+| `host.ts` | `VaraHost`: hosts sessions and runners, a per-session event buffer (replay with `after=id`; ids start from the clock, so they keep growing across host restarts, and a client resuming from before the buffer or a restart first gets a `resync` event telling it to reload), per-guest usage, per-session extras (insights, markdown export, stop, task↔goal, project file search for `@`) |
 | `http.ts` | The server and its hardening; routes |
 | `manage.ts` | `Manager`: owner-only management of providers, models, settings, skills and MCP (`/api/manage/*`). Every change goes through one queue and then `apply()`, which builds the provider **first** (a change that cannot work — e.g. a missing key — is refused before it is saved). Network and vault dependencies are injected for tests. |
 | `commands.ts` | `vara ui/serve/invite/guests`; owns the live config and swaps the provider when settings change |
@@ -290,6 +309,8 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 **Also:** `POST /api/uploads` (raw bytes, `x-file-name`; returns an id to send as `attachments:[…]` with a message), `GET /api/sessions/:id/attachments/:file` (whoever can read the session), `GET|POST|DELETE /api/sessions/:id/preview` (owner only).
 
 **Roles:** the owner (everything) · a guest with a `Grant`: `watch` (see the shared session), `sendShared` (write in it — the model receives it prefixed `[from <name>]`), `ownSession` (their own session in the same folder), `modelPolicy` (`locked` | `list` | `any`), `mode` as a power ceiling (`plan` = read-only | `build`) and `canChangeMode`, `canInterrupt`, caps `maxModelCalls`/`maxCostUsd`, and an expiry. Presets: `viewer` · `participant` · `collaborator`. The owner can edit or revoke a grant and it takes effect on the guest's **next request** (their agents are stopped within seconds).
+
+**Workspaces (`core/workspaces.ts`, owner only).** A workspace groups the owner's chats: a name, instructions and an optional folder, stored in `workspaces.json`. A session points at one with `workspaceId`; before every run the host copies the workspace's current name and instructions into `config.workspace`, and `prompt.ts` adds them to both the work and the conversation prompt, fenced as `<workspace-instructions>`. A workspace lists its chats from every folder; deleting it leaves its chats in none. Guests cannot reach `/api/workspaces` (403), a workspace they ask for is ignored, and `workspaceId` is stripped from everything they read. Routes: `GET|POST /api/workspaces`, `PATCH|DELETE /api/workspaces/:id`, `POST /api/sessions/:id/workspace`, `GET /api/sessions?workspace=`.
 
 **Rules that are never broken:**
 1. Permissions are enforced in `authorize()` on the server, not in the interface.
@@ -314,7 +335,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 | **Attachments** | `core/attachments.ts`, `server/uploads.ts`, `tui/mentions.ts` | A file is judged by its **bytes** (PNG/JPEG/GIF/WebP, PDF, text; SVG and binaries refused). An image waits in staging (`~/.vara/uploads`, bound to who uploaded it, expires in 1 h), is moved into `sessions/<id>/attachments/` when its message is sent, and the transcript holds only `<image id="…"/>`. The id must match a fixed pattern and is resolved **inside that session's folder only**; typed text is `neutralize()`d so nobody can forge a marker. |
 | **Vision** | `llm/capabilities.ts` (`visionSupport`), engine `toModelMessages` | Detected from the model id or the provider's list (`models[].vision` overrides). With vision the marker becomes an image block (OpenAI `image_url` data URL / Anthropic `image` base64); without, a one-line honest note. Each image counts ~1,600 tokens against the context budget. |
 | **Live preview** | `preview/manager.ts`, `tools/preview-tool.ts` | The dev server runs with `PORT` set; VARA fronts it with a reverse proxy on **127.0.0.1 and its own port** (own origin, websockets relayed, `Host` checked, framing limited to the host page). The web UI frames it with `sandbox`. The tool is build-mode only and obeys the same command policy as `shell`. API `/api/sessions/:id/preview` is **owner-only** (404 for guests). |
-| **Public link** | `server/tunnel.ts`, `server/share.ts` | A tunnel *provider* is a recipe (binary, arguments, how to spot the public URL): cloudflared quick tunnel, or an ssh reverse tunnel. On a request whose `Host` is the tunnel's: the **owner token is refused**, rate limits use the forwarded client address in their own namespace (so strangers cannot lock the owner out), `/api/me` tells the owner the link is live. Torn down on expiry, tunnel death or host close. |
+| **Public link** | `server/tunnel.ts`, `server/share.ts` | A tunnel *provider* is a recipe (binary, arguments, how to spot the public URL): cloudflared quick tunnel, or an ssh reverse tunnel. On a request whose `Host` is the tunnel's: the **owner token is refused**, rate limits use the forwarded client address in their own namespace (so strangers cannot lock the owner out), `/api/me` tells the owner the link is live. If the tunnel process dies (network change, relay restart), it is reopened with the same tool up to 3 times (2 s, 5 s, 15 s apart; the allowance comes back after a minute up), keeping the expiry. A quick tunnel comes back under a new address: the old host name leaves the allow-list at once and the owner is told the new link. The ssh tunnel sends keep-alives every 15 s and gives up after 45 s of silence, so a dead relay is noticed. Torn down on expiry, on the last failed reopen, or on host close. **Browser side** (`ui/src/api.ts` `streamEvents`): a live stream with no byte for 40 s (the host pings every 15 s) is dropped and reopened, the retry skips its backoff when the network comes back or the tab is shown again, and every reconnect reloads the session, because events may have been missed. Lists and the Team page stop polling while the tab is hidden (`usePolling`). |
 | **Updates** | `update/updater.ts` | Latest stable release → archive for this OS → SHA-256 against `SHA256SUMS.txt` → unpack → run the new `--version` and require the release's version → swap entry by entry (atomic renames; unchanged launchers untouched) with the old files kept in `<install>.prev`; any failure restores. Only for the packaged install. The notice checks once a day, never throws, and is off with `updates.check=false` or `VARA_NO_UPDATE_CHECK`. Network, extraction and process execution are injected for tests. |
 
 ---
@@ -343,9 +364,12 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 | --- | --- |
 | `security/vault.ts` | AES-256-GCM. The master key is generated locally and protected by **DPAPI** (Windows) or the login **Keychain** (macOS); elsewhere it is a `0600` file. Secrets carry a scope (`global` or a session scope). Nothing is unlocked when no secret is stored. |
 | `security/redact.ts` | Every text leaving a tool or the model passes `scrubAll` before saving: known key patterns plus every secret registered live are wiped. |
+| `security/shell-env.ts` | What commands see. The shell, verify command and preview get the environment **minus VARA's own credentials**: provider keys (built-in names and the config's `apiKeySecret`/`apiKeyEnv`), gateway bot tokens, `VARA_*` tokens and keys, MCP `secretEnv`/`bearerSecret`, web-search keys, the plan key. Secrets the owner stored for their own work stay; the owner can let a name back in with `agent.shellPassthrough` (never a `VARA_*` credential; owner only, kept by the hosted lock). A guest's session, and its sub-agents, get no vault secrets and only basic variables (`PATH`, `HOME`, locale, temp folder…). The preview button uses the same environment. Every hidden value is still registered for scrubbing, and the scrub list only grows (it was cleared at each run start, dropping other sessions' secrets). |
 | `.gitignore` | `.env` and variants are ignored; only `.env.example` is tracked. |
 
 **Non-negotiable:** any new path that shows model or tool output must pass `scrubAll` before it is saved or displayed.
+
+**Known limit:** a secret the shell can see can still be sent over the network by a command; scrubbing only keeps it out of what is shown and stored. Keep project secrets the agent does not need out of the vault's global scope, and run untrusted work in a container. The stored transcript keeps the model's own text and tool arguments as sent (rewriting them would break the append-only request prefix); views scrub them.
 
 ---
 
@@ -360,7 +384,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 
 - **Agents (`tui/agents.ts`, `agents-view.tsx`):** a pure reducer folds `subagent` / `swarm_report` events into swarms of rows (status, role, dependencies, steps, calls, cost — unknown shown as "cost unknown", never `$0`), the single source for the three views: one line per agent in the conversation (replaced in place as it changes) plus a summary line when the swarm ends; a side-panel section (`ui.sections.agents`, Settings → Side panel) showing the latest swarm; and the `/agents` overlay (↑↓ pick, Enter report, `c` cancel it, `C` cancel all, `m` merged report, ←/→ older swarms). `/agents cancel <id|all>`, `/agents report`, `/agents list` work without the overlay. Settings → Agents has the swarm limits (tasks ≤ 4, parallel ≤ 3 — they can only be lowered —, model-call budget, cost cap).
 
-The reference list of shortcuts is `KEYS_HELP` in `tui/commands.ts` (shown by `/help`).
+The reference list of shortcuts is `KEYS` in `tui/commands.ts`. `/help` (`tui/help.tsx`) shows the commands by group, then the keys, laid out for the terminal width; typing filters it (`/help cost` opens it filtered), ↑/↓ and PgUp/PgDn scroll, Esc closes.
 
 ## 9.1 Web UI (`ui/`)
 
@@ -494,6 +518,7 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
 ├── memory/MEMORY.md        # your cross-session notes (projects add <cwd>/.vara/memory.md)
 ├── proposals/<id>.json     # skills the agent proposed, waiting for you
 ├── schedules.json          # scheduled jobs; schedules/<id>.log = their logs
+├── workspaces.json         # the owner's workspaces: name, instructions, optional folder
 └── sessions/<id>/
     ├── state.json          # full state snapshot (Session)
     └── events.jsonl        # complete event log (append-only)

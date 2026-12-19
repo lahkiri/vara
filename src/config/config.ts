@@ -171,10 +171,22 @@ export const AgentSchema = z.object({
   /** Route every message: chat / question / task / goal. Off = always run as the chosen kind. */
   autoIntent: z.boolean().default(true),
   defaultMode: z.enum(['plan', 'build']).default('build'),
+  /** Ask the owner before shell commands: risky = only those that can lose work or change the machine; all = every one; off = never. */
+  shellApproval: z.enum(['risky', 'all', 'off']).default('risky'),
   /** Offer the `browser` tool (an isolated browser the agent can drive). Off until the owner turns it on. */
   browser: z.boolean().default(false),
   /** Offer the `desktop` tool (screen, mouse and keyboard). Off until the owner turns it on; still asks once per session. */
   desktop: z.boolean().default(false),
+  /**
+   * Whether a chat's agent may read other chats and share notes with them (owner only). off: never (reading another
+   * chat's messages costs tokens); workspace: chats in the same workspace; all: every chat on this machine.
+   */
+  otherChats: z.enum(['off', 'workspace', 'all']).default('off'),
+  /**
+   * Names the owner lets back into the agent's shell although VARA uses them itself (security/shell-env.ts), e.g.
+   * OPENAI_API_KEY for a project whose tests call the API. Owner only; never VARA_* credentials.
+   */
+  shellPassthrough: z.array(z.string().min(1).max(80)).max(30).default([]),
   webSearch: WebSearchSchema.default({}),
 })
 

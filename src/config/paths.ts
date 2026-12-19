@@ -31,3 +31,5 @@ export const proposalsDir: string = join(VARA_HOME, 'proposals')
 /** Scheduled jobs and their run logs (schedule/store.ts). */
 export const schedulesFile: string = join(VARA_HOME, 'schedules.json')
 export const scheduleLogsDir: string = join(VARA_HOME, 'schedules')
+/** Workspaces: named groups of sessions with shared instructions (core/workspaces.ts). */
+export const workspacesFile: string = join(VARA_HOME, 'workspaces.json')

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
 import { useRegisterCommands, type Cmd } from '../commands'
 import { useLiveSession, useResource, useStickToBottom } from '../hooks'
-import { useT } from '../i18n'
+import { LangContext, useT } from '../i18n'
+import { isSimple } from './Simple'
 import { mergeRuns, summarizeSwarm, swarmFromTranscript } from '../swarm-model'
 import { buildItems } from '../transcript'
 import type { Insights, McpState, Me, ModelsInfo, ProvidersState, SessionView, SettingsState, SkillRow, ThinkLevel } from '../types'
@@ -20,6 +21,8 @@ import { useWorkbench } from './Workbench'
 /** One session: header, conversation and composer. Its side panel and dock render into the workbench slots while it is focused. */
 export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, go }: { id: string; role: 'main' | 'split'; me: Me; models: ModelsInfo | null; onChanged: () => void; onToggleSidebar: () => void; go: (r: Route) => void }) {
   const t = useT()
+  const simple = isSimple(me)
+  const { lang } = useContext(LangContext)
   const toast = useToast()
   const wb = useWorkbench()
   const live = useLiveSession(id)
@@ -331,10 +334,12 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
           </h1>
           <div className="session-meta">
             <StateBadge state={view.state} />
+            {simple ? null : <>
             {view.intent ? <Badge tone="accent">{t(`intent_${view.intent}` as 'intent_chat')}</Badge> : null}
             {view.intent === 'task' || view.intent === 'goal' ? <Badge tone="muted">{t(`kind_${view.kind === 'goal' ? 'goal' : 'task'}` as 'kind_goal')}</Badge> : null}
             <Badge tone={view.mode === 'plan' ? 'warn' : 'ok'}>{view.customMode ?? (view.mode === 'plan' ? t('mode_plan') : t('mode_build'))}</Badge>
             {view.model ? <span className="muted mono">{view.model}</span> : null}
+            </>}
             {view.shared ? (
               <Badge tone="user" title={t('share')}>
                 <Icon name="users" size={12} /> {t('sharedBadge')}
@@ -416,14 +421,14 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
               busy={busy}
               canPause={view.can.pause}
               onPause={() => void run(() => post('/pause'))}
-              placeholder={view.can.send ? undefined : t('placeholderReadOnly')}
+              placeholder={view.can.send ? (simple ? (lang === 'ar' ? 'اكتب ردّك…' : 'Reply…') : undefined) : t('placeholderReadOnly')}
               commands={cmds}
               files={isOwner}
               mentions={mentionList}
               onUnknownCommand={(n) => toast(t('cmd_unknown', { n }), 'err')}
               onSend={sendText}
               controls={
-                <>
+                simple ? null : <>
                   {view.can.setMode ? (
                     <select value={view.customMode ?? view.mode} onChange={(e) => void run(() => post('/mode', { mode: e.target.value }))} aria-label={t('mode')}>
                       {view.modeChoices.map((m) => (

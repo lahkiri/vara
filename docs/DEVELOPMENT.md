@@ -102,7 +102,7 @@ install.ps1  install.sh      one-command installers
 
 ### A new terminal command
 
-Add it to `COMMANDS` in `src/tui/commands.ts` (the one source for the list, `/help`, the palette and dispatch), handle it in `submit`/`runCommand` in `App.tsx`, and add a test that actually types its name in `tests/tui-app.test.tsx`.
+Add it to `COMMANDS` in `src/tui/commands.ts` with its `group` (the one source for the list, `/help`, the palette and dispatch), handle it in `submit`/`runCommand` in `App.tsx`, and add a test that actually types its name in `tests/tui-app.test.tsx`.
 
 ### A new shortcut
 

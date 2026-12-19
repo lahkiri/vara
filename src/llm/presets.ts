@@ -19,7 +19,7 @@ export interface ProviderPreset {
 
 export const PRESETS: ProviderPreset[] = [
   { name: 'openai', label: 'OpenAI', type: 'openai', baseUrl: 'https://api.openai.com/v1', apiKeyEnv: 'OPENAI_API_KEY', suggestedModels: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1'], note: 'platform.openai.com/api-keys' },
-  { name: 'anthropic', label: 'Anthropic', type: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKeyEnv: 'ANTHROPIC_API_KEY', suggestedModels: ['claude-sonnet-4-5', 'claude-haiku-4-5'], note: 'console.anthropic.com/settings/keys' },
+  { name: 'anthropic', label: 'Anthropic', type: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKeyEnv: 'ANTHROPIC_API_KEY', suggestedModels: ['claude-sonnet-5-5', 'claude-haiku-5-5'], note: 'console.anthropic.com/settings/keys' },
   { name: 'openrouter', label: 'OpenRouter', type: 'openai', baseUrl: 'https://openrouter.ai/api/v1', apiKeyEnv: 'OPENROUTER_API_KEY', suggestedModels: [], note: 'openrouter.ai/keys — hundreds of models, one key' },
   { name: 'deepseek', label: 'DeepSeek', type: 'openai', baseUrl: 'https://api.deepseek.com/v1', apiKeyEnv: 'DEEPSEEK_API_KEY', suggestedModels: ['deepseek-chat', 'deepseek-reasoner'], note: 'platform.deepseek.com/api_keys' },
   { name: 'groq', label: 'Groq', type: 'openai', baseUrl: 'https://api.groq.com/openai/v1', apiKeyEnv: 'GROQ_API_KEY', suggestedModels: ['llama-3.3-70b-versatile'], note: 'console.groq.com/keys' },

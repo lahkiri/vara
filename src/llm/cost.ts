@@ -67,10 +67,13 @@ export function computeCost(
   if (!spec) {
     return unknownCost(`No registry entry for model "${modelId}" — pricing unknown.`)
   }
-  const pricing: ModelPricing | undefined = spec.pricing
-  if (!pricing) {
+  const base: ModelPricing | undefined = spec.pricing
+  if (!base) {
     return unknownCost(`Model "${spec.id}" is registered but has no published pricing.`)
   }
+  // A long prompt can switch the whole call to a second rate card.
+  const promptTokens = (usage.inputTokens ?? 0) + (usage.cachedInputTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
+  const pricing: ModelPricing = spec.longPrompt && promptTokens > spec.longPrompt.aboveTokens ? spec.longPrompt.pricing : base
 
   const inputUsd = line(usage.inputTokens, pricing.inputPer1M)
   const outputUsd = line(usage.outputTokens, pricing.outputPer1M)

@@ -45,7 +45,8 @@ const good = <T>(value: T): { ok: true; value: T } => ({ ok: true, value })
 export interface ManagerDeps {
   config(): VaraConfig
   /** Persist the new config and make it live (rebuild the provider, sync MCP). Throws a readable error to refuse it. */
-  apply(next: VaraConfig): Promise<void>
+  /** Saves and applies; returns what was really applied (a hosted lock may keep some of the old values). */
+  apply(next: VaraConfig): Promise<VaraConfig | void>
   hub: McpHub
   cwd: string
   discover(ep: Endpoint): Promise<FoundModel[]>
@@ -88,8 +89,7 @@ export class Manager {
   private update(fn: (c: VaraConfig) => VaraConfig): Promise<VaraConfig> {
     const run = async (): Promise<VaraConfig> => {
       const next = fn(this.d.config())
-      await this.d.apply(next)
-      return next
+      return (await this.d.apply(next)) ?? next
     }
     const p = this.queue.then(run, run)
     this.queue = p.catch(() => {})
@@ -283,7 +283,7 @@ export class Manager {
     const c = this.d.config()
     const b = (k: 'task' | 'goal') => ({ maxTurns: c.budgets[k].maxTurns, maxMinutes: Math.round(c.budgets[k].maxDurationMs / MIN), maxModelCalls: c.budgets[k].maxModelCalls })
     return {
-      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, cheapModel: c.agent.cheapModel, browser: c.agent.browser, desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
+      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, otherChats: c.agent.otherChats, cheapModel: c.agent.cheapModel, browser: c.agent.browser, desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
       defaultVerifyCommand: c.defaultVerifyCommand,
       allowPublish: c.allowPublish,
       swarm: { maxTasks: c.swarm.maxTasks, maxParallel: c.swarm.maxParallel, maxModelCalls: c.swarm.maxModelCalls, maxCostUsd: c.swarm.maxCostUsd },
@@ -310,6 +310,8 @@ export class Manager {
             if (typeof ws['fetch'] === 'boolean') n.agent.webSearch.fetch = ws['fetch']
           }
           if (agent['defaultMode'] === 'plan' || agent['defaultMode'] === 'build') n.agent.defaultMode = agent['defaultMode']
+          if (agent['shellApproval'] === 'risky' || agent['shellApproval'] === 'all' || agent['shellApproval'] === 'off') n.agent.shellApproval = agent['shellApproval']
+          if (agent['otherChats'] === 'off' || agent['otherChats'] === 'workspace' || agent['otherChats'] === 'all') n.agent.otherChats = agent['otherChats']
           if (typeof agent['cheapModel'] === 'string') n.agent.cheapModel = text(agent['cheapModel'], 200)
         }
         if (typeof body['defaultVerifyCommand'] === 'string') n = { ...n, defaultVerifyCommand: text(body['defaultVerifyCommand'], 500) }
@@ -337,9 +339,9 @@ export class Manager {
           for (const k of ['task', 'goal'] as const) {
             const src = budgets[k]
             if (!src) continue
-            if ('maxTurns' in src) next[k].maxTurns = int(src['maxTurns'], 1, 100_000) ?? (() => { throw new Error('Max turns: a whole number ≥ 1.') })()
-            if ('maxMinutes' in src) next[k].maxDurationMs = (int(src['maxMinutes'], 1, 100_000) ?? (() => { throw new Error('Max minutes: a whole number ≥ 1.') })()) * MIN
-            if ('maxModelCalls' in src) next[k].maxModelCalls = int(src['maxModelCalls'], 1, 1_000_000) ?? (() => { throw new Error('Max model calls: a whole number ≥ 1.') })()
+            if ('maxTurns' in src) next[k].maxTurns = int(src['maxTurns'], 0, 100_000) ?? (() => { throw new Error('Max turns: a whole number, 0 for no limit.') })()
+            if ('maxMinutes' in src) next[k].maxDurationMs = (int(src['maxMinutes'], 0, 100_000) ?? (() => { throw new Error('Max minutes: a whole number, 0 for no limit.') })()) * MIN
+            if ('maxModelCalls' in src) next[k].maxModelCalls = int(src['maxModelCalls'], 0, 1_000_000) ?? (() => { throw new Error('Max model calls: a whole number, 0 for no limit.') })()
           }
           n = { ...n, budgets: next }
         }

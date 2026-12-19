@@ -140,6 +140,49 @@ describe('cost engine — routing and stable prefix', () => {
     expect(p.requests[1]!.messages.at(-1)!.content).toMatch(/^\[STATE\].*turn 2\//)
   })
 
+  it('each request is the previous one plus new messages: earlier [STATE] notes stay where they were sent', async () => {
+    const s = session('create files d1.txt, d2.txt and d3.txt')
+    const write = (id: string, path: string): AssistantTurn => ({ content: '', toolCalls: [{ id, name: 'write_file', arguments: JSON.stringify({ path, content: 'x' }) }] })
+    const p = new FakeProvider([write('w1', 'd1.txt'), write('w2', 'd2.txt'), write('w3', 'd3.txt'), ask('end')])
+    await new Engine({ session: s, provider: p }).run()
+    expect(p.requests.length).toBeGreaterThanOrEqual(4)
+    for (let i = 1; i < p.requests.length; i++) {
+      const before = p.requests[i - 1]!.messages
+      const now = p.requests[i]!.messages
+      // Append-only: the earlier request is an exact prefix of the next one.
+      expect(now.slice(0, before.length)).toEqual(before)
+      expect(now.length).toBeGreaterThan(before.length)
+    }
+    // One note per work turn, each kept in place; the newest is still last.
+    const last = p.requests.at(-1)!.messages
+    expect(last.filter((m) => m.content.startsWith('[STATE]')).length).toBe(p.requests.length)
+    expect(last.at(-1)!.content).toMatch(/^\[STATE\]/)
+    // The transcript itself shows no notes as messages.
+    expect(s.transcript.some((m) => m.content.startsWith('[STATE]'))).toBe(false)
+  })
+
+  it('a follow-up message keeps the system prompt and every earlier message: the prefix only grows', async () => {
+    const s = session('create files d1.txt and d2.txt')
+    const write = (id: string, path: string): AssistantTurn => ({ content: '', toolCalls: [{ id, name: 'write_file', arguments: JSON.stringify({ path, content: 'x' }) }] })
+    const p = new FakeProvider([write('w1', 'd1.txt'), ask('more?'), write('w2', 'd2.txt'), ask('done?')])
+    const engine = new Engine({ session: s, provider: p })
+    await engine.run()
+    const firstBatch = p.requests.length
+    engine.queueFollowUp('also make d2.txt say hello')
+    await engine.run()
+    expect(p.requests.length).toBeGreaterThan(firstBatch)
+    for (let i = 1; i < p.requests.length; i++) {
+      expect(p.requests[i]!.system, `request ${i + 1}`).toBe(p.requests[0]!.system)
+      const before = p.requests[i - 1]!.messages
+      expect(p.requests[i]!.messages.slice(0, before.length), `request ${i + 1}`).toEqual(before)
+    }
+    // The follow-up is still in front of the model: in its message and in the newest [STATE] note.
+    const last = p.requests.at(-1)!.messages
+    expect(last.some((m) => m.content.includes('also make d2.txt say hello') && m.content.startsWith('[FOLLOW-UP'))).toBe(true)
+    expect(last.at(-1)!.content).toMatch(/Follow-up requirements[^]*2\. also make d2.txt say hello/)
+    expect(p.requests[0]!.system).not.toContain('also make d2.txt')
+  })
+
   it('thinking level is sent on work turns only, and only when the caller supplies one', async () => {
     const work = session('create a file named d.txt')
     const p = new FakeProvider([ask('q')])
