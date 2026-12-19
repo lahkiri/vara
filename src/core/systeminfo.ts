@@ -271,6 +271,7 @@ export const OWNER_ONLY_SETTINGS: Record<string, string> = {
   'agent.desktop': 'it gives the agent your screen, mouse and keyboard',
   'agent.shellApproval': 'it decides which commands need your yes before they run',
   'agent.otherChats': 'it decides whether chats can read each other (Settings → Agent → Other chats)',
+  'agent.shellPassthrough': "it lets VARA's own keys into the shell",
   defaultVerifyCommand: 'it is a command VARA runs',
   providers: 'providers and API keys are managed by the owner only (/providers, Settings → Models)',
   provider: 'providers and API keys are managed by the owner only',

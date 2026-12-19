@@ -25,6 +25,7 @@ import { skillProposeTool } from '../tools/proposal-tool.js'
 import { chatReadTool, chatShareTool } from '../tools/system-tools.js'
 import type { SharedNote } from './chat-inbox.js'
 import { memoryBlock } from './memory.js'
+import { internalSecretNames } from '../security/shell-env.js'
 
 /**
  * The ONE place that wires a session to everything it needs: provider, live
@@ -86,6 +87,7 @@ export function makeSessionRunner(opts: {
               },
             }) as AdminPort, interactive: true } : {}),
       extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
+      internalSecretNames: () => internalSecretNames(config()),
       memoryBlock: () => (config().memory.enabled ? memoryBlock(s.config.cwd, config().memory.maxTokens) : ''),
       mcpSummary: () => hub.summary(new Set(s.config.disabledMcp ?? [])),
     },

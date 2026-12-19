@@ -122,6 +122,20 @@ Why: people hit "Budget exhausted" on work that was nowhere near done, and could
 **What must not change:** the warnings at 70/80/90% and the honest report on exhaustion; the hosted lock (on a hosted plan `0` becomes the operator's ceiling, never "no limit"); the agent cannot switch its own limits off (its settings tool still requires at least 1). Only a person, in Settings, can choose 0.
 
 **Proof:** `tests/budget-off.test.ts` (5 of 6 fail on the code before this change; the sixth guards the agent's own settings), one case each in `tests/manage.test.ts` and `tests/hosted-lock.test.ts`.
+### R16 · A question never writes, even through `delegate` — design note for the protected file (`engine.ts`)
+
+Why: `delegate` is offered to questions, and the read-only rule for sub-agents was tied to plan mode only. In a build session a question could start a "work" sub-agent with write tools and the shell, so asking something could change files.
+
+**`src/core/engine.ts` — one decision moved, nothing removed:** in `spawnSubagents`, `readOnly` is `mode === 'plan' || intent === 'question'`; when read-only, the children are created in `plan` mode and `planSwarm` turns every task into `explore`. Plan and task/goal behaviour are unchanged.
+
+**Proof:** `tests/question-delegate.test.ts` (fails on the code before this change: the child was offered `write_file`); the swarm tests pass unchanged.
+### R17 · Commands do not see VARA's own credentials — design note for the protected file (`engine.ts`)
+
+Why: every shell command inherited all of `process.env` plus every vault secret in scope, so a command the model wrote could read the provider keys, the gateway bot tokens and the owner token, including in a guest's session. And `prepareEnv` cleared the global scrub list at each run start, so a session starting dropped the secrets of every other running session (and the parent's after each sub-agent).
+
+**`src/core/engine.ts` — what changes and what must not:** `prepareEnv` no longer calls `clearSecrets()`; it builds the environment with `buildShellEnv` (`security/shell-env.ts`): `process.env` and the vault secrets minus VARA's own names (built-in list, `VARA_*` credentials, and `EngineOptions.internalSecretNames`, a new additive getter the runner factory fills from the config), minus any name in the owner's `agent.shellPassthrough`, and no vault secret and only basic variables when the session has a `participant`. Scheduled runs and the host's preview button use the same builder. Every value, hidden or not, is registered for scrubbing. A guest's sub-agents inherit `participant`. Nothing else in the run changes; the stored transcript is not rewritten.
+
+**Proof:** `tests/shell-env.test.ts` (the two engine cases fail on the code before this change).
 
 ## 3. Under study (do not implement before agreeing)
 

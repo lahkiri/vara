@@ -182,6 +182,11 @@ export const AgentSchema = z.object({
    * chat's messages costs tokens); workspace: chats in the same workspace; all: every chat on this machine.
    */
   otherChats: z.enum(['off', 'workspace', 'all']).default('off'),
+  /**
+   * Names the owner lets back into the agent's shell although VARA uses them itself (security/shell-env.ts), e.g.
+   * OPENAI_API_KEY for a project whose tests call the API. Owner only; never VARA_* credentials.
+   */
+  shellPassthrough: z.array(z.string().min(1).max(80)).max(30).default([]),
   webSearch: WebSearchSchema.default({}),
 })
 
