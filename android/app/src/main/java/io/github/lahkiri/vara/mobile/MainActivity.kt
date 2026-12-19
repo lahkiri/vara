@@ -59,6 +59,10 @@ import io.github.lahkiri.vara.mobile.ui.LinuxState
 import io.github.lahkiri.vara.mobile.ui.TerminalActions
 import io.github.lahkiri.vara.mobile.ui.TerminalScreen
 import io.github.lahkiri.vara.mobile.ui.VaraWebScreen
+import io.github.lahkiri.vara.mobile.ui.UpdateOffer
+import io.github.lahkiri.vara.mobile.ui.UpdatesActions
+import io.github.lahkiri.vara.mobile.ui.UpdatesScreen
+import io.github.lahkiri.vara.mobile.ui.UpdatesState
 import io.github.lahkiri.vara.mobile.linux.Distro
 import io.github.lahkiri.vara.mobile.linux.LinuxEnv
 import io.github.lahkiri.vara.mobile.linux.Shell
@@ -80,6 +84,7 @@ sealed interface Screen {
     data object Welcome : Screen
     data object Linux : Screen
     data object Terminal : Screen
+    data object Updates : Screen
     /** The full VARA page from the phone's Linux, optionally at a route such as #/s/<id>. */
     data class Web(val route: String?) : Screen
 }
@@ -104,6 +109,10 @@ class MainActivity : ComponentActivity(), Nav {
     private var linuxState by mutableStateOf(LinuxState(LinuxEnv.Phase.NONE, null))
     private var linuxSize = 0L
     private var shellLines by mutableStateOf<List<String>>(emptyList())
+    private var updates by mutableStateOf(UpdatesState(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), "stable"))
+    private var offer: Updates.Manifest? = null
+    private var apkFile: java.io.File? = null
+    @Volatile private var cancelDownload = false
     private val onLinux: (LinuxEnv.Status) -> Unit = { App.main.post { linuxState = linuxView() } }
     private val onShell: () -> Unit = { App.main.post { shellLines = app.shell?.lines() ?: emptyList() } }
     private val refresher = Runnable { model.refresh(); schedule() }
@@ -141,6 +150,8 @@ class MainActivity : ComponentActivity(), Nav {
         super.onResume()
         InboxService.start(this)
         model.refresh()
+        // Once a day at most, quietly: only the Settings line changes when something newer exists.
+        if (System.currentTimeMillis() - app.prefs.updateCheckedAt > 24 * 3600_000L) checkUpdates(true)
         schedule()
     }
 
@@ -264,6 +275,10 @@ class MainActivity : ComponentActivity(), Nav {
                     getString(R.string.lx_terminal_title, app.linux.status.distro?.label ?: "Linux"), shellLines,
                     TerminalActions(::back, { l -> val sh = app.shell; Thread({ sh?.send(l) }, "vara-shell-send").start() }, { app.shell?.interrupt() }, { app.shell?.clear() }),
                 )
+                Screen.Updates -> UpdatesScreen(
+                    updates.copy(channel = app.prefs.channel, coreTag = linuxState.coreTag),
+                    UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, { cancelDownload = true }, ::installUpdate, if (app.linux.installed() != null) ::updateCore else null),
+                )
                 is Screen.Web -> VaraWebScreen(WebPolicy.ownerUrl(app.linux.token()), s.route, ::back)
             }
             dialog?.let { d -> VaraDialog(d) { dialog = null } }
@@ -300,8 +315,8 @@ class MainActivity : ComponentActivity(), Nav {
                     )
                 }
                 Tab.SETTINGS -> SettingsScreen(
-                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary()),
-                    SettingsActions(::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline, ::openLinux),
+                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary()),
+                    SettingsActions(::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline, ::openLinux, ::openUpdates),
                 )
             }
         }
@@ -345,6 +360,60 @@ class MainActivity : ComponentActivity(), Nav {
         })
     }
 
+    // ---- updates: official or beta channel, checked by SHA-256, installed by Android's installer ----
+
+    private fun updatesSummary(): String {
+        val o = updates.offer
+        val ch = getString(if (app.prefs.channel == "beta") R.string.up_beta else R.string.up_stable)
+        return if (o != null && o.newer) getString(R.string.set_updates_available, o.version) else "$ch · ${BuildConfig.VERSION_NAME}"
+    }
+
+    private fun openUpdates() {
+        push(Screen.Updates)
+        if (updates.offer == null && !updates.checking) checkUpdates(false)
+    }
+
+    /** [quiet]: the daily check on resume, which only fills the Settings line and never shows errors. */
+    private fun checkUpdates(quiet: Boolean) {
+        val ch = Updates.Channel.of(app.prefs.channel)
+        if (!quiet) updates = updates.copy(checking = true, error = null)
+        App.io.execute {
+            val r = runCatching { Updates.latest(ch) }
+            App.main.post {
+                app.prefs.updateCheckedAt = System.currentTimeMillis()
+                r.onSuccess { m ->
+                    offer = m
+                    val v = Updates.verdict(m, BuildConfig.VERSION_CODE.toLong())
+                    updates = updates.copy(checking = false, error = null, lastChecked = java.time.LocalTime.now().withNano(0).toString(),
+                        offer = UpdateOffer(m.tag, m.version, m.prerelease, v == Updates.Verdict.NEWER, v == Updates.Verdict.OLDER, m.apk?.size ?: 0, m.notes))
+                    model.touch()
+                }.onFailure { e -> updates = updates.copy(checking = false, error = if (quiet) updates.error else friendly(this, e)) }
+            }
+        }
+    }
+
+    private fun downloadUpdate() {
+        val m = offer ?: return
+        cancelDownload = false
+        updates = updates.copy(downloading = true, done = 0, total = m.apk?.size ?: -1, error = null)
+        Thread({
+            val r = runCatching { AppUpdate.download(this, m, { d, t -> App.main.post { updates = updates.copy(done = d, total = t) } }, { cancelDownload }) }
+            App.main.post {
+                r.onSuccess { f -> apkFile = f; updates = updates.copy(downloading = false, ready = true) }
+                    .onFailure { e -> updates = updates.copy(downloading = false, error = if (e is io.github.lahkiri.vara.mobile.linux.Fetch.BadHash) getString(R.string.up_bad_file) else if (cancelDownload) null else friendly(this, e)) }
+            }
+        }, "vara-update").start()
+    }
+
+    private fun installUpdate() {
+        val f = apkFile ?: return
+        if (!AppUpdate.allowed(this)) {
+            toast(getString(R.string.up_need_permission))
+            return AppUpdate.askPermission(this)
+        }
+        runCatching { AppUpdate.install(this, f) }.onFailure { updates = updates.copy(error = friendly(this, it)) }
+    }
+
     // ---- Linux on this phone ----
 
     private fun linuxView(): LinuxState {
@@ -378,7 +447,13 @@ class MainActivity : ComponentActivity(), Nav {
 
     private fun pickChannel() = showDialog(DialogSpec.Choice(
         getString(R.string.up_channel), listOf(getString(R.string.up_stable), getString(R.string.up_beta)), if (app.prefs.channel == "beta") 1 else 0,
-        { i -> app.prefs.channel = if (i == 1) "beta" else "stable"; model.touch(); linuxState = linuxView() }, getString(R.string.up_channel_body),
+        { i ->
+            app.prefs.channel = if (i == 1) "beta" else "stable"
+            model.touch(); linuxState = linuxView()
+            offer = null; apkFile = null
+            updates = updates.copy(offer = null, ready = false, error = null)
+            if (top == Screen.Updates) checkUpdates(false)
+        }, getString(R.string.up_channel_body),
     ))
 
     private fun removeLinux() = showDialog(DialogSpec.Confirm(getString(R.string.lx_remove_confirm), getString(R.string.lx_remove), true) {

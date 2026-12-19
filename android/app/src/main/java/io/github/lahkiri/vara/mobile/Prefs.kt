@@ -73,6 +73,9 @@ class Prefs(context: Context) : HostConfig {
     var linuxToken: String?
         get() = p.getString("linuxToken", null)
         set(v) = p.edit().putString("linuxToken", v).apply()
+    var updateCheckedAt: Long
+        get() = p.getLong("updateCheckedAt", 0)
+        set(v) = p.edit().putLong("updateCheckedAt", v).apply()
     /** "stable" or "beta": where the app and the Linux agent look for updates. */
     var channel: String
         get() = p.getString("channel", "stable") ?: "stable"
