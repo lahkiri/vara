@@ -80,9 +80,50 @@ jobs:
           path: release/out/*
           if-no-files-found: error
 
+  android:
+    name: package (android app)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Build the signed APK
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.VARA_ANDROID_KEYSTORE_B64 }}
+          VARA_KEYSTORE_PASSWORD: ${{ secrets.VARA_ANDROID_KEYSTORE_PASSWORD }}
+          VARA_KEY_ALIAS: ${{ secrets.VARA_ANDROID_KEY_ALIAS }}
+          VARA_KEY_PASSWORD: ${{ secrets.VARA_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          # Never publish an unsigned or debug-signed app: updates would not install over it.
+          if [ -z "$KEYSTORE_B64" ]; then echo "the Android signing secrets are missing"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export VARA_KEYSTORE="$RUNNER_TEMP/release.jks"
+          V="${TAG#v}"
+          export VARA_VERSION_NAME="$V"
+          # versionCode always grows: major*1e6 + minor*1e4 + patch*100 + (beta number, or 99 for a stable release).
+          export VARA_VERSION_CODE="$(node -e "const [c,p]=process.argv[1].split('-');const [a,b,d]=c.split('.').map(Number);const n=p?Number((p.match(/\\d+/)||[0])[0]):99;console.log(a*1e6+b*1e4+d*100+Math.min(n,99))" "$V")"
+          cd android
+          ./gradlew --no-daemon test assembleRelease
+          mkdir -p ../release/out
+          cp app/build/outputs/apk/release/app-release.apk "../release/out/vara-mobile-$V.apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "../release/out/vara-mobile-$V.apk" | head -3
+          rm -f "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-android
+          path: release/out/*
+          if-no-files-found: error
+
   publish:
     name: publish release
-    needs: package
+    needs: [package, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -113,7 +154,7 @@ jobs:
             gh release upload "$TAG" dist-release/* install.sh install.ps1 --clobber
           else
             gh release create "$TAG" dist-release/* install.sh install.ps1 $KIND \
-              --title "VARA $TAG" --notes "$NOTES"$'\n\n'"**Install** - Windows: \`irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex\` - macOS/Linux: \`curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh\` - or download the archive for your system below."
+              --title "VARA $TAG" --notes "$NOTES"$'\n\n'"**Phone (Android 8+)** - download \`vara-mobile-*.apk\` below and open it; guide: docs/MOBILE.md."$'\n\n'"**Install** - Windows: \`irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex\` - macOS/Linux: \`curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh\` - or download the archive for your system below."
           fi
 
   verify-install:

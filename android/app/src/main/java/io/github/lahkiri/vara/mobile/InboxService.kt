@@ -1,0 +1,157 @@
+package io.github.lahkiri.vara.mobile
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import org.json.JSONObject
+
+/**
+ * Keeps one stream open to the host's inbox (`/api/inbox/events`) and turns what needs you into notifications.
+ * No push service (no Google account, no third party): a direct connection, which is why it is a foreground
+ * service with a quiet "connected" notification. Tapping a notification opens the session; risky decisions are
+ * made in the app, where the full command is shown — never from a notification button.
+ */
+class InboxService : Service() {
+    private var stream: EventStream? = null
+    private val shown = HashSet<String>()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP || !app.prefs.paired) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val n = Notify.ongoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "")
+        if (Build.VERSION.SDK_INT >= 34) startForeground(Notify.ONGOING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
+        else startForeground(Notify.ONGOING_ID, n)
+        if (stream == null) {
+            stream = EventStream(app.client, "/api/inbox/events", null, { event, _, data -> handle(event, data) }, { ok, _ ->
+                Notify.updateOngoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", ok)
+            }).start()
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stream?.stop()
+        stream = null
+        super.onDestroy()
+    }
+
+    private fun handle(event: String, data: String) {
+        val j = try { JSONObject(data) } catch (_: Exception) { return }
+        when (event) {
+            "pending" -> {
+                val items = j.optJSONArray("items") ?: return
+                for (i in 0 until items.length()) item(items.getJSONObject(i))
+            }
+            "item" -> item(j)
+            "revoked" -> {
+                Notify.message(this, "revoked", getString(R.string.err_signed_out), "", null)
+                stopSelf()
+            }
+        }
+    }
+
+    private fun item(it: JSONObject) {
+        val sid = it.optString("sessionId")
+        val title = it.optString("title").take(80)
+        val e = it.optJSONObject("event") ?: return
+        when (e.optString("type")) {
+            "approval_request" -> {
+                val r = e.getJSONObject("request")
+                val key = "a:" + r.getString("id")
+                if (shown.add(key)) Notify.message(this, key, getString(R.string.n_approval), "$title — ${r.optString("title")}", sid)
+            }
+            "approval_resolved" -> Notify.cancel(this, "a:" + e.optString("id"))
+            "question" -> {
+                val q = e.getJSONObject("question")
+                val key = "q:" + q.getString("id")
+                if (shown.add(key)) Notify.message(this, key, getString(R.string.n_question), "$title — ${q.optString("text")}", sid)
+            }
+            "question_answered" -> Notify.cancel(this, "q:" + e.optString("id"))
+            "state" -> {
+                val st = e.optString("state")
+                val text = when (st) {
+                    "completed", "ready" -> getString(R.string.n_done)
+                    "failed" -> getString(R.string.n_failed)
+                    "waiting_user" -> getString(R.string.n_waiting)
+                    else -> null
+                } ?: return
+                Notify.message(this, "s:$sid", text, title, sid)
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_STOP = "stop"
+
+        fun start(c: Context) {
+            val i = Intent(c, InboxService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
+        }
+
+        fun stop(c: Context) {
+            c.stopService(Intent(c, InboxService::class.java))
+        }
+    }
+}
+
+object Notify {
+    const val ONGOING_ID = 1
+    private const val CH_ONGOING = "connection"
+    private const val CH_NEEDS = "needs-you"
+
+    fun channels(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_ONGOING, c.getString(R.string.ch_connection), NotificationManager.IMPORTANCE_MIN))
+        nm.createNotificationChannel(NotificationChannel(CH_NEEDS, c.getString(R.string.ch_needs), NotificationManager.IMPORTANCE_HIGH))
+    }
+
+    private fun openApp(c: Context, sessionId: String?, req: Int): PendingIntent {
+        val i = if (sessionId != null) Intent(c, SessionActivity::class.java).putExtra("id", sessionId) else Intent(c, MainActivity::class.java)
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    fun ongoing(c: Context, host: String, connected: Boolean = false): Notification =
+        Notification.Builder(c, CH_ONGOING)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(c.getString(if (connected) R.string.n_connected else R.string.n_connecting, host))
+            .setOngoing(true)
+            .setContentIntent(openApp(c, null, 0))
+            .build()
+
+    fun updateOngoing(c: Context, host: String, connected: Boolean) {
+        c.getSystemService(NotificationManager::class.java).notify(ONGOING_ID, ongoing(c, host, connected))
+    }
+
+    fun message(c: Context, key: String, title: String, body: String, sessionId: String?) {
+        val id = key.hashCode()
+        val n = Notification.Builder(c, CH_NEEDS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(openApp(c, sessionId, id))
+            .build()
+        try {
+            c.getSystemService(NotificationManager::class.java).notify(id, n)
+        } catch (_: SecurityException) {
+            // Notifications not allowed: the app still shows everything when opened.
+        }
+    }
+
+    fun cancel(c: Context, key: String) {
+        c.getSystemService(NotificationManager::class.java).cancel(key.hashCode())
+    }
+}
