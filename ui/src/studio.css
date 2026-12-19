@@ -101,3 +101,6 @@ body { font-size: 14.5px; line-height: 1.55; letter-spacing: 0; font-feature-set
   .sb-actions .search-btn { inline-size: 44px; }
   .tool-head { min-block-size: 44px; }
 }
+
+/* Arabic: a tool's summary is machine text (left-to-right) but must sit next to the tool's name, not at the far edge. */
+[dir="rtl"] .tool-sum { text-align: right; }

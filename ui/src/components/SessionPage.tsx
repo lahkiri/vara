@@ -8,6 +8,7 @@ import { isSimple } from './Simple'
 import { mergeRuns, summarizeSwarm, swarmFromTranscript } from '../swarm-model'
 import { buildItems } from '../transcript'
 import type { Insights, McpState, Me, ModelsInfo, ProvidersState, SessionView, SettingsState, SkillRow, ThinkLevel } from '../types'
+import { PERMISSION_MODES } from '../types'
 import { Approvals } from './Approvals'
 import { Chat } from './Chat'
 import { Composer } from './Composer'
@@ -133,6 +134,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
     const add = (c: Cmd): void => void list.push(c)
     if (view.can.setMode)
       add({ id: 'mode', slash: 'mode', args: view.modeChoices.join('|'), options: view.modeChoices, group: 'session', title: t('cmd_mode'), description: t('cmd_modeHelp'), shortcut: 'Alt M', run: (a) => (view.modeChoices.includes(a) ? run(() => post('/mode', { mode: a }), t('saved')) : toast(t('cmd_usage', { u: `/mode ${view.modeChoices.join(' | ')}` }), 'err')) })
+      if (view.can.setPermissions) add({ id: 'permissions', slash: 'permissions', args: PERMISSION_MODES.join('|'), options: [...PERMISSION_MODES], group: 'session', title: t('cmd_permissions'), description: t('perm_label'), run: (a) => ((PERMISSION_MODES as readonly string[]).includes(a) ? run(() => post('/permissions', { permissions: a }), a === 'bypass' ? t('perm_bypassWarn') : t('saved')) : toast(t('cmd_usage', { u: `/permissions ${PERMISSION_MODES.join(' | ')}` }), 'err')) })
     if (view.can.manage)
       add({ id: 'kind', slash: 'kind', args: 'task|goal', options: ['task', 'goal'], group: 'session', title: t('cmd_kind'), description: t('cmd_kindHelp'), run: (a) => (a === 'task' || a === 'goal' ? run(() => post('/kind', { kind: a }), t('saved')) : toast(t('cmd_usage', { u: '/kind task | goal' }), 'err')) })
     if (view.can.setModel && modelList.length > 1)

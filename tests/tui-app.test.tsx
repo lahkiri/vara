@@ -431,3 +431,37 @@ describe('TUI — attachments and preview commands', () => {
     unmount()
   })
 })
+
+describe('TUI — permission modes (/permissions)', () => {
+  it('chosen on the start screen, the next session runs in that mode and saves it; a wrong value is refused', async () => {
+    const { listSessions, loadSession } = await import('../src/core/store.js')
+    const saved = async () => {
+      const row = (await listSessions()).find((x) => x.objective === 'tidy the readme')
+      return row ? loadSession(row.id) : null
+    }
+    const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([]))
+    stdin.write('/permissions sometimes')
+    await settle()
+    stdin.write(ENTER)
+    await vi.waitFor(() => expect(lastFrame()).toContain('usage: /permissions ask | risky | auto | bypass'))
+    stdin.write('/permissions bypass')
+    await settle()
+    stdin.write(ENTER)
+    await vi.waitFor(() => expect(lastFrame()).toContain('permissions → BYPASS for the next session'))
+    stdin.write('tidy the readme')
+    await settle()
+    stdin.write(ENTER)
+    await vi.waitFor(async () => {
+      expect((await saved())?.config.permissions).toBe('bypass')
+    }, { timeout: 10_000 })
+    // In the session it changes that session.
+    stdin.write('/permissions ask')
+    await settle()
+    stdin.write(ENTER)
+    await vi.waitFor(() => expect(lastFrame()).toContain('permissions → ASK: every command asks first'))
+    await vi.waitFor(async () => {
+      expect((await saved())?.config.permissions).toBe('ask')
+    })
+    unmount()
+  })
+})
