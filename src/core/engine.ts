@@ -22,7 +22,7 @@ import type { ModelMessage, Provider } from '../llm/provider.js'
 import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
-import type { ModelCallRecord } from './types.js'
+import type { ApprovalRequest, ModelCallRecord } from './types.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
 import { authorize } from '../tools/permissions.js'
 import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
@@ -169,6 +169,8 @@ export interface EngineOptions {
   admin?: AdminPort
   /** Which shell commands wait for the owner's yes (config agent.shellApproval). Absent = risky. */
   shellApproval?: () => 'risky' | 'all' | 'off'
+  /** How long an approval waits before it is declined on its own (config agent.approvalTimeoutMin; 0 = as long as the run lives). Absent = 15 min. */
+  approvalTimeoutMs?: () => number
   /** A person is watching and can answer approval requests (false for headless runs). */
   interactive?: boolean
   /** Tools from connected MCP servers (read live each turn). */
@@ -228,7 +230,7 @@ export class Engine {
   private cancelledTasks = new Set<string>()
   private swarmCancelled = false
   /** Approvals waiting for the user: id → how to answer. */
-  private approvals = new Map<string, (a: { approved: boolean; note?: string }) => void>()
+  private approvals = new Map<string, (a: { approved: boolean; note?: string; by?: string }) => void>()
   /** Files already read in full: path → mtime + the tool call that holds the content. */
   private readCache = new Map<string, { mtimeMs: number; callId: string }>()
   /** What the current run is about; decides prompt, tools and when a turn ends. */
@@ -311,26 +313,44 @@ export class Engine {
    */
   private requestApproval(req: { action: string; title: string; detail: string }): Promise<{ approved: boolean; note?: string }> {
     if (!this.options.interactive || this.depth > 0) return Promise.resolve({ approved: false, note: 'nobody is here to approve' })
-    const request = { id: randomUUID().slice(0, 8), action: req.action, title: scrubAll(req.title), detail: scrubAll(req.detail).slice(0, 20_000), at: new Date().toISOString() }
+    // Nobody answering is a "no", after a while: the agent never waits forever (0 = wait as long as the run lives).
+    const timeoutMs = Math.max(0, this.options.approvalTimeoutMs?.() ?? 15 * 60_000)
+    const at = new Date()
+    const request: ApprovalRequest = {
+      id: randomUUID().slice(0, 8),
+      action: req.action,
+      title: scrubAll(req.title),
+      detail: scrubAll(req.detail).slice(0, 20_000),
+      at: at.toISOString(),
+      ...(timeoutMs ? { expiresAt: new Date(at.getTime() + timeoutMs).toISOString() } : {}),
+    }
     this.session.pendingApprovals = [...(this.session.pendingApprovals ?? []), request]
     this.setState('waiting_user', `Approval needed: ${request.title}`)
     this.emit({ type: 'approval_request', request })
+    // Saved now, so a client that connects later (or a restarted gateway) still sees what is waiting.
+    void this.save().catch(() => {})
     return new Promise((resolve) => {
+      const timer = timeoutMs
+        ? setTimeout(() => this.resolveApproval(request.id, false, `nobody answered within ${Math.round(timeoutMs / 60_000) || 1} min, so it was declined`, 'timeout'), timeoutMs)
+        : null
+      timer?.unref?.()
       this.approvals.set(request.id, (a) => {
+        if (timer) clearTimeout(timer)
         this.approvals.delete(request.id)
         this.session.pendingApprovals = (this.session.pendingApprovals ?? []).filter((r) => r.id !== request.id)
         if (this.session.state === 'waiting_user') this.setState('running')
-        this.emit({ type: 'approval_resolved', id: request.id, approved: a.approved })
-        resolve(a)
+        this.emit({ type: 'approval_resolved', id: request.id, approved: a.approved, ...(a.by ? { by: a.by } : {}), ...(a.by === 'timeout' ? { expired: true } : {}) })
+        resolve({ approved: a.approved, ...(a.note ? { note: a.note } : {}) })
       })
     })
   }
 
   /** Answer a pending approval. Returns false when there is no such request (already answered). */
-  resolveApproval(id: string, approved: boolean, note?: string): boolean {
+  /** Answer a waiting approval. `by` names who decided (shown to every client). False when nothing is waiting under that id. */
+  resolveApproval(id: string, approved: boolean, note?: string, by?: string): boolean {
     const answer = this.approvals.get(id)
     if (!answer) return false
-    answer({ approved, ...(note ? { note } : {}) })
+    answer({ approved, ...(note ? { note } : {}), ...(by ? { by } : {}) })
     return true
   }
 
@@ -345,7 +365,7 @@ export class Engine {
 
   stop(): void {
     this.stopped = true
-    for (const id of [...this.approvals.keys()]) this.resolveApproval(id, false, 'the run was stopped')
+    for (const id of [...this.approvals.keys()]) this.resolveApproval(id, false, 'the run was stopped', 'stop')
     this.abort?.abort()
     for (const c of this.children) c.stop()
   }
@@ -585,6 +605,11 @@ export class Engine {
   async run(): Promise<Session> {
     // Messages saved but never shown to the model (the process died first) are delivered now.
     for (const f of this.session.followUps) if (f.queued && f.appliedAtTurn === undefined && !this.followUpsToInject.some((x) => x.id === f.id)) this.followUpsToInject.push(f)
+    // The next message answers the question the agent asked.
+    if (this.session.pendingQuestion && this.followUpsToInject.length) {
+      this.emit({ type: 'question_answered', id: this.session.pendingQuestion.id })
+      this.session.pendingQuestion = undefined
+    }
     await this.prepareEnv()
     this.session.pendingApprovals = undefined // a request from a run that died can no longer be answered
     try {
@@ -934,6 +959,7 @@ export class Engine {
     }
 
     let pauseReason: string | null = null
+    let askedQuestion: string | null = null
     let completionClaim: { summary: string; verificationPlan: string; verifiedRequirements?: string[] } | null = null
     let escalation: { to: 'task' | 'goal'; objective: string } | null = null
     // Real progress is a SUCCESSFUL tool or new evidence — not merely a
@@ -1034,7 +1060,10 @@ export class Engine {
           ok = result2.ok
           output = scrubAll(result2.output)
           if (result2.images?.length) shots.push(...result2.images)
-          if (result2.pauseForUser) pauseReason = result2.pauseForUser
+          if (result2.pauseForUser) {
+            pauseReason = result2.pauseForUser
+            if (call.name === 'ask_user') askedQuestion = scrubAll(result2.pauseForUser)
+          }
           if (result2.completeClaim) completionClaim = result2.completeClaim
           if (result2.escalate) escalation = result2.escalate
         } catch (err) {
@@ -1145,6 +1174,11 @@ export class Engine {
     }
 
     if (pauseReason) {
+      if (askedQuestion && this.depth === 0) {
+        // A question is an event of its own, so every client (browser, phone, gateway) can show it and answer.
+        this.session.pendingQuestion = { id: randomUUID().slice(0, 8), text: askedQuestion, at: new Date().toISOString() }
+        this.emit({ type: 'question', question: this.session.pendingQuestion })
+      }
       this.setState('waiting_user', pauseReason)
       this.emit({ type: 'waiting', reason: pauseReason })
       await this.save()

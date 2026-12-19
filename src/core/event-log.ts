@@ -98,6 +98,12 @@ export class SessionLog {
     this.record({ type: 'text', delta }, this.textAt)
   }
 
+  /** The records held in memory (the recent tail), oldest first. */
+  recent(): LogRecord[] {
+    this.flushText()
+    return [...this.memory]
+  }
+
   /** Records after `after` still held in memory, or null when some of them are only on disk. */
   fromMemory(after: number): LogRecord[] | null {
     if (after + 1 < this.oldestInMemory && after < this.last) return null

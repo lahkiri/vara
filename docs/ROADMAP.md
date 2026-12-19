@@ -153,6 +153,14 @@ Why: a pause stopped the model but not the rest of the turn's tool calls (a writ
 
 **Proof:** `tests/lifecycle-honest.test.ts` (all three cases fail on the code before this change).
 
+### R20 · Approvals and questions that always arrive — design note for the protected file (`engine.ts`)
+
+Why: an approval nobody answered held the run forever; an approval asked before a gateway began listening never reached it; `ask_user` reached no gateway; a long detail was cut at 1,500 characters without a word; and a second answer from another device was not told the first had won.
+
+**`src/core/engine.ts` — what changes and what must not:** `requestApproval` gives each request `expiresAt` from the new `EngineOptions.approvalTimeoutMs` (config `agent.approvalTimeoutMin`, default 15, 0 = as long as the run), saves the session at once, and declines the request on its own at that time (`approval_resolved` with `by: "timeout"`, `expired: true`); `resolveApproval` takes who decided (`by`), and stopping a run declines with `by: "stop"`. A question from `ask_user` (top-level runs only) becomes `session.pendingQuestion` and a `question` event; the next message clears it with `question_answered`. What may run, and when an approval is asked, are unchanged. The host answers a second decision with 409 "already approved by …"; gateways get waiting approvals and the question when they start listening, each once, and a detail over 3,000 characters is cut with a visible note.
+
+**Proof:** `tests/approvals-arrive.test.ts`, `tests/telegram.test.ts`.
+
 ## 3. Under study (do not implement before agreeing)
 
 | Item | Open question |

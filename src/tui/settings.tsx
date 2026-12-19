@@ -176,6 +176,16 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
       cycle: (c) => ({ ...c, agent: { ...c.agent, shellApproval: ({ risky: 'all', all: 'off', off: 'risky' } as const)[c.agent.shellApproval] } }),
     },
     {
+      id: 'approvalTimeoutMin',
+      group: 'Agent',
+      label: 'An approval waits',
+      help: 'How long a request to approve something waits for an answer (here, the browser, the phone or a gateway) before it is declined on its own. The agent never waits forever unless you choose "as long as the run".',
+      kind: 'choice',
+      options: ['5', '15', '60', '0'],
+      show: (c) => (c.agent.approvalTimeoutMin === 0 ? 'As long as the run' : c.agent.approvalTimeoutMin === 60 ? '1 hour' : `${c.agent.approvalTimeoutMin} min`),
+      cycle: (c) => ({ ...c, agent: { ...c.agent, approvalTimeoutMin: ({ 5: 15, 15: 60, 60: 0, 0: 5 } as Record<number, number>)[c.agent.approvalTimeoutMin] ?? 15 } }),
+    },
+    {
       id: 'otherChats',
       group: 'Agent',
       label: 'Other chats',

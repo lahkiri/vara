@@ -17,8 +17,23 @@ import { VARA_HOME } from '../config/paths.js'
 export interface AgentEvents {
   onText(delta: string): void
   onState(state: string, reason?: string): void
-  onApproval(req: { id: string; title: string; detail: string }): void
+  onApproval(req: { id: string; title: string; detail: string; expiresAt?: string }): void
+  /** The agent asked something (`ask_user`): the next message from the chat is the answer. */
+  onQuestion(text: string): void
   onCompleted(summary: string): void
+}
+
+/** The most of an approval's detail one message shows; anything longer says so (never cut silently). */
+export const APPROVAL_DETAIL_LIMIT = 3_000
+
+/** The text of an approval message: the full detail when it fits, else a marked cut that says where the rest is. */
+export function approvalMessage(req: { title: string; detail: string; expiresAt?: string }): string {
+  const cut = req.detail.length > APPROVAL_DETAIL_LIMIT
+  const detail = cut
+    ? `${req.detail.slice(0, APPROVAL_DETAIL_LIMIT)}\n\n[cut: ${APPROVAL_DETAIL_LIMIT} of ${req.detail.length} characters shown — read it all in VARA (browser or app) before you approve]`
+    : req.detail
+  const until = req.expiresAt ? `\n\nNo answer by ${req.expiresAt.slice(11, 16)} UTC = declined.` : ''
+  return `VARA asks permission: ${req.title}\n\n${detail}${until}`
 }
 
 /** What the bridge needs from the host, so it can be tested without one. */
@@ -28,8 +43,11 @@ export interface AgentPort {
   pause(sessionId: string): Promise<void>
   undo(sessionId: string): Promise<string>
   resolveApproval(sessionId: string, approvalId: string, approved: boolean): Promise<void>
-  /** Listen to a session until the returned function is called. */
-  watch(sessionId: string, events: AgentEvents): Promise<() => void>
+  /**
+   * Listen to a session until the returned function is called. Approvals and a question already waiting are
+   * delivered first. `fromStart`: also everything the session did so far (a session this chat just created).
+   */
+  watch(sessionId: string, events: AgentEvents, opts?: { fromStart?: boolean }): Promise<() => void>
 }
 
 export interface Button {
@@ -200,32 +218,42 @@ export class ChatBridge {
       id = await this.agent.create(text)
       state.sessionId = id
       await save(this.file, state)
-      await this.watch(id, chat)
+      // From the start: the agent may already have written or asked something before this chat began listening.
+      await this.watch(id, chat, true)
     } else {
       await this.watch(id, chat)
       await this.agent.send(id, text)
     }
   }
 
-  private async watch(id: string, chat: string): Promise<void> {
+  private async watch(id: string, chat: string, fromStart = false): Promise<void> {
     if (this.watching === id) return
     this.close()
     this.watching = id
+    const shown = new Set<string>()
     this.stopWatching = await this.agent.watch(id, {
       onText: (d) => void (this.buffer += d),
       onState: (state, reason) => {
         if (['ready', 'idle', 'failed', 'paused', 'stopped', 'interrupted'].includes(state)) void this.flush(chat, state === 'ready' || state === 'idle' ? '' : `[${state}${reason ? `: ${reason}` : ''}]`)
       },
-      onApproval: (req) =>
-        void this.out.send(chat, `VARA asks permission: ${req.title}\n\n${req.detail.slice(0, 1500)}`, [
+      onApproval: (req) => {
+        if (shown.has(req.id)) return // already sent (a pending one re-delivered when watching started)
+        shown.add(req.id)
+        void this.out.send(chat, approvalMessage(req), [
           { label: 'Approve', data: `a:${id}:${req.id}:1` },
           { label: 'Reject', data: `a:${id}:${req.id}:0` },
-        ]),
+        ])
+      },
+      onQuestion: (text) => {
+        if (shown.has(`q:${text}`)) return
+        shown.add(`q:${text}`)
+        void this.flush(chat, `VARA asks: ${text}\n\n(Your next message is the answer.)`)
+      },
       onCompleted: (summary) => {
         this.buffer = ''
         void this.out.send(chat, `Done: ${summary}`)
       },
-    })
+    }, { fromStart })
   }
 
   private async flush(chat: string, suffix: string): Promise<void> {

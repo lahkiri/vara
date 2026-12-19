@@ -127,6 +127,22 @@ describe('Telegram bridge — talking to the agent', () => {
     expect(r.calls).toContain('approve:sess1:ap1:false')
   })
 
+  it('an approval is sent once even when re-delivered, a long detail is cut visibly, and a question reaches the chat', async () => {
+    const r = await paired()
+    await r.bridge.handle(msg(7, 'deploy it'))
+    const long = 'x'.repeat(5000)
+    r.events().onApproval({ id: 'ap2', title: 'Run a command', detail: long, expiresAt: '2026-12-19T10:15:00.000Z' })
+    r.events().onApproval({ id: 'ap2', title: 'Run a command', detail: long })
+    await new Promise((x) => setTimeout(x, 10))
+    const asks = r.sent.filter((m) => m.text.includes('Run a command'))
+    expect(asks).toHaveLength(1)
+    expect(asks[0]!.text).toContain('[cut: 3000 of 5000 characters shown')
+    expect(asks[0]!.text).toContain('No answer by 10:15 UTC = declined.')
+    r.events().onQuestion('Which database: Postgres or SQLite?')
+    await new Promise((x) => setTimeout(x, 10))
+    expect(r.sent.at(-1)!.text).toContain('VARA asks: Which database: Postgres or SQLite?')
+  })
+
   it('/stop pauses, /undo reports, /unpair forgets the chat', async () => {
     const r = await paired()
     await r.bridge.handle(msg(7, 'work'))
