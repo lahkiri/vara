@@ -20,7 +20,18 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
     commands: [
       { name: '', usage: 'vara', summary: 'start the terminal interface' },
       { name: '-c', usage: 'vara -c', summary: 'reopen the latest session in this folder', details: ['Same as: vara --continue'] },
-      { name: 'resume', usage: 'vara resume <id>', summary: 'reopen a saved session from any folder' },
+      {
+        name: 'resume',
+        usage: 'vara resume <id>',
+        summary: 'reopen a saved session from any folder',
+        details: ['vara resume <id> [--headless ["<message>"]]', '', '--headless   continue without the interface (a paused or interrupted run, or with a message)', '             exit codes as for vara run'],
+      },
+      {
+        name: 'send',
+        usage: 'vara send <id> "<message>"',
+        summary: 'send a saved session a message and run it without the interface',
+        details: ['vara send <id> "<message>"', '', 'Same agent and exit codes as vara run.'],
+      },
       { name: 'sessions', usage: 'vara sessions [--all]', summary: 'list sessions here (--all: every folder)' },
       {
         name: 'run',
@@ -38,6 +49,8 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
           '                   without it they are refused, because nobody is here to answer',
           '--provider <name>  use this provider for this run (see: vara providers)',
           '--model <id>       use this model for this run',
+          '',
+          'Exit codes: 0 done · 1 failed · 3 waiting for you (a question or an approval) · 4 paused, stopped or interrupted',
         ],
       },
       { name: 'ui', usage: 'vara ui', summary: 'open VARA in your browser', details: ['vara ui [--lan] [--port N]', '', '--lan      reachable from your local network', '--port N   use this port (default: the next free one)', '', 'To share a temporary public link: vara help share'] },

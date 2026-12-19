@@ -173,6 +173,7 @@ vara
 | `vara resume <id>` · `vara sessions [--all]` | استئناف جلسة محفوظة · عرض الجلسات (هذا المجلد أو كلها) |
 | `vara setup` · `vara providers` · `vara settings` | إعداد المزوّدين · عرض حالتهم · فتح شاشة الإعدادات |
 | `vara run "<مهمة>" [--goal] [--plan] [--cwd dir] [--verify "npm test"] [--publish] [--yes] [--provider p] [--model m]` | تنفيذ بلا واجهة مع طباعة الأحداث. الأوامر الخطرة تُرفض (لا أحد هناك ليوافق) ما لم تمرّر `--yes` |
+| `vara send <id> "<رسالة>"` · `vara resume <id> --headless` | متابعة جلسة محفوظة بلا واجهة (رسالة متابعة، أو إكمال تشغيل متوقف أو مقطوع). أكواد الخروج للثلاثة: `0` اكتمل، `1` فشل، `3` ينتظرك (سؤال أو موافقة)، `4` موقوف مؤقتًا أو موقوف أو مقطوع |
 | `vara ui` · `vara serve` | واجهة المتصفح · تشغيل VARA كخدمة بلا واجهة (VPS وDocker وCI) — انظر [docs/ar/DEPLOYMENT.md](docs/ar/DEPLOYMENT.md) |
 | `vara ui --share` | رابط **عام** مؤقت عبر `cloudflared` أو `ssh` — انظر أدناه |
 | `vara update [--check] [--rollback]` | تحديث هذا التثبيت من آخر إصدار (مع التحقق من SHA-256) · الرجوع |
