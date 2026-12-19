@@ -1,0 +1,41 @@
+name: Beta
+
+# Every push to dev becomes a beta: tagged v<next patch>-beta.<run>, built, signed and published as a pre-release by
+# the Release workflow. Installs on the beta channel (the CLI's `vara update --beta`, the phone app's Beta channel)
+# get the project's changes as they land, without waiting for a stable release. See docs/RELEASES.md.
+
+on:
+  push:
+    branches: [dev]
+    paths-ignore: ['docs/**', '**/*.md', '.github/ISSUE_TEMPLATE/**']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beta
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: tag the beta
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.t.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: t
+        run: |
+          set -e
+          TAG="$(node scripts/release-meta.mjs beta-tag "$(node -p "require('./package.json').version")" "${{ github.run_number }}")"
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Beta $TAG from $GITHUB_SHA"
+
+  release:
+    needs: tag
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit

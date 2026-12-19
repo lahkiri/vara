@@ -7,6 +7,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased (on dev)
+- **Every change on dev becomes a beta, with update.json for the phone.** The Beta workflow tags each push to dev (`v<next patch>-beta.<run>`) and builds it with the Release workflow. Every release now carries `vara.mjs` (VARA in one file, for the phone's Linux environment) and `update.json` (versions and SHA-256 of the APK and the core). A new versionCode formula keeps growing across stable and beta builds.
 - **Phone app fixes from the first run on a real phone, and chat first.** The welcome text was black on black, dialogs were grey system ones, and the chat stayed blank while the model thought: fixed ("Thinking…", the sent message shows at once, the send button becomes stop). The home screen opens on a message box: type, choose this phone or the computer, send. The spending limit can be any amount or no limit, by default and per session (tap the cost in the chat).
 - **Permission modes per session.** The owner picks what one session may do without asking: ask (every command), risky (the default), auto (no command asks) or bypass (nothing asks, publishing allowed, other approvals answered yes). Set from the browser or the phone; enforced in the engine and the shell tool; only the owner can change it (guests get 403). Commands aimed at the whole machine stay refused in every mode.
 
