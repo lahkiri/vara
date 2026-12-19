@@ -262,4 +262,19 @@
     <string name="nt_max_tokens">The answer was cut at the output limit.</string>
     <string name="shared_copy">Shared · copy on this phone</string>
     <string name="shared_short">Shared</string>
+    <string name="cancel">Cancel</string>
+    <string name="no_limit">No limit</string>
+    <string name="amount_help">In dollars, for example 3 or 0.75</string>
+    <string name="budget_custom">Another amount…</string>
+    <string name="budget_explain">A phone session stops making model calls when its known cost reaches the limit. With no limit, only your provider\'s balance stops it.</string>
+    <string name="budget_this_session">Spending limit for this session</string>
+    <string name="set_budget_none">No limit: phone sessions run until you stop them. Watch your provider\'s balance.</string>
+    <string name="thinking">Thinking…</string>
+    <string name="chat_empty_title">Nothing here yet</string>
+    <string name="chat_empty_body">Write a message to start.</string>
+    <string name="home_greeting">What shall we work on?</string>
+    <string name="home_greeting_body">Write below and send. Choose where it runs: this phone or your computer.</string>
+    <string name="home_compose_hint">Message VARA…</string>
+    <string name="home_options">More options (mode, workspace)</string>
+    <string name="lang_switch">العربية</string>
 </resources>

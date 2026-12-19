@@ -259,4 +259,19 @@
     <string name="nt_max_tokens">قُطع الجواب عند حد الإخراج.</string>
     <string name="shared_copy">مشتركة · نسخة على هذا الهاتف</string>
     <string name="shared_short">مشتركة</string>
+    <string name="cancel">إلغاء</string>
+    <string name="no_limit">بلا حد</string>
+    <string name="amount_help">بالدولار، مثل 3 أو 0.75</string>
+    <string name="budget_custom">مبلغ آخر…</string>
+    <string name="budget_explain">تتوقف جلسة الهاتف عن مناداة الموديل حين تبلغ تكلفتها المعروفة الحد. بلا حد، لا يوقفها إلا رصيدك عند المزوّد.</string>
+    <string name="budget_this_session">حد الإنفاق لهذه الجلسة</string>
+    <string name="set_budget_none">بلا حد: تعمل جلسات الهاتف حتى توقفها. راقب رصيدك عند المزوّد.</string>
+    <string name="thinking">يفكر…</string>
+    <string name="chat_empty_title">لا شيء هنا بعد</string>
+    <string name="chat_empty_body">اكتب رسالة لتبدأ.</string>
+    <string name="home_greeting">على ماذا نشتغل اليوم؟</string>
+    <string name="home_greeting_body">اكتب في الأسفل وأرسل. اختر أين يعمل: هذا الهاتف أو حاسوبك.</string>
+    <string name="home_compose_hint">اكتب رسالة لـ VARA…</string>
+    <string name="home_options">خيارات أكثر (الوضع، مساحة العمل)</string>
+    <string name="lang_switch">English</string>
 </resources>

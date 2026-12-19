@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -29,6 +28,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
@@ -45,10 +58,20 @@ data class HomeState(
     val phoneReady: Boolean = false,
     val today: String? = null,
     val loading: Boolean = false,
+    /** Where a message typed on the home screen starts: the last place used, or wherever is ready. */
+    val startPlace: Place = Place.PHONE,
 )
 
 @Composable
-fun HomeScreen(s: HomeState, onFilter: (Filter) -> Unit, onOpen: (SessionItem) -> Unit, onNew: () -> Unit, onHost: () -> Unit, onRefresh: () -> Unit) {
+fun HomeScreen(
+    s: HomeState,
+    onFilter: (Filter) -> Unit,
+    onOpen: (SessionItem) -> Unit,
+    onNew: () -> Unit,
+    onHost: () -> Unit,
+    onRefresh: () -> Unit,
+    onStart: (Place, String) -> Unit = { _, _ -> },
+) {
     val shown = s.sessions.filter {
         when (s.filter) {
             Filter.ALL -> true
@@ -57,15 +80,15 @@ fun HomeScreen(s: HomeState, onFilter: (Filter) -> Unit, onOpen: (SessionItem) -
             Filter.NEEDS -> it.needsYou
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+    Column(Modifier.fillMaxSize().imePadding()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.sessions), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    Text("VARA", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                     HostIndicator(s.host, onHost)
                 }
             }
-            item {
+            if (s.sessions.isNotEmpty()) item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val needs = s.sessions.count { it.needsYou }
                     Chip(stringResource(R.string.f_all), s.filter == Filter.ALL) { onFilter(Filter.ALL) }
@@ -81,21 +104,90 @@ fun HomeScreen(s: HomeState, onFilter: (Filter) -> Unit, onOpen: (SessionItem) -
             }
             if (shown.isEmpty()) item {
                 when {
-                    s.sessions.isEmpty() -> EmptyState(VIcons.Chat, stringResource(R.string.home_empty_title), stringResource(if (s.phoneReady || s.host != null) R.string.home_empty_body else R.string.home_empty_setup))
+                    s.sessions.isEmpty() -> Greeting(s)
                     s.filter == Filter.NEEDS -> EmptyState(VIcons.Check, stringResource(R.string.needs_nothing), stringResource(R.string.needs_nothing_body))
                     else -> EmptyState(placeIcon(if (s.filter == Filter.PHONE) Place.PHONE else Place.COMPUTER), stringResource(R.string.home_none_here), stringResource(R.string.home_none_here_body))
                 }
             }
             items(shown, key = { it.key }) { SessionRow(it, s.today) { onOpen(it) } }
         }
-        ExtendedFloatingActionButton(
-            onClick = onNew,
-            icon = { Icon(VIcons.Add, null) },
-            text = { Text(stringResource(R.string.new_session)) },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        StartBar(s, onStart, onNew)
+    }
+}
+
+/** An empty home: what to do next, in one line, above the box. */
+@Composable
+private fun Greeting(s: HomeState) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 56.dp)) {
+        Text(stringResource(R.string.home_greeting), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            stringResource(if (s.phoneReady || s.host != null) R.string.home_greeting_body else R.string.home_empty_setup),
+            style = MaterialTheme.typography.bodyLarge,
+            color = Vara.colors.muted,
+            modifier = Modifier.padding(top = 10.dp),
         )
+    }
+}
+
+/**
+ * Type and go: the message starts a session where the place switch points (this phone or the computer), in build
+ * mode. The tune button opens the full form (mode, workspace).
+ */
+@Composable
+private fun StartBar(s: HomeState, onStart: (Place, String) -> Unit, onOptions: () -> Unit) {
+    var draft by rememberSaveable { mutableStateOf("") }
+    var place by rememberSaveable { mutableStateOf(s.startPlace) }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlaceToggle(Place.PHONE, place == Place.PHONE) { place = Place.PHONE }
+                PlaceToggle(Place.COMPUTER, place == Place.COMPUTER, enabled = s.host != null) { place = Place.COMPUTER }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onOptions) { Icon(VIcons.Tune, stringResource(R.string.home_options), tint = Vara.colors.muted) }
+            }
+            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp)) {
+                TextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = { Text(stringResource(R.string.home_compose_hint)) },
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp, max = 180.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                    colors = TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ),
+                )
+                Spacer(Modifier.width(8.dp))
+                val c = placeColor(place)
+                val ready = draft.isNotBlank()
+                IconButton(
+                    onClick = { if (ready) { onStart(place, draft.trim()); draft = "" } },
+                    enabled = ready,
+                    modifier = Modifier.size(52.dp).background(if (ready) c else c.copy(alpha = 0.25f), CircleShape),
+                ) { Icon(VIcons.Send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.surface) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaceToggle(place: Place, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = placeColor(place)
+    Row(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(if (selected) c.copy(alpha = 0.16f) else Color.Transparent)
+            .border(1.dp, if (selected) c.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.4f)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(placeIcon(place), null, tint = c, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(placeName(place), style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.onSurface else Vara.colors.muted)
     }
 }
 

@@ -85,7 +85,7 @@ fun NewSessionScreen(s: NewSessionState, a: NewSessionActions) {
             PlaceOption(
                 Place.PHONE, place == Place.PHONE,
                 stringResource(R.string.place_phone),
-                if (s.phoneReady) stringResource(R.string.ns_phone_body, s.phoneModel ?: "") else stringResource(R.string.ns_phone_needs_key),
+                if (s.phoneReady) stringResource(R.string.ns_phone_body, s.phoneModel?.let(::shortModel) ?: "") else stringResource(R.string.ns_phone_needs_key),
                 enabled = s.phoneReady,
                 fix = if (!s.phoneReady) ({ TextButton(onClick = a.setUpPhone) { Text(stringResource(R.string.ns_set_up)) } }) else null,
             ) { place = Place.PHONE }

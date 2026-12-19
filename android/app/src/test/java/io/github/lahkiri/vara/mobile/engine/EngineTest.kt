@@ -130,6 +130,29 @@ class EngineTest {
         assertEquals("budget", e.store().meta(m.id)!!.stateReason)
     }
 
+    @Test fun `no limit, when the user chose it, never stops a session for its cost`() {
+        val big = ModelTurn("", listOf(call("list_files")), "tool_use", Usage(1_000_000, 0))
+        val (e, m, c) = setup(mutableListOf(big, big, say("done")), budget = Budget.NONE)
+        assertEquals("ready", e.send(m.id, "go"))
+        assertEquals(3, c.seenHistories.size)
+    }
+
+    @Test fun `a raised limit lets a stopped session go on`() {
+        val big = ModelTurn("", listOf(call("list_files")), "tool_use", Usage(1_000_000, 0))
+        val (e, m, c) = setup(mutableListOf(big, say("done")), budget = 0.5)
+        assertEquals("stopped", e.send(m.id, "go"))
+        e.setBudget(m.id, 2.0)
+        assertEquals(2.0, e.store().meta(m.id)!!.budgetUsd, 0.0)
+        assertEquals("ready", e.send(m.id, "go on"))
+        assertEquals(2, c.seenHistories.size)
+    }
+
+    @Test fun `a nonsense limit is stored as no limit, not as zero`() {
+        val (e, m, _) = setup(mutableListOf(say("hi")))
+        e.setBudget(m.id, Double.NaN)
+        assertEquals(Budget.NONE, e.store().meta(m.id)!!.budgetUsd, 0.0)
+    }
+
     @Test fun `a model without a known price shows an unknown cost, never zero`() {
         val (e, m, _) = setup(mutableListOf(say("hi")), model = "some-local-model")
         e.send(m.id, "go")
