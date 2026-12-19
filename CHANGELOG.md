@@ -6,6 +6,9 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
+## Unreleased (on dev)
+- **Permission modes per session.** The owner picks what one session may do without asking: ask (every command), risky (the default), auto (no command asks) or bypass (nothing asks, publishing allowed, other approvals answered yes). Set from the browser or the phone; enforced in the engine and the shell tool; only the owner can change it (guests get 403). Commands aimed at the whole machine stay refused in every mode.
+
 ## 2026-12-19 · v0.7.0 — VARA Mobile 0.7: the full app (phone, computer and shared sessions)
 - **The full phone app (redesign).** One app for both places: sessions on this phone and on your computer in one list, a new-session screen that starts with where it runs, a chat for both (streamed answers, folded tool steps, approvals with the exact action, cost and spending limit), "Needs you" across both places, devices, settings, cost summary and activity log. Phone sessions can move to the computer and computer sessions can continue on the phone. Computer sessions you open are kept as offline copies, marked as copies. The model key is sealed by Android's Keystore and sent only to the provider over HTTPS. Arabic right-to-left and English, dark and light. Screens rendered in 68 JVM screenshots at the Redmi A5's size; not yet measured on the phone.
 - **Moving a phone session to the computer.** The computer accepts it: `POST /api/sessions/import` (owner only) takes the phone's words, checks them (UUID, roles, sizes, secrets scrubbed) and opens an idle session that continues on the next message. Sending it again returns the same session.

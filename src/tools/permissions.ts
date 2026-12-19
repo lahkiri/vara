@@ -1,4 +1,4 @@
-import type { Mode } from '../core/types.js'
+import type { Mode, PermissionMode } from '../core/types.js'
 import type { Tool, ToolContext } from './types.js'
 import { commandPolicyDenial, toolPolicyDenial } from '../core/modes.js'
 
@@ -69,6 +69,25 @@ const RISKY_COMMANDS: Array<[RegExp, string]> = [
 ]
 
 export type ShellApproval = 'risky' | 'all' | 'off'
+
+/**
+ * A session's permission mode as the shell policy it means. Without one, the owner's `agent.shellApproval`
+ * stands. bypass also allows publishing and answers every other approval yes (core/engine.ts); in every mode the
+ * commands aimed at the whole machine (FORBIDDEN_COMMANDS, wipes of / or ~) stay refused.
+ */
+export function shellApprovalFor(mode: PermissionMode | undefined, fallback: ShellApproval): ShellApproval {
+  switch (mode) {
+    case 'ask':
+      return 'all'
+    case 'risky':
+      return 'risky'
+    case 'auto':
+    case 'bypass':
+      return 'off'
+    default:
+      return fallback
+  }
+}
 
 /** Why a command is risky (shown to the owner), or null when it is an ordinary command. */
 export function riskyCommand(command: string): string | null {
