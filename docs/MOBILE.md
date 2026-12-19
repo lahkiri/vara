@@ -2,7 +2,14 @@
 
 **English** · [العربية](ar/MOBILE.md)
 
-VARA Mobile lets you follow and steer the agent running on your own computer or server from an Android phone: see sessions live, send messages, answer approvals and questions, and get notified when the agent needs you. The agent, your files and your model keys stay on the computer. The phone holds only its own device key.
+VARA Mobile is a full agent app for Android. Every session says where it runs, and that place decides what it may do:
+
+| Place | What it is | What it can do |
+| --- | --- | --- |
+| **This phone** (violet) | An agent that runs on the phone itself, with your own model key. No computer needed. | Talk, plan, and read, write and search files in the session's own folder on the phone; fetch public web pages; keep notes. No commands, no git, no code execution, no local network. |
+| **My computer** (teal) | VARA on your computer or server; the phone is its remote control. | Everything VARA can do there: your projects, commands, tests, MCP, workspaces, under the computer's own rules and approvals. |
+
+A computer session can be **shared**: the computer owns it, and the phone keeps a copy of everything it has seen. That copy stays readable with no connection and is marked as a copy with the time it was saved. A phone session can be **moved to the computer** to use its tools, and a computer session can be **continued on the phone** when you are away from it. See §1b.
 
 ## 0. Install the app
 
@@ -14,11 +21,14 @@ Every release is signed with the same key, so a newer APK installs over the old 
 
 | Screen | What you can do |
 | --- | --- |
-| Pair a computer | Open the QR as a link (most camera apps do), paste the link, or type the address, code and host key. |
-| Home | See what needs you across all sessions, your sessions with their state, and start a new task. |
-| Session | Watch it live (it resumes where it left off after a drop), see what it has cost ("unknown" is never shown as 0), write to the agent (a message written with no connection waits in an outbox and is sent once, in order, when the computer is reachable again), approve or decline with the exact command shown, answer its questions, pause or end it. |
-| Notifications | One connection to your computer. You get a notification when an approval or a question is waiting, or when a task finishes, fails or waits for you. Tapping it opens the session. There are no approve buttons on the notification: you decide in the app, where the full command is shown. |
-| Settings | The computer and its key, the public link (update it when a quick tunnel changes), signed-in devices (sign out a lost one), notifications, battery settings, language (Arabic / English / same as the phone), and unpairing. |
+| Welcome | Choose: run on this phone (add a model key), connect my computer (pair), or look around first. |
+| Sessions | One list for both places, each with its place, state, cost and last activity. Filters: all, phone, computer, needs you. A banner shows the computer's connection, or that you are offline and seeing copies. |
+| New session | Choose where it runs (this phone or my computer), plan or build mode, a workspace on the computer, and the first message. Each place lists what it can and cannot do before you start. |
+| Chat | The answer streams in as it is written; tool steps fold into one line each and expand to show their output; code blocks read left to right in Arabic too. Approve or decline with the exact action shown. Pause, stop, see the cost ("unknown" is never shown as 0) and the spending limit. Phone sessions add the session's files and "Move to my computer"; computer sessions add "Continue on this phone". A message written with no connection waits in an outbox and is sent once, in order, when the computer is reachable again. |
+| Needs you | Everything waiting for you, from every session on both places: approvals (approve or decline here) and questions. |
+| Devices | This phone's engine (provider, model, key ending) and the paired computer (connection, address, host key, signed-in devices: sign out a lost one; unpair). |
+| Settings | Language (Arabic / English / same as the phone), theme (dark / light / same as the phone), notifications, battery settings, the phone's model and key, the spending limit per phone session, the cost summary, the activity log, and the size of offline copies (clear them). |
+| Notifications | Approvals and questions from phone sessions and from the computer; finished, failed or waiting sessions. Tapping opens the session. There are no approve buttons on a notification: you decide in the app, where the full action is shown. |
 
 The whole interface is in Arabic and English, and lays out right to left in Arabic.
 
@@ -37,6 +47,31 @@ Pairing needs the phone and the computer **on the same network** for this first 
 5. Accept the phone on the computer (the browser page or the terminal asks). Accept only a device you hold.
 
 The code is 10 characters, works once, and expires after 10 minutes. Five wrong codes burn every open code.
+
+## 1b. Sessions on the phone
+
+1. **Settings → The phone's model**: choose Anthropic, OpenAI, OpenRouter or any OpenAI-compatible service (HTTPS only), a model, and paste your key.
+2. **New session → This phone**, write what you want, start.
+
+The key is encrypted with an AES-256 key that lives in Android's Keystore and never leaves it. Only the ciphertext is stored. The key is sent only to the provider's address you chose, over HTTPS, and is never shown again (only its last four characters, to tell keys apart). A saved key is bound to the provider and address it was typed for: change either and the app asks for the key again, and the engine refuses to send it anywhere else. Anything shaped like a key is scrubbed from the session log.
+
+**Tools on the phone** (a closed list):
+
+| Tool | Approval |
+| --- | --- |
+| List, read and search files in the session's folder | no |
+| Write, edit or delete a file in the session's folder | **every time** |
+| Fetch a public web page | the first time for each site |
+| Keep a note for later sessions | no (notes are shown in Settings → Activity) |
+| Ask you a question | — |
+
+Paths cannot leave the session's folder (absolute paths, `..`, symlinks and drive letters are refused). Web fetches refuse local and private addresses (localhost, 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, IPv4-mapped IPv6), check every redirect again, and stop at 1 MB. Plan mode offers no tool that changes anything. An approval not answered in 15 minutes expires as declined. Each phone session stops calling the model at its spending limit (default $0.50, in Settings); a model with no known price is counted as unknown, never as free.
+
+While the agent works, a "VARA is working on this phone" notification keeps it running with the screen off. If Android stops the app anyway, the session reopens as **interrupted** (never as finished) and continues when you send a message.
+
+**Moving between places (spec §4.3).**
+- **Phone → computer**: "Move to my computer" sends the conversation's words. Tool steps travel as one-line summaries; the files stay on the phone and are listed. The computer checks it (`POST /api/sessions/import`), and only then does the phone copy become read-only with a link to the new session. If the upload fails, nothing changes on the phone. Sending again never makes a second copy.
+- **Computer → phone**: "Continue on this phone" starts a phone session from the words so far. From there only the phone's tools apply, and the chat says so.
 
 ## 2. Use it from anywhere
 
@@ -58,7 +93,8 @@ Or **Settings → Devices → Sign out** from any of your devices.
 
 | Where | What |
 | --- | --- |
-| Phone (Android Keystore) | The device's private key. It cannot be exported, not even by the app. |
+| Phone (Android Keystore) | The device's private key, and the AES key that seals your model key. Neither can be exported, not even by the app. |
+| Phone, app storage | Phone sessions (`phone/sessions/<id>/`: log, state, files), notes, the cost ledger and the activity log; your model key as ciphertext only; offline copies of computer sessions (`mirror/`). Uninstalling the app deletes all of it. |
 | Computer, `~/.vara/host/paired.json` (mode 600) | Each device's name and **public** key; pairing codes as hashes only. |
 | Computer, `~/.vara/host/host-identity.pem` (mode 600) | The host's own private key, used to prove to a phone that it reached the right computer. |
 | Computer, memory only | Device session tokens (one hour), as hashes. A host restart signs devices in again automatically. |
@@ -75,12 +111,15 @@ Or **Settings → Devices → Sign out** from any of your devices.
 
 ## 6. Limits (stated plainly)
 
-- **The app has not been launched on any phone or emulator yet.** What has run is its protocol and client code: JVM tests, and in CI the app's own pairing, sign-in, streams, retries and outbox code against a real `vara serve` host. The screens, the Keystore key, the notification service and the right-to-left layouts have not been seen running. The first run on a real phone is the acceptance test.
+- **What has run, and where.** v0.6.1 was launched on the acceptance phone (Redmi A5) by its owner and opened the pairing screen. The 0.7 screens have been rendered only in JVM screenshot tests (Paparazzi, 720×1640 at 260 dpi, Arabic and English, dark and light), not yet on a phone. The phone engine has run only against scripted models and a local fake provider (no paid or live model calls were made). The app's client code runs in CI against a real `vara serve` host: pairing, sign-in, streams, retries, the outbox, and moving a phone session to the computer.
 - **Not measured on the acceptance phone yet.** Start-up time, memory and battery use on the Redmi A5 (3 GB) have not been measured: this build machine has no Android emulator or phone. Run `android/tools/measure.sh` with the phone connected to get them. Results go in [MOBILE-MEASUREMENTS.md](MOBILE-MEASUREMENTS.md).
 - **No QR scanner inside the app.** The QR is a `vara://pair` link that many camera apps offer to open (not checked on the Redmi camera yet). If yours does not, paste the link or type the three values.
 - **Notifications need a connection.** There is no push service (no Google account, no third party). A foreground service keeps one connection to your computer, with a quiet "Connected" notification. Xiaomi/Redmi may stop it unless VARA's battery saver is set to "No restrictions" (Settings → Open battery settings). When the computer is off or unreachable, nothing arrives. After the phone restarts, the app reconnects by itself (if notifications are on); if Android refuses that, it reconnects the next time you open the app.
 - **One computer per phone** for now.
-- **Not built yet (phases 2–3 of the spec):** live mirrors of a session to guests from the phone, and a light agent that runs on the phone itself. The phone and the computer already share the same sessions: open one on either and you see the same thing, live.
+- **The phone agent is light on purpose.** It cannot run code, commands, git, tests or package managers, and cannot reach your local network; move the session to your computer for that. It has no MCP, no skills, no images and no sub-agents.
+- **Offline copies cover what the phone has seen.** A computer session you never opened on the phone has only its list entry offline. A copy is refreshed when you open the session and each time a run stops.
+- **Moving a session carries words, not state.** Tool results are summarised, phone files are not copied to the computer, and the computer's tool history does not come back to the phone.
+- **The cost summary** adds the phone's recorded calls (by day) to the computer's sessions (by last activity, so a long session counts on the day it was last active).
 
 - **`vara serve --public` puts the server's public IP in the QR, over plain HTTP.** Pairing stays protected by the host-key check, but prefer a tunnel or your own HTTPS domain on a public server.
 - **On the same Wi-Fi the traffic is plain HTTP.** Pairing is protected by the host-key check, but message contents on the LAN are not encrypted. Use the public link (HTTPS through your tunnel) on networks you do not trust.
@@ -113,5 +152,5 @@ cd android
 ./gradlew test assembleDebug     # JDK 17 and the Android SDK (platform 34, build-tools 34.0.0)
 ```
 
-The app uses no libraries: only the Kotlin standard library and what Android provides (HttpURLConnection, org.json, the Keystore, notifications). Its JVM tests check the shared [`protocol/vectors.json`](../protocol/vectors.json), and CI runs the app's own client code against a real `vara serve` host (`HostContractTest`): pairing, key sign-in, the inbox, retried messages, re-sign-in, revocation. Release APKs are built and signed by the release workflow; the signing key is a repository secret, never in the code.
+The screens use Jetpack Compose with Material 3 (the only libraries); networking, JSON, the Keystore and notifications are what Android provides. The screens are stateless (`ui/`), so every one is rendered in a JVM test: `ANDROID_HOME=… ./gradlew :app:recordPaparazziDebug` writes them to `app/src/test/snapshots/images/` in Arabic and English, dark and light, at the Redmi A5's size. The phone engine (`engine/`) is plain Kotlin with its own tests (scripted models, a local fake provider). The JVM tests check the shared [`protocol/vectors.json`](../protocol/vectors.json), and CI runs the app's own client code against a real `vara serve` host (`HostContractTest`): pairing, key sign-in, the inbox, retried messages, moving a phone session in, re-sign-in, revocation. Release APKs are built and signed by the release workflow; the signing key is a repository secret, never in the code.
 

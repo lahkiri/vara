@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Vara" parent="@android:style/Theme.Material.Light.DarkActionBar">
-        <item name="android:colorPrimary">#5B3FD6</item>
-        <item name="android:colorPrimaryDark">#3E2A99</item>
+    <!-- The screens are drawn by Compose (ui/Theme.kt); this only sets the window before the first frame. -->
+    <style name="Theme.Vara" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#7A5AF8</item>
         <item name="android:colorAccent">#7A5AF8</item>
+        <item name="android:windowBackground">@color/vara_bg</item>
+        <item name="android:statusBarColor">@color/vara_bg</item>
+        <item name="android:navigationBarColor">@color/vara_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
+    <color name="vara_bg">#F6F5FA</color>
 </resources>

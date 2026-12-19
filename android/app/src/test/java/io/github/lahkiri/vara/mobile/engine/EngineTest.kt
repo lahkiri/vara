@@ -175,6 +175,21 @@ class EngineTest {
         assertEquals("paused", e.send(m.id, "go", { stop }))
     }
 
+    @Test fun `a refusal before sending (no usable key) fails the turn instead of leaving it running`() {
+        val store = LocalStore(tempDir())
+        val client = object : ModelClient {
+            override val provider = "openai"
+            override val model = "m"
+            override fun turn(system: String, history: List<Msg>, tools: List<ToolSpec>, onText: (String) -> Unit, cancelled: () -> Boolean): ModelTurn =
+                throw IllegalStateException("the saved key was for another provider or address: add the key again in Settings")
+        }
+        val e = Engine(store, { client }, FixedApprover(true), FakeFetcher())
+        val m = e.create("t", "build", "openai", "m", 1.0)
+        assertEquals("failed", e.send(m.id, "go"))
+        assertEquals("failed", store.meta(m.id)!!.state)
+        assertTrue(store.events(m.id).any { it.optString("type") == "error" && it.optString("message").contains("another provider") })
+    }
+
     @Test fun `the same message id is delivered once`() {
         val (e, m, c) = setup(mutableListOf(say("a"), say("b")))
         e.send(m.id, "hi", clientMsgId = "m1")
