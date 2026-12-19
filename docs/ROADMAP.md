@@ -113,6 +113,14 @@ Why: in build mode the `shell` tool ran any command without a question, and the 
 
 **Proof:** `tests/shell-approval.test.ts` (fails on the code before this change: 49 of 62 cases), one case in `tests/hosted-lock.test.ts`; the defence-line tests are unchanged and pass.
 
+### R16 · A question never writes, even through `delegate` — design note for the protected file (`engine.ts`)
+
+Why: `delegate` is offered to questions, and the read-only rule for sub-agents was tied to plan mode only. In a build session a question could start a "work" sub-agent with write tools and the shell, so asking something could change files.
+
+**`src/core/engine.ts` — one decision moved, nothing removed:** in `spawnSubagents`, `readOnly` is `mode === 'plan' || intent === 'question'`; when read-only, the children are created in `plan` mode and `planSwarm` turns every task into `explore`. Plan and task/goal behaviour are unchanged.
+
+**Proof:** `tests/question-delegate.test.ts` (fails on the code before this change: the child was offered `write_file`); the swarm tests pass unchanged.
+
 ## 3. Under study (do not implement before agreeing)
 
 | Item | Open question |
