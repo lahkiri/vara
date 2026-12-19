@@ -32,7 +32,7 @@ import { previews } from '../preview/manager.js'
 /** Bumped when a change would break an app built for the previous one (VARA Mobile checks it after pairing). */
 export const PROTOCOL_VERSION = 1
 /** What this host offers apps, so an older app can hide what a host lacks and the reverse. */
-export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions'] as const
+export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import'] as const
 /** A client's own request id, when it sent a valid-looking one (the host checks it). */
 const clientIdOf = (body: Record<string, unknown>): { clientMsgId?: string } => (typeof body['clientMsgId'] === 'string' ? { clientMsgId: body['clientMsgId'].slice(0, 80) } : {})
 
@@ -458,6 +458,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
         return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}) }))
       }
+      if (b === 'import' && !c && method === 'POST') return reply(await host.importSession(p, await readBody(req)))
       if (b && !c && method === 'GET') return reply(await host.get(p, b))
       if (b && c === 'messages' && method === 'POST') {
         const body = await readBody(req)

@@ -26,19 +26,15 @@ What is left, in what order, and how to do it safely. **Read this file before pr
 
 ## 2. Ready to do (by priority)
 
-### VARA Mobile: what comes after phase 1 (v0.6.x)
-Phase 1 (the phone as a client of your computer) is built: docs/MOBILE.md. The spec (§9) says a phase starts after the owner accepts the one before it, and phase 1 is accepted **on the Redmi A5**: so the first step is running it there.
-- **First:** run the app on the Redmi A5 and fill in docs/MOBILE-MEASUREMENTS.md (`android/tools/measure.sh`), and fix what that shows.
-- **Phase 2, done early:** the offline outbox (v0.6.1). One session followed from two devices in turn already works (the host owns sessions).
-- **Phase 2, open, each with its reason:**
+### VARA Mobile: after the full app (v0.7.0)
+v0.7.0 has all three kinds of session in one app (docs/MOBILE.md): phone sessions run by a light agent on the phone (phase 3), computer sessions, and shared copies readable offline, with moves between phone and computer. The owner chose to build ahead of the Redmi A5 acceptance step, so that step is now the first thing to do.
+- **First:** run 0.7 on the Redmi A5 and fill in docs/MOBILE-MEASUREMENTS.md (`android/tools/measure.sh`): cold start, memory with Compose, battery with the screen off. Then fix what that shows. Likely spots, by reading the code (not measured): the streamed answer re-renders its Markdown on each piece, a phone session re-reads its log on each event, and the cost, activity and file screens read files while drawing.
+- **Open, each with its reason:**
   - Moving a session between a computer and a server: which host owns it during the move, and how its log, files and approvals follow, is a design question.
-  - Full workspaces on the phone: the host has them (`/api/workspaces`), the app does not show them yet.
-  - Files and diffs in the app: needs a read-only file and diff view sized for a 3 GB phone.
-  - An audit log: which actions are recorded, kept how long, readable by whom.
-  - A cost screen across sessions (each session shows its cost since v0.6.1).
+  - Diffs in the app: phone files can be read; a diff view for the computer's changes is not built yet.
+  - Phone files travelling with a move to the computer (today only their names do): needs an upload route with its own size and type limits.
   - Fix the spec's second list of defects (§8) before guests are exposed from the phone.
-- **Phase 3 (a light agent on the phone):** waits for phase 1 to work on the Redmi A5 (the owner's rule), then decisions on the tools (§6.4), where the provider key lives (Keystore) and the budget.
-- **Smaller:** more than one computer per phone; an in-app QR scanner without a library.
+- **Smaller:** more than one computer per phone; an in-app QR scanner without a library; MCP or skills for phone sessions.
 
 ### ~~R2 · Automatic verify commands by project type~~ — done (`core/project.ts`: detects npm/pnpm/yarn/cargo/go/pytest, nothing when unsure)
 - **Idea:** detect `package.json` / `pyproject.toml` / `Cargo.toml` and suggest the verify command (`npm test` / `pytest` / `cargo test`) instead of leaving it empty.

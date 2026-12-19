@@ -1,58 +1,121 @@
 package io.github.lahkiri.vara.mobile
 
 import android.Manifest
+import android.app.AlertDialog
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.text.InputType
-import android.view.Menu
-import android.view.MenuItem
-import android.widget.LinearLayout
-import android.widget.TextView
-import org.json.JSONArray
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.lahkiri.vara.mobile.ui.AppShell
+import io.github.lahkiri.vara.mobile.ui.AuditScreen
+import io.github.lahkiri.vara.mobile.ui.ChatScreen
+import io.github.lahkiri.vara.mobile.ui.CostScreen
+import io.github.lahkiri.vara.mobile.ui.DeviceItem
+import io.github.lahkiri.vara.mobile.ui.DevicesActions
+import io.github.lahkiri.vara.mobile.ui.DevicesScreen
+import io.github.lahkiri.vara.mobile.ui.DevicesState
+import io.github.lahkiri.vara.mobile.ui.FileEntry
+import io.github.lahkiri.vara.mobile.ui.FilesScreen
+import io.github.lahkiri.vara.mobile.ui.HomeScreen
+import io.github.lahkiri.vara.mobile.ui.HomeState
+import io.github.lahkiri.vara.mobile.ui.InboxScreen
+import io.github.lahkiri.vara.mobile.ui.NewSessionActions
+import io.github.lahkiri.vara.mobile.ui.NewSessionScreen
+import io.github.lahkiri.vara.mobile.ui.NewSessionState
+import io.github.lahkiri.vara.mobile.ui.PairActions
+import io.github.lahkiri.vara.mobile.ui.PairForm
+import io.github.lahkiri.vara.mobile.ui.PairScreen
+import io.github.lahkiri.vara.mobile.ui.PairState
+import io.github.lahkiri.vara.mobile.ui.Place
+import io.github.lahkiri.vara.mobile.ui.ProviderActions
+import io.github.lahkiri.vara.mobile.ui.ProviderChoice
+import io.github.lahkiri.vara.mobile.ui.ProviderInfo
+import io.github.lahkiri.vara.mobile.ui.ProviderScreen
+import io.github.lahkiri.vara.mobile.ui.SettingsActions
+import io.github.lahkiri.vara.mobile.ui.SettingsScreen
+import io.github.lahkiri.vara.mobile.ui.SettingsState
+import io.github.lahkiri.vara.mobile.ui.Tab
+import io.github.lahkiri.vara.mobile.ui.VaraTheme
+import io.github.lahkiri.vara.mobile.ui.WelcomeScreen
+import io.github.lahkiri.vara.mobile.ui.money
 import org.json.JSONObject
+import java.time.LocalDate
 
-/** Home: what needs you across sessions, the session list, and a box to start a new task. */
-class MainActivity : BaseActivity() {
-    private lateinit var header: TextView
-    private lateinit var needs: LinearLayout
-    private lateinit var list: LinearLayout
-    private lateinit var input: android.widget.EditText
-    private val refresher = Runnable { refresh(); schedule() }
-    private var unsent: Pair<String, String>? = null
+/** The screens the app can show. The stack is the app's own back history. */
+sealed interface Screen {
+    data class Tabs(val tab: Tab) : Screen
+    data class Chat(val key: String) : Screen
+    data object NewSession : Screen
+    data object Pair : Screen
+    data object Provider : Screen
+    data object Cost : Screen
+    data object Audit : Screen
+    data class Files(val sessionId: String) : Screen
+    data object Welcome : Screen
+}
+
+/**
+ * The whole app in one activity: sessions on this phone and on the computer, what needs you, the engines, and
+ * settings. Each screen is a stateless composable in `ui/`; this class keeps the navigation and connects the
+ * screens to [AppModel] and the chat controllers.
+ */
+class MainActivity : ComponentActivity(), Nav {
+    private lateinit var model: AppModel
+    private val stack = mutableStateListOf<Screen>()
+    private var chat by mutableStateOf<ChatCtl?>(null)
+    private var pair by mutableStateOf(PairState(PairForm()))
+    private var providerError by mutableStateOf<String?>(null)
+    private var newBusy by mutableStateOf(false)
+    private var newError by mutableStateOf<String?>(null)
+    private var openFile by mutableStateOf<FileEntry?>(null)
+    private var openFileText by mutableStateOf<String?>(null)
+    @Volatile private var polling = false
+    private val refresher = Runnable { model.refresh(); schedule() }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(withLanguage(base))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!app.prefs.paired) {
-            startActivity(Intent(this, PairActivity::class.java))
-            finish()
-            return
-        }
-        title = getString(R.string.app_name)
-        val col = column()
-        header = text("", muted = true)
-        col.addView(header)
-        input = field(getString(R.string.new_task_hint), type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
-        val r = row()
-        r.addView(input, weight())
-        r.addView(button(getString(R.string.new_task_go)) { create() })
-        col.addView(r, matchWidth())
-        col.addView(title(getString(R.string.needs_you)))
-        needs = column(0)
-        col.addView(needs, matchWidth())
-        col.addView(title(getString(R.string.sessions)))
-        list = column(0)
-        col.addView(list, matchWidth())
-        setContentView(scroll(col))
+        model = AppModel(this)
+        val prefs = app.prefs
+        stack += Screen.Tabs(Tab.SESSIONS)
+        if (!prefs.onboarded && !prefs.paired && app.local.store.list().isEmpty()) stack += Screen.Welcome
+        pair = PairState(PairForm(name = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(60)))
+        handle(intent)
+        setContent { Root() }
+        applySystemBars()
         askNotificationPermission()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySystemBars()
     }
 
     override fun onResume() {
         super.onResume()
-        if (!app.prefs.paired) return
         InboxService.start(this)
-        refresh()
+        model.refresh()
         schedule()
     }
 
@@ -61,96 +124,420 @@ class MainActivity : BaseActivity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        polling = false
+        chat?.close()
+        super.onDestroy()
+    }
+
     private fun schedule() {
         App.main.removeCallbacks(refresher)
         App.main.postDelayed(refresher, 15_000)
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, 1, 0, R.string.refresh)
-        menu.add(0, 2, 0, R.string.settings)
-        return true
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            1 -> refresh()
-            2 -> startActivity(Intent(this, SettingsActivity::class.java))
+    /** A `vara://pair` link (from the QR) or a notification that names a session. */
+    private fun handle(i: Intent?) {
+        i ?: return
+        i.data?.toString()?.takeIf { it.startsWith("vara://") }?.let { link ->
+            onboard()
+            push(Screen.Pair)
+            fillPair(link)
         }
-        return true
+        i.getStringExtra(EXTRA_OPEN)?.let { key ->
+            i.removeExtra(EXTRA_OPEN)
+            onboard()
+            openChat(if (key.startsWith("p:") || key.startsWith("h:")) key else "h:$key")
+        }
     }
 
-    private fun refresh() {
-        val c = app.client
-        val host = app.prefs.hostName ?: app.prefs.localUrl ?: app.prefs.remoteUrl ?: ""
-        val a = app
-        work({
-            val refused = if (a.outbox.items().isNotEmpty()) a.flushOutbox() else emptyList()
-            refused.forEach { App.main.post { toast(getString(R.string.outbox_refused) + " " + it) } }
-            val pending = JSONArray(c.call("GET", "/api/approvals"))
-            val sessions = JSONArray(c.call("GET", "/api/sessions"))
-            Triple(pending, sessions, c.base)
-        }, { (pending, sessions, base) ->
-            header.text = getString(R.string.connected_to, host, if (base == app.prefs.remoteUrl) getString(R.string.via_public) else getString(R.string.via_local))
-            renderNeeds(pending)
-            renderSessions(sessions)
-        }, { err ->
-            header.text = getString(R.string.not_connected, host, err)
-        })
+    // ---- navigation ----
+
+    private val top: Screen get() = stack.last()
+
+    private fun push(s: Screen) {
+        if (top != s) stack += s
     }
 
-    private fun renderNeeds(items: JSONArray) {
-        needs.removeAllViews()
-        if (items.length() == 0) {
-            needs.addView(text(getString(R.string.needs_nothing), muted = true))
+    override fun back() {
+        if (stack.size <= 1) {
+            finish()
             return
         }
-        for (i in 0 until items.length()) {
-            val it = items.getJSONObject(i)
-            val e = it.getJSONObject("event")
-            val card = card(COLOR_WARN)
-            card.addView(text(it.optString("title"), bold = true))
-            when (e.optString("type")) {
-                "approval_request" -> card.addView(text(getString(R.string.approval_wait, e.getJSONObject("request").optString("title"))))
-                "question" -> card.addView(text(getString(R.string.question_wait, e.getJSONObject("question").optString("text"))))
+        val gone = stack.removeAt(stack.lastIndex)
+        if (gone is Screen.Chat) closeChat()
+        if (gone is Screen.Pair) polling = false
+        if (gone is Screen.Files) { openFile = null; openFileText = null }
+        (top as? Screen.Chat)?.let { if (chat == null) startChat(it.key) }
+        model.refresh()
+    }
+
+    override fun openChat(key: String) {
+        // One chat at a time: opening another replaces the open one in the stack.
+        while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
+        closeChat()
+        push(Screen.Chat(key))
+        startChat(key)
+    }
+
+    private fun startChat(key: String) {
+        closeChat()
+        val id = key.substring(2)
+        val c = if (key.startsWith("p:")) LocalChat(this, model, id) else RemoteChat(this, model, id)
+        chat = c
+        c.start()
+    }
+
+    private fun closeChat() {
+        chat?.close()
+        chat = null
+    }
+
+    override fun openFiles(sessionId: String) = push(Screen.Files(sessionId))
+
+    override fun openProvider() {
+        providerError = null
+        push(Screen.Provider)
+    }
+
+    private fun tab(t: Tab) {
+        while (stack.size > 1) back()
+        stack[0] = Screen.Tabs(t)
+    }
+
+    // ---- composition ----
+
+    @Composable
+    private fun Root() {
+        model.version // read, so a changed setting redraws the screens
+        VaraTheme(app.prefs.theme) {
+            BackHandler(enabled = stack.size > 1) { back() }
+            when (val s = top) {
+                is Screen.Tabs -> Tabs(s.tab)
+                is Screen.Chat -> chat?.let { c -> c.state?.let { st -> ChatScreen(st, c.actions(this)) } }
+                Screen.NewSession -> NewSessionScreen(
+                    NewSessionState(model.phoneReady, if (model.phoneReady) app.prefs.model else null, model.host, model.workspaces, if (model.phoneReady || !app.prefs.paired) Place.PHONE else Place.COMPUTER, newBusy, newError),
+                    NewSessionActions(::back, ::startSession, ::openProvider) { push(Screen.Pair) },
+                )
+                Screen.Pair -> PairScreen(pair, PairActions(if (stack.size > 1) ::back else null, { pair = pair.copy(form = it) }, ::pastePair, ::doPair))
+                Screen.Provider -> ProviderScreen(model.provider ?: ProviderInfo(app.prefs.provider, app.prefs.model, app.prefs.baseUrl, false), CHOICES, ProviderActions(::back, ::saveProvider, ::removeKey), providerError)
+                Screen.Cost -> CostScreen(model.costSummary(), ::back)
+                Screen.Audit -> AuditScreen(model.audit(), ::back)
+                is Screen.Files -> FilesScreen(
+                    app.local.store.meta(s.sessionId)?.title ?: "", model.files(s.sessionId), openFile, openFileText,
+                    { f -> if (!f.dir) { openFile = f; openFileText = model.fileText(s.sessionId, f.path) } },
+                ) { if (openFile != null) { openFile = null; openFileText = null } else back() }
+                Screen.Welcome -> WelcomeScreen(
+                    onPhone = { onboard(); openProvider() },
+                    onComputer = { onboard(); push(Screen.Pair) },
+                    onSkip = { onboard() },
+                )
             }
-            val id = it.getString("sessionId")
-            card.setOnClickListener { open(id) }
-            needs.addView(card)
         }
     }
 
-    private fun renderSessions(items: JSONArray) {
-        list.removeAllViews()
-        if (items.length() == 0) list.addView(text(getString(R.string.no_sessions), muted = true))
-        for (i in 0 until minOf(items.length(), 50)) {
-            val s = items.getJSONObject(i)
-            val card = card()
-            card.addView(text(s.optString("objective").take(160), bold = true))
-            val cost = if (s.isNull("costUsd")) null else s.optDouble("costUsd")
-            card.addView(text("${stateLabel(this, s.optString("state"))} · ${costText(this, cost, s.optInt("unpricedCalls") > 0)} · ${s.optString("updatedAt").take(16).replace('T', ' ')}", 13f, muted = true))
-            val id = s.getString("id")
-            card.setOnClickListener { open(id) }
-            list.addView(card)
+    private fun onboard() {
+        app.prefs.onboarded = true
+        stack.removeAll { it == Screen.Welcome }
+    }
+
+    @Composable
+    private fun Tabs(t: Tab) {
+        AppShell(t, model.inbox.size, ::tab) {
+            when (t) {
+                Tab.SESSIONS -> HomeScreen(
+                    HomeState(model.sessions, model.filter, model.host, model.phoneReady, LocalDate.now().toString(), model.loading),
+                    onFilter = { model.filter = it },
+                    onOpen = { openChat(it.key) },
+                    onNew = ::newSession,
+                    onHost = { tab(Tab.DEVICES) },
+                    onRefresh = { model.refresh() },
+                )
+                Tab.INBOX -> InboxScreen(model.inbox, { openChat(it.sessionKey) }, model::decide)
+                Tab.DEVICES -> {
+                    LaunchedEffect(Unit) { model.loadDevices() }
+                    DevicesScreen(
+                        DevicesState(model.provider, model.host, model.devices, model.sessions.count { it.place == Place.PHONE }),
+                        DevicesActions(::openProvider, { push(Screen.Pair) }, ::saveRemote, ::signOut, ::confirmUnpair) { model.refresh(); model.loadDevices() },
+                    )
+                }
+                Tab.SETTINGS -> SettingsScreen(
+                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION),
+                    SettingsActions(::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline),
+                )
+            }
         }
     }
 
-    private fun open(id: String) {
-        startActivity(Intent(this, SessionActivity::class.java).putExtra("id", id))
+    // ---- new session ----
+
+    private fun newSession() {
+        newError = null
+        newBusy = false
+        model.loadWorkspaces()
+        push(Screen.NewSession)
     }
 
-    private fun create() {
-        val msg = input.text.toString().trim()
-        if (msg.isEmpty()) return
+    private fun startSession(place: Place, mode: String, text: String, workspaceId: String?) {
+        if (text.isBlank()) return
+        newError = null
+        if (place == Place.PHONE) {
+            if (!app.prefs.hasKey) return openProvider()
+            val m = app.local.create(text.lineSequence().first().take(80), mode)
+            app.local.send(m.id, text, Protocol.clientMsgId())
+            openChat("p:" + m.id)
+            return
+        }
         val c = app.client
-        // A retry of the same text after a failure keeps its id: one session, even if the first try arrived.
-        val clientMsgId = unsent?.takeIf { it.first == msg }?.second ?: Protocol.clientMsgId()
-        unsent = msg to clientMsgId
-        work({ JSONObject(c.call("POST", "/api/sessions", JSONObject().put("message", msg).put("clientMsgId", clientMsgId))) }, {
-            unsent = null
-            input.setText("")
-            open(it.getString("id"))
+        newBusy = true
+        val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
+        if (workspaceId != null) body.put("workspaceId", workspaceId)
+        work({ JSONObject(c.call("POST", "/api/sessions", body)) }, {
+            newBusy = false
+            openChat("h:" + it.getString("id"))
+        }, {
+            newBusy = false
+            newError = it
         })
+    }
+
+    // ---- model key: sealed by the Keystore, sent only to the chosen provider ----
+
+    private fun saveProvider(provider: String, modelId: String, base: String?, key: String?) {
+        val prefs = app.prefs
+        val k = key?.trim()?.takeIf { it.isNotEmpty() }
+        val b = base?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+        // A saved key is reused only for the provider and address it was typed for, never sent somewhere new.
+        val reuse = prefs.hasKey && Validate.keyMatches(prefs.keyFor, provider, b)
+        providerError = Validate.provider(provider, modelId, b, k != null || reuse)?.let { getString(it) }
+        if (providerError != null) return
+        try {
+            if (k != null) {
+                prefs.sealedKey = SecretBox.seal(k)
+                prefs.keyHint = k.takeLast(4)
+                prefs.keyFor = Validate.target(provider, b)
+            }
+        } catch (e: Exception) {
+            providerError = e.message ?: getString(R.string.err_generic)
+            return
+        }
+        prefs.provider = provider
+        prefs.model = modelId.trim()
+        prefs.baseUrl = b
+        app.local.store.auditAdd("Model set: $provider · ${modelId.trim()}" + (if (k != null) " (new key)" else ""), "this phone", if (k != null) "model_key" else "model", "$provider · ${modelId.trim()}")
+        model.touch()
+        toast(getString(R.string.saved))
+        back()
+    }
+
+    private fun removeKey() {
+        app.prefs.sealedKey = null
+        app.prefs.keyHint = null
+        app.prefs.keyFor = null
+        SecretBox.delete()
+        app.local.store.auditAdd("Model key removed", "this phone", "key_removed")
+        model.touch()
+    }
+
+    // ---- pairing (docs/MOBILE.md §1) ----
+
+    private fun fillPair(link: String) {
+        val p = Protocol.parsePairLink(link)
+        pair = if (p == null) pair.copy(status = "error", message = getString(R.string.pair_bad_link))
+        else pair.copy(form = pair.form.copy(address = p.address, code = p.code, fingerprint = p.fingerprint, remote = p.remote ?: ""), status = null, message = getString(R.string.pair_from_link))
+    }
+
+    private fun pastePair() {
+        val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+        fillPair(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() ?: "")
+    }
+
+    private fun doPair() {
+        if (pair.status == "contacting" || pair.status == "waiting") return
+        val f = pair.form
+        val addr = f.address.trim().trimEnd('/')
+        val code = Protocol.normCode(f.code)
+        val fp = f.fingerprint.trim()
+        val remote = f.remote.trim().trimEnd('/').ifEmpty { null }
+        val name = f.name.trim().ifEmpty { Build.MODEL }
+        if (!Protocol.isHttpUrl(addr) || code.length != 10 || fp.length != 16 || (remote != null && !Protocol.isHttpUrl(remote))) {
+            pair = pair.copy(status = "error", message = getString(R.string.pair_fill_all))
+            return
+        }
+        pair = pair.copy(status = "contacting", message = getString(R.string.pair_contacting))
+        val client = app.client
+        work({
+            DeviceKey.ensure()
+            try {
+                Pairing.request(client, addr, code, fp, name, DeviceKey.publicKey())
+            } catch (e: Pairing.Untrusted) {
+                throw SecurityException(getString(if (e.reason == "host-key") R.string.pair_wrong_host else R.string.pair_bad_signature))
+            }
+        }, { req ->
+            pair = pair.copy(status = "waiting", message = getString(R.string.pair_accept_on_computer), ourKey = req.ourFingerprint)
+            waitForOwner(addr, remote, fp, req)
+        }, { err -> pair = pair.copy(status = "error", message = err) })
+    }
+
+    private fun waitForOwner(addr: String, remote: String?, fp: String, req: Pairing.Request) {
+        polling = true
+        val client = app.client
+        val prefs = app.prefs
+        App.io.execute {
+            val end = System.currentTimeMillis() + 10 * 60_000
+            var result = "timeout"
+            var deviceId: String? = null
+            while (polling && System.currentTimeMillis() < end) {
+                try {
+                    val st = Pairing.status(client, addr, req)
+                    if (st.startsWith("accepted:")) { deviceId = st.removePrefix("accepted:"); result = "accepted"; break }
+                    if (st == "rejected" || st == "unknown") { result = st; break }
+                } catch (_: Exception) {
+                }
+                Thread.sleep(2000)
+            }
+            if (deviceId != null) {
+                prefs.deviceId = deviceId
+                prefs.localUrl = addr
+                prefs.remoteUrl = remote
+                prefs.hostFingerprint = fp
+                client.forgetToken()
+                try { prefs.hostName = JSONObject(client.call("GET", "/api/host")).optString("name").ifEmpty { null } } catch (_: Exception) {}
+                app.local.store.auditAdd("Paired with ${prefs.hostName ?: addr}", "host key $fp", "paired", prefs.hostName ?: addr, JSONObject().put("hostKey", fp))
+            }
+            App.main.post {
+                if (isDestroyed) return@post
+                when (result) {
+                    "accepted" -> {
+                        pair = PairState(PairForm(name = pair.form.name))
+                        InboxService.start(this)
+                        toast(getString(R.string.paired_done, prefs.hostName ?: addr))
+                        stack.removeAll { it == Screen.Pair || it == Screen.Welcome }
+                        model.refresh()
+                    }
+                    "rejected" -> pair = pair.copy(status = "error", message = getString(R.string.pair_rejected))
+                    else -> pair = pair.copy(status = "error", message = getString(R.string.pair_timeout))
+                }
+            }
+        }
+    }
+
+    // ---- devices ----
+
+    private fun saveRemote(v: String) {
+        val url = v.trim().trimEnd('/')
+        if (url.isNotEmpty() && !Protocol.isHttpUrl(url)) return toast(getString(R.string.pair_fill_all))
+        app.prefs.remoteUrl = url.ifEmpty { null }
+        toast(getString(R.string.saved))
+        model.refresh()
+    }
+
+    private fun signOut(d: DeviceItem) {
+        AlertDialog.Builder(this)
+            .setMessage(getString(R.string.s_sign_out_confirm, d.name))
+            .setPositiveButton(R.string.s_sign_out) { _, _ ->
+                val c = app.client
+                work({ c.call("DELETE", "/api/devices/${d.id}") }, {
+                    app.local.store.auditAdd("Signed out ${d.name}", "the computer", "signed_out", d.name)
+                    model.loadDevices()
+                })
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmUnpair() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.s_unpair_confirm)
+            .setPositiveButton(R.string.s_unpair_go) { _, _ ->
+                val c = app.client
+                val prefs = app.prefs
+                val me = prefs.deviceId
+                val name = prefs.hostName ?: prefs.localUrl ?: ""
+                App.io.execute {
+                    // Tell the host first if it can be reached; the key is deleted here either way.
+                    try { if (me != null) c.call("DELETE", "/api/devices/$me") } catch (_: Exception) {}
+                    App.main.post {
+                        InboxService.stop(this)
+                        DeviceKey.delete()
+                        prefs.forget()
+                        c.forgetToken()
+                        app.mirror.clear()
+                        app.local.store.auditAdd("Unpaired from $name", "this phone", "unpaired", name)
+                        model.refresh()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    // ---- settings ----
+
+    private fun choose(title: Int, labels: List<String>, current: Int, pick: (Int) -> Unit) {
+        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels.toTypedArray(), current) { d, i -> d.dismiss(); pick(i) }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun pickLanguage() {
+        val codes = listOf("", "ar", "en")
+        choose(R.string.s_language, listOf(getString(R.string.lang_system), getString(R.string.lang_ar), getString(R.string.lang_en)), codes.indexOf(app.prefs.language)) { i ->
+            if (codes[i] != app.prefs.language) {
+                app.prefs.language = codes[i]
+                // Every text and the direction follow the new language.
+                recreate()
+            }
+        }
+    }
+
+    private fun pickTheme() {
+        val codes = listOf("system", "dark", "light")
+        choose(R.string.set_theme, listOf(getString(R.string.theme_system), getString(R.string.theme_dark), getString(R.string.theme_light)), codes.indexOf(app.prefs.theme)) { i ->
+            app.prefs.theme = codes[i]
+            model.touch()
+            applySystemBars()
+        }
+    }
+
+    private fun pickBudget() {
+        val values = listOf(0.1, 0.25, 0.5, 1.0, 2.0, 5.0)
+        choose(R.string.set_budget, values.map { "$" + money(it) }, values.indexOf(app.prefs.budgetUsd)) { i ->
+            app.prefs.budgetUsd = values[i]
+            model.touch()
+        }
+    }
+
+    private fun setNotifications(on: Boolean) {
+        app.prefs.notifications = on
+        if (on) InboxService.start(this) else InboxService.stop(this)
+        model.touch()
+    }
+
+    private fun openBattery() {
+        try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+    }
+
+    private fun clearOffline() {
+        model.mirror.clear()
+        model.touch()
+        model.refresh()
+    }
+
+    /** The status and navigation bars follow the app's theme, not only the phone's. */
+    @Suppress("DEPRECATION")
+    private fun applySystemBars() {
+        val dark = when (app.prefs.theme) {
+            "dark" -> true
+            "light" -> false
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
+        val bg = if (dark) 0xFF0C0C0E.toInt() else 0xFFF6F5FA.toInt()
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        } else {
+            window.decorView.systemUiVisibility = if (dark) 0 else (android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+        }
     }
 
     private fun askNotificationPermission() {
@@ -158,16 +545,42 @@ class MainActivity : BaseActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
     }
+
+    companion object {
+        const val EXTRA_OPEN = "open"
+
+        /** Model suggestions per provider; any model name can be typed. */
+        val CHOICES = listOf(
+            ProviderChoice("anthropic", "https://api.anthropic.com", listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")),
+            ProviderChoice("openai", "https://api.openai.com/v1", listOf()),
+            ProviderChoice("openrouter", "https://openrouter.ai/api/v1", listOf()),
+            ProviderChoice("compatible", null, listOf()),
+        )
+    }
 }
 
-fun stateLabel(c: android.content.Context, state: String): String = when (state) {
-    "running" -> c.getString(R.string.st_running)
-    "waiting_user" -> c.getString(R.string.st_waiting)
-    "paused" -> c.getString(R.string.st_paused)
-    "interrupted" -> c.getString(R.string.st_interrupted)
-    "ready" -> c.getString(R.string.st_ready)
-    "completed" -> c.getString(R.string.st_completed)
-    "failed" -> c.getString(R.string.st_failed)
-    "stopped" -> c.getString(R.string.st_stopped)
-    else -> state
+/** Checks on the model settings, kept apart from Android so they are unit-tested. Returns a message id or null. */
+object Validate {
+    fun provider(provider: String, model: String, baseUrl: String?, hasKey: Boolean): Int? = when {
+        !hasKey -> R.string.pv_need_key
+        model.isBlank() -> R.string.pv_need_model
+        // The key travels with every request: only over HTTPS, so it is never sent in the clear.
+        baseUrl != null && !baseUrl.startsWith("https://") -> R.string.pv_https
+        provider == "compatible" && baseUrl == null -> R.string.pv_need_base
+        provider !in setOf("anthropic", "openai", "openrouter", "compatible") -> R.string.err_generic
+        else -> null
+    }
+
+    fun defaultBase(provider: String): String? = when (provider) {
+        "anthropic" -> "https://api.anthropic.com"
+        "openai" -> "https://api.openai.com/v1"
+        "openrouter" -> "https://openrouter.ai/api/v1"
+        else -> null
+    }
+
+    /** Where a key is for: the provider and the exact address its requests go to. */
+    fun target(provider: String, baseUrl: String?): String = provider + "|" + (baseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: defaultBase(provider) ?: "")
+
+    /** A saved key may be used only for the provider and address it was saved for. */
+    fun keyMatches(savedFor: String?, provider: String, baseUrl: String?): Boolean = savedFor != null && savedFor == target(provider, baseUrl)
 }

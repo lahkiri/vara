@@ -1,0 +1,312 @@
+package io.github.lahkiri.vara.mobile.ui
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.lahkiri.vara.mobile.R
+
+class ChatActions(
+    val back: () -> Unit,
+    val send: (String) -> Unit,
+    val decide: (approvalId: String, approve: Boolean) -> Unit,
+    val pause: () -> Unit,
+    val stop: () -> Unit,
+    val moveToComputer: () -> Unit = {},
+    val continueHere: () -> Unit = {},
+    val files: (() -> Unit)? = null,
+    val openMoved: () -> Unit = {},
+    val retry: () -> Unit = {},
+)
+
+@Composable
+fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
+    var menu by remember { mutableStateOf(false) }
+    Scaffold(
+        topBar = {
+            VaraTopBar(
+                s.title.ifBlank { stringResource(R.string.untitled) },
+                onBack = a.back,
+                subtitle = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 2.dp)) {
+                        PlaceChip(s.place)
+                        StateLabel(if (s.movedTo != null) "moved" else s.state)
+                        if (s.shared) Pill(stringResource(R.string.shared_short), Vara.colors.muted)
+                    }
+                },
+                actions = {
+                    if (s.running) IconButton(onClick = a.stop) { Icon(VIcons.Stop, stringResource(R.string.stop), tint = Vara.colors.failed) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(VIcons.More, stringResource(R.string.more)) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (s.running) DropdownMenuItem(text = { Text(stringResource(R.string.pause)) }, leadingIcon = { Icon(VIcons.Pause, null) }, onClick = { menu = false; a.pause() })
+                            a.files?.let { f -> DropdownMenuItem(text = { Text(stringResource(R.string.files)) }, leadingIcon = { Icon(VIcons.Folder, null) }, onClick = { menu = false; f() }) }
+                            if (s.canMoveToComputer) DropdownMenuItem(text = { Text(stringResource(R.string.move_to_computer)) }, leadingIcon = { Icon(VIcons.Move, null) }, onClick = { menu = false; a.moveToComputer() })
+                            if (s.canContinueHere) DropdownMenuItem(text = { Text(stringResource(R.string.continue_here)) }, leadingIcon = { Icon(VIcons.Phone, null) }, onClick = { menu = false; a.continueHere() })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.end_session)) }, leadingIcon = { Icon(VIcons.Close, null) }, onClick = { menu = false; a.stop() })
+                        }
+                    }
+                },
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
+            when {
+                s.movedTo != null -> Banner(stringResource(R.string.chat_moved, placeName(s.movedTo)), "info", VIcons.Move) {
+                    Text(stringResource(R.string.open), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = a.openMoved).padding(6.dp))
+                }
+                s.conn == Conn.OFFLINE -> Banner(
+                    if (s.copyFrom != null) stringResource(R.string.chat_offline_copy, shortTime(s.copyFrom)) else stringResource(R.string.chat_offline),
+                    "warn", VIcons.Offline,
+                ) { Text(stringResource(R.string.retry), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = a.retry).padding(6.dp)) }
+                s.conn == Conn.CONNECTING -> Banner(stringResource(R.string.chat_connecting), "info", VIcons.Refresh)
+            }
+            val list = rememberLazyListState()
+            val count = s.items.size
+            LaunchedEffect(count, s.items.lastOrNull()?.let { (it as? ChatItem.Assistant)?.text?.length }) { if (count > 0) list.scrollToItem(count - 1) }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(s.items, key = { it.key }) { item ->
+                    when (item) {
+                        is ChatItem.User -> UserBubble(item, s.place)
+                        is ChatItem.Assistant -> AssistantText(item)
+                        is ChatItem.Tool -> ToolStep(item)
+                        is ChatItem.Notice -> NoticeLine(item)
+                    }
+                }
+            }
+            for (ap in s.approvals) ApprovalCard(ap, onDecide = { yes -> a.decide(ap.id, yes) })
+            s.question?.let { QuestionCard(it) }
+            if (s.movedTo == null) Composer(s, a.send, initialDraft)
+        }
+    }
+}
+
+@Composable
+private fun UserBubble(m: ChatItem.User, place: Place) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        if (m.author != null) Text(m.author, style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 2.dp, end = 6.dp))
+        Box(
+            Modifier.widthIn(max = 320.dp)
+                .background(Vara.colors.userBubble.copy(alpha = if (m.queued) 0.5f else 1f), RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            SelectionContainer { Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)) }
+        }
+        if (m.queued) Row(Modifier.padding(top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(VIcons.History, null, tint = Vara.colors.muted, modifier = Modifier.size(12.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.queued), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted)
+        }
+    }
+}
+
+@Composable
+private fun AssistantText(m: ChatItem.Assistant) {
+    Column(Modifier.fillMaxWidth()) {
+        Markdown(m.text + if (m.streaming) " ▍" else "")
+    }
+}
+
+/** A step the agent took: one line, its outcome, and the output behind a tap. */
+@Composable
+private fun ToolStep(t: ChatItem.Tool) {
+    var open by rememberSaveable(t.key) { mutableStateOf(false) }
+    val (c, mark) = when (t.status) {
+        "ok" -> Vara.colors.done to "✓"
+        "failed" -> Vara.colors.failed to "✗"
+        "denied" -> Vara.colors.waiting to "⊘"
+        else -> MaterialTheme.colorScheme.primary to "…"
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+            .clickable(enabled = t.output.isNotEmpty()) { open = !open }
+            .animateContentSize()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(VIcons.Tool, null, tint = Vara.colors.muted, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(t.name, style = MaterialTheme.typography.labelLarge, fontFamily = FontFamily.Monospace)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                t.summary,
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                fontFamily = FontFamily.Monospace,
+                color = Vara.colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(mark, color = c, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
+            if (t.output.isNotEmpty()) Icon(if (open) VIcons.Collapse else VIcons.Expand, null, tint = Vara.colors.muted, modifier = Modifier.size(18.dp))
+        }
+        if (open) CodeBlock(t.output.take(20_000), Modifier.padding(top = 8.dp).heightIn(max = 360.dp))
+    }
+}
+
+@Composable
+private fun NoticeLine(n: ChatItem.Notice) {
+    val c = when (n.tone) {
+        "good" -> Vara.colors.done
+        "warn" -> Vara.colors.waiting
+        "bad" -> Vara.colors.failed
+        else -> Vara.colors.muted
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Dot(c, 6.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(n.text, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = c)
+    }
+}
+
+/**
+ * The decision card. It shows the exact action — the command or the file and change — in full and scrollable,
+ * never cut short, so the choice is made on what will run, not on a summary.
+ */
+@Composable
+fun ApprovalCard(ap: Approval, onDecide: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val w = Vara.colors.waiting
+    Surface(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = androidx.compose.foundation.BorderStroke(1.dp, w.copy(alpha = 0.7f)),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(VIcons.Shield, null, tint = w, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.approval_title), style = MaterialTheme.typography.titleSmall, color = w)
+            }
+            Text(ap.title, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), modifier = Modifier.padding(top = 8.dp))
+            if (ap.detail.isNotBlank()) {
+                Box(Modifier.padding(top = 8.dp).heightIn(max = 200.dp).verticalScroll(rememberScrollState())) { CodeBlock(ap.detail) }
+                Text(stringResource(R.string.approval_length, ap.detail.length), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (ap.expiresAt != null) Text(stringResource(R.string.approval_expires, shortTime(ap.expiresAt)), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { onDecide(false) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.decline)) }
+                Button(onClick = { onDecide(true) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text(stringResource(R.string.approve)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuestionCard(q: Question) {
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(stringResource(R.string.question_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text(q.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), modifier = Modifier.padding(top = 6.dp))
+            Text(stringResource(R.string.question_how), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f), modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+/** What the session runs with, then the box. The send button wears the place's colour. */
+@Composable
+private fun Composer(s: ChatState, send: (String) -> Unit, initial: String) {
+    var draft by rememberSaveable { mutableStateOf(initial) }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
+            Row(Modifier.padding(start = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (s.mode != null) Text(modeName(s.mode), style = MaterialTheme.typography.labelMedium, color = Vara.colors.muted)
+                if (s.model != null) Text(s.model, style = MaterialTheme.typography.labelMedium, color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.weight(1f))
+                Text(
+                    costLabel(s.costUsd, s.costPartial) + (s.budgetUsd?.let { " / $" + money(it) } ?: ""),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Vara.colors.muted,
+                )
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                TextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = { Text(stringResource(if (s.question != null) R.string.answer_hint else R.string.message_hint)) },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                    colors = TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ),
+                )
+                Spacer(Modifier.width(8.dp))
+                val c = placeColor(s.place)
+                val ready = draft.isNotBlank()
+                IconButton(
+                    onClick = { if (ready) { send(draft.trim()); draft = "" } },
+                    enabled = ready,
+                    modifier = Modifier.size(48.dp).background(if (ready) c else c.copy(alpha = 0.25f), CircleShape),
+                ) { Icon(VIcons.Send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.surface) }
+            }
+        }
+    }
+}
+
+@Composable
+fun modeName(mode: String): String = when (mode) {
+    "plan" -> stringResource(R.string.mode_plan)
+    "build" -> stringResource(R.string.mode_build)
+    else -> mode
+}

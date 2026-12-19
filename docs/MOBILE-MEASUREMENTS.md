@@ -4,7 +4,17 @@
 
 The acceptance phone is a **Redmi A5 with 3 GB of memory**. Numbers here are only what was actually measured, with the date and how.
 
-## Measured on the build machine (2026-12-19)
+## Measured on the build machine: 0.7 (2026-12-19)
+
+| What | Value | How |
+| --- | --- | --- |
+| Release APK size | 1,258,786 bytes (unsigned; the signature adds a few KB) | `assembleRelease` (R8 shrinking and resource shrinking on) |
+| Libraries in the APK | Jetpack Compose (UI, foundation, Material 3), activity-compose, Kotlin standard library | `app/build.gradle.kts` |
+| Permissions added | foreground service (data sync), for a phone turn with the screen off | `AndroidManifest.xml` |
+
+The size grew from 74 KB to about 1.3 MB with the move to Compose. Start-up time and memory with Compose on the 3 GB phone are exactly what the measurements below must show.
+
+## Measured on the build machine: 0.6 (2026-12-19)
 
 | What | Value | How |
 | --- | --- | --- |
@@ -18,7 +28,8 @@ The acceptance phone is a **Redmi A5 with 3 GB of memory**. Numbers here are onl
 
 | What | Status |
 | --- | --- |
-| The app started on a real phone or emulator at all | **not yet**: only its protocol and client code have run (JVM tests, and against a real host in CI) |
+| The app started on a real phone | **0.6.1: yes**, by the owner on the Redmi A5 (the pairing screen opened). **0.7: not yet** |
+| A phone session with a real model key | **not yet**: the phone engine has run only with scripted models and a local fake provider |
 | Cold start time | **not measured** |
 | Memory with the app open / with only the notification service | **not measured** |
 | Battery use per hour with the screen off and notifications on | **not measured** |

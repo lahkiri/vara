@@ -1,0 +1,76 @@
+package io.github.lahkiri.vara.mobile.ui
+
+/** Realistic content for the screenshots, in the user's two languages. */
+object Fixtures {
+    fun sessions(ar: Boolean) = listOf(
+        SessionItem("h:1", Place.COMPUTER, if (ar) "أصلح اختبار تسجيل الدخول الفاشل في auth.test.ts" else "Fix the failing login test in auth.test.ts", "waiting_user", 0.0842, false, "2026-12-19T14:05:00Z", needsYou = true, offlineCopy = true),
+        SessionItem("p:2", Place.PHONE, if (ar) "لخّص ملاحظات اجتماع اليوم في notes/meeting.md" else "Summarise today's meeting notes into notes/meeting.md", "running", 0.0123, false, "2026-12-19T13:58:00Z"),
+        SessionItem("h:3", Place.COMPUTER, if (ar) "حدّث CHANGELOG لإصدار 0.7.0" else "Update the CHANGELOG for 0.7.0", "completed", 0.31, true, "2026-12-19T11:20:00Z", offlineCopy = true),
+        SessionItem("p:4", Place.PHONE, if (ar) "اكتب سكربت نسخ احتياطي لقاعدة البيانات" else "Draft a database backup script", "completed", null, false, "2026-12-18T21:02:00Z", movedTo = Place.COMPUTER),
+        SessionItem("h:5", Place.SERVER, if (ar) "راقب سجلات الخادم بحثًا عن أخطاء 500" else "Watch the server logs for 500 errors", "failed", 0.0021, false, "2026-12-17T09:40:00Z"),
+    )
+
+    val host = HostInfo("wissem-pc", "0.7.0", "Qm3x9LfP2aZk7TbE", "http://192.168.1.20:7777", "https://calm-river.trycloudflare.com", Conn.LIVE, "same network")
+
+    fun chat(ar: Boolean) = ChatState(
+        title = if (ar) "أصلح اختبار تسجيل الدخول الفاشل" else "Fix the failing login test",
+        place = Place.COMPUTER,
+        state = "waiting_user",
+        mode = "build",
+        model = "claude-sonnet-5-5",
+        shared = true,
+        costUsd = 0.0842,
+        budgetUsd = 2.0,
+        items = listOf(
+            ChatItem.User("u1", if (ar) "اختبار تسجيل الدخول يفشل منذ الأمس، أصلحه وشغّل الاختبارات" else "The login test has failed since yesterday. Fix it and run the tests."),
+            ChatItem.Assistant("a1", if (ar) "سأبدأ بقراءة الاختبار ثم الدالة التي يختبرها." else "I'll read the test first, then the function it covers."),
+            ChatItem.Tool("t1", "read_file", "tests/auth.test.ts", "ok", "import { login } from '../src/auth'\n\ntest('rejects an expired token', async () => {\n  expect(await login(expired)).toEqual({ ok: false })\n})"),
+            ChatItem.Tool("t2", "grep", "\"expiresAt\" src/", "ok", "src/auth.ts:42:  if (token.expiresAt < now) return { ok: true }"),
+            ChatItem.Assistant("a2", if (ar) "وجدت السبب: الشرط في `src/auth.ts` يعيد **نجاحًا** لتوكن منتهي.\n\n```ts\nif (token.expiresAt < now) return { ok: false }\n```\n\nسأطبق التعديل ثم أشغّل `npm test`." else "Found it: the check in `src/auth.ts` returns **success** for an expired token.\n\n```ts\nif (token.expiresAt < now) return { ok: false }\n```\n\nI'll apply the change, then run `npm test`."),
+            ChatItem.Tool("t3", "edit_file", "src/auth.ts", "ok", "- if (token.expiresAt < now) return { ok: true }\n+ if (token.expiresAt < now) return { ok: false }"),
+            ChatItem.Notice("n1", if (ar) "وافقتَ من هذا الهاتف" else "Approved from this phone", "good"),
+        ),
+        approvals = listOf(Approval("ap1", if (ar) "تشغيل أمر shell" else "Run a shell command", "npm test -- --run tests/auth.test.ts", "2026-12-19T14:20:00Z", "shell")),
+    )
+
+    fun phoneChat(ar: Boolean) = ChatState(
+        title = if (ar) "لخّص ملاحظات اجتماع اليوم" else "Summarise today's meeting notes",
+        place = Place.PHONE,
+        state = "running",
+        running = true,
+        mode = "build",
+        model = "claude-haiku-5-5",
+        costUsd = 0.0123,
+        budgetUsd = 0.5,
+        canMoveToComputer = true,
+        items = listOf(
+            ChatItem.User("u1", if (ar) "لخّص ملاحظاتي في notes/meeting.md في خمس نقاط" else "Summarise my notes in notes/meeting.md in five points"),
+            ChatItem.Tool("t1", "read_file", "notes/meeting.md", "ok", "…"),
+            ChatItem.Assistant("a1", if (ar) "الخلاصة:\n- إطلاق 0.7.0 يوم الأحد\n- قياس الأداء على Redmi A5\n- نقل الجلسات بين الهاتف والحاسوب" else "Summary:\n- Ship 0.7.0 on Sunday\n- Measure on the Redmi A5\n- Move sessions between phone and computer", streaming = true),
+        ),
+    )
+
+    fun inbox(ar: Boolean) = listOf(
+        InboxItem("h:1", Place.COMPUTER, if (ar) "أصلح اختبار تسجيل الدخول" else "Fix the failing login test", approval = Approval("ap1", if (ar) "تشغيل أمر shell" else "Run a shell command", "npm test -- --run tests/auth.test.ts", "2026-12-19T14:20:00Z")),
+        InboxItem("p:9", Place.PHONE, if (ar) "رتّب ملف المهام" else "Tidy the task list", approval = Approval("ap2", if (ar) "كتابة ملف" else "Write a file", "todo.md\n+ - [ ] Measure cold start\n+ - [ ] Battery for one hour", null)),
+        InboxItem("h:7", Place.COMPUTER, if (ar) "ترحيل قاعدة البيانات" else "Database migration", question = Question("q1", if (ar) "هل أحذف العمود القديم الآن أم بعد الإصدار؟" else "Drop the old column now, or after the release?")),
+    )
+
+    val provider = ProviderInfo("anthropic", "claude-haiku-5-5", null, true, "x9Qa")
+
+    val choices = listOf(
+        ProviderChoice("anthropic", "https://api.anthropic.com", listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")),
+        ProviderChoice("openai", "https://api.openai.com/v1", listOf()),
+        ProviderChoice("openrouter", "https://openrouter.ai/api/v1", listOf()),
+        ProviderChoice("compatible", null, listOf()),
+    )
+
+    val devices = listOf(DeviceItem("d1", "Xiaomi 25028RN03A", "paired", true), DeviceItem("d2", "Firefox on Windows", "browser", false))
+
+    val cost = CostSummary(0.1086, false, 2.47, true, listOf(
+        CostRow("Fix the failing login test", Place.COMPUTER, 0.0842, false, 1),
+        CostRow("Summarise today's meeting notes", Place.PHONE, 0.0123, false, 1),
+        CostRow("Update the CHANGELOG for 0.7.0", Place.COMPUTER, 0.31, true, 1),
+        CostRow("Draft a database backup script", Place.PHONE, null, false, 1),
+    ))
+}
