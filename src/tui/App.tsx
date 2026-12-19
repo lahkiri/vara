@@ -54,6 +54,7 @@ import { resolveKey, type Overlay } from './keymap.js'
 import { agentLine, agentsText, applyAgentEvent, isBusy, swarmSummaryLine, type SwarmView } from './agents.js'
 import { AgentsScreen } from './agents-view.js'
 import { costCommand, sessionEngineLines } from '../core/cost-report.js'
+import { ofLimit, runUsage } from '../core/budget.js'
 
 interface Props {
   /** null → welcome flow: the first message becomes a new session's objective. */
@@ -1450,7 +1451,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
       case 'status':
         push({
           kind: 'note',
-          text: `turns ${cur.usage.turns}/${cur.config.budget.maxTurns} · model calls ${cur.usage.modelCalls}/${cur.config.budget.maxModelCalls} · elapsed budget ${Math.round(cur.config.budget.maxDurationMs / 60000)}min · evidence ${cur.evidence.length} · context ~${formatTokens(ut)}/${formatTokens(c.requestBudgetTokens)} tok · cost ${costLabel(cur.usage)}`,
+          text: `turns ${ofLimit(runUsage(cur).turns, cur.config.budget.maxTurns)} · model calls ${ofLimit(runUsage(cur).modelCalls, cur.config.budget.maxModelCalls)} · time budget ${cur.config.budget.maxDurationMs > 0 ? `${Math.round(cur.config.budget.maxDurationMs / 60000)}min` : 'no limit'} · evidence ${cur.evidence.length} · context ~${formatTokens(ut)}/${formatTokens(c.requestBudgetTokens)} tok · cost ${costLabel(cur.usage)}`,
           color: 'gray',
         })
         return

@@ -13,6 +13,7 @@ import type {
   TranscriptMessage,
 } from './types.js'
 import { classifyIntent, isWorkIntent } from './intent.js'
+import { budgetShare, budgetSpent } from './budget.js'
 import { skillIndex, type Skill } from './skills.js'
 import { describePolicy, type ModePolicy } from './modes.js'
 import { resolveImages } from './attachments.js'
@@ -727,13 +728,8 @@ export class Engine {
    * work, at 90% force a checkpoint report. Each warning fires once.
    */
   private warnBudget(): void {
-    const b = this.session.config.budget
     const elapsed = Date.now() - new Date(this.session.usage.startedAt).getTime()
-    const ratio = Math.max(
-      this.session.usage.turns / b.maxTurns,
-      elapsed / b.maxDurationMs,
-      this.session.usage.modelCalls / b.maxModelCalls,
-    )
+    const ratio = budgetShare(this.session, elapsed)
     const percent = Math.floor(ratio * 100)
     let message: string | null = null
     if (percent >= 90 && this.lastBudgetWarning < 90) {
@@ -764,12 +760,7 @@ export class Engine {
   }
 
   private checkBudget(): string | null {
-    const b = this.session.config.budget
-    const elapsed = Date.now() - new Date(this.session.usage.startedAt).getTime()
-    if (this.session.usage.turns >= b.maxTurns) return `Budget exhausted: reached ${b.maxTurns} turns.`
-    if (elapsed >= b.maxDurationMs) return `Budget exhausted: reached ${Math.round(b.maxDurationMs / 60_000)} minutes.`
-    if (this.session.usage.modelCalls >= b.maxModelCalls) return `Budget exhausted: reached ${b.maxModelCalls} model calls.`
-    return null
+    return budgetSpent(this.session, Date.now() - new Date(this.session.usage.startedAt).getTime())
   }
 
   private async sessionStarted(): Promise<void> {
@@ -783,6 +774,11 @@ export class Engine {
       })
     }
     this.session.usage.startedAt = new Date().toISOString()
+    // Budgets bound this run of work, with the limits set now (core/budget.ts): a changed setting
+    // reaches a paused session, and "continue" gets a fresh allowance instead of pausing at once.
+    this.session.usage.runStartTurns = this.session.usage.turns
+    this.session.usage.runStartModelCalls = this.session.usage.modelCalls
+    if (this.depth === 0 && this.budgetFor) this.session.config.budget = { ...this.budgetFor(this.session.config.kind) }
     this.session.lastProgressTurn = this.session.usage.turns
     this.setState('running')
     await this.save()

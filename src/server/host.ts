@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { contextStatus, estimateSessionTokens } from '../core/context.js'
+import { runUsage } from '../core/budget.js'
 import { contextSettingsFor } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
 import { closeAllBrowsers } from '../tools/browser-tool.js'
@@ -794,10 +795,11 @@ export class VaraHost {
           usedTokens: used,
           percent: ctx.requestBudgetTokens ? Math.min(100, Math.round((used / ctx.requestBudgetTokens) * 100)) : 0,
         },
+        // This run's spend against its limits; 0 = no limit (core/budget.ts).
         budget: {
-          turns: u.turns,
+          turns: runUsage(s).turns,
           maxTurns: s.config.budget.maxTurns,
-          modelCalls: u.modelCalls,
+          modelCalls: runUsage(s).modelCalls,
           maxModelCalls: s.config.budget.maxModelCalls,
           maxMinutes: Math.round(s.config.budget.maxDurationMs / 60_000),
           evidence: s.evidence.length,

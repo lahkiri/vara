@@ -88,7 +88,7 @@ There are exactly **three** runtime dependencies (`ink`, `react`, `zod`). The HT
 
 0. **Intent routing** (`routeIntent`, using `classifyIntent` in `intent.ts`) — before the first turn: what kind of message is this? A session pinned by hand (TASK/GOAL) is not classified; unfinished work stays work; anything else is classified, and the model has the last word through the `escalate` tool. Chat has no tools, a question has read tools, work has all tools. **A text-only reply in chat/question ends the turn** (`ready`) — no repeating.
 1. **Late instructions** — any follow-up the user typed while it worked is injected at the start of the next safe turn, and its turn is recorded (`appliedAtTurn`) so it is transparent.
-2. **Budget check** — `maxTurns` / `maxDurationMs` / `maxModelCalls`. Warnings at 70% (review requirements), 80% (stop non-essential work) and 90% (mandatory checkpoint report); each fires once.
+2. **Budget check** — `maxTurns` / `maxDurationMs` / `maxModelCalls`, counted from the start of the current run, with the limits set now; `0` = no limit (`core/budget.ts`, ROADMAP R15). Warnings at 70% (review requirements), 80% (stop non-essential work) and 90% (mandatory checkpoint report); each fires once.
 3. **Model call** — system message (`prompt.ts`) + transcript (compacted) + follow-ups.
 4. **Tool execution** — every call goes through the single `authorize()` (see §4). The result is recorded as a `tool` message.
 5. **Stall detection** — turns with no text, no tools and no evidence move the session to `waiting_user` instead of burning budget; the stall counter only resets on real progress (a successful tool or a completion claim).
