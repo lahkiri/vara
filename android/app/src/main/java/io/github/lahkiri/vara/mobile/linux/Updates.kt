@@ -70,6 +70,16 @@ object Updates {
         return 0
     }
 
+    enum class Verdict { NEWER, CURRENT, OLDER }
+
+    /** Compared by build number (it keeps growing across stable and beta, see scripts/release-meta.mjs). */
+    fun verdict(m: Manifest, installedCode: Long): Verdict = when {
+        m.apk == null -> Verdict.CURRENT
+        m.versionCode > installedCode -> Verdict.NEWER
+        m.versionCode == installedCode -> Verdict.CURRENT
+        else -> Verdict.OLDER
+    }
+
     /** Network: the manifest for [channel]. Background thread only. */
     fun latest(channel: Channel): Manifest = when (channel) {
         Channel.STABLE -> parse(Fetch.text(STABLE_URL))

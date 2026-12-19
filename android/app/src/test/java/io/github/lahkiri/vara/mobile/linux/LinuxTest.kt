@@ -239,6 +239,15 @@ class UpdatesTest {
         assertNull(m.core)
     }
 
+    @Test fun offersOnlyANewerBuild() {
+        fun m(code: Long, apk: Boolean = true) = Updates.Manifest("v1.0.0", "1.0.0", false, code, if (apk) Updates.Asset("a.apk", h, 1) else null, null, "")
+        assertEquals(Updates.Verdict.NEWER, Updates.verdict(m(8000_9999), 7010001))
+        assertEquals(Updates.Verdict.CURRENT, Updates.verdict(m(7010001), 7010001))
+        // A beta user switching to the official channel is not offered an older build (Android would refuse it).
+        assertEquals(Updates.Verdict.OLDER, Updates.verdict(m(70099), 7010001))
+        assertEquals(Updates.Verdict.CURRENT, Updates.verdict(m(9_000_0000, apk = false), 1))
+    }
+
     @Test fun betaIsTheNewestBuildWithAManifest() {
         val rel = """[
           {"tag_name":"v0.7.1-beta.2","draft":false,"assets":[{"name":"update.json"}]},

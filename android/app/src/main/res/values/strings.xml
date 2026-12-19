@@ -321,4 +321,41 @@
     <string name="up_channel_body">Official: tested releases. Beta: every change made to the project, as soon as it is built (may break).</string>
     <string name="up_stable">Official</string>
     <string name="up_beta">Beta</string>
+
+    <!-- Updates -->
+    <string name="up_title">Updates</string>
+    <string name="up_installed">Installed</string>
+    <string name="up_installed_body">VARA %1$s (build %2$d)</string>
+    <string name="up_stable_body">Official releases, tested before they are published.</string>
+    <string name="up_beta_body">Every change made to the project, as soon as it is built. Newest features first; may break.</string>
+    <string name="up_checking">Checking…</string>
+    <string name="up_last_checked">Checked %1$s.</string>
+    <string name="up_never_checked">Not checked yet.</string>
+    <string name="up_available">VARA %1$s is available</string>
+    <string name="up_size">%1$.1f MB</string>
+    <string name="up_current">You have the newest on this channel (%1$s).</string>
+    <string name="up_older">This channel\'s newest is %1$s, older than what you have. It will be offered once it is newer.</string>
+    <string name="up_download">Download</string>
+    <string name="up_install">Install</string>
+    <string name="up_check">Check now</string>
+    <string name="up_confirm_note">Android shows its install screen: confirm there. Your sessions and settings stay.</string>
+    <string name="up_whats_new">What\'s new</string>
+    <string name="up_trust">Downloaded from the project\'s GitHub releases over HTTPS and checked against the SHA-256 in the release\'s update.json. Android installs it only if it is signed with the same key as this app.</string>
+    <string name="up_need_permission">Allow VARA to install apps (Android asks once), then tap Install again.</string>
+    <string name="up_bad_file">The downloaded file did not match its published fingerprint and was deleted. Try again.</string>
+    <string name="set_updates_available">Update available: %1$s</string>
+
+    <string name="lx_need_model">Choose a model and add its key in VARA\'s settings, then send your message again.</string>
+    <string name="lx_not_bundled">proot is missing from this install of the app. Reinstall VARA from the release page.</string>
+    <string name="n_linux_installing">Setting up Linux on this phone…</string>
+    <string name="perm_title">What may the agent do without asking?</string>
+    <string name="perm_body">Enforced by VARA where the action runs. You can change it at any time; it applies from the next action.</string>
+    <string name="perm_ask">Ask</string>
+    <string name="perm_risky">Risky only</string>
+    <string name="perm_auto">Auto</string>
+    <string name="perm_bypass">Bypass</string>
+    <string name="perm_ask_long">Ask: before every command</string>
+    <string name="perm_risky_long">Risky only: asks before commands that change or delete things (default)</string>
+    <string name="perm_auto_long">Auto: commands run without asking</string>
+    <string name="perm_bypass_long">Bypass: nothing asks; publishing allowed and every approval answered yes</string>
 </resources>

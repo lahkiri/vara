@@ -72,6 +72,8 @@ class ChatActions(
     val setLimit: (() -> Unit)? = null,
     /** Change the model (opens the model and key screen). */
     val pickModel: (() -> Unit)? = null,
+    /** Change what the agent may do without asking (owner only; null when not allowed). */
+    val setPermissions: (() -> Unit)? = null,
 )
 
 @Composable
@@ -281,6 +283,7 @@ private fun Composer(s: ChatState, a: ChatActions, initial: String) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (s.mode != null) InfoChip(modeName(s.mode), null)
+                if (s.permissions != null) InfoChip(permName(s.permissions), a.setPermissions)
                 if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.weight(1f, fill = false))
                 Spacer(Modifier.weight(1f))
                 val limit = limitLabel(s.budgetUsd)
@@ -335,6 +338,15 @@ private fun InfoChip(text: String, onClick: (() -> Unit)?, modifier: Modifier = 
         overflow = TextOverflow.Ellipsis,
         modifier = m.padding(horizontal = 8.dp, vertical = 4.dp),
     )
+}
+
+@Composable
+fun permName(p: String): String = when (p) {
+    "ask" -> stringResource(R.string.perm_ask)
+    "risky" -> stringResource(R.string.perm_risky)
+    "auto" -> stringResource(R.string.perm_auto)
+    "bypass" -> stringResource(R.string.perm_bypass)
+    else -> p
 }
 
 @Composable

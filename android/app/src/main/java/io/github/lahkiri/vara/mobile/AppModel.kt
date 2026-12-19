@@ -58,6 +58,8 @@ class AppModel(private val act: MainActivity) {
     private var remoteInbox: List<InboxItem> = emptyList()
     private var localInbox: List<InboxItem> = emptyList()
     private var localSessions: List<SessionItem> = emptyList()
+    private var linuxSessions: List<SessionItem> = emptyList()
+    private var linuxInbox: List<InboxItem> = emptyList()
 
     fun touch() { version++ }
 
@@ -69,8 +71,8 @@ class AppModel(private val act: MainActivity) {
     fun hostOffline(): HostInfo? = if (!prefs.paired) null else HostInfo(prefs.hostName ?: prefs.localUrl ?: "", null, prefs.hostFingerprint, prefs.localUrl, prefs.remoteUrl, Conn.CONNECTING, null)
 
     private fun combine() {
-        sessions = (localSessions + remoteSessions).sortedByDescending { it.updatedAt }
-        inbox = localInbox + remoteInbox
+        sessions = (localSessions + linuxSessions + remoteSessions).sortedByDescending { it.updatedAt }
+        inbox = localInbox + linuxInbox + remoteInbox
     }
 
     /** This phone's sessions and what they wait for (files only, no network). */
@@ -95,6 +97,7 @@ class AppModel(private val act: MainActivity) {
     /** Both engines. The computer's list falls back to the offline copy when it cannot be reached. */
     fun refresh() {
         refreshLocal()
+        refreshLinux()
         if (!prefs.paired) {
             host = null
             remoteSessions = emptyList()
@@ -160,6 +163,26 @@ class AppModel(private val act: MainActivity) {
         }
     }
 
+    /** Sessions of the VARA in this phone's Linux, when it runs: in the list and in "Needs you" (keys "l:<id>"). */
+    fun refreshLinux() {
+        if (!app.linux.running) {
+            if (linuxSessions.isNotEmpty() || linuxInbox.isNotEmpty()) { linuxSessions = emptyList(); linuxInbox = emptyList(); combine() }
+            return
+        }
+        val link = app.linuxLink
+        App.io.execute {
+            val r = runCatching { link.approvals() to link.sessions() }
+            App.main.post {
+                r.onSuccess { (pending, list) ->
+                    val (items, waiting) = LinuxViews.read(pending, list, mirror)
+                    linuxSessions = items
+                    linuxInbox = waiting
+                    combine()
+                }
+            }
+        }
+    }
+
     fun loadDevices() {
         if (!prefs.paired) return
         val c = app.client
@@ -186,6 +209,11 @@ class AppModel(private val act: MainActivity) {
         if (item.place == Place.PHONE) {
             rt.decide(ap.id, approve) // the engine records the decision in the activity log
             App.main.postDelayed({ refreshLocal() }, 400)
+            return
+        }
+        if (item.sessionKey.startsWith("l:")) {
+            val sid = item.sessionKey.removePrefix("l:")
+            act.work({ app.linuxLink.call("POST", "/api/sessions/$sid/approvals/${ap.id}", JSONObject().put("approved", approve)) }, { refresh() })
             return
         }
         val sid = item.sessionKey.removePrefix("h:")
@@ -482,7 +510,19 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
         stop = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/stop") }, { act.toast(act.getString(R.string.stopped_done)) }) },
         continueHere = { continueHere(nav) },
         retry = { load() },
+        setPermissions = if (rc.canSetPermissions) ::pickPermissions else null,
     )
+
+    /** The four modes, said plainly. Enforced by the computer's engine; only the owner's devices may change it. */
+    private fun pickPermissions() {
+        val modes = listOf("ask", "risky", "auto", "bypass")
+        val labels = listOf(R.string.perm_ask_long, R.string.perm_risky_long, R.string.perm_auto_long, R.string.perm_bypass_long).map(act::getString)
+        act.showDialog(io.github.lahkiri.vara.mobile.ui.DialogSpec.Choice(act.getString(R.string.perm_title), labels, modes.indexOf(rc.permissions ?: "risky").coerceAtLeast(0), { i ->
+            val mode = modes[i]
+            val c = app.client
+            act.work({ c.call("POST", "/api/sessions/$id/permissions", JSONObject().put("permissions", mode)) }, { rc.permissions = mode; publish() })
+        }, act.getString(R.string.perm_body)))
+    }
 
     private fun send(msg: String) {
         val c = app.client
