@@ -280,7 +280,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     res.setHeader('cache-control', 'no-store')
     // Framing: refused unless the operator named the panels allowed to embed the interface.
     if (!frameAncestors) res.setHeader('x-frame-options', 'DENY')
-    res.setHeader('content-security-policy', `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src http://127.0.0.1:* http://localhost:*; connect-src 'self'; frame-ancestors ${frameAncestors ?? "'none'"}; base-uri 'none'`)
+    res.setHeader('content-security-policy', `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src http://127.0.0.1:* http://localhost:*; connect-src 'self'; frame-ancestors ${frameAncestors ?? "'none'"}; base-uri 'none'`)
 
     // DNS rebinding: refuse any Host we did not expect.
     if (!hostAllowed(req.headers.host, lan, extraHosts)) return json(res, 421, { error: 'unexpected host' })

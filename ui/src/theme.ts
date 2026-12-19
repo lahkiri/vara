@@ -118,7 +118,8 @@ export function applyTheme(theme: Theme): void {
 /** Typefaces. The first is VARA's own and the default; the others are for people who prefer their system's look. */
 export interface FontChoice { id: string; label: string; sample: string }
 export const FONTS: FontChoice[] = [
-  { id: 'vara', label: 'VARA', sample: 'Bricolage Grotesque' },
+  { id: 'vara', label: 'VARA', sample: 'IBM Plex Sans' },
+  { id: 'grotesque', label: 'Grotesque', sample: 'Bricolage Grotesque' },
   { id: 'system', label: 'System', sample: 'Segoe UI, SF Pro' },
   { id: 'classic', label: 'Classic', sample: 'Serif headings' },
   { id: 'mono', label: 'Mono', sample: 'Terminal' },

@@ -4,8 +4,8 @@
 // Names say what a colour is FOR (text, line, card), not what it looks like, so a theme only has to answer each question once.
 // Themes: system (follows the device), light, dark. Accents: seven, one is chosen. Density: comfortable or compact.
 
-export const FONT_UI = '"Bricolage Grotesque", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif'
-export const FONT_CODE = 'ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace'
+export const FONT_UI = '"IBM Plex Sans", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif'
+export const FONT_CODE = '"IBM Plex Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace'
 
 // What each theme says. Every key exists in both, so a missing value is a bug the test can see.
 export const THEMES = {

@@ -310,8 +310,12 @@ select {
 
 /* ---------- typefaces: VARA's own by default, chosen in Settings → Look ---------- */
 :root, :root[data-font="vara"] {
-  --font: "Bricolage Grotesque", "IBM Plex Sans Arabic", "Segoe UI Variable Text", "SF Pro Text", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", Tahoma, sans-serif;
-  --display: "Bricolage Grotesque", "IBM Plex Sans Arabic", var(--font);
+  --font: "IBM Plex Sans", "IBM Plex Sans Arabic", "Segoe UI Variable Text", "SF Pro Text", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", Tahoma, sans-serif;
+  --display: var(--font);
+}
+:root[data-font="grotesque"] {
+  --font: "Bricolage Grotesque", "IBM Plex Sans Arabic", "Segoe UI Variable Text", "SF Pro Text", ui-sans-serif, system-ui, sans-serif;
+  --display: var(--font);
 }
 :root[data-font="system"] {
   --font: "Segoe UI Variable Text", "SF Pro Text", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", Tahoma, sans-serif;
@@ -343,7 +347,8 @@ select {
 .font-aa { font-size: 30px; line-height: 1.1; letter-spacing: -0.02em; margin-block-end: 6px; }
 .font-name { font-weight: 600; font-size: 14px; }
 .font-sample { font-size: 12.5px; }
-.font-card[data-font-preview="vara"] .font-aa { font-family: "Bricolage Grotesque", "IBM Plex Sans Arabic", sans-serif; font-weight: 600; }
+.font-card[data-font-preview="vara"] .font-aa { font-family: "IBM Plex Sans", "IBM Plex Sans Arabic", sans-serif; font-weight: 600; }
+.font-card[data-font-preview="grotesque"] .font-aa { font-family: "Bricolage Grotesque", "IBM Plex Sans Arabic", sans-serif; font-weight: 600; }
 .font-card[data-font-preview="system"] .font-aa { font-family: "Segoe UI Variable Display", "SF Pro Display", system-ui, "Noto Sans Arabic", sans-serif; }
 .font-card[data-font-preview="classic"] .font-aa { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
 .font-card[data-font-preview="mono"] .font-aa { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: 26px; }
