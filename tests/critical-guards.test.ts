@@ -15,7 +15,7 @@ describe('gh: the arguments decide what is a write, not the model', () => {
     expect(guard({ args: 'repo delete owner/repo --yes' }, true)).toBeNull()
   })
   it('known reads stay allowed', () => {
-    for (const a of ['repo view', 'pr view 12', 'issue list --state open', '-R o/r pr checks 3', 'api repos/o/r/pulls', 'api -X GET repos/o/r', 'search issues bug', 'run view 99']) {
+    for (const a of ['repo view', 'pr view 12', 'issue list --state open', '-R o/r pr checks 3', 'api repos/o/r/pulls', 'api -X GET repos/o/r', 'search issues bug', 'run view 99', 'repo clone o/r', 'pr checkout 7', 'run download 5', 'release download v1']) {
       expect(ghWrites(a), a).toBe(false)
       expect(guard({ args: a }, false), a).toBeNull()
     }

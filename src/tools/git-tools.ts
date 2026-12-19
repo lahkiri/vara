@@ -71,13 +71,14 @@ export const gitCommitTool: Tool<{ message: string; paths?: string[] }> = {
  * `gh` subcommands that only read. Everything else counts as a write, whatever the model says: an unknown first word
  * may be an alias or an extension, which can run anything.
  */
+// Also commands that only change local files (clone, checkout, download): they change nothing on GitHub.
 const GH_READ: Record<string, ReadonlySet<string> | 'any'> = {
-  repo: new Set(['view', 'list']),
+  repo: new Set(['view', 'list', 'clone']),
   issue: new Set(['list', 'view', 'status']),
-  pr: new Set(['list', 'view', 'diff', 'checks', 'status']),
-  run: new Set(['list', 'view']),
+  pr: new Set(['list', 'view', 'diff', 'checks', 'status', 'checkout']),
+  run: new Set(['list', 'view', 'watch', 'download']),
   workflow: new Set(['list', 'view']),
-  release: new Set(['list', 'view']),
+  release: new Set(['list', 'view', 'download']),
   gist: new Set(['list', 'view']),
   label: new Set(['list']),
   search: 'any',
