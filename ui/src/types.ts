@@ -24,8 +24,17 @@ export interface HostInfo {
 }
 
 export type Me =
-  | { role: 'owner'; name: string; host: HostInfo; features?: HostFeatures; lang?: 'en' | 'ar'; share?: { url: string; expiresAt?: string } }
-  | { role: 'guest'; id: string; name: string; grant: Grant; host: HostInfo; features?: HostFeatures; lang?: 'en' | 'ar' }
+  | ({ role: 'owner'; name: string; host: HostInfo; features?: HostFeatures; lang?: 'en' | 'ar'; share?: { url: string; expiresAt?: string } } & HostHints)
+  | ({ role: 'guest'; id: string; name: string; grant: Grant; host: HostInfo; features?: HostFeatures; lang?: 'en' | 'ar' } & HostHints)
+
+/** What a hosted operator suggests: a product name, a theme, and (simple interface) the ceiling of one task. */
+export interface HostHints {
+  brand?: string
+  /** Hosted interfaces only: the open-source project this agent runs on. */
+  project?: { name: string; version: string; repo: string }
+  theme?: string
+  caps?: { calls: number; turns: number; minutes: number }
+}
 
 /** What this host offers; false = the host's operator turned it off (VARA_DISABLE). Absent = everything. */
 export interface HostFeatures {
@@ -38,6 +47,10 @@ export interface HostFeatures {
   mcp?: boolean
   connectors?: boolean
   folder?: boolean
+  subagents?: boolean
+  goals?: boolean
+  /** false: the simple hosted interface (no model, mode or cost controls; one short settings page). */
+  expert?: boolean
 }
 
 export interface ModelsInfo {
@@ -100,7 +113,7 @@ export interface SessionView {
   intent?: string
   shared: boolean
   participant?: { id: string; name: string }
-  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null }
+  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null }
   disabledSkills: string[]
   disabledMcp: string[]
   pendingApprovals: PendingApproval[]

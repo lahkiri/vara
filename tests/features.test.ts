@@ -8,7 +8,7 @@ import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 import { newOwnerToken, parseFrameAncestors, startServer, type RunningServer } from '../src/server/http.js'
-import { disabledFeatures, featureMap, hostLang } from '../src/server/features.js'
+import { brandPage, disabledFeatures, featureMap, hostLang, hostedHints } from '../src/server/features.js'
 
 class Quiet implements Provider {
   id = 'openai' as const
@@ -22,7 +22,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
   it('reads a comma list, ignores unknown names and case', () => {
     expect([...disabledFeatures({ VARA_DISABLE: ' Team, gateways ,nonsense,' })].sort()).toEqual(['gateways', 'team'])
     expect(disabledFeatures({}).size).toBe(0)
-    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true })
+    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true })
   })
 
   describe('on a running host', () => {
@@ -56,7 +56,21 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
     it('tells the web interface which features are off', async () => {
       const me = await call('/api/me')
       expect(me.status).toBe(200)
-      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true })
+      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true })
+    })
+
+    it('names the project only to hosted (simple) interfaces', async () => {
+      expect((await call('/api/me')).body['project']).toBeUndefined()
+      const hosted = await startServer({ host, ownerToken, port: 0, disabled: new Set(['expert']) })
+      try {
+        const r = await fetch(`http://127.0.0.1:${hosted.port}/api/me`, { headers: { authorization: `Bearer ${ownerToken}` } })
+        const p = ((await r.json()) as { project?: { name: string; version: string; repo: string } }).project
+        expect(p?.name).toBe('VARA')
+        expect(p?.repo).toMatch(/^https:\/\/github\.com\/[^/]+\/vara$/)
+        expect(p?.version).toBeTruthy()
+      } finally {
+        await hosted.close()
+      }
     })
 
     it('refuses everything that belongs to Team: invites, guests, the overview, redeeming an invite and sharing a session', async () => {
@@ -210,5 +224,21 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
       await rm(dir, { recursive: true, force: true })
       await rm(work, { recursive: true, force: true })
     }
+  })
+})
+
+describe('hosted page hints', () => {
+  it('reads the brand, the operator and the subject, and ignores what it does not know', () => {
+    expect(hostedHints({ VARA_BRAND: 'Acme Agent', VARA_OPERATOR: 'Acme', VARA_SUBJECT: 'bot', VARA_REMEMBER_DAYS: '30' })).toEqual({ brand: 'Acme Agent', operator: 'Acme', subject: 'bot', remember: 30 })
+    expect(hostedHints({ VARA_SUBJECT: 'spaceship', VARA_SIGNIN_URL: 'javascript:alert(1)', VARA_REMEMBER_DAYS: '9999' })).toEqual({})
+    expect(hostedHints({})).toEqual({})
+  })
+
+  it('puts them in the page only when something is set, escaped', () => {
+    const html = '<html><head><title>VARA</title><link rel="icon" href="x" /></head></html>'
+    expect(brandPage(html, {})).toBe(html)
+    const out = brandPage(html, { operator: 'A"<b>' })
+    expect(out).toContain('vara-host')
+    expect(out).not.toContain('<b>')
   })
 })

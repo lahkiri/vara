@@ -1,0 +1,108 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+/**
+ * Remembered devices (hosted plans, `VARA_REMEMBER_DAYS`). The owner proves who they are once with the secret link;
+ * the browser then trades that link for a token of its own and keeps only that. A device token:
+ *   - acts as the owner, but is not the owner's token (that never stays in the browser);
+ *   - expires after `days` without use, and each use moves the expiry forward;
+ *   - is tied to the owner token it was issued under: a new owner token signs every device out;
+ *   - can be signed out on its own.
+ * Only hashes are stored, in `<hostDir>/devices.json` (mode 600).
+ */
+interface DeviceRow {
+  id: string
+  hash: string
+  owner: string
+  createdAt: number
+  lastSeen: number
+  expiresAt: number
+}
+
+const MAX_DEVICES = 20
+const sha = (s: string): string => createHash('sha256').update(s).digest('hex')
+
+export class DeviceStore {
+  private rows: DeviceRow[] = []
+  private readonly file: string
+  private dirty = 0
+
+  constructor(
+    dir: string,
+    private readonly ownerDigest: Buffer,
+    private readonly days: number,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.file = join(dir, 'devices.json')
+    try {
+      if (existsSync(this.file)) this.rows = (JSON.parse(readFileSync(this.file, 'utf8')) as DeviceRow[]).filter((r) => r && typeof r.hash === 'string')
+    } catch {
+      this.rows = []
+    }
+    const owner = this.ownerDigest.toString('hex')
+    const before = this.rows.length
+    this.rows = this.rows.filter((r) => r.owner === owner && r.expiresAt > this.now())
+    if (this.rows.length !== before) this.save()
+  }
+
+  private get ttl(): number {
+    return this.days * 24 * 60 * 60_000
+  }
+
+  /** A new device token (shown once, to the browser that asked). */
+  issue(): { token: string; expiresAt: number } {
+    const token = `vd_${randomBytes(32).toString('base64url')}`
+    const t = this.now()
+    const row: DeviceRow = { id: randomBytes(6).toString('hex'), hash: sha(token), owner: this.ownerDigest.toString('hex'), createdAt: t, lastSeen: t, expiresAt: t + this.ttl }
+    this.rows = [...this.rows.filter((r) => r.expiresAt > t), row].sort((a, b) => b.lastSeen - a.lastSeen).slice(0, MAX_DEVICES)
+    this.save()
+    return { token, expiresAt: row.expiresAt }
+  }
+
+  /** True when `token` is a live device token; its expiry moves forward (saved at most once an hour per device). */
+  authenticate(token: string): boolean {
+    if (!token.startsWith('vd_')) return false
+    const h = Buffer.from(sha(token), 'hex')
+    const t = this.now()
+    const row = this.rows.find((r) => r.expiresAt > t && timingSafeEqual(Buffer.from(r.hash, 'hex'), h))
+    if (!row) return false
+    const stale = t - row.lastSeen > 60 * 60_000
+    row.lastSeen = t
+    row.expiresAt = t + this.ttl
+    if (stale) this.save()
+    else this.dirty++
+    return true
+  }
+
+  /** Sign one device out. */
+  revoke(token: string): boolean {
+    const h = sha(token)
+    const n = this.rows.length
+    this.rows = this.rows.filter((r) => r.hash !== h)
+    if (this.rows.length === n) return false
+    this.save()
+    return true
+  }
+
+  count(): number {
+    return this.rows.filter((r) => r.expiresAt > this.now()).length
+  }
+
+  private save(): void {
+    this.dirty = 0
+    try {
+      const tmp = `${this.file}.tmp`
+      writeFileSync(tmp, JSON.stringify(this.rows), { mode: 0o600 })
+      renameSync(tmp, this.file)
+    } catch {
+      /* the devices still work until the host restarts */
+    }
+  }
+}
+
+/** Days a hosted device stays signed in without use (`VARA_REMEMBER_DAYS`, 1-365); 0 = off. */
+export function rememberDays(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env['VARA_REMEMBER_DAYS'])
+  return Number.isInteger(n) && n >= 1 && n <= 365 ? n : 0
+}

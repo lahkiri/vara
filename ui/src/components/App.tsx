@@ -4,7 +4,8 @@ import { makeRegistry, RegistryContext, useRegisterCommands, type Cmd } from '..
 import { useMe, useResource, useSessions } from '../hooks'
 import { LangContext, applyLang, hasSavedLang, savedLang, useT, type Lang } from '../i18n'
 import { DEFAULT_PREFS, PrefsContext, savedPrefs, storePrefs, type Prefs } from '../prefs'
-import { THEMES, applyTheme, savedTheme, type Theme } from '../theme'
+import { THEMES, applyAccent, applyTheme, hasSavedTheme, savedTheme, type Theme } from '../theme'
+import { HostedSignIn, forgetDevice, hostMeta, rememberDevice, isSimple, simpleFlag } from './Simple'
 import type { ModelsInfo, ProvidersState } from '../types'
 import { Team } from './Admin'
 import { Home } from './Home'
@@ -43,6 +44,7 @@ function bootstrap(): { invite: string | null } {
   if (token) {
     auth.set(token, 'session')
     history.replaceState(null, '', location.pathname)
+    void rememberDevice(token)
   }
   const m = /^\/join\/([\w-]+)$/.exec(location.pathname)
   return { invite: m ? m[1]! : null }
@@ -58,10 +60,11 @@ function hideUpdate(): void {
 }
 
 export function App() {
-  const [lang, setLangState] = useState<Lang>(savedLang)
+  // A hosted page suggests its language and theme before anyone signs in (browsers that chose their own keep it).
+  const [lang, setLangState] = useState<Lang>(() => (!hasSavedLang() && hostMeta().lang) || savedLang())
   // Read before the first render stores a language: only a browser with no choice of its own follows the host's VARA_LANG.
   const [langChosen] = useState(hasSavedLang)
-  const [theme, setTheme] = useState<Theme>(savedTheme)
+  const [theme, setTheme] = useState<Theme>(() => (!hasSavedTheme() && THEMES.find((x) => x.id === hostMeta().theme)) || savedTheme())
   const [prefs, setPrefsState] = useState<Prefs>(() => (typeof localStorage === 'undefined' ? DEFAULT_PREFS : savedPrefs()))
   const [authed, setAuthed] = useState(() => !!auth.get())
   const [invite, setInvite] = useState<string | null>(boot.invite)
@@ -113,6 +116,20 @@ export function App() {
     if (me?.lang && !langChosen) setLangState(me.lang)
   }, [me?.lang, langChosen])
 
+  // The simple hosted interface (VARA_DISABLE=expert): a class for the stylesheet, the host's theme and name.
+  simpleFlag.on = isSimple(me)
+  simpleFlag.mark = me?.brand?.trim().charAt(0).toUpperCase() || 'V'
+  useEffect(() => {
+    if (!me) return
+    document.documentElement.classList.toggle('simple', isSimple(me))
+    if (me.brand) document.title = me.brand
+    if (isSimple(me)) applyAccent('blue')
+    if (me.theme && (isSimple(me) || !hasSavedTheme())) {
+      const th = THEMES.find((x) => x.id === me.theme)
+      if (th) setTheme(th)
+    }
+  }, [me])
+
   useEffect(() => {
     if (!me) return
     api<ModelsInfo>('GET', '/api/models').then(setModels).catch(() => {})
@@ -130,7 +147,7 @@ export function App() {
   if (!authed) {
     return (
       <LangContext.Provider value={ctx}>
-        <SignIn />
+        {hostMeta().brand ? <HostedSignIn meta={hostMeta()} /> : <SignIn />}
       </LangContext.Provider>
     )
   }
@@ -155,7 +172,7 @@ export function App() {
               scopeAll={scopeAll}
               setScopeAll={setScopeAll}
               sessionsLoaded={sessionsLoaded}
-              signOut={() => (auth.clear(), setAuthed(false))}
+              signOut={() => void forgetDevice().then(() => setAuthed(false))}
             />
           </ToastHost>
         </RegistryContext.Provider>

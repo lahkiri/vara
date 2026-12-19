@@ -4,6 +4,7 @@ import { relativeTime } from '../transcript'
 import type { Me, SessionSummary } from '../types'
 import { Icon, StateBadge } from './ui'
 import { LogoMark, Wordmark } from './Logo'
+import { AboutVaraButton, isSimple } from './Simple'
 
 import type { SettingsTab } from './Settings'
 
@@ -85,6 +86,7 @@ export function Sidebar({
   const search = useRef<HTMLInputElement>(null)
   const activeId = route.page === 'session' ? route.id : null
   const owner = me.role === 'owner'
+  const simple = isSimple(me)
   const shown = filterSessions(sessions, query)
   // The owner sees everyone's work: their own first, then each guest's.
   const mine = shown.filter((s) => !s.participant)
@@ -107,9 +109,9 @@ export function Sidebar({
       {open ? <div className="scrim show" onClick={onClose} /> : null}
       <nav className={`sidebar${open ? ' open' : ''}`} aria-label={t('sessions')}>
         <div className="brand">
-          <LogoMark size={28} />
+          {me.brand ? <span className="brand-mark" aria-hidden="true">{me.brand.trim().charAt(0).toUpperCase()}</span> : <LogoMark size={28} />}
           <div className="brand-text">
-            <strong><Wordmark height={13} /></strong>
+            <strong>{me.brand ? <span className="brand-name">{me.brand}</span> : <Wordmark height={13} />}</strong>
             {onFolder ? (
               <button className="folder-btn muted brand-sub" dir="ltr" onClick={onFolder} title={`${folder ?? ''} — ${t('f_change')}`}>
                 {(folder ?? host?.folder ?? '').split(/[\\/]/).filter(Boolean).pop() ?? ''} <Icon name="chevron" size={11} className="chev open" />
@@ -158,7 +160,7 @@ export function Sidebar({
           {sessions.length === 0 ? (
             <div className="sb-empty">
               <p className="muted">{t('noSessions')}</p>
-              {!scopeAll ? (
+              {!scopeAll && !simple ? (
                 <button className="linklike" onClick={() => onScope(true)}>
                   {t('sb_showAll')}
                 </button>
@@ -190,12 +192,18 @@ export function Sidebar({
           <button className={`nav-btn${route.page === 'settings' ? ' active' : ''}`} onClick={() => go({ page: 'settings' })}>
             <Icon name="settings" size={17} /> {t('settings')}
           </button>
-          <button className="nav-btn" onClick={() => (onClose(), window.dispatchEvent(new Event('vara:help')))}>
+          {simple ? <AboutVaraButton me={me} /> : null}
+          {simple ? (
+            <button className="nav-btn" onClick={onSignOut}>
+              <Icon name="logout" size={17} /> {t('signOut')}
+            </button>
+          ) : null}
+          {simple ? null : <button className="nav-btn" onClick={() => (onClose(), window.dispatchEvent(new Event('vara:help')))}>
             <Icon name="keyboard" size={17} /> {t('cmd_help')}
-          </button>
+          </button>}
           <div className="who">
             <span className="who-name" dir="auto">
-              {owner ? t('appName') + ' · owner' : me.name}
+              {owner ? (me.brand ?? t('appName')) + (simple ? '' : ' · owner') : me.name}
             </span>
             {me.role === 'guest' ? (
               <button className="icon-btn" onClick={onSignOut} aria-label={t('signOut')} title={t('signOut')}>

@@ -45,7 +45,8 @@ const good = <T>(value: T): { ok: true; value: T } => ({ ok: true, value })
 export interface ManagerDeps {
   config(): VaraConfig
   /** Persist the new config and make it live (rebuild the provider, sync MCP). Throws a readable error to refuse it. */
-  apply(next: VaraConfig): Promise<void>
+  /** Saves and applies; returns what was really applied (a hosted lock may keep some of the old values). */
+  apply(next: VaraConfig): Promise<VaraConfig | void>
   hub: McpHub
   cwd: string
   discover(ep: Endpoint): Promise<FoundModel[]>
@@ -88,8 +89,7 @@ export class Manager {
   private update(fn: (c: VaraConfig) => VaraConfig): Promise<VaraConfig> {
     const run = async (): Promise<VaraConfig> => {
       const next = fn(this.d.config())
-      await this.d.apply(next)
-      return next
+      return (await this.d.apply(next)) ?? next
     }
     const p = this.queue.then(run, run)
     this.queue = p.catch(() => {})

@@ -1,3 +1,4 @@
+import { disabledFeatures } from './features.js'
 import type { EngineEvent, Session } from '../core/types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
@@ -67,7 +68,7 @@ export interface HostOptions {
   /** Bumps whenever the active provider/model/key changes, so idle runners are rebuilt. */
   providerVersion?: () => number
   /** Apply and save a changed config (what the owner's settings do). Lets the owner's agent manage itself, with approval. */
-  applyConfig?: (next: VaraConfig) => Promise<void>
+  applyConfig?: (next: VaraConfig) => Promise<VaraConfig | void>
   /** What this host reports about itself to the owner's agent (never a token, an invite or a link). */
   hostStatus?: () => import('../core/systeminfo.js').HostStatus | undefined
 }
@@ -88,7 +89,7 @@ export interface SessionView {
   intent?: string
   shared: boolean
   participant?: { id: string; name: string }
-  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null }
+  usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null }
   /** Skills and MCP servers switched off for this session only. */
   disabledSkills: string[]
   disabledMcp: string[]
@@ -342,6 +343,8 @@ export class VaraHost {
         costPartial: s.usage.costPartial,
         inputTokens: s.usage.inputTokens,
         outputTokens: s.usage.outputTokens,
+        cacheReadTokens: s.usage.cachedInputTokens ?? null,
+        cacheWriteTokens: s.usage.cacheWriteTokens ?? null,
       },
       disabledSkills: s.config.disabledSkills ?? [],
       disabledMcp: s.config.disabledMcp ?? [],
@@ -420,7 +423,7 @@ export class VaraHost {
 
     const auto = (input.kind ?? 'auto') === 'auto'
     const parsed = CreateSessionInput.parse({
-      kind: auto ? 'task' : input.kind,
+      kind: auto || (input.kind === 'goal' && disabledFeatures().has('goals')) ? 'task' : input.kind,
       mode: wantMode,
       objective: text,
       cwd: this.folder,
@@ -818,6 +821,7 @@ export class VaraHost {
   async setToggle(p: Principal, id: string, kind: 'skill' | 'mcp', name: string, enabled: boolean): Promise<Result<true>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
+    if (kind === 'mcp' && disabledFeatures().has('mcp')) return fail(403, 'MCP servers are managed by the host')
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     const known = kind === 'mcp' ? Object.keys(this.opts.config().mcp.servers).includes(name) : (await discoverAllSkills(live.session.config.cwd, [])).some((s) => s.name === name)
@@ -860,6 +864,7 @@ export class VaraHost {
   async setKind(p: Principal, id: string, kind: 'task' | 'goal'): Promise<Result<true>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
+    if (kind === 'goal' && disabledFeatures().has('goals')) return fail(403, 'goals are turned off on this host')
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     const cfg = this.opts.config()

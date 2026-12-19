@@ -64,7 +64,7 @@ export interface HostStatus {
 export interface SystemDeps {
   session: Session
   config(): VaraConfig
-  apply(next: VaraConfig): Promise<void>
+  apply(next: VaraConfig): Promise<VaraConfig | void>
   hub: McpHub
   version: string
   /** NAMES of the secrets in the vault (never values, never hints). */

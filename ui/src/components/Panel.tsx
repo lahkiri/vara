@@ -1,4 +1,6 @@
-import { useT, type Key } from '../i18n'
+import { useContext } from 'react'
+import { PlanUsage, simpleFlag } from './Simple'
+import { LangContext, useT, type Key } from '../i18n'
 import { changedFiles, formatCost, formatTokens, relativeTime } from '../transcript'
 import type { Insights, McpServerRow, SessionView, SkillRow } from '../types'
 import { SessionTools } from './SessionTools'
@@ -234,12 +236,15 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
   const files = changedFiles(view).length
   const live = swarm.some((r) => r.live)
   const agentsN = swarm.length ? swarm[swarm.length - 1]!.agents.length : 0
+  const simple = simpleFlag.on
+  const { lang } = useContext(LangContext)
+  // Simple hosted interface: no sub-agents and no per-session tool switches to show.
   const tabs: Array<[PanelTab, Key]> = [
     ['proof', 'tab_proof'],
     ['cost', 'tab_cost'],
-    ['agents', 'tab_agents'],
+    ...(simple ? [] : ([['agents', 'tab_agents']] as Array<[PanelTab, Key]>)),
     ['files', 'tab_files'],
-    ...(tools ? ([['tools', 'tab_tools']] as Array<[PanelTab, Key]>) : []),
+    ...(tools && !simple ? ([['tools', 'tab_tools']] as Array<[PanelTab, Key]>) : []),
   ]
   const cur = tabs.some(([id]) => id === tab) ? tab : 'proof'
   const onKey = (e: React.KeyboardEvent): void => {
@@ -258,7 +263,7 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
       <div className="panel-tabs" role="tablist" aria-label={t('details')} onKeyDown={onKey}>
         {tabs.map(([id, label]) => (
           <button key={id} role="tab" id={`ptab-${id}`} aria-controls={`ppane-${id}`} aria-selected={cur === id} tabIndex={cur === id ? 0 : -1} className={cur === id ? 'on' : ''} onClick={() => onTab(id)}>
-            {t(label)}
+            {simple && id === 'cost' ? (lang === 'ar' ? 'الاستهلاك' : 'Usage') : t(label)}
             {id === 'files' && files ? <span className="count">{files}</span> : null}
             {id === 'agents' && agentsN ? <span className={`count${live ? ' count-live' : ''}`}>{agentsN}</span> : null}
           </button>
@@ -271,7 +276,7 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
       </div>
       <div className="panel-body" role="tabpanel" id={`ppane-${cur}`} aria-labelledby={`ptab-${cur}`}>
         {cur === 'proof' ? <Proof view={view} insights={insights} /> : null}
-        {cur === 'cost' ? <Cost view={view} insights={insights} /> : null}
+        {cur === 'cost' ? simple ? <PlanUsage view={view} /> : <Cost view={view} insights={insights} /> : null}
         {cur === 'agents' ? <AgentsPanel runs={swarm} limits={swarmLimits ?? null} canControl={view.can.pause} busy={busy} onPause={onPause} onStop={onStop} onCancel={onCancelAgents} /> : null}
         {cur === 'files' ? <Files view={view} /> : null}
         {cur === 'tools' && tools ? <SessionTools view={view} skills={tools.skills} servers={tools.servers} onToggle={tools.onToggle} /> : null}

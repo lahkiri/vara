@@ -2,10 +2,12 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
-import { featureMap, hostLang } from './features.js'
+import { brandPage, featureMap, hostLang, hostedHints } from './features.js'
+import { taskCaps } from '../config/hosted.js'
+import type { DeviceStore } from './devices.js'
 import type { StampedEvent, VaraHost } from './host.js'
 import type { Manager } from './manage.js'
-import { VERSION } from '../version.js'
+import { REPO_URL, VERSION } from '../version.js'
 import { uiAssets } from './ui-assets.js'
 import { MAX_UPLOAD_BYTES } from '../core/attachments.js'
 import { previews } from '../preview/manager.js'
@@ -32,6 +34,8 @@ export interface ServerOptions {
   ownerToken?: string
   /** SHA-256 of the owner's token (a headless host keeps only this, never the token). Takes precedence over `ownerToken`. */
   ownerTokenDigest?: Buffer
+  /** Remembered devices (hosted plans): device tokens that act as the owner. See devices.ts. */
+  devices?: DeviceStore
   /** Behind a reverse proxy that appends X-Forwarded-For: rate-limit the real client, not the proxy. */
   trustProxy?: boolean
   bind?: string
@@ -150,7 +154,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     res.end(text)
   }
 
-  const principalOf = (req: IncomingMessage, url: URL): { principal: Principal; token: string } | null => {
+  // The operator's plan service (hosted): asked with the model key, never from the browser; kept 15 s.
+  let planCache: { at: number; value: unknown } | null = null
+  const planInfo = async (): Promise<unknown | null> => {
+    const url = String(process.env['VARA_PLAN_URL'] ?? '').trim()
+    const key = String(process.env[String(process.env['VARA_PLAN_KEY_ENV'] ?? '')] ?? '').trim()
+    if (!/^https?:\/\//.test(url) || !key) return null
+    if (planCache && Date.now() - planCache.at < 15_000) return planCache.value
+    try {
+      const r = await fetch(url, { headers: { 'x-api-key': key }, signal: AbortSignal.timeout(8000) })
+      if (!r.ok) return null
+      planCache = { at: Date.now(), value: await r.json() }
+      return planCache.value
+    } catch {
+      return null
+    }
+  }
+
+  const principalOf = (req: IncomingMessage, url: URL): { principal: Principal; token: string; device?: boolean } | null => {
     const auth = req.headers.authorization
     let token = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : ''
     // EventSource cannot set headers; allow the token in the query for the event stream only.
@@ -158,6 +179,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (!token) return null
     const isOwner = opts.ownerTokenDigest ? timingSafeEqual(sha(token), opts.ownerTokenDigest) : !!opts.ownerToken && safeEqual(token, opts.ownerToken)
     if (isOwner) return { principal: { kind: 'owner' }, token }
+    if (opts.devices?.authenticate(token)) return { principal: { kind: 'owner' }, token, device: true }
     const guest = host.access.authenticate(token)
     if (!guest) return null
     host.access.touch(guest.id)
@@ -249,7 +271,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
     /* ---- the page ---- */
     if (method === 'GET' && (url.pathname === '/' || url.pathname.startsWith('/join/'))) {
-      const page = opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE
+      const page = brandPage(opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE, hostedHints())
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return void res.end(page)
     }
@@ -295,12 +317,28 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     const reply = <T>(r: { ok: true; value: T } | { ok: false; status: number; error: string }): void =>
       r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error })
 
+    /* ---- the hosted plan (VARA_PLAN_URL): what is left, in the plan's own units ---- */
+    if (a === 'plan' && !b && method === 'GET') {
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      const r = await planInfo()
+      return r ? json(res, 200, r) : json(res, 404, { error: 'no plan on this host' })
+    }
+    /* ---- remembered devices (hosted) ---- */
+    if (a === 'device' && !b) {
+      if (!opts.devices) return json(res, 404, { error: 'not found' })
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      // Only the owner's own link may add a device: a device cannot make more of itself.
+      if (method === 'POST') return who.device ? json(res, 403, { error: 'already a remembered device' }) : json(res, 200, opts.devices.issue())
+      if (method === 'DELETE') return json(res, 200, { ok: who.device ? opts.devices.revoke(who.token) : false })
+    }
     if (a === 'me' && method === 'GET') {
       const info = host.info(p)
       const share = opts.share?.()
       const features = featureMap(opts.disabled ?? new Set())
       const lang = opts.lang ?? hostLang()
-      const common = { host: info, features, ...(lang ? { lang } : {}) }
+      const brand = String(process.env['VARA_BRAND'] ?? '').trim().slice(0, 40)
+      const theme = String(process.env['VARA_THEME'] ?? '').trim().slice(0, 40)
+      const common = { host: info, features, ...(lang ? { lang } : {}), ...(brand ? { brand } : {}), ...(theme ? { theme } : {}), ...(features.expert ? {} : { caps: taskCaps(), project: { name: 'VARA', version: VERSION, repo: REPO_URL } }) }
       return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', ...common, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, ...common })
     }
     if (a === 'models' && method === 'GET') return json(res, 200, host.models(p))

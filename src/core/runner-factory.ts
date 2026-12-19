@@ -38,7 +38,7 @@ export function makeSessionRunner(opts: {
   hub: McpHub
   onEvent: (event: EngineEvent) => void
   /** Applies and saves a changed config (and makes it live). Without it the agent cannot manage itself. */
-  applyConfig?: (next: VaraConfig) => Promise<void>
+  applyConfig?: (next: VaraConfig) => Promise<VaraConfig | void>
   /** A newer release, when the quiet check found one. */
   update?: () => { current: string; latest: string; url: string } | undefined
   /** What the running web host reports about itself (absent in the terminal). */
