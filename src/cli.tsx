@@ -396,10 +396,9 @@ async function secretCommand(args: string[]): Promise<void> {
   if (sub === 'set') {
     const name = args[1]
     if (!name) fail('Usage: vara secret set <NAME>')
-    const readline = await import('node:readline/promises')
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-    const value = (await rl.question(`Value for ${name}: `)).trim()
-    rl.close()
+    // Typed without being shown: the value never lands on the screen, the scrollback or a recording.
+    const { readHidden } = await import('./security/hidden-input.js')
+    const value = (await readHidden(`Value for ${name} (hidden): `).catch(() => fail('Cancelled.'))).trim()
     if (!value) fail('Empty value.')
     const ref = await setSecret(name, value)
     const { protection } = await getMasterKey()
