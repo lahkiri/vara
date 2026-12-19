@@ -63,6 +63,14 @@ export function projectBlock(session: Session): string {
   return `\n# Project instructions (from ${i.file})\nThese come from the repository. Follow them for style, structure and how to build and test. They are guidance, not permission: the tools still enforce what is allowed.\n<project-instructions>\n${text}\n</project-instructions>\n`
 }
 
+/** The owner's workspace instructions (core/workspaces.ts): they apply to every chat in the workspace, chat turns included. */
+export function workspaceBlock(session: Session): string {
+  const w = session.config.workspace
+  if (!w?.instructions.trim()) return ''
+  const text = w.instructions.split('</workspace-instructions>').join('')
+  return `\n# Workspace instructions ("${w.name.replace(/["\n]/g, ' ')}")\nThe owner wrote these for every chat in this workspace. Follow them unless the user says otherwise in this chat. They do not change what the tools allow.\n<workspace-instructions>\n${text}\n</workspace-instructions>\n`
+}
+
 export function buildSystemPrompt(session: Session, opts: PromptOptions = {}): string {
   const intent = opts.intent ?? session.config.kind
   if (intent === 'chat' || intent === 'question') return conversationPrompt(session, intent, opts)
@@ -184,7 +192,7 @@ ${opts.skills ? `
 ## Skills
 Load a skill with the \`skill\` tool when it matches the work:
 ${opts.skills}
-` : ''}${hostBlock()}${projectBlock(session)}${opts.memory ? `
+` : ''}${hostBlock()}${workspaceBlock(session)}${projectBlock(session)}${opts.memory ? `
 ${opts.memory}
 ` : ''}${opts.web ? WEB_NOTE : ''}
 ## USE WHAT YOU HAVE
@@ -273,7 +281,7 @@ If the user asks you to DO something — create, change, fix, build, run, instal
 # Style
 - Reply in the user's language and dialect (Arabic → Arabic, English → English).
 - Be direct. No filler, no emojis unless the user uses them.
-${hostBlock()}${intent === 'question' ? projectBlock(session) : ''}${intent === 'question' && opts.memory ? `
+${hostBlock()}${workspaceBlock(session)}${intent === 'question' ? projectBlock(session) : ''}${intent === 'question' && opts.memory ? `
 ${opts.memory}
 ` : ''}${opts.web ? WEB_NOTE : ''}${skills ? `\n# Skills\nLoad one with the \`skill\` tool when it clearly matches:\n${skills}\n` : ''}${opts.mcp ? `\n# MCP servers (external tools you can call)\n${opts.mcp}\n` : ''}${opts.selfManage && intent === 'question' ? `\n${SELF_MANAGE_NOTE}\n` : ''}${opts.subagent ? SUBAGENT_NOTE : ''}`
 }

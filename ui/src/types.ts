@@ -49,6 +49,7 @@ export interface HostFeatures {
   folder?: boolean
   subagents?: boolean
   goals?: boolean
+  workspaces?: boolean
   /** false: the simple hosted interface (no model, mode or cost controls; one short settings page). */
   expert?: boolean
 }
@@ -75,6 +76,19 @@ export interface SessionSummary {
   intent: string | undefined
   participant: { id: string; name: string } | undefined
   shared: boolean
+  /** Owner only. */
+  workspaceId?: string
+}
+
+/** A named group of chats with instructions they all follow (owner only). */
+export interface Workspace {
+  id: string
+  name: string
+  instructions: string
+  folder?: string
+  createdAt: string
+  updatedAt: string
+  sessions?: number
 }
 
 export interface ToolCall {
@@ -101,6 +115,8 @@ export interface PendingApproval {
 
 export interface SessionView {
   id: string
+  /** Owner only. */
+  workspaceId?: string
   objective: string
   state: string
   stateReason?: string

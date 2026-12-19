@@ -316,6 +316,8 @@
 
 **أيضاً:** `POST /api/uploads` (بايتات خام و`x-file-name`؛ يعيد معرّفاً يُرسَل كـ `attachments:[…]` مع الرسالة)، و`GET /api/sessions/:id/attachments/:file` (لمن يقرأ الجلسة)، و`GET|POST|DELETE /api/sessions/:id/preview` (للمالك فقط).
 
+**مساحات العمل (`core/workspaces.ts`، للمالك وحده).** تجمع المساحة محادثات المالك: اسم وتعليمات ومجلد اختياري، محفوظة في `workspaces.json`. تشير الجلسة إلى مساحتها بـ `workspaceId`؛ وقبل كل تشغيل ينسخ المضيف اسم المساحة وتعليماتها الحالية إلى `config.workspace`، ويضيفها `prompt.ts` إلى موجّه العمل وموجّه المحادثة معاً، محاطة بـ `<workspace-instructions>`. تعرض المساحة محادثاتها من كل المجلدات؛ وحذفها يترك محادثاتها بلا مساحة. لا يصل الضيف إلى `/api/workspaces` (403)، وتُتجاهل المساحة إن طلبها، ويُحذف `workspaceId` من كل ما يقرؤه. المسارات: `GET|POST /api/workspaces`، `PATCH|DELETE /api/workspaces/:id`، `POST /api/sessions/:id/workspace`، `GET /api/sessions?workspace=`.
+
 **قواعد لا تُكسر:**
 1. الصلاحيات تُفرض في `authorize()` على الخادم، لا في الواجهة.
 2. جلسة ضيف آخر **غير موجودة** بالنسبة لك (404 لا 403).
@@ -522,6 +524,7 @@ React 18 تُجمَّع بـ esbuild داخل المضيف (انظر `ui-assets.
 ├── memory/MEMORY.md        # ملاحظاتك بين الجلسات (والمشاريع تضيف <cwd>/.vara/memory.md)
 ├── proposals/<id>.json     # مهارات اقترحها الوكيل وتنتظرك
 ├── schedules.json          # المهام المجدولة؛ و schedules/<id>.log سجلاتها
+├── workspaces.json         # مساحات عمل المالك: الاسم والتعليمات ومجلد اختياري
 └── sessions/<id>/
     ├── state.json          # لقطة الحالة الكاملة (Session)
     └── events.jsonl        # سجل أحداث كامل (append-only)
