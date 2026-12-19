@@ -304,6 +304,9 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         case 'followup_applied':
           push({ kind: 'note', text: `follow-up applied at turn ${event.turn}`, color: 'cyan' })
           break
+        case 'reopened':
+          push({ kind: 'note', text: `reopened (it had ${event.from === 'completed' ? 'completed' : event.from === 'failed' ? 'failed' : 'been stopped'}) — a new run: ${event.limits}`, color: 'yellow' })
+          break
         case 'verification':
           push({
             kind: 'note',

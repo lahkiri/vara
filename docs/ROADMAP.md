@@ -145,6 +145,14 @@ Why: the phone app (VARA Mobile) must resume a live session after a dropped conn
 
 **Proof:** `tests/event-log.test.ts`, `tests/live-connection.test.ts` (resume across a restart), `tests/server.test.ts` (resume by header and by query, `/log` paging and access).
 
+### R19 · An honest lifecycle — design note for the protected file (`engine.ts`)
+
+Why: a pause stopped the model but not the rest of the turn's tool calls (a write queued after the pause still ran); a message to a completed, failed or stopped session started a new run with fresh limits without saying so; and a message queued during a run lived only in memory until the next safe point, so a crash lost it.
+
+**`src/core/engine.ts` — what changes and what must not:** the tool loop checks `stopped` before each call; a call not run gets a result saying so (the model API needs one per call). `sessionStarted` emits `reopened` (from which state, the new run's limits) and a state reason when the session had ended; nothing else about the run changes. `queueFollowUp` marks the follow-up `queued` and saves the session at once; `run` delivers saved `queued` follow-ups that were never shown to the model; applying one clears the mark. Old sessions (no mark) are untouched.
+
+**Proof:** `tests/lifecycle-honest.test.ts` (all three cases fail on the code before this change).
+
 ## 3. Under study (do not implement before agreeing)
 
 | Item | Open question |

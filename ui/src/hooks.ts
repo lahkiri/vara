@@ -111,13 +111,15 @@ export function eventLine(e: HostEvent): string {
       return `${e['ok'] === false ? 'not verified' : 'verified'} ${s('detail').slice(0, 140)}`
     case 'error':
       return s('message') || s('error') || 'error'
+    case 'reopened':
+      return `reopened after ${s('from')}: a new run (${s('limits')})`
     default:
       return Object.entries(e).filter(([k]) => k !== 'type' && k !== 'at').map(([k, v]) => `${k}=${typeof v === 'string' ? v.slice(0, 60) : JSON.stringify(v)?.slice(0, 60)}`).join(' ')
   }
 }
 
 /** Events that mean the saved transcript changed: refetch it (debounced). */
-const REFRESH_ON = new Set(['resync', 'state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved'])
+const REFRESH_ON = new Set(['resync', 'state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved', 'reopened'])
 
 /**
  * One session, kept fresh: a snapshot from the host, plus its live event stream. The text the
