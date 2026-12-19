@@ -233,3 +233,21 @@ export function MenuItem({ icon, children, onClick, danger, disabled }: { icon?:
     </button>
   )
 }
+
+/**
+ * How freely the agent acts in a session. The host enforces the choice where commands run; this is only the
+ * control. `allowDefault` adds an empty choice meaning "whatever the host is set to" (used before a session exists).
+ */
+export function PermissionSelect({ value, onChange, allowDefault }: { value: string; onChange: (mode: string) => void; allowDefault?: boolean }) {
+  const t = useT()
+  return (
+    <select className={`perm-select perm-${value || 'default'}`} value={value} onChange={(e) => onChange(e.target.value)} aria-label={t('perm_label')} title={value === 'bypass' ? t('perm_bypassWarn') : t('perm_label')}>
+      {allowDefault ? <option value="">{t('perm_default')}</option> : null}
+      {(['ask', 'risky', 'auto', 'bypass'] as const).map((m) => (
+        <option key={m} value={m}>
+          {t(`perm_${m}`)}
+        </option>
+      ))}
+    </select>
+  )
+}

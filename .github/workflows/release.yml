@@ -14,12 +14,18 @@ on:
       tag:
         description: 'Tag to build, e.g. v0.1.0 (must already exist)'
         required: true
+  # The Beta workflow tags every push to dev and builds it here (a tag pushed by a workflow starts no other workflow).
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
 
 permissions:
   contents: write
 
 env:
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  TAG: ${{ inputs.tag || github.event.inputs.tag || github.ref_name }}
 
 jobs:
   package:
@@ -49,7 +55,10 @@ jobs:
         run: npm run check
       - name: Package
         shell: bash
-        run: node scripts/package-release.mjs --version "$TAG"
+        run: |
+          node scripts/package-release.mjs --version "$TAG"
+          # The same bundled app as one file: the phone's Linux environment runs it with its own Node.
+          if [ "$RUNNER_OS" = "Linux" ]; then cp release/stage/vara/vara.mjs release/out/vara.mjs; fi
       - name: Smoke test - unpack and run the package on a clean folder (Unix)
         if: runner.os != 'Windows'
         shell: bash
@@ -107,8 +116,8 @@ jobs:
           export VARA_KEYSTORE="$RUNNER_TEMP/release.jks"
           V="${TAG#v}"
           export VARA_VERSION_NAME="$V"
-          # versionCode always grows: major*1e6 + minor*1e4 + patch*100 + (beta number, or 99 for a stable release).
-          export VARA_VERSION_CODE="$(node -e "const [c,p]=process.argv[1].split('-');const [a,b,d]=c.split('.').map(Number);const n=p?Number((p.match(/\\d+/)||[0])[0]):99;console.log(a*1e6+b*1e4+d*100+Math.min(n,99))" "$V")"
+          # versionCode always grows, stable and beta alike (scripts/release-meta.mjs explains the formula).
+          export VARA_VERSION_CODE="$(node scripts/release-meta.mjs version-code "$V")"
           cd android
           ./gradlew --no-daemon test assembleRelease
           mkdir -p ../release/out
@@ -138,6 +147,9 @@ jobs:
           cd dist-release
           sha256sum vara-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Update manifest (what the phone app reads to update itself and its VARA)
+        run: |
+          NOTES="$(awk '/^## /{n++} n==1' CHANGELOG.md | head -30)" node scripts/release-meta.mjs manifest "$TAG" dist-release
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}

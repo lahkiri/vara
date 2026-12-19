@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- In-app updates: the system installer still asks you to confirm every install; Android refuses an APK signed by anyone else. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Cleartext is allowed because a computer on the same Wi-Fi is reached by its LAN address over plain HTTP
          (there is no certificate for 192.168.x.x). Pairing is protected by the host-key check; see docs/MOBILE.md §6. -->
@@ -58,5 +60,19 @@
             android:name=".AgentService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Keeps the phone's Linux VARA (vara serve inside proot) running in the background; Stop is on the notification. -->
+        <service
+            android:name=".LinuxService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
     </application>
 </manifest>

@@ -15,6 +15,8 @@ A computer session can be **shared**: the computer owns it, and the phone keeps 
 
 Download `vara-mobile-<version>.apk` from the [latest release](https://github.com/lahkiri/vara/releases) on your phone and open it. Android asks once to allow installs from your browser or file manager. Requirements: Android 8.0 or newer.
 
+**Updates inside the app** (Settings → Updates, from 0.8): choose the **official** channel (tested releases) or **beta** (every change merged into the project's `dev` branch is built, signed and published as a pre-release within minutes, with the same files). The app reads the channel's `update.json`, shows the version, its build number and what's new, downloads the APK over HTTPS, keeps it only if its SHA-256 matches, and opens Android's installer: you always confirm the install there (Android does not let an app install silently), and Android refuses any APK not signed with the same key. The app checks quietly once a day and the Settings line says when something newer exists. A beta build is never replaced by an older official one; the official channel offers itself again once it is newer. The same channel updates the VARA core in the phone's Linux (§1c).
+
 Every release is signed with the same key, so a newer APK installs over the old one and keeps your pairing. Certificate SHA-256: `40:9C:EF:DC:BB:29:BC:7E:B8:6C:2E:2D:99:39:C3:F2:28:19:D2:3A:68:52:29:14:BD:C0:43:4E:C0:F8:B5:F3`.
 
 **What the app does:**
@@ -22,12 +24,12 @@ Every release is signed with the same key, so a newer APK installs over the old 
 | Screen | What you can do |
 | --- | --- |
 | Welcome | Choose: run on this phone (add a model key), connect my computer (pair), or look around first. |
-| Sessions | One list for both places, each with its place, state, cost and last activity. Filters: all, phone, computer, needs you. A banner shows the computer's connection, or that you are offline and seeing copies. |
+| Sessions | Opens on a message box: type, pick where it runs (this phone or your computer) and send; the session starts in build mode and opens. The tune button opens the full form (mode, workspace). Below the greeting, one list for both places, each with its place, state, cost and last activity. Filters: all, phone, computer, needs you. A banner shows the computer's connection, or that you are offline and seeing copies. |
 | New session | Choose where it runs (this phone or my computer), plan or build mode, a workspace on the computer, and the first message. Each place lists what it can and cannot do before you start. |
-| Chat | The answer streams in as it is written; tool steps fold into one line each and expand to show their output; code blocks read left to right in Arabic too. Approve or decline with the exact action shown. Pause, stop, see the cost ("unknown" is never shown as 0) and the spending limit. Phone sessions add the session's files and "Move to my computer"; computer sessions add "Continue on this phone". A message written with no connection waits in an outbox and is sent once, in order, when the computer is reachable again. |
+| Chat | On a computer session, the permission chip (Ask / Risky only / Auto / Bypass) shows what the agent may do without asking; the owner's devices tap it to change it. The answer streams in as it is written; tool steps fold into one line each and expand to show their output; code blocks read left to right in Arabic too. Approve or decline with the exact action shown. While the agent works, "Thinking…" shows until its first words, and the send button becomes a stop button. See the cost ("unknown" is never shown as 0) and the spending limit; on a phone session, tap them to change this session's limit, and tap the model to change it. Phone sessions add the session's files and "Move to my computer"; computer sessions add "Continue on this phone". A message written with no connection waits in an outbox and is sent once, in order, when the computer is reachable again. |
 | Needs you | Everything waiting for you, from every session on both places: approvals (approve or decline here) and questions. |
 | Devices | This phone's engine (provider, model, key ending) and the paired computer (connection, address, host key, signed-in devices: sign out a lost one; unpair). |
-| Settings | Language (Arabic / English / same as the phone), theme (dark / light / same as the phone), notifications, battery settings, the phone's model and key, the spending limit per phone session, the cost summary, the activity log, and the size of offline copies (clear them). |
+| Settings | Language (Arabic / English / same as the phone), theme (dark / light / same as the phone), notifications, battery settings, the phone's model and key, the spending limit per phone session, the cost summary, the activity log, the size of offline copies (clear them), Linux on this phone (§1c) and Updates. |
 | Notifications | Approvals and questions from phone sessions and from the computer; finished, failed or waiting sessions. Tapping opens the session. There are no approve buttons on a notification: you decide in the app, where the full action is shown. |
 
 The whole interface is in Arabic and English, and lays out right to left in Arabic.
@@ -65,13 +67,38 @@ The key is encrypted with an AES-256 key that lives in Android's Keystore and ne
 | Keep a note for later sessions | no (notes are shown in Settings → Activity) |
 | Ask you a question | — |
 
-Paths cannot leave the session's folder (absolute paths, `..`, symlinks and drive letters are refused). Web fetches refuse local and private addresses (localhost, 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, IPv4-mapped IPv6), check every redirect again, and stop at 1 MB. Plan mode offers no tool that changes anything. An approval not answered in 15 minutes expires as declined. Each phone session stops calling the model at its spending limit (default $0.50, in Settings); a model with no known price is counted as unknown, never as free.
+Paths cannot leave the session's folder (absolute paths, `..`, symlinks and drive letters are refused). Web fetches refuse local and private addresses (localhost, 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, IPv4-mapped IPv6), check every redirect again, and stop at 1 MB. Plan mode offers no tool that changes anything. An approval not answered in 15 minutes expires as declined. Each phone session stops calling the model at its spending limit (default $0.50; in Settings choose another amount, type any amount, or choose no limit; tap the cost in a chat to change one session's limit); a model with no known price is counted as unknown, never as free.
 
 While the agent works, a "VARA is working on this phone" notification keeps it running with the screen off. If Android stops the app anyway, the session reopens as **interrupted** (never as finished) and continues when you send a message.
 
 **Moving between places (spec §4.3).**
 - **Phone → computer**: "Move to my computer" sends the conversation's words. Tool steps travel as one-line summaries; the files stay on the phone and are listed. The computer checks it (`POST /api/sessions/import`), and only then does the phone copy become read-only with a link to the new session. If the upload fails, nothing changes on the phone. Sending again never makes a second copy.
 - **Computer → phone**: "Continue on this phone" starts a phone session from the words so far. From there only the phone's tools apply, and the chat says so.
+
+## 1c. Linux on this phone (the full VARA)
+
+The light phone agent above has a closed tool list. For everything the computer version does (shell, npm, git, tests, MCP, skills, every permission mode), install a Linux system inside the app:
+
+1. **Settings → Linux on this phone**, choose **Alpine** (small: about 4 MB to download, about 150 MB once Node.js and git are in) or **Ubuntu 24.04** (apt and glibc; roughly 400 MB with Node.js and git, not yet measured).
+2. The app downloads the official files over HTTPS (Alpine's `latest-releases.yaml`, Ubuntu Base's `SHA256SUMS`, Node.js's `SHASUMS256.txt`), checks each against the SHA-256 that project publishes, and refuses to unpack anything that does not match. The archive extractor refuses absolute paths, `..`, and writing through a link that leads out of the folder.
+3. It installs Node.js, npm, git, bash and curl (`apk add` on Alpine; `apt-get` plus the official Node.js 22 build on Ubuntu), then the VARA core: `vara.mjs` from the release named by your update channel's `update.json`, checked by SHA-256.
+4. **Start VARA** runs `vara serve --local --port 7791` inside, as a foreground service with a notification (Stop is on it). **Open VARA** shows the same web page the computer serves, so every feature is there: sessions, approvals, permission modes (ask / risky / auto / bypass), providers and models, skills, MCP, memory and cost. Add your provider key on that page (Settings → Providers); it is stored inside this Linux, on the phone.
+5. Once VARA runs, a message typed on the home screen with **This phone** selected starts a session in it (instead of the light agent) and opens it. If the Linux VARA has no model yet and this phone has one (Settings → The phone's model), the app gives it the same provider, model and key over 127.0.0.1, into the Linux VARA's own vault; with no key anywhere, the app opens VARA's model settings instead. Its sessions appear in the home list and their approvals and questions in **Needs you** (decide there or on the page) while the app is open; the background notification service watches only the paired computer.
+6. **Terminal** is a simple shell in `/root/work` (the agent's folder): type a line, read the output. Install anything: `apk add python3`, `apt install build-essential`, `npm i -g typescript`.
+
+**How it runs.** proot (from Termux, GPL-2.0) and its libraries ship inside the APK as `lib*.so` files, because Android only lets an app execute files from its native library folder. proot makes the system think it runs as root in its own `/`; nothing outside the app's folder changes and no root is needed. See [android/native/README.md](../android/native/README.md).
+
+**Security.**
+- The VARA inside listens on 127.0.0.1 only and requires an owner token: 32 random bytes made on the phone, sealed by its own Android Keystore key, passed to the server through its environment (never on a command line) and to the page in the URL fragment (never sent over the network). Without it, or with a wrong one, the API answers 401.
+- The in-app page stays on `http://127.0.0.1:7791` only; any other link opens in the phone's browser, which never sees the token. The page cannot read the app's files.
+- The permission mode you pick for a session is enforced by the VARA engine inside, as on the computer. **Bypass** means the agent runs commands in this Linux without asking; what it can reach is this Linux and the network, not the rest of the phone.
+
+**Limits.**
+- **Not yet run on a phone.** The build machine cannot execute Android binaries, so proot, the install and Node.js inside have not been run end to end; what was run: the extractor and parsers in JVM tests; the extractor on the real arm64 downloads (Alpine 3.25.1 minirootfs, Ubuntu Base 24.04.4, Node.js 22.24.0), giving trees identical to GNU tar's (every file's contents, every link, hard links kept); and the released `vara.mjs` (v0.7.1-beta.1) serving on a computer exactly as the app starts it (`/api/health`, 401 without or with a wrong token, creating a session). Start-up time, memory, battery and storage on the Redmi A5 (3 GB) are not measured.
+- proot cannot fake every kernel feature: Docker, systemd, mounting disks, and some debuggers do not work. Programs run slower than on a computer (every system call is translated).
+- The terminal has no pseudo-terminal: full-screen programs (vim, htop) and password prompts do not work, and Stop ends the shell (there is no Ctrl+C).
+- Debian is not offered: it publishes its root filesystem only as `.tar.xz`, which the app does not unpack yet.
+- Android may stop the service on phones with strict battery rules (set VARA's battery saver to "No restrictions").
 
 ## 2. Use it from anywhere
 
@@ -116,7 +143,7 @@ Or **Settings → Devices → Sign out** from any of your devices.
 - **No QR scanner inside the app.** The QR is a `vara://pair` link that many camera apps offer to open (not checked on the Redmi camera yet). If yours does not, paste the link or type the three values.
 - **Notifications need a connection.** There is no push service (no Google account, no third party). A foreground service keeps one connection to your computer, with a quiet "Connected" notification. Xiaomi/Redmi may stop it unless VARA's battery saver is set to "No restrictions" (Settings → Open battery settings). When the computer is off or unreachable, nothing arrives. After the phone restarts, the app reconnects by itself (if notifications are on); if Android refuses that, it reconnects the next time you open the app.
 - **One computer per phone** for now.
-- **The phone agent is light on purpose.** It cannot run code, commands, git, tests or package managers, and cannot reach your local network; move the session to your computer for that. It has no MCP, no skills, no images and no sub-agents.
+- **The light phone agent is light on purpose.** It cannot run code, commands, git, tests or package managers, and cannot reach your local network; for that, install Linux on the phone (§1c) or move the session to your computer. It has no MCP, no skills, no images and no sub-agents.
 - **Offline copies cover what the phone has seen.** A computer session you never opened on the phone has only its list entry offline. A copy is refreshed when you open the session and each time a run stops.
 - **Moving a session carries words, not state.** Tool results are summarised, phone files are not copied to the computer, and the computer's tool history does not come back to the phone.
 - **The cost summary** adds the phone's recorded calls (by day) to the computer's sessions (by last activity, so a long session counts on the day it was last active).

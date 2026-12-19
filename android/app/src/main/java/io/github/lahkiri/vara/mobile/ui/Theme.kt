@@ -3,6 +3,7 @@ package io.github.lahkiri.vara.mobile.ui
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -146,7 +147,11 @@ fun VaraTheme(theme: String = "system", content: @Composable () -> Unit) {
     }
     val scheme: ColorScheme = if (dark) DarkScheme else LightScheme
     CompositionLocalProvider(LocalVara provides if (dark) DarkVara else LightVara) {
-        MaterialTheme(colorScheme = scheme, typography = VaraType, shapes = VaraShapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = VaraType, shapes = VaraShapes) {
+            // Every screen draws on the background with its text colour. Without this, text that sets no colour falls
+            // back to black, which vanished on the dark welcome screen (seen on a Redmi A5 in 0.7.0).
+            Surface(color = scheme.background, contentColor = scheme.onBackground, content = content)
+        }
     }
 }
 

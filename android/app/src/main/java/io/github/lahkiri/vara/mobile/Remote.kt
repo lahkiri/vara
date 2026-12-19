@@ -4,6 +4,7 @@ import io.github.lahkiri.vara.mobile.ui.Approval
 import io.github.lahkiri.vara.mobile.ui.ChatItem
 import io.github.lahkiri.vara.mobile.ui.ChatState
 import io.github.lahkiri.vara.mobile.ui.Conn
+import io.github.lahkiri.vara.mobile.ui.InboxItem
 import io.github.lahkiri.vara.mobile.ui.Place
 import io.github.lahkiri.vara.mobile.ui.Question
 import io.github.lahkiri.vara.mobile.ui.SessionItem
@@ -51,6 +52,28 @@ object RemoteViews {
     }
 }
 
+/** The Linux VARA's lists, shown as this phone's sessions (they run on it), keyed "l:<id>". Pure. */
+object LinuxViews {
+    fun read(pending: JSONArray, list: JSONArray, mirror: Mirror): Pair<List<SessionItem>, List<InboxItem>> {
+        val needs = HashSet<String>()
+        val waiting = ArrayList<InboxItem>()
+        for (i in 0 until pending.length()) {
+            val it = pending.getJSONObject(i)
+            val sid = it.optString("sessionId")
+            needs += sid
+            val e = it.optJSONObject("event") ?: continue
+            when (e.optString("type")) {
+                "approval_request" -> e.optJSONObject("request")?.let { q ->
+                    waiting += InboxItem("l:$sid", Place.PHONE, it.optString("title"), approval = Approval(q.getString("id"), q.optString("title"), q.optString("detail"), q.optString("expiresAt").ifEmpty { null }, q.optString("action").ifEmpty { null }))
+                }
+                "question" -> e.optJSONObject("question")?.let { q -> waiting += InboxItem("l:$sid", Place.PHONE, it.optString("title"), question = Question(q.optString("id"), q.optString("text"))) }
+            }
+        }
+        val items = (0 until list.length()).map { RemoteViews.item(list.getJSONObject(it), needs, mirror).let { s -> s.copy(key = "l:" + s.key.removePrefix("h:"), place = Place.PHONE, offlineCopy = false) } }
+        return items to waiting
+    }
+}
+
 /**
  * A computer session on screen: the host's view of it, then the live stream applied on top. Holds no Android
  * views: it produces a [ChatState] for the Compose screen.
@@ -67,6 +90,9 @@ class RemoteTranscript(private val resolvedLabel: (approved: Boolean, by: String
     var reason: String? = null
     var mode: String? = null
     var model: String? = null
+    /** The session's permission mode (ask, risky, auto, bypass) and whether this device may change it (owner only). */
+    var permissions: String? = null
+    var canSetPermissions = false
     var cost: Double? = null
     var partial = false
     var conn = Conn.CONNECTING
@@ -81,6 +107,8 @@ class RemoteTranscript(private val resolvedLabel: (approved: Boolean, by: String
         reason = view.optString("stateReason").ifEmpty { null }
         mode = view.optJSONObject("config")?.optString("mode")?.ifEmpty { null } ?: view.optString("mode").ifEmpty { null }
         model = view.optJSONObject("config")?.optString("model")?.ifEmpty { null } ?: view.optString("model").ifEmpty { null }
+        permissions = view.optString("permissions").ifEmpty { null }
+        canSetPermissions = view.optJSONObject("can")?.optBoolean("setPermissions") ?: false
         usage(view)
         val t = view.optJSONArray("transcript") ?: JSONArray()
         for (i in 0 until t.length()) {
@@ -121,6 +149,7 @@ class RemoteTranscript(private val resolvedLabel: (approved: Boolean, by: String
     /** Applies one live event. Returns true when the screen should re-read the session (cost, resync). */
     fun event(e: JSONObject): Boolean {
         when (e.optString("type")) {
+            "permissions" -> permissions = e.optString("permissions").ifEmpty { permissions }
             "text" -> {
                 if (live >= 0 && live < items.size && items[live] is ChatItem.Assistant) {
                     val a = items[live] as ChatItem.Assistant
@@ -184,7 +213,7 @@ class RemoteTranscript(private val resolvedLabel: (approved: Boolean, by: String
         val shown = items.toMutableList()
         for (q in queued) if (shown.none { it.key == "cm:${q.clientMsgId}" }) shown += ChatItem.User("cm:${q.clientMsgId}", q.text, queued = true)
         return ChatState(
-            title = title, place = Place.COMPUTER, state = state, stateReason = reason, mode = mode, model = model,
+            title = title, place = Place.COMPUTER, state = state, stateReason = reason, mode = mode, model = model, permissions = permissions,
             costUsd = cost, costPartial = partial, conn = conn, copyFrom = copyFrom,
             items = shown, approvals = approvals.values.toList(), question = question,
             canContinueHere = true, running = state == "running", shared = true,

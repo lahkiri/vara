@@ -4,8 +4,13 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import io.github.lahkiri.vara.mobile.linux.LinuxEnv
+import io.github.lahkiri.vara.mobile.linux.LinuxLink
+import io.github.lahkiri.vara.mobile.linux.Shell
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -21,6 +26,13 @@ class App : Application() {
         private set
     lateinit var mirror: Mirror
         private set
+    lateinit var linux: LinuxEnv
+        private set
+    /** Requests to the Linux VARA: 127.0.0.1 only, with its owner token. */
+    lateinit var linuxLink: LinuxLink
+        private set
+    /** The terminal's shell, kept while the app lives so leaving the screen does not end a running command. */
+    var shell: Shell? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -29,12 +41,37 @@ class App : Application() {
         outbox = Outbox(prefs.textStore)
         mirror = Mirror(filesDir)
         local = LocalRuntime(this, prefs)
+        linux = LinuxEnv(File(applicationInfo.nativeLibraryDir), File(filesDir, "linux"), Build.SUPPORTED_ABIS.toList(), object : LinuxEnv.TokenStore {
+            override fun get(): String? = try { prefs.linuxToken?.let { SecretBox.open(it, SecretBox.LINUX) } } catch (_: Exception) { null }
+            override fun put(token: String) { prefs.linuxToken = SecretBox.seal(token, SecretBox.LINUX) }
+        })
+        linuxLink = LinuxLink(LinuxEnv.PORT, { linux.token() }) { m, url, body, bearer -> client.raw(m, url, body, bearer, 15_000) }
+        var wasRunning = false
+        linux.listen { st ->
+            val now = st.phase == LinuxEnv.Phase.RUNNING
+            if (now && !wasRunning) App.io.execute { shareModelWithLinux() }
+            wasRunning = now
+        }
+        App.io.execute { linux.refresh() }
         // A turn cut short by a killed process is reported as interrupted, and its open approvals as expired.
         if (local.runningCount() == 0) App.io.execute { local.engine.recover() }
         Notify.channels(this)
         // The notification service is started from the screens (and after a reboot), never from here: this runs
         // in the background too, when the system restarts the process, and Android refuses a foreground service
         // started from the background, which would crash the app.
+    }
+
+    /**
+     * When the Linux VARA starts with no usable model and this phone has one, give it the same provider, model and
+     * key (127.0.0.1 only), so the first message works. Returns true when it did. Background thread.
+     */
+    fun shareModelWithLinux(): Boolean = try {
+        val sealed = prefs.sealedKey
+        if (sealed == null || linuxLink.hasModel()) false
+        else { linuxLink.useThisPhonesModel(prefs.provider, prefs.model, prefs.baseUrl, SecretBox.open(sealed)); true }
+    } catch (e: Exception) {
+        android.util.Log.w("vara", "sharing the model with Linux failed: ${e.javaClass.simpleName}")
+        false
     }
 
     /** Send what was written offline, in order (background thread). Returns the host's refusals to show. */

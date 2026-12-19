@@ -24,7 +24,7 @@ import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
 import type { ApprovalRequest, ModelCallRecord } from './types.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
-import { authorize } from '../tools/permissions.js'
+import { authorize, shellApprovalFor } from '../tools/permissions.js'
 import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
 import type { Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
@@ -312,6 +312,8 @@ export class Engine {
    * (state `waiting_user`) until someone answers; stopping the run declines it.
    */
   private requestApproval(req: { action: string; title: string; detail: string }): Promise<{ approved: boolean; note?: string }> {
+    // bypass: the owner chose that nothing asks. The step is still in the transcript as the tool call it is.
+    if (this.session.config.permissions === 'bypass') return Promise.resolve({ approved: true, note: 'bypass mode' })
     if (!this.options.interactive || this.depth > 0) return Promise.resolve({ approved: false, note: 'nobody is here to approve' })
     // Nobody answering is a "no", after a while: the agent never waits forever (0 = wait as long as the run lives).
     const timeoutMs = Math.max(0, this.options.approvalTimeoutMs?.() ?? 15 * 60_000)
@@ -410,11 +412,11 @@ export class Engine {
       sessionId: this.session.id,
       scope: `session:${this.session.id}`,
       env: this.env,
-      allowPublish: this.session.config.allowPublish,
+      allowPublish: this.session.config.allowPublish || this.session.config.permissions === 'bypass',
       ...(this.options.modePolicy?.() ? { modePolicy: this.options.modePolicy() } : {}),
       ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
       // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
-      shellApproval: this.options.shellApproval?.() ?? 'risky',
+      shellApproval: shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky'),
       ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
       skills: this.skills,
       outputs: this.outputStore,

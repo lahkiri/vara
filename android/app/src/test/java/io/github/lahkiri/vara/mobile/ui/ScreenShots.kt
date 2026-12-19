@@ -1,7 +1,6 @@
 package io.github.lahkiri.vara.mobile.ui
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -37,8 +36,69 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     private val ar get() = lang == "ar"
 
-    private fun shot(content: @Composable () -> Unit) = paparazzi.snapshot {
-        VaraTheme(if (dark) "dark" else "light") { Surface(color = MaterialTheme.colorScheme.background) { content() } }
+    // The same root the app uses (VaraTheme draws the background and sets the text colour). Wrapping screens in
+    // an extra Surface here once hid a bug: text with no colour was black on the dark welcome screen.
+    private fun shot(content: @Composable () -> Unit) = paparazzi.snapshot { VaraTheme(if (dark) "dark" else "light") { content() } }
+
+    @Test fun textWithNoColourIsReadableOnTheBackground() {
+        var seen: androidx.compose.ui.graphics.Color? = null
+        var expected: androidx.compose.ui.graphics.Color? = null
+        paparazzi.snapshot {
+            VaraTheme(if (dark) "dark" else "light") {
+                seen = androidx.compose.material3.LocalContentColor.current
+                expected = MaterialTheme.colorScheme.onBackground
+            }
+        }
+        org.junit.Assert.assertEquals(expected, seen)
+    }
+
+    private val noLinux = LinuxActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+
+    @Test fun linuxChoose() = shot { LinuxScreen(LinuxState(io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.NONE, null, abis = listOf("arm64-v8a")), noLinux) }
+
+    @Test fun linuxInstalling() = shot {
+        LinuxScreen(LinuxState(io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.INSTALLING, io.github.lahkiri.vara.mobile.linux.Distro.ALPINE, "Downloading Alpine Linux", 2_400_000, 4_048_131, log = listOf("download https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz", "sha256 ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964")), noLinux)
+    }
+
+    @Test fun linuxRunning() = shot {
+        LinuxScreen(LinuxState(io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.RUNNING, io.github.lahkiri.vara.mobile.linux.Distro.UBUNTU, coreTag = "v0.8.0", channel = "beta", abis = listOf("arm64-v8a", "armeabi-v7a"), sizeBytes = 412_000_000), noLinux)
+    }
+
+    @Test fun terminal() = shot {
+        TerminalScreen("Terminal · Alpine Linux", listOf("$ node --version", "v24.11.1", "$ npm i -g typescript", "added 1 package in 3s", "$ tsc --version", "Version 5.9.3"), TerminalActions({}, {}, {}, {}))
+    }
+
+    @Test fun updatesAvailable() = shot {
+        UpdatesScreen(
+            UpdatesState("0.7.1-beta.1", 7010001, "beta", offer = UpdateOffer("v0.8.0-beta.4", "0.8.0-beta.4", true, true, false, 1_402_394, "- **Linux on the phone.** The full VARA, shell and npm.\n- **Updates inside the app.**"), coreTag = "v0.7.1-beta.1"),
+            UpdatesActions({}, {}, {}, {}, {}, {}, {}),
+        )
+    }
+
+    @Test fun computerChatPermissions() = shot {
+        ChatScreen(
+            Fixtures.phoneChat(ar).copy(place = Place.COMPUTER, permissions = "bypass", model = "claude-sonnet-5-5", running = false, approvals = emptyList(), canMoveToComputer = false, canContinueHere = true, shared = true, budgetUsd = null),
+            ChatActions({}, {}, { _, _ -> }, {}, {}, setPermissions = {}),
+        )
+    }
+
+    @Test fun permissionsDialog() = shot {
+        VaraDialog(DialogSpec.Choice(if (ar) "ما الذي يفعله الوكيل دون أن يسأل؟" else "What may the agent do without asking?",
+            if (ar) listOf("اسأل: قبل كل أمر", "الخطرة فقط: يسأل قبل الأوامر التي تغيّر أو تحذف (الافتراضي)", "تلقائي: الأوامر تُنفَّذ دون سؤال", "تجاوز: لا شيء يسأل؛ النشر مسموح وكل موافقة تُجاب بنعم")
+            else listOf("Ask: before every command", "Risky only: asks before commands that change or delete things (default)", "Auto: commands run without asking", "Bypass: nothing asks; publishing allowed and every approval answered yes"),
+            1, {}, null)) {}
+    }
+
+    @Test fun homeStart() = shot {
+        AppShell(Tab.SESSIONS, 0, {}) { HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), {}, {}, {}, {}, {}) }
+    }
+
+    @Test fun chatThinking() = shot {
+        ChatScreen(Fixtures.phoneChat(ar).copy(running = true, approvals = emptyList(), items = listOf(ChatItem.User("u", if (ar) "مرحبا" else "Hello")), budgetUsd = -1.0), ChatActions({}, {}, { _, _ -> }, {}, {}, setLimit = {}, pickModel = {}))
+    }
+
+    @Test fun limitDialog() = shot {
+        VaraDialog(DialogSpec.Choice(if (ar) "حد الإنفاق لكل جلسة" else "Spending limit per session", listOf(if (ar) "بلا حد" else "No limit", "$0.10", "$0.50", "$5.00", if (ar) "مبلغ آخر…" else "Another amount…"), 2, {}, if (ar) "تتوقف جلسة الهاتف عن مناداة الموديل حين تبلغ تكلفتها المعروفة الحد." else "A phone session stops making model calls when its known cost reaches the limit.")) {}
     }
 
     @Test fun home() = shot {

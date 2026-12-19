@@ -1,7 +1,6 @@
 package io.github.lahkiri.vara.mobile
 
 import android.Manifest
-import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -20,6 +19,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.lahkiri.vara.mobile.ui.AppShell
+import io.github.lahkiri.vara.mobile.engine.Budget
+import io.github.lahkiri.vara.mobile.ui.VaraDialog
+import io.github.lahkiri.vara.mobile.ui.DialogSpec
 import io.github.lahkiri.vara.mobile.ui.AuditScreen
 import io.github.lahkiri.vara.mobile.ui.ChatScreen
 import io.github.lahkiri.vara.mobile.ui.CostScreen
@@ -51,6 +53,21 @@ import io.github.lahkiri.vara.mobile.ui.Tab
 import io.github.lahkiri.vara.mobile.ui.VaraTheme
 import io.github.lahkiri.vara.mobile.ui.WelcomeScreen
 import io.github.lahkiri.vara.mobile.ui.money
+import io.github.lahkiri.vara.mobile.ui.LinuxActions
+import io.github.lahkiri.vara.mobile.ui.LinuxScreen
+import io.github.lahkiri.vara.mobile.ui.LinuxState
+import io.github.lahkiri.vara.mobile.ui.TerminalActions
+import io.github.lahkiri.vara.mobile.ui.TerminalScreen
+import io.github.lahkiri.vara.mobile.ui.VaraWebScreen
+import io.github.lahkiri.vara.mobile.ui.UpdateOffer
+import io.github.lahkiri.vara.mobile.ui.UpdatesActions
+import io.github.lahkiri.vara.mobile.ui.UpdatesScreen
+import io.github.lahkiri.vara.mobile.ui.UpdatesState
+import io.github.lahkiri.vara.mobile.linux.Distro
+import io.github.lahkiri.vara.mobile.linux.LinuxEnv
+import io.github.lahkiri.vara.mobile.linux.Shell
+import io.github.lahkiri.vara.mobile.linux.Updates
+import io.github.lahkiri.vara.mobile.linux.WebPolicy
 import org.json.JSONObject
 import java.time.LocalDate
 
@@ -65,6 +82,11 @@ sealed interface Screen {
     data object Audit : Screen
     data class Files(val sessionId: String) : Screen
     data object Welcome : Screen
+    data object Linux : Screen
+    data object Terminal : Screen
+    data object Updates : Screen
+    /** The full VARA page from the phone's Linux, optionally at a route such as #/s/<id>. */
+    data class Web(val route: String?) : Screen
 }
 
 /**
@@ -82,7 +104,23 @@ class MainActivity : ComponentActivity(), Nav {
     private var newError by mutableStateOf<String?>(null)
     private var openFile by mutableStateOf<FileEntry?>(null)
     private var openFileText by mutableStateOf<String?>(null)
+    private var dialog by mutableStateOf<DialogSpec?>(null)
     @Volatile private var polling = false
+    private var linuxState by mutableStateOf(LinuxState(LinuxEnv.Phase.NONE, null))
+    private var linuxSize = 0L
+    private var shellLines by mutableStateOf<List<String>>(emptyList())
+    private var updates by mutableStateOf(UpdatesState(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), "stable"))
+    private var offer: Updates.Manifest? = null
+    private var apkFile: java.io.File? = null
+    @Volatile private var cancelDownload = false
+    private val onLinux: (LinuxEnv.Status) -> Unit = { st ->
+        App.main.post {
+            val was = linuxState.phase
+            linuxState = linuxView()
+            if (was != st.phase && (st.phase == LinuxEnv.Phase.RUNNING || was == LinuxEnv.Phase.RUNNING)) model.refreshLinux()
+        }
+    }
+    private val onShell: () -> Unit = { App.main.post { shellLines = app.shell?.lines() ?: emptyList() } }
     private val refresher = Runnable { model.refresh(); schedule() }
 
     override fun attachBaseContext(base: Context) {
@@ -96,6 +134,8 @@ class MainActivity : ComponentActivity(), Nav {
         stack += Screen.Tabs(Tab.SESSIONS)
         if (!prefs.onboarded && !prefs.paired && app.local.store.list().isEmpty()) stack += Screen.Welcome
         pair = PairState(PairForm(name = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(60)))
+        app.linux.listen(onLinux)
+        linuxState = linuxView()
         handle(intent)
         setContent { Root() }
         applySystemBars()
@@ -116,6 +156,8 @@ class MainActivity : ComponentActivity(), Nav {
         super.onResume()
         InboxService.start(this)
         model.refresh()
+        // Once a day at most, quietly: only the Settings line changes when something newer exists.
+        if (System.currentTimeMillis() - app.prefs.updateCheckedAt > 24 * 3600_000L) checkUpdates(true)
         schedule()
     }
 
@@ -126,6 +168,8 @@ class MainActivity : ComponentActivity(), Nav {
 
     override fun onDestroy() {
         polling = false
+        app.linux.unlisten(onLinux)
+        app.shell?.unlisten(onShell)
         chat?.close()
         super.onDestroy()
     }
@@ -172,6 +216,11 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     override fun openChat(key: String) {
+        // A session of the phone's Linux VARA opens on its own page (the full UI), at that session.
+        if (key.startsWith("l:")) {
+            while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession || top is Screen.Web)) stack.removeAt(stack.lastIndex)
+            return push(Screen.Web("#/s/" + key.substring(2)))
+        }
         // One chat at a time: opening another replaces the open one in the stack.
         while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
         closeChat()
@@ -230,8 +279,20 @@ class MainActivity : ComponentActivity(), Nav {
                     onPhone = { onboard(); openProvider() },
                     onComputer = { onboard(); push(Screen.Pair) },
                     onSkip = { onboard() },
+                    onLanguage = ::switchLanguage,
                 )
+                Screen.Linux -> LinuxScreen(linuxState, LinuxActions(::back, ::installLinux, { app.linux.cancelInstall() }, { LinuxService.start(this) }, { LinuxService.stop(this) }, { push(Screen.Web(null)) }, ::openTerminal, ::updateCore, ::pickChannel, ::removeLinux))
+                Screen.Terminal -> TerminalScreen(
+                    getString(R.string.lx_terminal_title, app.linux.status.distro?.label ?: "Linux"), shellLines,
+                    TerminalActions(::back, { l -> val sh = app.shell; Thread({ sh?.send(l) }, "vara-shell-send").start() }, { app.shell?.interrupt() }, { app.shell?.clear() }),
+                )
+                Screen.Updates -> UpdatesScreen(
+                    updates.copy(channel = app.prefs.channel, coreTag = linuxState.coreTag),
+                    UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, { cancelDownload = true }, ::installUpdate, if (app.linux.installed() != null) ::updateCore else null),
+                )
+                is Screen.Web -> VaraWebScreen(WebPolicy.ownerUrl(app.linux.token()), s.route, ::back)
             }
+            dialog?.let { d -> VaraDialog(d) { dialog = null } }
         }
     }
 
@@ -245,12 +306,16 @@ class MainActivity : ComponentActivity(), Nav {
         AppShell(t, model.inbox.size, ::tab) {
             when (t) {
                 Tab.SESSIONS -> HomeScreen(
-                    HomeState(model.sessions, model.filter, model.host, model.phoneReady, LocalDate.now().toString(), model.loading),
+                    HomeState(
+                        model.sessions, model.filter, model.host, model.phoneReady, LocalDate.now().toString(), model.loading,
+                        startPlace = if (model.phoneReady || app.linux.running || model.host == null) Place.PHONE else Place.COMPUTER,
+                    ),
                     onFilter = { model.filter = it },
                     onOpen = { openChat(it.key) },
                     onNew = ::newSession,
                     onHost = { tab(Tab.DEVICES) },
                     onRefresh = { model.refresh() },
+                    onStart = { place, text -> startSession(place, "build", text, null) },
                 )
                 Tab.INBOX -> InboxScreen(model.inbox, { openChat(it.sessionKey) }, model::decide)
                 Tab.DEVICES -> {
@@ -261,8 +326,8 @@ class MainActivity : ComponentActivity(), Nav {
                     )
                 }
                 Tab.SETTINGS -> SettingsScreen(
-                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION),
-                    SettingsActions(::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline),
+                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary()),
+                    SettingsActions(::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline, ::openLinux, ::openUpdates),
                 )
             }
         }
@@ -280,11 +345,16 @@ class MainActivity : ComponentActivity(), Nav {
     private fun startSession(place: Place, mode: String, text: String, workspaceId: String?) {
         if (text.isBlank()) return
         newError = null
+        if (place == Place.PHONE && app.linux.running) return startOnLinux(mode, text)
         if (place == Place.PHONE) {
-            if (!app.prefs.hasKey) return openProvider()
+            if (!app.prefs.hasKey) {
+                toast(getString(R.string.need_key))
+                return openProvider()
+            }
             val m = app.local.create(text.lineSequence().first().take(80), mode)
             app.local.send(m.id, text, Protocol.clientMsgId())
             openChat("p:" + m.id)
+            (chat as? LocalChat)?.expect(text)
             return
         }
         val c = app.client
@@ -296,7 +366,138 @@ class MainActivity : ComponentActivity(), Nav {
             openChat("h:" + it.getString("id"))
         }, {
             newBusy = false
-            newError = it
+            // From the new-session form the error shows there; from the home screen's box, as a toast.
+            if (top == Screen.NewSession) newError = it else toast(it)
+        })
+    }
+
+    // ---- updates: official or beta channel, checked by SHA-256, installed by Android's installer ----
+
+    private fun updatesSummary(): String {
+        val o = updates.offer
+        val ch = getString(if (app.prefs.channel == "beta") R.string.up_beta else R.string.up_stable)
+        return if (o != null && o.newer) getString(R.string.set_updates_available, o.version) else "$ch · ${BuildConfig.VERSION_NAME}"
+    }
+
+    private fun openUpdates() {
+        push(Screen.Updates)
+        if (updates.offer == null && !updates.checking) checkUpdates(false)
+    }
+
+    /** [quiet]: the daily check on resume, which only fills the Settings line and never shows errors. */
+    private fun checkUpdates(quiet: Boolean) {
+        val ch = Updates.Channel.of(app.prefs.channel)
+        if (!quiet) updates = updates.copy(checking = true, error = null)
+        App.io.execute {
+            val r = runCatching { Updates.latest(ch) }
+            App.main.post {
+                app.prefs.updateCheckedAt = System.currentTimeMillis()
+                r.onSuccess { m ->
+                    offer = m
+                    val v = Updates.verdict(m, BuildConfig.VERSION_CODE.toLong())
+                    updates = updates.copy(checking = false, error = null, lastChecked = java.time.LocalTime.now().withNano(0).toString(),
+                        offer = UpdateOffer(m.tag, m.version, m.prerelease, v == Updates.Verdict.NEWER, v == Updates.Verdict.OLDER, m.apk?.size ?: 0, m.notes))
+                    model.touch()
+                }.onFailure { e -> updates = updates.copy(checking = false, error = if (quiet) updates.error else friendly(this, e)) }
+            }
+        }
+    }
+
+    private fun downloadUpdate() {
+        val m = offer ?: return
+        cancelDownload = false
+        updates = updates.copy(downloading = true, done = 0, total = m.apk?.size ?: -1, error = null)
+        Thread({
+            val r = runCatching { AppUpdate.download(this, m, { d, t -> App.main.post { updates = updates.copy(done = d, total = t) } }, { cancelDownload }) }
+            App.main.post {
+                r.onSuccess { f -> apkFile = f; updates = updates.copy(downloading = false, ready = true) }
+                    .onFailure { e -> updates = updates.copy(downloading = false, error = if (e is io.github.lahkiri.vara.mobile.linux.Fetch.BadHash) getString(R.string.up_bad_file) else if (cancelDownload) null else friendly(this, e)) }
+            }
+        }, "vara-update").start()
+    }
+
+    private fun installUpdate() {
+        val f = apkFile ?: return
+        if (!AppUpdate.allowed(this)) {
+            toast(getString(R.string.up_need_permission))
+            return AppUpdate.askPermission(this)
+        }
+        runCatching { AppUpdate.install(this, f) }.onFailure { updates = updates.copy(error = friendly(this, it)) }
+    }
+
+    // ---- Linux on this phone ----
+
+    private fun linuxView(): LinuxState {
+        val env = app.linux
+        val st = env.status
+        return LinuxState(st.phase, st.distro, st.step, st.done, st.total, st.error, st.coreTag, app.prefs.channel, env.abis, env.abiSupported, linuxSize, env.log(), env.bundled)
+    }
+
+    private fun linuxSummary(): String = when (linuxState.phase) {
+        LinuxEnv.Phase.RUNNING -> getString(R.string.lx_running, linuxState.distro?.label ?: "")
+        LinuxEnv.Phase.READY, LinuxEnv.Phase.STARTING -> getString(R.string.lx_stopped, linuxState.distro?.label ?: "")
+        LinuxEnv.Phase.INSTALLING -> linuxState.step
+        LinuxEnv.Phase.FAILED -> getString(R.string.lx_failed)
+        LinuxEnv.Phase.NONE -> getString(R.string.lx_none)
+    }
+
+    private fun openLinux() {
+        push(Screen.Linux)
+        Thread({ linuxSize = app.linux.bytes(); App.main.post { linuxState = linuxView() } }, "vara-linux-size").start()
+    }
+
+    private fun installLinux(d: Distro) {
+        val ch = Updates.Channel.of(app.prefs.channel)
+        LinuxService.install(this, d, ch)
+    }
+
+    private fun updateCore() {
+        val ch = Updates.Channel.of(app.prefs.channel)
+        LinuxService.updateCore(this, ch)
+    }
+
+    private fun pickChannel() = showDialog(DialogSpec.Choice(
+        getString(R.string.up_channel), listOf(getString(R.string.up_stable), getString(R.string.up_beta)), if (app.prefs.channel == "beta") 1 else 0,
+        { i ->
+            app.prefs.channel = if (i == 1) "beta" else "stable"
+            model.touch(); linuxState = linuxView()
+            offer = null; apkFile = null
+            updates = updates.copy(offer = null, ready = false, error = null)
+            if (top == Screen.Updates) checkUpdates(false)
+        }, getString(R.string.up_channel_body),
+    ))
+
+    private fun removeLinux() = showDialog(DialogSpec.Confirm(getString(R.string.lx_remove_confirm), getString(R.string.lx_remove), true) {
+        app.shell?.close(); app.shell = null
+        Thread({ app.linux.remove(); linuxSize = 0; App.main.post { linuxState = linuxView() } }, "vara-linux-remove").start()
+    })
+
+    private fun openTerminal() {
+        val d = app.linux.installed()?.first ?: return
+        val sh = app.shell ?: Shell(app.linux, d).also { app.shell = it }
+        sh.unlisten(onShell); sh.listen(onShell)
+        shellLines = sh.lines()
+        push(Screen.Terminal)
+    }
+
+    /** A session in the phone's Linux VARA (the full agent), then its page. The owner token goes to 127.0.0.1 only. */
+    private fun startOnLinux(mode: String, text: String) {
+        newBusy = true
+        val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
+        work({
+            val link = app.linuxLink
+            // No model in the Linux VARA yet: give it this phone's, or send the person to its model settings.
+            if (!link.hasModel() && !app.shareModelWithLinux()) null
+            else JSONObject(link.call("POST", "/api/sessions", body)).getString("id")
+        }, { id ->
+            newBusy = false
+            if (id == null) {
+                toast(getString(R.string.lx_need_model))
+                push(Screen.Web("#/settings/models"))
+            } else push(Screen.Web("#/s/$id"))
+        }, {
+            newBusy = false
+            if (top == Screen.NewSession) newError = it else toast(it)
         })
     }
 
@@ -432,23 +633,17 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     private fun signOut(d: DeviceItem) {
-        AlertDialog.Builder(this)
-            .setMessage(getString(R.string.s_sign_out_confirm, d.name))
-            .setPositiveButton(R.string.s_sign_out) { _, _ ->
-                val c = app.client
-                work({ c.call("DELETE", "/api/devices/${d.id}") }, {
-                    app.local.store.auditAdd("Signed out ${d.name}", "the computer", "signed_out", d.name)
-                    model.loadDevices()
-                })
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        dialog = DialogSpec.Confirm(getString(R.string.s_sign_out_confirm, d.name), getString(R.string.s_sign_out), danger = true) {
+            val c = app.client
+            work({ c.call("DELETE", "/api/devices/${d.id}") }, {
+                app.local.store.auditAdd("Signed out ${d.name}", "the computer", "signed_out", d.name)
+                model.loadDevices()
+            })
+        }
     }
 
     private fun confirmUnpair() {
-        AlertDialog.Builder(this)
-            .setMessage(R.string.s_unpair_confirm)
-            .setPositiveButton(R.string.s_unpair_go) { _, _ ->
+        dialog = DialogSpec.Confirm(getString(R.string.s_unpair_confirm), getString(R.string.s_unpair_go), danger = true) {
                 val c = app.client
                 val prefs = app.prefs
                 val me = prefs.deviceId
@@ -466,15 +661,38 @@ class MainActivity : ComponentActivity(), Nav {
                         model.refresh()
                     }
                 }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
     }
 
     // ---- settings ----
 
     private fun choose(title: Int, labels: List<String>, current: Int, pick: (Int) -> Unit) {
-        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels.toTypedArray(), current) { d, i -> d.dismiss(); pick(i) }.setNegativeButton(android.R.string.cancel, null).show()
+        dialog = DialogSpec.Choice(getString(title), labels, current, pick)
+    }
+
+    fun showDialog(d: DialogSpec) {
+        dialog = d
+    }
+
+    /** From the welcome screen: Arabic ⇄ English in one tap (Settings has the full choice, including the phone's). */
+    private fun switchLanguage() {
+        val shown = resources.configuration.locales[0].language
+        app.prefs.language = if (shown == "ar") "en" else "ar"
+        recreate()
+    }
+
+    /**
+     * The limit choices: no limit, a few amounts, or any amount typed. [current] is a dollar amount, or a negative
+     * number for no limit. Used for the default (Settings) and for one session (the chat's cost label).
+     */
+    fun pickLimit(title: Int, current: Double, set: (Double) -> Unit) {
+        val values = listOf(Budget.NONE, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0)
+        val labels = values.map { if (it < 0) getString(R.string.no_limit) else "$" + money(it) } + getString(R.string.budget_custom)
+        val at = values.indexOfFirst { if (it < 0) current < 0 else it == current }.let { if (it >= 0) it else values.size }
+        dialog = DialogSpec.Choice(getString(title), labels, at, { i ->
+            if (i < values.size) set(values[i])
+            else dialog = DialogSpec.Amount(getString(title), current.takeIf { it > 0 }) { set(it) }
+        }, getString(R.string.budget_explain))
     }
 
     private fun pickLanguage() {
@@ -498,9 +716,8 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     private fun pickBudget() {
-        val values = listOf(0.1, 0.25, 0.5, 1.0, 2.0, 5.0)
-        choose(R.string.set_budget, values.map { "$" + money(it) }, values.indexOf(app.prefs.budgetUsd)) { i ->
-            app.prefs.budgetUsd = values[i]
+        pickLimit(R.string.set_budget, app.prefs.budgetUsd) {
+            app.prefs.budgetUsd = it
             model.touch()
         }
     }

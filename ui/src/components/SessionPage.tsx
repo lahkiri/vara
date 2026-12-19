@@ -15,7 +15,7 @@ import { Dock } from './Dock'
 import { Panel } from './Panel'
 import type { Route } from './Sidebar'
 import { downloadText, useToast } from './toast'
-import { Badge, Button, Icon, Menu, MenuItem, StateBadge } from './ui'
+import { Badge, Button, Icon, Menu, MenuItem, PermissionSelect, StateBadge } from './ui'
 import { useWorkbench } from './Workbench'
 
 /** One session: header, conversation and composer. Its side panel and dock render into the workbench slots while it is focused. */
@@ -335,10 +335,10 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
           <div className="session-meta">
             <StateBadge state={view.state} />
             {simple ? null : <>
-            {view.intent ? <Badge tone="accent">{t(`intent_${view.intent}` as 'intent_chat')}</Badge> : null}
-            {view.intent === 'task' || view.intent === 'goal' ? <Badge tone="muted">{t(`kind_${view.kind === 'goal' ? 'goal' : 'task'}` as 'kind_goal')}</Badge> : null}
-            <Badge tone={view.mode === 'plan' ? 'warn' : 'ok'}>{view.customMode ?? (view.mode === 'plan' ? t('mode_plan') : t('mode_build'))}</Badge>
-            {view.model ? <span className="muted mono">{view.model}</span> : null}
+            {view.intent === 'goal' || view.kind === 'goal' ? <span className="meta-item">{t('kind_goal')}</span> : null}
+            <span className={`meta-item${view.mode === 'plan' ? ' warn' : ''}`}>{view.customMode ?? (view.mode === 'plan' ? t('mode_plan') : t('mode_build'))}</span>
+            {view.permissions === 'bypass' ? <span className="meta-item warn" title={t('perm_bypassWarn')}>{t('perm_bypass')}</span> : null}
+            {view.model ? <span className="meta-item mono">{view.model}</span> : null}
             </>}
             {view.shared ? (
               <Badge tone="user" title={t('share')}>
@@ -437,6 +437,9 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
                         </option>
                       ))}
                     </select>
+                  ) : null}
+                  {view.can.setPermissions && view.permissions ? (
+                    <PermissionSelect value={view.permissions} onChange={(m) => void run(() => post('/permissions', { permissions: m }), m === 'bypass' ? t('perm_bypassWarn') : t('saved'))} />
                   ) : null}
                   {view.can.setModel && modelList.length > 1 ? (
                     <select value={view.model ?? ''} onChange={(e) => void run(() => post('/model', { model: e.target.value }))} aria-label={t('model')}>

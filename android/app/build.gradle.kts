@@ -56,6 +56,12 @@ android {
     }
     packaging {
         resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/*.kotlin_module")
+        // proot and its loader are programs packaged as lib*.so (android/native/README.md): they must be extracted
+        // to the native library folder, where Android lets an app run them, and must not be stripped or changed.
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/*.so"
+        }
     }
     testOptions {
         unitTests.isReturnDefaultValues = true

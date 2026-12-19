@@ -50,6 +50,8 @@ data class ChatState(
     val stateReason: String? = null,
     val mode: String? = null,
     val model: String? = null,
+    /** ask, risky, auto or bypass (computer sessions; null where it does not apply). */
+    val permissions: String? = null,
     val costUsd: Double? = null,
     val costPartial: Boolean = false,
     val budgetUsd: Double? = null,

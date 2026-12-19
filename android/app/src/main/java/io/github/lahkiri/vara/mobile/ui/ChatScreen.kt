@@ -68,6 +68,12 @@ class ChatActions(
     val files: (() -> Unit)? = null,
     val openMoved: () -> Unit = {},
     val retry: () -> Unit = {},
+    /** Change this session's spending limit (phone sessions). */
+    val setLimit: (() -> Unit)? = null,
+    /** Change the model (opens the model and key screen). */
+    val pickModel: (() -> Unit)? = null,
+    /** Change what the agent may do without asking (owner only; null when not allowed). */
+    val setPermissions: (() -> Unit)? = null,
 )
 
 @Composable
@@ -86,7 +92,6 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                     }
                 },
                 actions = {
-                    if (s.running) IconButton(onClick = a.stop) { Icon(VIcons.Stop, stringResource(R.string.stop), tint = Vara.colors.failed) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(VIcons.More, stringResource(R.string.more)) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -116,7 +121,13 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
             val list = rememberLazyListState()
             val count = s.items.size
             LaunchedEffect(count, s.items.lastOrNull()?.let { (it as? ChatItem.Assistant)?.text?.length }) { if (count > 0) list.scrollToItem(count - 1) }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val thinking = s.running && s.approvals.isEmpty() && (s.items.lastOrNull() as? ChatItem.Assistant)?.streaming != true
+            LaunchedEffect(thinking) { if (thinking && count > 0) list.scrollToItem(count) }
+            if (s.items.isEmpty() && !s.running) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    EmptyState(placeIcon(s.place), stringResource(R.string.chat_empty_title), stringResource(R.string.chat_empty_body))
+                }
+            } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(s.items, key = { it.key }) { item ->
                     when (item) {
                         is ChatItem.User -> UserBubble(item, s.place)
@@ -125,10 +136,11 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                         is ChatItem.Notice -> NoticeLine(item)
                     }
                 }
+                if (thinking) item(key = "thinking") { ThinkingDots(stringResource(R.string.thinking)) }
             }
             for (ap in s.approvals) ApprovalCard(ap, onDecide = { yes -> a.decide(ap.id, yes) })
             s.question?.let { QuestionCard(it) }
-            if (s.movedTo == null) Composer(s, a.send, initialDraft)
+            if (s.movedTo == null) Composer(s, a, initialDraft)
         }
     }
 }
@@ -260,21 +272,22 @@ private fun QuestionCard(q: Question) {
     }
 }
 
-/** What the session runs with, then the box. The send button wears the place's colour. */
+/**
+ * What the session runs with (mode, model, cost and limit, each tappable when it can be changed), then the box.
+ * While the agent works the send button becomes a stop button, so stopping is where the eye already is.
+ */
 @Composable
-private fun Composer(s: ChatState, send: (String) -> Unit, initial: String) {
+private fun Composer(s: ChatState, a: ChatActions, initial: String) {
     var draft by rememberSaveable { mutableStateOf(initial) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
-            Row(Modifier.padding(start = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (s.mode != null) Text(modeName(s.mode), style = MaterialTheme.typography.labelMedium, color = Vara.colors.muted)
-                if (s.model != null) Text(s.model, style = MaterialTheme.typography.labelMedium, color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (s.mode != null) InfoChip(modeName(s.mode), null)
+                if (s.permissions != null) InfoChip(permName(s.permissions), a.setPermissions)
+                if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.weight(1f, fill = false))
                 Spacer(Modifier.weight(1f))
-                Text(
-                    costLabel(s.costUsd, s.costPartial) + (s.budgetUsd?.let { " / $" + money(it) } ?: ""),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Vara.colors.muted,
-                )
+                val limit = limitLabel(s.budgetUsd)
+                InfoChip(costLabel(s.costUsd, s.costPartial) + (limit?.let { " / $it" } ?: ""), a.setLimit)
             }
             Row(verticalAlignment = Alignment.Bottom) {
                 TextField(
@@ -294,14 +307,46 @@ private fun Composer(s: ChatState, send: (String) -> Unit, initial: String) {
                 Spacer(Modifier.width(8.dp))
                 val c = placeColor(s.place)
                 val ready = draft.isNotBlank()
-                IconButton(
-                    onClick = { if (ready) { send(draft.trim()); draft = "" } },
-                    enabled = ready,
-                    modifier = Modifier.size(48.dp).background(if (ready) c else c.copy(alpha = 0.25f), CircleShape),
-                ) { Icon(VIcons.Send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.surface) }
+                when {
+                    // A message typed while the agent works still goes (it is queued); an empty box means "stop".
+                    s.running && !ready -> IconButton(
+                        onClick = a.pause,
+                        modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).border(1.5.dp, c, CircleShape),
+                    ) { Box(Modifier.size(14.dp).background(c, RoundedCornerShape(3.dp))) }
+                    else -> IconButton(
+                        onClick = { if (ready) { a.send(draft.trim()); draft = "" } },
+                        enabled = ready,
+                        modifier = Modifier.size(48.dp).background(if (ready) c else c.copy(alpha = 0.25f), CircleShape),
+                    ) { Icon(VIcons.Send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.surface) }
+                }
             }
         }
     }
+}
+
+/** A small label in the composer's top row; tappable (with a faint outline) when [onClick] is set. */
+@Composable
+private fun InfoChip(text: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val m = if (onClick != null) {
+        modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).clickable(onClick = onClick)
+    } else modifier
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Content),
+        color = Vara.colors.muted,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = m.padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+fun permName(p: String): String = when (p) {
+    "ask" -> stringResource(R.string.perm_ask)
+    "risky" -> stringResource(R.string.perm_risky)
+    "auto" -> stringResource(R.string.perm_auto)
+    "bypass" -> stringResource(R.string.perm_bypass)
+    else -> p
 }
 
 @Composable

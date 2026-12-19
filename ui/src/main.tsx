@@ -10,6 +10,7 @@ import './identity.css'
 import './luxe.css'
 import './bridge.css'
 import './simple.css'
+import './studio.css'
 
 applyFont(savedFont())
 applyAccent(savedAccent())
