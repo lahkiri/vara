@@ -360,9 +360,12 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 | --- | --- |
 | `security/vault.ts` | AES-256-GCM. The master key is generated locally and protected by **DPAPI** (Windows) or the login **Keychain** (macOS); elsewhere it is a `0600` file. Secrets carry a scope (`global` or a session scope). Nothing is unlocked when no secret is stored. |
 | `security/redact.ts` | Every text leaving a tool or the model passes `scrubAll` before saving: known key patterns plus every secret registered live are wiped. |
+| `security/shell-env.ts` | What commands see. The shell, verify command and preview get the environment **minus VARA's own credentials**: provider keys (built-in names and the config's `apiKeySecret`/`apiKeyEnv`), gateway bot tokens, `VARA_*` tokens and keys, MCP `secretEnv`/`bearerSecret`, web-search keys, the plan key. Secrets the owner stored for their own work stay; the owner can let a name back in with `agent.shellPassthrough` (never a `VARA_*` credential; owner only, kept by the hosted lock). A guest's session, and its sub-agents, get no vault secrets and only basic variables (`PATH`, `HOME`, locale, temp folder…). The preview button uses the same environment. Every hidden value is still registered for scrubbing, and the scrub list only grows (it was cleared at each run start, dropping other sessions' secrets). |
 | `.gitignore` | `.env` and variants are ignored; only `.env.example` is tracked. |
 
 **Non-negotiable:** any new path that shows model or tool output must pass `scrubAll` before it is saved or displayed.
+
+**Known limit:** a secret the shell can see can still be sent over the network by a command; scrubbing only keeps it out of what is shown and stored. Keep project secrets the agent does not need out of the vault's global scope, and run untrusted work in a container. The stored transcript keeps the model's own text and tool arguments as sent (rewriting them would break the append-only request prefix); views scrub them.
 
 ---
 

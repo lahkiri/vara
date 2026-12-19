@@ -35,7 +35,8 @@ import type { ThinkLevel } from '../llm/capabilities.js'
 import { runVerificationCommand } from '../tools/shell-tool.js'
 import type { ToolContext } from '../tools/types.js'
 import { getSecretsForScope } from '../security/vault.js'
-import { clearSecrets, registerSecret, scrubAll } from '../security/redact.js'
+import { registerSecret, scrubAll } from '../security/redact.js'
+import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
 import { appendEvent, saveSession } from './store.js'
 import { contextStatus, estimateTokens, type ContextSettings } from './context.js'
 import { DEFAULT_CONFIG } from '../config/config.js'
@@ -170,6 +171,8 @@ export interface EngineOptions {
   interactive?: boolean
   /** Tools from connected MCP servers (read live each turn). */
   extraTools?: () => Tool<never>[]
+  /** Secret and variable names VARA uses for its own connections, kept out of the shell's environment (R17). */
+  internalSecretNames?: () => string[]
   /** The memory block for the system prompt (core/memory.ts); empty when memory is off or has no notes. Owner sessions only: sub-agents do not get it. */
   memoryBlock?: () => string
   /** One line per connected MCP server, for the prompt. */
@@ -360,7 +363,8 @@ export class Engine {
   }
 
   private async prepareEnv(): Promise<void> {
-    clearSecrets()
+    // The scrub list only grows: clearing it here dropped the secrets of every other session running in this
+    // process, and the parent's after each sub-agent (R17).
     const scope = `session:${this.session.id}`
     // A broken vault must not take the whole run down: continue without session
     // secrets, and say so.
@@ -370,12 +374,10 @@ export class Engine {
     } catch (err) {
       this.emit({ type: 'error', message: scrubAll(`Secret vault unavailable — continuing without session secrets: ${(err as Error).message.split('\n')[0]}`) })
     }
-    const env: Record<string, string> = { ...process.env } as Record<string, string>
-    for (const [name, value] of Object.entries(secrets)) {
-      env[name] = value
-      registerSecret(value, name)
-    }
-    this.env = env
+    // Commands get the project's environment, not VARA's own credentials; a guest's session gets no vault secrets (R17).
+    const built = buildShellEnv(process.env, secrets, { internal: this.options.internalSecretNames?.() ?? VARA_OWN_NAMES, guest: !!this.session.participant })
+    for (const { name, value } of built.values) registerSecret(value, name)
+    this.env = built.env
   }
 
   private toolContext(): ToolContext {
@@ -1200,6 +1202,8 @@ export class Engine {
           DEFAULT_CONFIG,
         )
         if (this.session.config.customMode) child.config.customMode = this.session.config.customMode
+        // A guest's sub-agents are the guest's too: no vault secrets in their shell either (R17).
+        if (this.session.participant) child.participant = this.session.participant
         child.config.disabledSkills = this.session.config.disabledSkills
         child.config.disabledMcp = this.session.config.disabledMcp
         // The sub-agent sees the shared plan and what the tasks it waits for found.
