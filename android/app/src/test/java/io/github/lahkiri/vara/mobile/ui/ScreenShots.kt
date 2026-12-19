@@ -75,6 +75,20 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         )
     }
 
+    @Test fun computerChatPermissions() = shot {
+        ChatScreen(
+            Fixtures.phoneChat(ar).copy(place = Place.COMPUTER, permissions = "bypass", model = "claude-sonnet-5-5", running = false, approvals = emptyList(), canMoveToComputer = false, canContinueHere = true, shared = true, budgetUsd = null),
+            ChatActions({}, {}, { _, _ -> }, {}, {}, setPermissions = {}),
+        )
+    }
+
+    @Test fun permissionsDialog() = shot {
+        VaraDialog(DialogSpec.Choice(if (ar) "ما الذي يفعله الوكيل دون أن يسأل؟" else "What may the agent do without asking?",
+            if (ar) listOf("اسأل: قبل كل أمر", "الخطرة فقط: يسأل قبل الأوامر التي تغيّر أو تحذف (الافتراضي)", "تلقائي: الأوامر تُنفَّذ دون سؤال", "تجاوز: لا شيء يسأل؛ النشر مسموح وكل موافقة تُجاب بنعم")
+            else listOf("Ask: before every command", "Risky only: asks before commands that change or delete things (default)", "Auto: commands run without asking", "Bypass: nothing asks; publishing allowed and every approval answered yes"),
+            1, {}, null)) {}
+    }
+
     @Test fun homeStart() = shot {
         AppShell(Tab.SESSIONS, 0, {}) { HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), {}, {}, {}, {}, {}) }
     }

@@ -42,6 +42,19 @@ class RemoteTranscriptTest {
         assertTrue(s.canContinueHere)
     }
 
+    @Test fun permissionModeAndWhoMayChangeIt() {
+        val r = t()
+        r.load(JSONObject().put("objective", "x").put("state", "idle").put("permissions", "risky").put("can", JSONObject().put("setPermissions", true)))
+        assertEquals("risky", r.state(emptyList()).permissions)
+        assertEquals(true, r.canSetPermissions)
+        r.event(ev("type" to "permissions", "permissions" to "bypass"))
+        assertEquals("bypass", r.state(emptyList()).permissions)
+        // A guest's view says it may not: the app then shows the mode without letting them change it.
+        val g = t()
+        g.load(JSONObject().put("objective", "x").put("state", "idle").put("permissions", "ask").put("can", JSONObject().put("setPermissions", false)))
+        assertEquals(false, g.canSetPermissions)
+    }
+
     @Test fun unknownCostStaysUnknown() {
         val r = t()
         r.load(JSONObject(view.toString()).put("usage", JSONObject().put("costUsd", JSONObject.NULL)))

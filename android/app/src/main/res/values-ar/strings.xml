@@ -341,4 +341,18 @@
     <string name="up_need_permission">اسمح لـ VARA بتثبيت التطبيقات (يسألك أندرويد مرة واحدة)، ثم اضغط «ثبّت» مجددًا.</string>
     <string name="up_bad_file">الملف المنزَّل لا يطابق بصمته المنشورة فحُذف. حاول مجددًا.</string>
     <string name="set_updates_available">تحديث متاح: %1$s</string>
+
+    <string name="lx_need_model">اختر نموذجًا وأضف مفتاحه في إعدادات VARA، ثم أرسل رسالتك مجددًا.</string>
+    <string name="lx_not_bundled">proot غير موجود في هذا التثبيت من التطبيق. أعد تثبيت VARA من صفحة الإصدارات.</string>
+    <string name="n_linux_installing">يُجهَّز لينكس على هذا الهاتف…</string>
+    <string name="perm_title">ما الذي يفعله الوكيل دون أن يسأل؟</string>
+    <string name="perm_body">يفرضه VARA حيث يُنفَّذ الفعل. تستطيع تغييره متى شئت؛ ويسري من الفعل التالي.</string>
+    <string name="perm_ask">اسأل</string>
+    <string name="perm_risky">الخطرة فقط</string>
+    <string name="perm_auto">تلقائي</string>
+    <string name="perm_bypass">تجاوز</string>
+    <string name="perm_ask_long">اسأل: قبل كل أمر</string>
+    <string name="perm_risky_long">الخطرة فقط: يسأل قبل الأوامر التي تغيّر أو تحذف (الافتراضي)</string>
+    <string name="perm_auto_long">تلقائي: الأوامر تُنفَّذ دون سؤال</string>
+    <string name="perm_bypass_long">تجاوز: لا شيء يسأل؛ النشر مسموح وكل موافقة تُجاب بنعم</string>
 </resources>

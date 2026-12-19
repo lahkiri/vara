@@ -344,4 +344,18 @@
     <string name="up_need_permission">Allow VARA to install apps (Android asks once), then tap Install again.</string>
     <string name="up_bad_file">The downloaded file did not match its published fingerprint and was deleted. Try again.</string>
     <string name="set_updates_available">Update available: %1$s</string>
+
+    <string name="lx_need_model">Choose a model and add its key in VARA\'s settings, then send your message again.</string>
+    <string name="lx_not_bundled">proot is missing from this install of the app. Reinstall VARA from the release page.</string>
+    <string name="n_linux_installing">Setting up Linux on this phone…</string>
+    <string name="perm_title">What may the agent do without asking?</string>
+    <string name="perm_body">Enforced by VARA where the action runs. You can change it at any time; it applies from the next action.</string>
+    <string name="perm_ask">Ask</string>
+    <string name="perm_risky">Risky only</string>
+    <string name="perm_auto">Auto</string>
+    <string name="perm_bypass">Bypass</string>
+    <string name="perm_ask_long">Ask: before every command</string>
+    <string name="perm_risky_long">Risky only: asks before commands that change or delete things (default)</string>
+    <string name="perm_auto_long">Auto: commands run without asking</string>
+    <string name="perm_bypass_long">Bypass: nothing asks; publishing allowed and every approval answered yes</string>
 </resources>

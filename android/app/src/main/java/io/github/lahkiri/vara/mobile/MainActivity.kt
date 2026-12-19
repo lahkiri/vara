@@ -113,7 +113,13 @@ class MainActivity : ComponentActivity(), Nav {
     private var offer: Updates.Manifest? = null
     private var apkFile: java.io.File? = null
     @Volatile private var cancelDownload = false
-    private val onLinux: (LinuxEnv.Status) -> Unit = { App.main.post { linuxState = linuxView() } }
+    private val onLinux: (LinuxEnv.Status) -> Unit = { st ->
+        App.main.post {
+            val was = linuxState.phase
+            linuxState = linuxView()
+            if (was != st.phase && (st.phase == LinuxEnv.Phase.RUNNING || was == LinuxEnv.Phase.RUNNING)) model.refreshLinux()
+        }
+    }
     private val onShell: () -> Unit = { App.main.post { shellLines = app.shell?.lines() ?: emptyList() } }
     private val refresher = Runnable { model.refresh(); schedule() }
 
@@ -210,6 +216,11 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     override fun openChat(key: String) {
+        // A session of the phone's Linux VARA opens on its own page (the full UI), at that session.
+        if (key.startsWith("l:")) {
+            while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession || top is Screen.Web)) stack.removeAt(stack.lastIndex)
+            return push(Screen.Web("#/s/" + key.substring(2)))
+        }
         // One chat at a time: opening another replaces the open one in the stack.
         while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
         closeChat()
@@ -419,7 +430,7 @@ class MainActivity : ComponentActivity(), Nav {
     private fun linuxView(): LinuxState {
         val env = app.linux
         val st = env.status
-        return LinuxState(st.phase, st.distro, st.step, st.done, st.total, st.error, st.coreTag, app.prefs.channel, env.abis, env.abi != null, linuxSize, env.log())
+        return LinuxState(st.phase, st.distro, st.step, st.done, st.total, st.error, st.coreTag, app.prefs.channel, env.abis, env.abiSupported, linuxSize, env.log(), env.bundled)
     }
 
     private fun linuxSummary(): String = when (linuxState.phase) {
@@ -437,12 +448,12 @@ class MainActivity : ComponentActivity(), Nav {
 
     private fun installLinux(d: Distro) {
         val ch = Updates.Channel.of(app.prefs.channel)
-        Thread({ app.linux.install(d, ch); linuxSize = app.linux.bytes(); App.main.post { linuxState = linuxView() } }, "vara-linux-install").start()
+        LinuxService.install(this, d, ch)
     }
 
     private fun updateCore() {
         val ch = Updates.Channel.of(app.prefs.channel)
-        Thread({ app.linux.updateCore(ch) }, "vara-linux-core").start()
+        LinuxService.updateCore(this, ch)
     }
 
     private fun pickChannel() = showDialog(DialogSpec.Choice(
@@ -471,16 +482,19 @@ class MainActivity : ComponentActivity(), Nav {
 
     /** A session in the phone's Linux VARA (the full agent), then its page. The owner token goes to 127.0.0.1 only. */
     private fun startOnLinux(mode: String, text: String) {
-        val env = app.linux
         newBusy = true
         val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
         work({
-            val (status, reply) = app.client.raw("POST", env.baseUrl + "/api/sessions", body, env.token(), 15_000)
-            if (status >= 400) throw HttpError(status, runCatching { JSONObject(reply).optString("error") }.getOrNull()?.ifBlank { null } ?: "HTTP $status")
-            JSONObject(reply).getString("id")
+            val link = app.linuxLink
+            // No model in the Linux VARA yet: give it this phone's, or send the person to its model settings.
+            if (!link.hasModel() && !app.shareModelWithLinux()) null
+            else JSONObject(link.call("POST", "/api/sessions", body)).getString("id")
         }, { id ->
             newBusy = false
-            push(Screen.Web("#/s/$id"))
+            if (id == null) {
+                toast(getString(R.string.lx_need_model))
+                push(Screen.Web("#/settings/models"))
+            } else push(Screen.Web("#/s/$id"))
         }, {
             newBusy = false
             if (top == Screen.NewSession) newError = it else toast(it)
