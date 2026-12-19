@@ -1177,8 +1177,10 @@ export class Engine {
    */
   private async spawnSubagents(inputs: SwarmTaskInput[]): Promise<string> {
     const limits = clampLimits(this.options.swarm?.())
-    const parentMode = this.session.config.mode
-    const planned = planSwarm(inputs, limits, { readOnly: parentMode === 'plan' })
+    // A question never changes anything, even in a build session: its sub-agents only read, like plan mode's (R16).
+    const readOnly = this.session.config.mode === 'plan' || this.intent === 'question'
+    const parentMode = readOnly ? 'plan' : this.session.config.mode
+    const planned = planSwarm(inputs, limits, { readOnly })
     if (!planned.ok) return `Swarm plan rejected: ${planned.error}`
     const swarm = ++this.swarmCount
     this.swarmCancelled = false
