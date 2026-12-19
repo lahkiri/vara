@@ -1,0 +1,42 @@
+{
+  "agent": "vara",
+  "model": "claude-sonnet-5-5",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": "1",
+  "at": "2026-12-19T04:28:18.166Z",
+  "varaCommit": "87b02ab",
+  "diff": "2 files changed, 42 insertions(+), 7 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 68010,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "doctor now calls checkModel (unless --offline) and reports via exported pure providerVerdict. ok → \"answered in Nms\"; unknown (429) → ok:false, optional; fail → ok:false with \"run: vara setup\". No key keeps the old line; --offline skips the request.",
+  "calls": 8,
+  "toolCalls": 14,
+  "turns": 8,
+  "tokens": {
+    "input": 32,
+    "output": 2658,
+    "read": 112053,
+    "w5": 15967
+  },
+  "costUsd": 0.0777668,
+  "meterRequests": 8,
+  "varaLedger": {
+    "tokens": {
+      "input": 32,
+      "output": 2658,
+      "read": 112053,
+      "w5": 15967
+    },
+    "costUsd": 0.0777668,
+    "calls": 8
+  },
+  "audit": [],
+  "meterIncludedVoidAttemptUsd": 0.0988261,
+  "note": "Rerun after the harness hold was fixed. costUsd is this attempt only (VARA ledger = meter rows after 04:25Z); the void first attempt is in results/invalid/."
+}

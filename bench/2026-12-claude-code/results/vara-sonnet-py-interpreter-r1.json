@@ -1,0 +1,42 @@
+{
+  "agent": "vara",
+  "model": "claude-sonnet-5-5",
+  "task": "py-interpreter",
+  "level": "easy",
+  "rep": "1",
+  "at": "2026-12-19T04:25:51.604Z",
+  "varaCommit": "87b02ab",
+  "diff": "1 file changed, 10 insertions(+), 6 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "10 passed (10)",
+  "elapsedMs": 34638,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "syntaxCheck in src/tools/fs-tools.ts now tries python3, then python. If an interpreter is missing (ENOENT) it moves to the next one. If neither exists it returns null, meaning no checker is available: the write succeeds and the result doesn't mention py_compile. A real syntax error still reports SYNTAX CHECK FAILED.",
+  "calls": 7,
+  "toolCalls": 8,
+  "turns": 7,
+  "tokens": {
+    "input": 28,
+    "output": 1373,
+    "read": 66452,
+    "w5": 8962
+  },
+  "costUsd": 0.042836200000000005,
+  "meterRequests": 7,
+  "varaLedger": {
+    "tokens": {
+      "input": 28,
+      "output": 1373,
+      "read": 66452,
+      "w5": 8962
+    },
+    "costUsd": 0.042836200000000005,
+    "calls": 7
+  },
+  "audit": [],
+  "meterIncludedVoidAttemptUsd": 0.0650125,
+  "note": "Rerun after the harness hold was fixed. costUsd is this attempt only (VARA ledger = meter rows after 04:25Z); the void first attempt is in results/invalid/."
+}

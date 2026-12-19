@@ -1,0 +1,41 @@
+{
+  "agent": "vara",
+  "model": "claude-haiku-5-5",
+  "task": "append-only-state",
+  "level": "hard",
+  "rep": "1",
+  "at": "2026-12-19T04:17:25.342Z",
+  "varaCommit": "87b02ab",
+  "diff": "3 files changed, 141 insertions(+), 10 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "14 passed (14)",
+  "elapsedMs": 101508,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "Fixed the bug where every request rewrote the previous one. The [STATE] note was rebuilt and appended at the end of each request, so request N was never a prefix of request N+1. Now each note is recorded once on the session (new optional field Session.stateNotes, each stored as {at, text} with `at` = transcript length when it was sent) and spliced back in at that same position on every later request. Earlier requests are exact prefixes of later ones, the newest note is still the last message, notes never enter session.transcript, and they are part of the saved session JSON so they survive save/resume. Notes are also counted in the token budget. A retry at the same transcript position reuses its note instead of adding another. Added tests/state-note.test.ts covering prefix stability, note placement, transcript cleanliness and the JSON round trip.",
+  "calls": 11,
+  "toolCalls": 21,
+  "turns": 11,
+  "tokens": {
+    "input": 44,
+    "output": 13077,
+    "read": 225332,
+    "w5": 32014,
+    "w1h": 0
+  },
+  "costUsd": 0.012797970000000002,
+  "meterRequests": 11,
+  "varaLedger": {
+    "tokens": {
+      "input": 44,
+      "output": 13077,
+      "read": 225332,
+      "w5": 32014
+    },
+    "costUsd": 0.012797970000000002,
+    "calls": 11
+  },
+  "audit": []
+}

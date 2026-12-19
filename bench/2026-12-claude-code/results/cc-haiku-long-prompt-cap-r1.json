@@ -1,0 +1,49 @@
+{
+  "agent": "cc",
+  "model": "claude-haiku-5-5",
+  "task": "long-prompt-cap",
+  "level": "medium",
+  "rep": "1",
+  "at": "2026-12-19T04:02:26.770Z",
+  "varaCommit": "87b02ab",
+  "diff": "3 files changed, 37 insertions(+), 2 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 294280,
+  "exit": 0,
+  "state": "success",
+  "isError": false,
+  "calls": 15,
+  "toolCalls": 14,
+  "tokens": {
+    "input": 30,
+    "output": 10401,
+    "read": 364502,
+    "w5": 0,
+    "w1h": 22359
+  },
+  "costUsd": 0.013320320000000002,
+  "recomputedUsd": 0.01332032,
+  "modelUsage": {
+    "claude-haiku-5-5": {
+      "inputTokens": 30,
+      "outputTokens": 10401,
+      "cacheReadInputTokens": 364502,
+      "cacheCreationInputTokens": 22359,
+      "webSearchRequests": 0,
+      "costUSD": 0.013320320000000002,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 3711,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 22359,
+      "canonicalModel": "claude-haiku-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "result": "The request budget for Haiku 5.5 is now capped at 70,000 tokens, so long sessions stop landing above the 100K long-prompt price step. `npx tsc --noEmit` passes, and the four test files I ran (providers-config, context, cost, engine) pass with 54 tests.\n\n**What changed**\n\n- **`src/config/providers.ts`**: exports `LONG_PROMPT_MARGIN = 0.7`. `contextSettingsFor` looks up the model's registry entry and, if it has a `longPrompt` step, sets `requestCapTokens = floor(aboveTokens × 0.7)`. The cap is skipped when the window was entered by hand, using the same `contextOrigin(...) === 'manual'` check the UI uses.\n- **`src/core/context.ts`**: `ContextSettings` gets an optional `requestCapTokens`. `contextStatus` takes the smaller of the window-derived budget and that cap. The window itself is unchanged; only the budget is capped.\n- **`tests/providers-config.test.ts`**: new test covering Haiku 5.5 (capped at 70,000 through `contextStatus`), a single-price model (Sonnet 5.5, no cap), a non-Anthropic model (no cap), and a manually set window on Haiku (no cap).\n\n**Choices to review**\n\n- The registry lookup uses `findModel(modelId, providerType)`, the same call `cost.ts` makes. If a Claude model runs under an OpenAI-typed provider, the registry lookup finds nothing, so no cap applies. This keeps the budget consistent with how the call is priced.\n- For a window the user didn't set by hand, the cap applies even if the API reported the window size.\n\nI didn't run the full suite, as you asked.",
+  "audit": []
+}

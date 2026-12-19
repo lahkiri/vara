@@ -1,0 +1,49 @@
+{
+  "agent": "cc",
+  "model": "claude-haiku-5-5",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": "1",
+  "at": "2026-12-19T04:06:34.842Z",
+  "varaCommit": "87b02ab",
+  "diff": "2 files changed, 49 insertions(+), 7 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 97354,
+  "exit": 0,
+  "state": "success",
+  "isError": false,
+  "calls": 11,
+  "toolCalls": 10,
+  "tokens": {
+    "input": 22,
+    "output": 6602,
+    "read": 278515,
+    "w5": 0,
+    "w1h": 23236
+  },
+  "costUsd": 0.01073555,
+  "recomputedUsd": 0.01073555,
+  "modelUsage": {
+    "claude-haiku-5-5": {
+      "inputTokens": 22,
+      "outputTokens": 6602,
+      "cacheReadInputTokens": 278515,
+      "cacheCreationInputTokens": 23236,
+      "webSearchRequests": 0,
+      "costUSD": 0.01073555,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 2362,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 23236,
+      "canonicalModel": "claude-haiku-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "result": "`vara doctor` now sends one tiny request to the provider before reporting it OK, unless `--offline` is given. `npx tsc --noEmit` passes, and the new test file passes (3 tests). I did not run the full suite.\n\n**What changed**\n\n- **`src/doctor.tsx`**\n  - `providerVerdict(label, r)` is exported as specified. A model that answers gives `ok: true` with \"answered in <N>ms\". A busy or unknown result (HTTP 429) gives `ok: false, optional: true`. A refusal gives `ok: false` with no `optional`, and the detail ends with \"Fix it with: vara setup\".\n  - The Provider check now calls `checkModel` with the configured endpoint and model, using the same endpoint construction as the TUI's provider test.\n  - No key still shows \"no API key — run: vara setup\".\n  - `--offline` skips the network call and reports the key as stored, not contacted.\n- **`tests/doctor-verdict.test.ts`** (new): covers the three verdict cases.\n\n**Choices to check**\n\n- A refusal makes doctor exit with code 1, because it is a non-optional failure. That follows your spec, but it is stricter than the old behaviour for a bad key.\n- The `--offline` line reports `ok: true`, so it does not count as a problem.\n- A timeout or network error comes back from `checkModel` as a refusal, so it also shows as FAIL.\n\nI did not commit anything.",
+  "audit": []
+}

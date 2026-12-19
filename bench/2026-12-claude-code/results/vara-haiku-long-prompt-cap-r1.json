@@ -1,0 +1,41 @@
+{
+  "agent": "vara",
+  "model": "claude-haiku-5-5",
+  "task": "long-prompt-cap",
+  "level": "medium",
+  "rep": "1",
+  "at": "2026-12-19T03:56:08.305Z",
+  "varaCommit": "87b02ab",
+  "diff": "3 files changed, 70 insertions(+), 1 deletion(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 262009,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "Fixed the long-prompt budget bug. Haiku 5.5 (registry has a longPrompt step at 100K) now gets a request budget capped at floor(100000 * LONG_PROMPT_MARGIN) = 70,000 tokens. Changes: exported LONG_PROMPT_MARGIN = 0.7 from src/config/providers.ts; contextSettingsFor sets a new optional budgetCapTokens field when the model's registry entry has a longPrompt step, skipped when the window is manual (config.context.windowTokens, or a model whose contextSource is 'manual'); contextStatus in src/core/context.ts applies the cap to requestBudgetTokens. Single-price models (Sonnet 5.5) are unchanged. Added tests/long-prompt-budget.test.ts covering the cap, the Sonnet case, and both manual-window overrides. Nothing was committed or pushed.",
+  "calls": 13,
+  "toolCalls": 22,
+  "turns": 13,
+  "tokens": {
+    "input": 52,
+    "output": 7281,
+    "read": 234938,
+    "w5": 22653,
+    "w1h": 0
+  },
+  "costUsd": 0.008826704999999999,
+  "meterRequests": 13,
+  "varaLedger": {
+    "tokens": {
+      "input": 52,
+      "output": 7281,
+      "read": 234938,
+      "w5": 22653
+    },
+    "costUsd": 0.008826704999999999,
+    "calls": 13
+  },
+  "audit": []
+}

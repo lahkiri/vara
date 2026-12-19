@@ -1,0 +1,42 @@
+{
+  "agent": "vara",
+  "model": "claude-opus-5-5",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": "1",
+  "at": "2026-12-19T04:36:03.551Z",
+  "varaCommit": "87b02ab",
+  "diff": "3 files changed, 61 insertions(+), 8 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 45845,
+  "exit": 0,
+  "state": "paused",
+  "stateReason": "Model error: Model error 400 (invalid_request_error): benchmark budget reached (run $0.2087 of $0.23, total $0.9106 of $0.95)",
+  "calls": 11,
+  "toolCalls": 18,
+  "turns": 11,
+  "tokens": {
+    "input": 40,
+    "output": 3451,
+    "read": 165303,
+    "w5": 21283,
+    "w1h": 0
+  },
+  "costUsd": 0.20865559999999997,
+  "meterRequests": 10,
+  "varaLedger": {
+    "tokens": {
+      "input": 40,
+      "output": 3451,
+      "read": 165303,
+      "w5": 21283
+    },
+    "costUsd": 0.2086556,
+    "calls": 11
+  },
+  "audit": [],
+  "note": "Solved (hidden tests and tsc pass; the agent had run both itself). Paused by the harness per-run cap ($0.23, $0.03 hold) on the request after its last test run, i.e. before it declared completion. Real cost to finish is this figure plus one more request."
+}

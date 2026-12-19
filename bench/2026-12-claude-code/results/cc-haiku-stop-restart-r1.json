@@ -1,0 +1,49 @@
+{
+  "agent": "cc",
+  "model": "claude-haiku-5-5",
+  "task": "stop-restart",
+  "level": "hard",
+  "rep": "1",
+  "at": "2026-12-19T04:15:22.320Z",
+  "varaCommit": "87b02ab",
+  "diff": "3 files changed, 137 insertions(+), 13 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "1 passed (1)",
+  "elapsedMs": 97830,
+  "exit": 0,
+  "state": "success",
+  "isError": false,
+  "calls": 18,
+  "toolCalls": 17,
+  "tokens": {
+    "input": 28,
+    "output": 14252,
+    "read": 410272,
+    "w5": 0,
+    "w1h": 29436
+  },
+  "costUsd": 0.017118719999999997,
+  "recomputedUsd": 0.01711872,
+  "modelUsage": {
+    "claude-haiku-5-5": {
+      "inputTokens": 28,
+      "outputTokens": 14252,
+      "cacheReadInputTokens": 410272,
+      "cacheCreationInputTokens": 29436,
+      "webSearchRequests": 0,
+      "costUSD": 0.017118719999999997,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 7639,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 29436,
+      "canonicalModel": "claude-haiku-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "result": "noEmit` passes.\n\n**Root causes**\n- **Message lost while stopping:** `send()` queued the text into the live engine. The engine's run loop exits on a stop without injecting it, and the engine was then discarded, so the text was dropped and `start()` returned.\n- **Stop forgotten between model calls:** `Engine.stop()` only aborted the current `AbortController`. `runTurn()` creates a new one each turn, so a stop pressed during a tool run did nothing to the next model call.\n\n**Changes**\n- `src/core/engine.ts`\n  - `stop()` now sets a sticky `stopRequested` flag. `runTurn()` checks it first, so the run pauses without calling the provider.\n  - New `takeUndelivered()` returns queued follow-ups that were never injected and removes their records from `session.followUps`, so they can be re-queued without duplicates.\n- `src/core/runner.ts`\n  - `start()` loops. If a pause happened during the run and messages are waiting, it starts a new engine with them, so the provider receives them in a request.\n  - `running` is cleared synchronously when the loop exits, so `isRunning` is false afterwards. A later `send()` followed by `start()` works normally.\n  - A message sent when no run is active is kept for the next `start()`, as before.\n- `tests/runner-stop.test.ts` (new): the pause-then-send scenario, plus a follow-up `send` and `start`.\n\n**Verification**\n- The new scenario test fails on the original code and passes with the fix.\n- `npx vitest run` on `intent-engine`, `engine`, `runner-stop` and `session-toggles` passes (28 tests). I did not run the full suite.\n\n**Gaps**\n- My second test (stop with no call in flight) passes on the original code too, so it does not guard the between-calls fix. A real regression test for that needs a scripted tool call, and I ran out of budget for it. The `stopRequested` check in `runTurn()` is covered only by reading the code.\n- A stop during a model call now also leaves any follow-up queued before the stop pending for the next run, instead of dropping it.",
+  "audit": []
+}
