@@ -1,5 +1,6 @@
 import { disabledFeatures } from './features.js'
-import type { EngineEvent, Session } from '../core/types.js'
+import type { EngineEvent, PermissionMode, Session } from '../core/types.js'
+import { PERMISSION_MODES } from '../core/types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
 import { buildShellEnv, internalSecretNames } from '../security/shell-env.js'
@@ -40,6 +41,8 @@ export type HostEvent =
   /** The client missed events it can no longer get (host restarted, or it was away longer than the buffer): reload the session. */
   | { type: 'resync' }
   | { type: 'grant'; grant: unknown }
+  /** The owner changed what this session may do without asking. */
+  | { type: 'permissions'; permissions: PermissionMode }
   /** The session was moved here from a phone: its words came with it; its tool steps there are summarised. */
   | { type: 'imported'; from: 'phone'; messages: number; phoneCostUsd: number | null; phoneCostPartial: boolean; phoneFiles: string[] }
 
@@ -119,6 +122,8 @@ export interface SessionView {
   customMode?: string
   /** Every mode this principal may switch this session to (plan, build, custom names). */
   modeChoices: string[]
+  /** What the session asks before acting: its own choice, or what the owner's agent.shellApproval means. */
+  permissions: PermissionMode
   model?: string
   intent?: string
   shared: boolean
@@ -138,7 +143,7 @@ export interface SessionView {
   /** Requirement numbers ("1", "2"…) the last accepted completion covered. */
   verified: string[]
   /** What the REQUESTING principal may do here — the UI shows controls from this, never from guesses. */
-  can: { send: boolean; pause: boolean; setMode: boolean; setModel: boolean; manage: boolean }
+  can: { send: boolean; pause: boolean; setMode: boolean; setModel: boolean; manage: boolean; setPermissions: boolean }
   updatedAt: string
   transcript: Array<{ role: string; content: string; toolCalls?: Array<{ id: string; name: string; arguments: string }>; toolName?: string; toolCallId?: string; at: string }>
 }
@@ -542,6 +547,7 @@ export class VaraHost {
       mode: s.config.mode,
       ...(s.config.customMode ? { customMode: s.config.customMode } : {}),
       modeChoices: this.modeChoices(p, s),
+      permissions: s.config.permissions ?? ({ all: 'ask', risky: 'risky', off: 'auto' } as const)[this.opts.config().agent.shellApproval],
       ...(s.config.model ? { model: s.config.model } : {}),
       ...(s.intent ? { intent: s.intent } : {}),
       shared: s.shared === true,
@@ -571,6 +577,7 @@ export class VaraHost {
         setMode: authorize(p, 'session.setMode', ref, { mode: 'plan' }).ok,
         setModel: p.kind === 'owner' || authorize(p, 'session.setModel', ref, { model: p.grant.allowedModels[0] ?? '' }).ok,
         manage: p.kind === 'owner',
+        setPermissions: p.kind === 'owner',
       },
       updatedAt: s.updatedAt,
       transcript: s.transcript
@@ -615,13 +622,17 @@ export class VaraHost {
     })
   }
 
-  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string }): Promise<Result<SessionView>> {
+  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string }): Promise<Result<SessionView>> {
     return this.idempotent(p, 'create', input.clientMsgId, () => this.createOnce(p, input))
   }
 
-  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string }): Promise<Result<SessionView>> {
+  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string }): Promise<Result<SessionView>> {
     const typed = neutralize(input.message.trim())
     if (!typed) return fail(400, 'write a message first')
+    if (input.permissions !== undefined) {
+      if (p.kind !== 'owner') return fail(403, 'only the owner can choose what a session may do without asking')
+      if (!(PERMISSION_MODES as readonly string[]).includes(input.permissions)) return fail(400, `permissions must be one of: ${PERMISSION_MODES.join(', ')}`)
+    }
     // Workspaces are the owner's: a guest cannot start a chat in one, or learn that one exists.
     const ws = input.workspaceId && p.kind === 'owner' ? await getWorkspace(input.workspaceId) : undefined
     if (input.workspaceId && p.kind === 'owner' && !ws) return fail(404, 'no such workspace')
@@ -655,6 +666,7 @@ export class VaraHost {
     })
     const session = createSession(parsed, cfg)
     if (wanted.customMode) session.config.customMode = wanted.customMode
+    if (input.permissions && p.kind === 'owner') session.config.permissions = input.permissions as PermissionMode
     if (p.kind === 'guest') session.participant = { id: p.id, name: p.name }
     if (ws) session.workspaceId = ws.id
     await adoptStaged(session.id, text)
@@ -882,6 +894,21 @@ export class VaraHost {
     if (choice.customMode) live.session.config.customMode = choice.customMode
     else delete live.session.config.customMode
     await saveSession(live.session)
+    return { ok: true, value: true }
+  }
+
+  /**
+   * Owner only: what this session may do without asking (ask / risky / auto / bypass). Enforced in the engine and
+   * the shell tool, so no front end can widen it; a guest, even one invited into this session, cannot change it.
+   */
+  async setPermissions(p: Principal, id: string, mode: unknown): Promise<Result<true>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can change what a session may do without asking')
+    if (typeof mode !== 'string' || !(PERMISSION_MODES as readonly string[]).includes(mode)) return fail(400, `permissions must be one of: ${PERMISSION_MODES.join(', ')}`)
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    live.session.config.permissions = mode as PermissionMode
+    await saveSession(live.session)
+    this.publish(live, { type: 'permissions', permissions: mode as PermissionMode })
     return { ok: true, value: true }
   }
 

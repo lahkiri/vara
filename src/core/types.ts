@@ -157,6 +157,10 @@ export interface EvidenceRecord {
   ok: boolean
 }
 
+/** How much a session may do without asking (owner's choice per session). */
+export type PermissionMode = 'ask' | 'risky' | 'auto' | 'bypass'
+export const PERMISSION_MODES: readonly PermissionMode[] = ['ask', 'risky', 'auto', 'bypass']
+
 export interface SessionConfig {
   kind: SessionKind
   mode: Mode
@@ -179,6 +183,12 @@ export interface SessionConfig {
   model?: string
   /** Whether the agent may push / publish (gh, git push). Default false. */
   allowPublish: boolean
+  /**
+   * What this session asks before acting (owner only; absent = the owner's agent.shellApproval setting).
+   * ask: every command; risky: commands that can lose work; auto: no command asks; bypass: nothing asks,
+   * publishing is allowed and every other approval is answered yes. See tools/permissions.ts.
+   */
+  permissions?: PermissionMode
   /** The workspace this session belongs to, as it was when the current run started (core/workspaces.ts). */
   workspace?: { id: string; name: string; instructions: string }
   /**
