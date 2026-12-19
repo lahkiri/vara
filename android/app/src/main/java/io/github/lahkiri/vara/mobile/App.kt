@@ -4,8 +4,12 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import io.github.lahkiri.vara.mobile.linux.LinuxEnv
+import io.github.lahkiri.vara.mobile.linux.Shell
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -21,6 +25,10 @@ class App : Application() {
         private set
     lateinit var mirror: Mirror
         private set
+    lateinit var linux: LinuxEnv
+        private set
+    /** The terminal's shell, kept while the app lives so leaving the screen does not end a running command. */
+    var shell: Shell? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -29,6 +37,11 @@ class App : Application() {
         outbox = Outbox(prefs.textStore)
         mirror = Mirror(filesDir)
         local = LocalRuntime(this, prefs)
+        linux = LinuxEnv(File(applicationInfo.nativeLibraryDir), File(filesDir, "linux"), Build.SUPPORTED_ABIS.toList(), object : LinuxEnv.TokenStore {
+            override fun get(): String? = try { prefs.linuxToken?.let { SecretBox.open(it, SecretBox.LINUX) } } catch (_: Exception) { null }
+            override fun put(token: String) { prefs.linuxToken = SecretBox.seal(token, SecretBox.LINUX) }
+        })
+        App.io.execute { linux.refresh() }
         // A turn cut short by a killed process is reported as interrupted, and its open approvals as expired.
         if (local.runningCount() == 0) App.io.execute { local.engine.recover() }
         Notify.channels(this)

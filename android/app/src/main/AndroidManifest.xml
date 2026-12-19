@@ -58,5 +58,11 @@
             android:name=".AgentService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Keeps the phone's Linux VARA (vara serve inside proot) running in the background; Stop is on the notification. -->
+        <service
+            android:name=".LinuxService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

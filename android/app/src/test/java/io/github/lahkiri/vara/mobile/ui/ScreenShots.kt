@@ -52,6 +52,22 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         org.junit.Assert.assertEquals(expected, seen)
     }
 
+    private val noLinux = LinuxActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+
+    @Test fun linuxChoose() = shot { LinuxScreen(LinuxState(io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.NONE, null, abis = listOf("arm64-v8a")), noLinux) }
+
+    @Test fun linuxInstalling() = shot {
+        LinuxScreen(LinuxState(io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.INSTALLING, io.github.lahkiri.vara.mobile.linux.Distro.ALPINE, "Downloading Alpine Linux", 2_400_000, 4_048_131, log = listOf("download https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz", "sha256 ec3045bc27d4fdb0a6f4405f7f8a71058477832225c03f853f062e949d442964")), noLinux)
+    }
+
+    @Test fun linuxRunning() = shot {
+        LinuxScreen(LinuxState(io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.RUNNING, io.github.lahkiri.vara.mobile.linux.Distro.UBUNTU, coreTag = "v0.8.0", channel = "beta", abis = listOf("arm64-v8a", "armeabi-v7a"), sizeBytes = 412_000_000), noLinux)
+    }
+
+    @Test fun terminal() = shot {
+        TerminalScreen("Terminal · Alpine Linux", listOf("$ node --version", "v24.11.1", "$ npm i -g typescript", "added 1 package in 3s", "$ tsc --version", "Version 5.9.3"), TerminalActions({}, {}, {}, {}))
+    }
+
     @Test fun homeStart() = shot {
         AppShell(Tab.SESSIONS, 0, {}) { HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), {}, {}, {}, {}, {}) }
     }
