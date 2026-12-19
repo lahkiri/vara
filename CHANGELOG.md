@@ -6,6 +6,9 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
+## Unreleased — VARA Mobile 0.7: the full app
+- **An agent that runs on the phone itself.** (`android/…/engine/`) Phone sessions call the model straight from the phone with your own key (Anthropic's Messages API, or any OpenAI-compatible service). Its tools are a closed list: read, write, edit, delete and search files in the session's own folder, fetch public web pages, keep notes, ask you. There is no shell, git, npm or code execution, and no local network. Plan mode offers no tool that changes anything and refuses one that arrives anyway. Every file change waits for your approval, and a web host needs approval the first time. A spending limit per session stops new model calls. A model with no known price shows its cost as unknown, never as zero. The key and anything shaped like a key are scrubbed before anything is written to the log. A session the system killed mid-turn reopens as interrupted, never as finished. The tests use scripted models and a local fake provider only.
+
 ## 2026-12-19 · v0.6.1 — VARA Mobile: what it costs, an offline outbox, reconnect after a restart
 - **VARA Mobile 0.6.1.** Each session shows what it has cost ("unknown", never 0). A message written with no connection waits in an outbox and is sent once, in order, when the computer is reachable again. Notifications reconnect after the phone restarts. The background service is no longer started where Android can refuse it (that would have crashed the app). The docs now say plainly that the app has not yet been run on a phone.
 
