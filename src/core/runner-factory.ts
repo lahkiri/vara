@@ -22,6 +22,8 @@ import { costExtras } from './cost-wiring.js'
 import { makeWebTools } from '../tools/web-tools.js'
 import { makeMemoryTool } from '../tools/memory-tool.js'
 import { skillProposeTool } from '../tools/proposal-tool.js'
+import { chatReadTool, chatShareTool } from '../tools/system-tools.js'
+import type { SharedNote } from './chat-inbox.js'
 import { memoryBlock } from './memory.js'
 
 /**
@@ -43,12 +45,14 @@ export function makeSessionRunner(opts: {
   update?: () => { current: string; latest: string; url: string } | undefined
   /** What the running web host reports about itself (absent in the terminal). */
   host?: () => HostStatus | undefined
+  /** A note this chat's agent left for another chat (the web host shows it there). */
+  onShared?: (targetId: string, note: SharedNote) => void
 }): SessionRunner {
   const { session: s, config, hub } = opts
   const model = () => s.config.model ?? config().provider.model
   const memoryTool = makeMemoryTool(() => config().memory)
   const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => config().agent.browser })
-  return new SessionRunner(
+  const runner = new SessionRunner(
     s,
     opts.provider(),
     model(),
@@ -78,11 +82,14 @@ export function makeSessionRunner(opts: {
                 loadSession,
                 ...(opts.update ? { update: opts.update } : {}),
                 ...(opts.host ? { host: opts.host } : {}),
+                ...(opts.onShared ? { onShared: opts.onShared } : {}),
               },
             }) as AdminPort, interactive: true } : {}),
-      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : [])],
+      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
       memoryBlock: () => (config().memory.enabled ? memoryBlock(s.config.cwd, config().memory.maxTokens) : ''),
       mcpSummary: () => hub.summary(new Set(s.config.disabledMcp ?? [])),
     },
   )
+  runner.notesAllowed = () => config().agent.otherChats !== 'off' && !!opts.applyConfig && !s.participant
+  return runner
 }

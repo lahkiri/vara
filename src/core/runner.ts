@@ -5,6 +5,7 @@ import { loadSession, saveSession } from './store.js'
 import type { ContextSettings } from './context.js'
 import { killDesktop } from '../tools/desktop-tool.js'
 import { undo as undoChanges, type UndoResult } from '../tools/file-guard.js'
+import { notesPointer, waitingNotes } from './chat-inbox.js'
 
 /**
  * SessionRunner owns the engine lifecycle across pauses and resumes.
@@ -33,8 +34,16 @@ export class SessionRunner {
     return this.running
   }
 
+  /**
+   * Whether this chat may be told about notes other chats left (agent.otherChats is on and it is the owner's own chat).
+   * Set by runner-factory.ts; absent = never.
+   */
+  notesAllowed?: () => boolean
+
   /** Queue text to be delivered at the next safe point (or on next start). */
   send(text: string): void {
+    // Notes from other chats: one line saying they wait, never their text, and never in a chat guests can see.
+    if (this.notesAllowed?.() && !this.session.participant && !this.session.shared) text += notesPointer(waitingNotes(this.session.id))
     if (this.running && this.engine && !this.stopping) {
       this.engine.queueFollowUp(text)
       return

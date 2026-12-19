@@ -175,6 +175,16 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
       show: (c) => ({ risky: 'Risky commands', all: 'Every command', off: 'Never' })[c.agent.shellApproval],
       cycle: (c) => ({ ...c, agent: { ...c.agent, shellApproval: ({ risky: 'all', all: 'off', off: 'risky' } as const)[c.agent.shellApproval] } }),
     },
+    {
+      id: 'otherChats',
+      group: 'Agent',
+      label: 'Other chats',
+      help: "Whether a chat's agent may read other chats and leave notes for them (you approve each note). Off: never — reading another chat costs tokens. Workspace: chats in the same workspace. All: every chat on this machine. A guest's chat never reaches others, and nothing is shared into a guest's chat.",
+      kind: 'choice',
+      options: ['off', 'workspace', 'all'],
+      show: (c) => ({ off: 'Off', workspace: 'Same workspace', all: 'All chats' })[c.agent.otherChats],
+      cycle: (c) => ({ ...c, agent: { ...c.agent, otherChats: ({ off: 'workspace', workspace: 'all', all: 'off' } as const)[c.agent.otherChats] } }),
+    },
     toggle('publish', 'Agent', 'Allow publishing', 'Let the agent git push / write to GitHub. Keep off unless you trust the task.', (c) => c.allowPublish, (c, v) => ({ ...c, allowPublish: v })),
     {
       id: 'taskTurns',
