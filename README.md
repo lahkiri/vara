@@ -51,7 +51,7 @@ These are the real interface, produced by [scripts/capture-screens.ts](scripts/c
 | **Long sessions that stay cheap** | `/compact [what to keep]` folds old turns into a summary on demand; auto-compact does it by itself near the window limit (`/autocompact`). |
 | **Point at things** | `/skill-name` runs a skill; `@skill`, `@mcp-server`, `@agents` (parallel sub-agents), `@web`, `@browser` tell the agent what to use. Tab completes them in the terminal; the browser has the same menus. |
 | **Sign in, don't paste tokens** | OAuth sign-in for remote connectors (GitHub, Notion, Sentry, Supabase); tokens go straight into the vault. Tried only against a local test server so far — [docs/OAUTH.md](docs/OAUTH.md) says exactly what you do yourself. |
-| **Reachable from your phone** | `vara ui --public` on a server prints a link that works from anywhere; `vara ui` asks how you want to reach it. A native phone app is not built yet; the browser interface works on a phone. |
+| **Reachable from your phone** | **VARA Mobile** (Android 8+, a 74 KB APK on each release): pair it once with a QR (`vara devices pair`), then follow sessions live, write to the agent, approve or decline, answer its questions, and get a notification when it needs you, on the same Wi-Fi or through your public link. The phone keeps its own key; your files and model keys stay on the computer. Not yet measured on the acceptance phone: see [docs/MOBILE.md](docs/MOBILE.md). The browser interface also works on a phone (`vara ui --public` on a server). |
 | **From your phone, via Telegram, Discord or Slack** | Each is optional and off by default: you set up only the ones you use (Settings → Gateways), pair one private chat, and get Approve / Reject buttons for anything risky. See [docs/GATEWAY.md](docs/GATEWAY.md); tried by the maintainer on the real services (2026-12-19). |
 | **Safety** | Permissions are enforced inside the tools, not in the prompt · commands that can lose work (recursive deletes, `git reset --hard`, `sudo`, `curl \| sh`…) wait for your yes, and headless runs refuse them unless you pass `--yes` (Settings → Agent → Ask before commands) · encrypted secret vault · every output is scrubbed of secrets · unknown cost is `null`, never `0`. |
 | **Share a session** | Invite people by link or QR into your host with exactly the powers you choose; see what they use. Your keys never leave your machine. |
@@ -224,6 +224,7 @@ English is the default; Arabic versions are in `docs/ar/` and the `*.ar.md` file
 | Document | When |
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How everything works and why |
+| [docs/MOBILE.md](docs/MOBILE.md) | The Android app: pairing, what it can do, where keys live, limits, and how to measure it on your phone |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Running VARA on a PC, a VPS, Docker or a CI box (systemd, compose, TLS proxy) |
 | [docs/BENCHMARK.md](docs/BENCHMARK.md) | VARA vs Claude Code on 13 real bug fixes, Haiku / Sonnet / Opus 5.5: every run, every token, every cent of a $1 budget |
 | [docs/EVAL.md](docs/EVAL.md) | `vara eval`: does the cost engine save money without lowering quality — method, results, what is not measured |

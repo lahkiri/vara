@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Vara" parent="@android:style/Theme.Material.Light.DarkActionBar">
+        <item name="android:colorPrimary">#5B3FD6</item>
+        <item name="android:colorPrimaryDark">#3E2A99</item>
+        <item name="android:colorAccent">#7A5AF8</item>
+    </style>
+</resources>

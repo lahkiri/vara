@@ -29,3 +29,46 @@ jobs:
           fi
       - run: npm ci
       - run: npm run check
+
+  android:
+    name: android app (build, lint, unit + contract tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: npm ci
+      - run: npm run build
+      - name: Start a real VARA host for the contract test (no model provider, local only)
+        shell: bash
+        run: |
+          set -e
+          export VARA_HOME="$RUNNER_TEMP/vara-host"
+          mkdir -p "$VARA_HOME"
+          TOKEN="$(node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")"
+          echo "::add-mask::$TOKEN"
+          echo "VARA_E2E_OWNER=$TOKEN" >> "$GITHUB_ENV"
+          echo "VARA_E2E_URL=http://127.0.0.1:7790" >> "$GITHUB_ENV"
+          VARA_OWNER_TOKEN="$TOKEN" VARA_ALLOW_NO_PROVIDER=1 nohup node dist/cli.js serve --local --port 7790 --cwd "$VARA_HOME" > "$RUNNER_TEMP/host.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:7790/api/health >/dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/host.log"; exit 1
+      - name: Build, lint and test the app
+        working-directory: android
+        env:
+          VARA_E2E_REQUIRED: '1'
+        run: ./gradlew --no-daemon test assembleDebug lintDebug
+      - name: Host log (on failure)
+        if: failure()
+        run: cat "$RUNNER_TEMP/host.log" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vara-mobile-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
