@@ -34,7 +34,13 @@ class Prefs(context: Context) : HostConfig {
 
     val paired: Boolean get() = deviceId != null && (localUrl != null || remoteUrl != null)
 
+    /** For the outbox: messages written offline (text the user typed, no secrets of the app). */
+    val textStore: TextStore = object : TextStore {
+        override fun get(key: String): String? = p.getString(key, null)
+        override fun put(key: String, value: String) = p.edit().putString(key, value).apply()
+    }
+
     fun forget() {
-        p.edit().remove("deviceId").remove("hostName").remove("localUrl").remove("remoteUrl").remove("hostFingerprint").apply()
+        p.edit().remove("deviceId").remove("hostName").remove("localUrl").remove("remoteUrl").remove("hostFingerprint").remove("outbox").apply()
     }
 }

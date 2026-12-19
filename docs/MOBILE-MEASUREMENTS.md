@@ -18,6 +18,7 @@ The acceptance phone is a **Redmi A5 with 3 GB of memory**. Numbers here are onl
 
 | What | Status |
 | --- | --- |
+| The app started on a real phone or emulator at all | **not yet**: only its protocol and client code have run (JVM tests, and against a real host in CI) |
 | Cold start time | **not measured** |
 | Memory with the app open / with only the notification service | **not measured** |
 | Battery use per hour with the screen off and notifications on | **not measured** |

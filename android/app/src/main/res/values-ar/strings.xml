@@ -95,4 +95,9 @@
     <string name="s_unpair_go">فك الربط</string>
     <string name="s_unpair_confirm">فك الربط؟ ستحتاج إلى الربط من جديد برمز جديد.</string>
     <string name="s_version">التطبيق %1$s · البروتوكول %2$d</string>
+    <string name="cost_unknown">التكلفة غير معروفة</string>
+    <string name="cost_at_least">على الأقل $%1$s</string>
+    <string name="cost_is">$%1$s</string>
+    <string name="outbox_waiting">بانتظار الإرسال حين يصبح الحاسوب قابلًا للوصول (%1$d):</string>
+    <string name="outbox_refused">لم تُرسل، رفضها الحاسوب:</string>
 </resources>
