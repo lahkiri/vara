@@ -75,6 +75,8 @@ export interface FollowUp {
   at: string
   /** Turn number at which this instruction was injected into the model context. */
   appliedAtTurn?: number
+  /** Arrived and saved, not yet shown to the model: a run that restarts after a crash delivers it. */
+  queued?: boolean
 }
 
 /** Limits of one run of work. 0 in any field = no limit for it (core/budget.ts). */
@@ -311,6 +313,8 @@ export type EngineEvent =
     }
   | { type: 'swarm_report'; swarm: number; merged: string; modelCalls: number; costUsd: number | null; done: number; failed: number; skipped: number }
   | { type: 'followup_applied'; id: string; turn: number }
+  /** A message reopened a session that had ended (completed / failed / stopped): a new run, with these limits. */
+  | { type: 'reopened'; from: SessionState; limits: string }
   | { type: 'evidence'; record: EvidenceRecord }
   | { type: 'verification'; ok: boolean; detail: string }
   | { type: 'completed'; summary: string }
