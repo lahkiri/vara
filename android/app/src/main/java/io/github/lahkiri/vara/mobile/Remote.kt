@@ -78,7 +78,11 @@ object LinuxViews {
  * A computer session on screen: the host's view of it, then the live stream applied on top. Holds no Android
  * views: it produces a [ChatState] for the Compose screen.
  */
-class RemoteTranscript(private val resolvedLabel: (approved: Boolean, by: String) -> String, val id: String) {
+class RemoteTranscript(
+    private val resolvedLabel: (approved: Boolean, by: String) -> String,
+    val id: String,
+    private val place: Place = Place.COMPUTER,
+) {
     private val items = ArrayList<ChatItem>()
     private val tools = HashMap<String, Int>()
     private val approvals = LinkedHashMap<String, Approval>()
@@ -213,10 +217,10 @@ class RemoteTranscript(private val resolvedLabel: (approved: Boolean, by: String
         val shown = items.toMutableList()
         for (q in queued) if (shown.none { it.key == "cm:${q.clientMsgId}" }) shown += ChatItem.User("cm:${q.clientMsgId}", q.text, queued = true)
         return ChatState(
-            title = title, place = Place.COMPUTER, state = state, stateReason = reason, mode = mode, model = model, permissions = permissions,
+            title = title, place = place, state = state, stateReason = reason, mode = mode, model = model, permissions = permissions,
             costUsd = cost, costPartial = partial, conn = conn, copyFrom = copyFrom,
             items = shown, approvals = approvals.values.toList(), question = question,
-            canContinueHere = true, running = state == "running", shared = true,
+            canContinueHere = place == Place.COMPUTER, running = state == "running", shared = place == Place.COMPUTER,
         )
     }
 

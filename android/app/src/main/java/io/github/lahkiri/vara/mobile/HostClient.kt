@@ -20,7 +20,7 @@ interface HostConfig {
  * Signs in with the device key whenever it has no token or the host says 401 (tokens live an hour and
  * only in the host's memory, so a host restart simply means signing in again).
  */
-class HostClient(private val prefs: HostConfig, private val signer: (String) -> String = DeviceKey::sign) {
+class HostClient(private val prefs: HostConfig, private val signer: (String) -> String = DeviceKey::sign) : StreamSource {
     @Volatile private var token: String? = null
     @Volatile var base: String? = null
         private set
@@ -98,7 +98,7 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
     }
 
     /** Open an SSE stream, signing in first. The caller reads and closes it. */
-    fun openStream(path: String, lastEventId: String?): HttpURLConnection {
+    override fun openStream(path: String, lastEventId: String?): HttpURLConnection {
         var last: IOException = IOException("no address for the host")
         for (b in bases()) {
             try {

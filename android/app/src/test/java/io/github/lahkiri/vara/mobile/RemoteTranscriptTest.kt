@@ -1,6 +1,7 @@
 package io.github.lahkiri.vara.mobile
 
 import io.github.lahkiri.vara.mobile.ui.ChatItem
+import io.github.lahkiri.vara.mobile.ui.Place
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -152,5 +153,24 @@ class RemoteTranscriptTest {
         assertFalse("to an attacker's compatible host", Validate.keyMatches(saved, "compatible", "https://anything.example"))
         assertFalse("nothing saved", Validate.keyMatches(null, "anthropic", null))
         assertFalse("a compatible key does not move to another compatible host", Validate.keyMatches(Validate.target("compatible", "https://a.example/v1"), "compatible", "https://b.example/v1"))
+    }
+
+    @Test fun linuxSessionIsANativePhoneChatWithShellNpmAndGitSteps() {
+        val r = RemoteTranscript({ ok, by -> (if (ok) "approved by " else "declined by ") + by }, "s1", Place.PHONE)
+        r.load(JSONObject().put("objective", "Build the app").put("state", "running"))
+        r.event(ev("type" to "tool_start", "id" to "t1", "name" to "shell", "args" to """{"command":"npm test"}"""))
+        r.event(ev("type" to "tool_end", "id" to "t1", "name" to "shell", "ok" to true, "output" to "12 passing"))
+        r.event(ev("type" to "tool_start", "id" to "t2", "name" to "git", "args" to """{"command":"git status --short"}"""))
+        r.event(ev("type" to "tool_end", "id" to "t2", "name" to "git", "ok" to false, "output" to "not a git repository"))
+        val s = r.state(emptyList())
+        assertEquals(Place.PHONE, s.place)
+        assertFalse("a Linux session has no web page to open", s.canContinueHere)
+        assertFalse(s.shared)
+        val steps = s.items.filterIsInstance<ChatItem.Tool>()
+        assertEquals(listOf("shell", "git"), steps.map { it.name })
+        assertEquals(listOf("npm test", "git status --short"), steps.map { it.summary })
+        assertEquals(listOf("ok", "failed"), steps.map { it.status })
+        assertEquals("12 passing", steps[0].output)
+        assertEquals("not a git repository", steps[1].output)
     }
 }

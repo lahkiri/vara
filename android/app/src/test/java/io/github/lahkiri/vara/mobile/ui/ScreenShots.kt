@@ -64,6 +64,38 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         LinuxScreen(LinuxState(io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.RUNNING, io.github.lahkiri.vara.mobile.linux.Distro.UBUNTU, coreTag = "v0.8.0", channel = "beta", abis = listOf("arm64-v8a", "armeabi-v7a"), sizeBytes = 412_000_000), noLinux)
     }
 
+    @Test fun linuxChatNative() = shot {
+        ChatScreen(
+            Fixtures.phoneChat(ar).copy(
+                title = if (ar) "بناء التطبيق" else "Build the app",
+                place = Place.PHONE, running = false, approvals = emptyList(), permissions = "risky", model = "claude-sonnet-5-5", costUsd = 0.04, budgetUsd = null,
+                items = listOf(
+                    ChatItem.User("u1", if (ar) "شغّل الاختبارات ثم اعرض حالة git" else "Run the tests, then show git status"),
+                    ChatItem.Assistant("a1", if (ar) "شغّلت الأمرين." else "I ran both."),
+                    ChatItem.Tool("t1", "shell", "npm test", "ok", "12 passing"),
+                    ChatItem.Tool("t2", "git", "git status --short", "failed", "not a git repository"),
+                ),
+            ),
+            ChatActions({}, {}, { _, _ -> }, {}, {}, setPermissions = {}),
+        )
+    }
+
+    @Test fun newSessionLinuxRunning() = shot {
+        NewSessionScreen(
+            NewSessionState(true, "claude-sonnet-5-5", Fixtures.host, preferred = Place.PHONE, linux = NewSessionLinux("running", installed = true, running = true, hasModel = true, distro = "Alpine")),
+            NewSessionActions({}, { _, _, _, _ -> }, {}, {}),
+        )
+    }
+
+    @Test fun devicesLinuxRunning() = shot {
+        AppShell(Tab.DEVICES, 0, {}) {
+            DevicesScreen(
+                DevicesState(Fixtures.provider, Fixtures.host, Fixtures.devices, linux = NewSessionLinux("running", installed = true, running = true, hasModel = true, distro = "Alpine")),
+                DevicesActions({}, {}, {}, {}, {}, {}),
+            )
+        }
+    }
+
     @Test fun terminal() = shot {
         TerminalScreen("Terminal · Alpine Linux", listOf("$ node --version", "v24.11.1", "$ npm i -g typescript", "added 1 package in 3s", "$ tsc --version", "Version 5.9.3"), TerminalActions({}, {}, {}, {}))
     }

@@ -30,6 +30,7 @@ data class DevicesState(
     val host: HostInfo?,
     val devices: List<DeviceItem> = emptyList(),
     val phoneSessions: Int = 0,
+    val linux: NewSessionLinux = NewSessionLinux(),
 )
 
 class DevicesActions(
@@ -39,6 +40,8 @@ class DevicesActions(
     val signOut: (DeviceItem) -> Unit,
     val unpair: () -> Unit,
     val refresh: () -> Unit,
+    /** Open the Linux screen on this phone (install, start, stop, terminal). */
+    val linux: () -> Unit = {},
 )
 
 /** The engines this app can use: this phone's own, and the paired computer — each with its real state. */
@@ -59,7 +62,13 @@ fun DevicesScreen(s: DevicesState, a: DevicesActions) {
                     onClick = a.setUpPhone,
                     trailing = { Text(stringResource(if (p?.hasKey == true) R.string.change else R.string.ns_set_up), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) },
                 )
-                ListRow(stringResource(R.string.d_phone_tools), subtitle = stringResource(R.string.d_phone_tools_body), icon = VIcons.Tool)
+                ListRow(stringResource(R.string.d_phone_tools), subtitle = stringResource(if (s.linux.running) R.string.d_phone_tools_body_linux else R.string.d_phone_tools_body), icon = VIcons.Tool)
+                val (dot, line) = when {
+                    s.linux.running -> Vara.colors.done to stringResource(R.string.d_linux_running)
+                    s.linux.installed -> Vara.colors.waiting to stringResource(R.string.d_linux_stopped)
+                    else -> Vara.colors.muted to stringResource(R.string.d_linux_none)
+                }
+                ListRow(stringResource(R.string.d_linux), subtitle = line, icon = VIcons.Server, onClick = a.linux, trailing = { Dot(dot, 10.dp) })
             }
         }
 

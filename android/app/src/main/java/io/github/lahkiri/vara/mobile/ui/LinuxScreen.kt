@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -141,6 +142,7 @@ fun LinuxScreen(s: LinuxState, a: LinuxActions) {
                             ListRow(stringResource(R.string.lx_terminal), subtitle = stringResource(R.string.lx_terminal_body), icon = VIcons.Server, onClick = a.terminal)
                             ListRow(stringResource(R.string.lx_update_core), subtitle = stringResource(R.string.lx_update_core_body, s.coreTag ?: "?"), icon = VIcons.History, onClick = a.updateCore)
                             ListRow(stringResource(R.string.lx_channel), subtitle = stringResource(if (s.channel == "beta") R.string.up_beta else R.string.up_stable), onClick = a.channel)
+                            ListRow(stringResource(R.string.lx_open_advanced), subtitle = stringResource(R.string.lx_open_advanced_body), icon = VIcons.Computer, onClick = a.openFull)
                             ListRow(stringResource(R.string.lx_remove), subtitle = stringResource(R.string.lx_remove_body, s.sizeBytes / 1_048_576), onClick = a.remove)
                         }
                     }
@@ -186,7 +188,6 @@ private fun StatusCard(s: LinuxState, a: LinuxActions) {
             Text(stringResource(R.string.lx_running_body), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (running) {
-                    Button(onClick = a.openFull) { Text(stringResource(R.string.lx_open)) }
                     OutlinedButton(onClick = a.stop) { Text(stringResource(R.string.lx_stop)) }
                 } else {
                     Button(onClick = a.start, enabled = s.phase != Phase.STARTING) { Text(stringResource(R.string.lx_start)) }
@@ -244,40 +245,68 @@ fun TerminalScreen(title: String, lines: List<String>, a: TerminalActions) {
 }
 
 /**
- * The full VARA page from this phone's Linux, the same one the computer serves: every session, approval, mode,
- * provider, skill and MCP setting. Only 127.0.0.1:<port> stays in the app (WebPolicy); other links open outside.
+ * The advanced/debug web interface from this phone's Linux. It is never a session screen: sessions open in the
+ * native chat. Only 127.0.0.1:<port> stays in the app (WebPolicy); other links open outside. A page that fails
+ * to load says so in the app's language and offers Retry — never a silent black screen.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun VaraWebScreen(url: String, route: String?, onBack: () -> Unit) {
     var view by remember { mutableStateOf<WebView?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
     BackHandler { val v = view; if (v != null && v.canGoBack()) v.goBack() else onBack() }
-    Box(Modifier.fillMaxSize().imePadding()) {
-        AndroidView(factory = { ctx ->
-            WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.setSupportMultipleWindows(false)
-                webViewClient = object : WebViewClient() {
-                    var routed = false
-                    override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
-                        val u = req.url.toString()
-                        if (WebPolicy.inApp(u)) return false
-                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        return true
+    Box(Modifier.fillMaxSize().imePadding().background(MaterialTheme.colorScheme.background)) {
+        key(attempt) {
+            AndroidView(factory = { ctx ->
+                WebView(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.setSupportMultipleWindows(false)
+                    webViewClient = object : WebViewClient() {
+                        var routed = false
+                        override fun onPageStarted(v: WebView, u: String, favicon: android.graphics.Bitmap?) {
+                            loading = true
+                            failed = false
+                        }
+                        override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
+                            val u = req.url.toString()
+                            if (WebPolicy.inApp(u)) return false
+                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            return true
+                        }
+                        override fun onPageFinished(v: WebView, u: String) {
+                            loading = false
+                            if (routed) return
+                            routed = true
+                            val r = route?.let(WebPolicy::route) ?: return
+                            v.evaluateJavascript("location.hash=${org.json.JSONObject.quote(r)}", null)
+                        }
+                        override fun onReceivedError(v: WebView, req: WebResourceRequest, err: android.webkit.WebResourceError) {
+                            if (req.isForMainFrame) { failed = true; loading = false }
+                        }
+                        override fun onReceivedHttpError(v: WebView, req: WebResourceRequest, res: android.webkit.WebResourceResponse) {
+                            if (req.isForMainFrame && res.statusCode >= 500) { failed = true; loading = false }
+                        }
                     }
-                    override fun onPageFinished(v: WebView, u: String) {
-                        if (routed) return
-                        routed = true
-                        val r = route?.let(WebPolicy::route) ?: return
-                        v.evaluateJavascript("location.hash=${org.json.JSONObject.quote(r)}", null)
-                    }
+                    loadUrl(url)
+                    view = this
                 }
-                loadUrl(url)
-                view = this
+            }, modifier = Modifier.fillMaxSize())
+        }
+        if (loading && !failed) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            Text(stringResource(R.string.web_loading), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.align(Alignment.Center))
+        }
+        if (failed) {
+            Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text(stringResource(R.string.web_load_failed), style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onBackground)
+                Button(onClick = { failed = false; loading = true; attempt++ }, modifier = Modifier.padding(top = 16.dp)) { Text(stringResource(R.string.retry)) }
             }
-        }, modifier = Modifier.fillMaxSize())
+        }
     }
 }

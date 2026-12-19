@@ -119,7 +119,7 @@ fun AuditScreen(entries: List<AuditEntry>, back: () -> Unit) {
  * the computer. Either can be added later from Devices.
  */
 @Composable
-fun WelcomeScreen(onPhone: () -> Unit, onComputer: () -> Unit, onSkip: () -> Unit, onLanguage: (() -> Unit)? = null) {
+fun WelcomeScreen(onPhone: () -> Unit, onComputer: () -> Unit, onSkip: () -> Unit, onLanguage: (() -> Unit)? = null, linux: NewSessionLinux = NewSessionLinux()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp)) {
         // The first screen follows the phone's language; one tap switches to the other one.
         if (onLanguage != null) androidx.compose.material3.TextButton(onClick = onLanguage, modifier = Modifier.align(Alignment.End)) {
@@ -129,7 +129,7 @@ fun WelcomeScreen(onPhone: () -> Unit, onComputer: () -> Unit, onSkip: () -> Uni
         Text(stringResource(R.string.welcome_line), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
         Text(stringResource(R.string.welcome_body), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(top = 10.dp))
         Spacer(Modifier.heightIn(min = 28.dp))
-        WayIn(Place.PHONE, stringResource(R.string.welcome_phone), stringResource(R.string.welcome_phone_body), onPhone)
+        WayIn(Place.PHONE, stringResource(R.string.welcome_phone), stringResource(if (linux.running) R.string.welcome_phone_linux_body else R.string.welcome_phone_body), onPhone)
         WayIn(Place.COMPUTER, stringResource(R.string.welcome_computer), stringResource(R.string.welcome_computer_body), onComputer)
         OutlinedButton(onClick = onSkip, modifier = Modifier.padding(top = 20.dp).fillMaxWidth()) { Text(stringResource(R.string.welcome_skip)) }
     }

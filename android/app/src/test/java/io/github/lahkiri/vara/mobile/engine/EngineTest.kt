@@ -277,4 +277,20 @@ class EngineTest {
         assertTrue(r.isError && r.content.startsWith("INVALID_JSON"))
         assertFalse(types(e, m.id).contains("approval_request"))
     }
+
+    @Test fun `the local agent only denies shell when Linux is not running`() {
+        val store = LocalStore(tempDir())
+        val fake = ScriptedClient(script = mutableListOf())
+        val withLinux = Engine(store, { fake }, FixedApprover(true), FakeFetcher(), linuxAvailable = { true })
+        val m = withLinux.create("t", "build", "anthropic", "claude-haiku-5-5", 1.0)
+        val on = withLinux.systemPrompt(m)
+        assertTrue("points to the Linux engine on this phone", on.contains("Linux on this phone"))
+        assertTrue("offers one-tap hand-over", on.contains("Continue on Linux"))
+        assertFalse("does not deny shell while Linux runs", on.contains("You cannot run code, a shell, git, npm"))
+        assertFalse("does not send the user to a computer", on.contains("suggest moving the session to the user's computer"))
+        val without = Engine(store, { fake }, FixedApprover(true), FakeFetcher(), linuxAvailable = { false })
+        val off = without.systemPrompt(m)
+        assertTrue(off.contains("You cannot run code, a shell, git, npm"))
+        assertTrue(off.contains("Move to my computer"))
+    }
 }

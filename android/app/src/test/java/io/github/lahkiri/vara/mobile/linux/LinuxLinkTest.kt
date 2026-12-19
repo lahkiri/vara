@@ -60,6 +60,12 @@ class LinuxLinkTest {
         assertThrows(LinuxLink.Refused::class.java) { LinuxLink(7791, { "t" }, Fake { _, _, _ -> 401 to """{"error":"unauthorized"}""" }).call("GET", "/api/sessions") }
     }
 
+    @Test fun eventStreamRefusesPathsThatLeaveTheApi() {
+        val l = LinuxLink(7791, { "t".repeat(30) }, Fake { _, _, _ -> 200 to "[]" })
+        assertThrows(IllegalArgumentException::class.java) { l.openStream("http://evil/api/x", null) }
+        assertThrows(IllegalArgumentException::class.java) { l.openStream("/api/../x", null) }
+    }
+
     @Test fun readyMeansTheActiveProviderHasAKey() {
         assertFalse(LinuxLink.ready(JSONObject(none)))
         assertTrue(LinuxLink.ready(JSONObject("""{"active":{"name":"anthropic"},"providers":[{"name":"anthropic","key":"vault"}]}""")))

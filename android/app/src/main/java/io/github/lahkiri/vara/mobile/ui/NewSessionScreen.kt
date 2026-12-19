@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -47,6 +48,19 @@ import io.github.lahkiri.vara.mobile.R
 
 data class Workspace(val id: String, val name: String)
 
+/** The Linux engine on this phone, as far as the new-session form needs it. */
+data class NewSessionLinux(
+    val phase: String = "none",
+    val installed: Boolean = false,
+    val running: Boolean = false,
+    val hasModel: Boolean = false,
+    val distro: String? = null,
+    val step: String = "",
+    val error: String? = null,
+    val done: Long = 0,
+    val total: Long = -1,
+)
+
 data class NewSessionState(
     val phoneReady: Boolean,
     val phoneModel: String?,
@@ -55,6 +69,7 @@ data class NewSessionState(
     val preferred: Place = Place.PHONE,
     val busy: Boolean = false,
     val error: String? = null,
+    val linux: NewSessionLinux = NewSessionLinux(),
 )
 
 class NewSessionActions(
@@ -62,6 +77,9 @@ class NewSessionActions(
     val start: (place: Place, mode: String, text: String, workspaceId: String?) -> Unit,
     val setUpPhone: () -> Unit,
     val pair: () -> Unit,
+    val installLinux: () -> Unit = {},
+    val startLinux: () -> Unit = {},
+    val openLinux: () -> Unit = {},
 )
 
 /** A new session starts with where it runs: the place decides the tools and the rules (spec §3.1, §4.4). */
@@ -79,16 +97,24 @@ fun NewSessionScreen(s: NewSessionState, a: NewSessionActions) {
     var text by rememberSaveable { mutableStateOf("") }
     var ws by rememberSaveable { mutableStateOf<String?>(null) }
     val canStart = text.isNotBlank() && !s.busy && ((place == Place.PHONE && s.phoneReady) || (place != Place.PHONE && s.computer != null))
+    val linuxFull = s.linux.running && (s.linux.hasModel || s.phoneReady)
+    val phoneBody = when {
+        linuxFull -> stringResource(R.string.ns_phone_linux_body)
+        s.linux.running -> stringResource(R.string.ns_phone_linux_needs_model)
+        s.phoneReady -> stringResource(R.string.ns_phone_body, s.phoneModel?.let(::shortModel) ?: "")
+        else -> stringResource(R.string.ns_phone_needs_key)
+    }
     Scaffold(topBar = { VaraTopBar(stringResource(R.string.new_session), onBack = a.back) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
             SectionLabel(stringResource(R.string.ns_where))
             PlaceOption(
                 Place.PHONE, place == Place.PHONE,
                 stringResource(R.string.place_phone),
-                if (s.phoneReady) stringResource(R.string.ns_phone_body, s.phoneModel?.let(::shortModel) ?: "") else stringResource(R.string.ns_phone_needs_key),
+                phoneBody,
                 enabled = s.phoneReady,
                 fix = if (!s.phoneReady) ({ TextButton(onClick = a.setUpPhone) { Text(stringResource(R.string.ns_set_up)) } }) else null,
             ) { place = Place.PHONE }
+            if (!s.linux.running) LinuxCard(s.linux, a)
             PlaceOption(
                 Place.COMPUTER, place == Place.COMPUTER,
                 s.computer?.name ?: stringResource(R.string.place_computer),
@@ -130,7 +156,36 @@ fun NewSessionScreen(s: NewSessionState, a: NewSessionActions) {
                 onClick = { a.start(place, mode, text.trim(), ws) },
                 enabled = canStart,
                 modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
-            ) { Text(stringResource(if (place == Place.PHONE) R.string.ns_start_phone else R.string.ns_start_computer)) }
+            ) { Text(stringResource(if (place == Place.PHONE) (if (linuxFull) R.string.ns_start_linux else R.string.ns_start_phone) else R.string.ns_start_computer)) }
+        }
+    }
+}
+
+/** Honest Linux state inside the new-session form: install, wait, retry or start — never a dead end. */
+@Composable
+private fun LinuxCard(l: NewSessionLinux, a: NewSessionActions) {
+    SectionLabel(stringResource(R.string.ns_linux_title))
+    Group(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            when (l.phase) {
+                "installing" -> {
+                    Text(stringResource(R.string.ns_linux_installing, l.step.ifBlank { l.distro ?: "Alpine" }), style = MaterialTheme.typography.bodyMedium)
+                    if (l.total > 0) {
+                        LinearProgressIndicator(progress = { (l.done.toFloat() / l.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                    } else LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp))
+                }
+                "failed" -> {
+                    Text(stringResource(R.string.ns_linux_failed, l.error ?: ""), style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed)
+                    Button(onClick = a.installLinux, modifier = Modifier.padding(top = 10.dp)) { Text(stringResource(R.string.ns_linux_install)) }
+                }
+                else -> if (l.installed) {
+                    Text(stringResource(R.string.ns_phone_linux_stopped), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
+                    Button(onClick = a.startLinux, modifier = Modifier.padding(top = 10.dp)) { Text(stringResource(R.string.ns_linux_start)) }
+                } else {
+                    Text(stringResource(R.string.ns_linux_install_body), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
+                    Button(onClick = a.installLinux, modifier = Modifier.padding(top = 10.dp)) { Text(stringResource(R.string.ns_linux_install)) }
+                }
+            }
         }
     }
 }

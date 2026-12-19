@@ -1,13 +1,19 @@
 package io.github.lahkiri.vara.mobile
 
 import java.io.InputStreamReader
+import java.net.HttpURLConnection
+
+/** One SSE endpoint: the paired computer (with device sign-in) or this phone's Linux (with its owner token). */
+interface StreamSource {
+    fun openStream(path: String, lastEventId: String?): HttpURLConnection
+}
 
 /**
  * A live SSE stream on its own thread that reconnects by itself (1 s, 2 s, 4 s … up to 30 s) and resumes from the
  * last event id it saw, so nothing in between is lost. `onState` reports connected/disconnected for the UI.
  */
 class EventStream(
-    private val client: HostClient,
+    private val client: StreamSource,
     private val path: String,
     startAfter: String?,
     private val onEvent: (event: String, id: String?, data: String) -> Unit,
