@@ -69,3 +69,10 @@ Or **Settings → Devices → Sign out** from any of your devices.
 | `GET /api/pair/pending` · `POST /api/pair/:id/accept\|reject` | owner | decide |
 | `POST /api/device/challenge` · `POST /api/device/session` | the device | sign in |
 | `GET /api/devices` · `DELETE /api/devices/:id` | owner (any of their devices) | list, sign out |
+| `GET /api/host` | anyone signed in | `{app, version, protocolVersion, capabilities}`; the owner also gets the machine name and host-key fingerprint |
+| `GET /api/inbox/events` | owner (any of their devices) | one SSE stream for every session: `pending` (what waits now), then `item`s: approval requests and answers, questions and answers, run states worth a notification |
+| `GET /api/approvals` | owner | every approval and question waiting in a running session |
+| `GET /api/sessions/:id/events` | whoever can read the session | the live session; `Last-Event-ID` / `?since=` resumes from the log |
+
+**Retries are safe.** `POST /api/sessions` and `POST /api/sessions/:id/messages` accept a `clientMsgId` (8-64 letters, digits, `-`, `_`). The same id again returns the first result instead of a second session or message (kept 10 minutes in memory; a message is also found in the session log after a host restart). Answering an approval again with the same answer is accepted; the opposite answer gets `409 already approved by …`.
+
