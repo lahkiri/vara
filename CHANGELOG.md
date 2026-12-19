@@ -6,7 +6,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
-## Unreleased (on dev)
+## 2026-12-20 · v0.8.1 — Linux sessions in the app's chat, permission modes in the terminal
 - **Linux sessions in the app's own chat.** Sessions of the VARA in the phone's Linux open in the native chat (live steps, shell/npm/git output, messages, approvals, stop, permission modes, files) instead of the web page; a new session can start there, a phone session hands over with Continue on Linux, and the light agent offers Linux instead of a computer when it runs. The new-session, devices and welcome screens show the real Linux state. The web page stays as an advanced row on the Linux screen. Still not run on a real phone.
 - **Permission modes in the terminal.** `/permissions` lists the four modes and marks the one in effect; `/permissions ask|risky|auto|bypass` changes the current session (saved), or, on the start screen, the next session you start. `vara run --permissions <mode>` sets it for one headless run without touching your saved settings. The same modes as the browser and the phone, enforced by the engine; commands aimed at the whole machine stay refused in every mode.
 
