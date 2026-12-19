@@ -353,6 +353,47 @@ describe('vara serve, end to end (in this process)', () => {
     }
   }, 60_000)
 
+  it('a host started with no model key (VARA_ALLOW_NO_PROVIDER) can be given one from the page', async () => {
+    const saved = process.env['OPENAI_API_KEY']
+    delete process.env['OPENAI_API_KEY']
+    process.env['VARA_ALLOW_NO_PROVIDER'] = '1'
+    process.env['VARA_NO_UPDATE_CHECK'] = '1'
+    const work = await mkdtemp(join(tmpdir(), 'vara-serve-'))
+    const send = (port: number, method: string, path: string, token: string, body: unknown): Promise<{ status: number; body: string }> =>
+      new Promise((resolve, reject) => {
+        const data = JSON.stringify(body)
+        const req = request({ host: '127.0.0.1', port, path, method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
+          let b = ''
+          res.on('data', (c) => (b += c))
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body: b }))
+        })
+        req.on('error', reject)
+        req.end(data)
+      })
+    try {
+      const a = await runOnce(['--rotate-token'], work)
+      const t = a.ready.oneTimeToken!
+      expect(a.lines.join('\n')).toMatch(/No model provider is set up yet/)
+      // Adding a provider used to fail: the change was refused because the (unchanged, keyless) active one could not be built.
+      const add = await send(a.ready.port, 'POST', '/api/manage/providers', t, { preset: 'anthropic', apiKey: 'sk-ant-test-not-a-real-key-000000' })
+      expect(add.status, add.body).toBe(200)
+      const act = await send(a.ready.port, 'POST', '/api/manage/providers/activate', t, { name: 'anthropic', model: 'claude-sonnet-5-5' })
+      expect(act.status, act.body).toBe(200)
+      const now = JSON.parse((await get(a.ready.port, '/api/manage/providers', { authorization: `Bearer ${t}` })).body)
+      expect(now.active).toEqual({ name: 'anthropic', model: 'claude-sonnet-5-5' })
+      expect(now.providers.find((p: { name: string }) => p.name === 'anthropic').key).toBe('vault')
+      expect(add.body).not.toContain('not-a-real-key')
+      // Once a working model is active, a change that breaks it is refused again (no silent "no model").
+      const broken = await send(a.ready.port, 'POST', '/api/manage/providers/activate', t, { name: 'openai', model: 'gpt-4o' })
+      expect(broken.status).toBe(400)
+      await a.stop()
+    } finally {
+      delete process.env['VARA_ALLOW_NO_PROVIDER']
+      if (saved !== undefined) process.env['OPENAI_API_KEY'] = saved
+      await rm(work, { recursive: true, force: true })
+    }
+  }, 60_000)
+
   it('a wide bind starts only with a warning, and never prints the provided token', async () => {
     process.env['OPENAI_API_KEY'] = 'sk-test-not-a-real-key-0000000000'
     process.env['VARA_NO_UPDATE_CHECK'] = '1'
