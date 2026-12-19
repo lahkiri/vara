@@ -168,6 +168,7 @@ Why: an approval nobody answered held the run forever; an approval asked before 
 | Switching provider inside one session between turns | One shared context window or one per model? Per-model pricing in the registry? |
 | MCP: OAuth for remote servers | Built (loopback + paste fallback, tokens in the vault only). Open: a device-code flow, scope step-up after a 403, sign-in for custom servers, and a real run against each service. |
 | Skills from external repositories | Trust in the source: are they run without review? |
+| VARA Mobile, phases 2–3 | Phase 1 (the phone as a client of your computer) is built (docs/MOBILE.md). Open: measuring it on the Redmi A5 acceptance phone (`android/tools/measure.sh`); live mirrors of a session to guests started from the phone; a light agent that runs on the phone itself (which models, which tools, how keys stay on the phone); more than one computer per phone; an in-app QR scanner without adding a dependency. |
 
 ## 4. Not on the table now
 
