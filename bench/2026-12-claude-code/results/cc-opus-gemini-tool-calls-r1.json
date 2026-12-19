@@ -1,0 +1,49 @@
+{
+  "agent": "cc",
+  "model": "claude-opus-5-5",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": "1",
+  "at": "2026-12-19T04:33:34.061Z",
+  "varaCommit": "87b02ab",
+  "diff": "2 files changed, 85 insertions(+), 5 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 59040,
+  "exit": 0,
+  "state": "success",
+  "isError": false,
+  "calls": 12,
+  "toolCalls": 11,
+  "tokens": {
+    "input": 20,
+    "output": 4172,
+    "read": 165844,
+    "w5": 0,
+    "w1h": 10580
+  },
+  "costUsd": 0.20132880000000003,
+  "recomputedUsd": 0.2013288,
+  "modelUsage": {
+    "claude-opus-5-5": {
+      "inputTokens": 20,
+      "outputTokens": 4172,
+      "cacheReadInputTokens": 165844,
+      "cacheCreationInputTokens": 10580,
+      "webSearchRequests": 0,
+      "costUSD": 0.20132880000000003,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 498,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 10580,
+      "canonicalModel": "claude-opus-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "result": "I fixed it: when Gemini puts several tool calls in one reply, VARA now keeps them as separate calls instead of gluing their names together. OpenAI-style streams are handled as before. The new tests pass, the other test files that use `openaiProvider` pass, and `npx tsc --noEmit` passes. I didn't check that the new Gemini test fails on the old code, though it reproduces the exact case you described.\n\n**Cause:** in `src/llm/openai.ts`, `openaiProvider` grouped the pieces of each call by `tc.index`. Gemini sends no `index`, so every call landed under the same `undefined` key, and their names and arguments were stuck together (`read_fileread_fileshell`).\n\n**Fix:** each call is now filed under a key chosen like this:\n- **`index` present (OpenAI-style):** grouped by `index`, as before, so pieces of a call's arguments are still joined in order.\n- **No `index`, but an `id` (Gemini):** grouped by `id`, so each whole call stays separate.\n- **Neither:** the piece is added to the most recent call.\n\nI also made `index` optional in the chunk type, since it's sometimes missing.\n\nOne extra safeguard: if a piece arrives with an `index` already in use but a different `id`, it starts a new call rather than merging. Under OpenAI's format this can't happen, because only a call's first piece carries an `id`.\n\n**Tests** (added to `tests/provider-usage.test.ts`):\n- A Gemini-style stream with three whole calls (two in one chunk, one in the next) gives three separate, correct calls.\n- An OpenAI-style stream with two numbered calls whose argument pieces are mixed together is still put back together correctly.",
+  "audit": []
+}

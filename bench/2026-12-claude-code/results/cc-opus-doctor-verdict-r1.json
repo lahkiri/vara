@@ -1,0 +1,49 @@
+{
+  "agent": "cc",
+  "model": "claude-opus-5-5",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": "1",
+  "at": "2026-12-19T04:34:46.461Z",
+  "varaCommit": "87b02ab",
+  "diff": "2 files changed, 47 insertions(+), 7 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 57908,
+  "exit": 0,
+  "state": "success",
+  "isError": false,
+  "calls": 9,
+  "toolCalls": 8,
+  "tokens": {
+    "input": 18,
+    "output": 2910,
+    "read": 169388,
+    "w5": 0,
+    "w1h": 11610
+  },
+  "costUsd": 0.18502960000000002,
+  "recomputedUsd": 0.18502960000000002,
+  "modelUsage": {
+    "claude-opus-5-5": {
+      "inputTokens": 18,
+      "outputTokens": 2910,
+      "cacheReadInputTokens": 169388,
+      "cacheCreationInputTokens": 11610,
+      "webSearchRequests": 0,
+      "costUSD": 0.18502960000000002,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 134,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 11610,
+      "canonicalModel": "claude-opus-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "result": "`vara doctor` now tests the key with the provider instead of only checking that one is stored. The 3 new tests pass and `npx tsc --noEmit` passes. I haven't run `vara doctor` itself against a real provider.\n\n**What changed in `src/doctor.tsx`:**\n- **Live check:** unless `--offline` is given, doctor sends one tiny request using the same `checkModel` that `vara setup` uses.\n- **`providerVerdict(label, r)`** (new exported pure function) turns the result into the doctor line:\n  - the model answered → `ok`, with \"answered in <N>ms\";\n  - busy or unknown (e.g. HTTP 429) → shown as `todo`, a warning that doesn't set exit code 1;\n  - a refusal (e.g. HTTP 403 invalid key, or a network error or timeout, which `checkModel` also counts as a failure) → `FAIL` ending in \"— run: vara setup\", and the exit code is 1.\n- **No key:** the \"no API key — run: vara setup\" line is unchanged.\n- **`--offline`:** the provider isn't contacted. The line shows the stored key's details marked \"not contacted (--offline)\", and stays `ok` as it was before this change.\n\n**Two things you might not expect:**\n- Doctor now waits on the provider when a key is stored, up to `checkModel`'s 25-second timeout.\n- A network error or timeout counts as `FAIL` too, so running doctor without a connection marks the install broken unless you pass `--offline`.\n\nThe tests are in `tests/doctor-provider.test.ts` and cover all three verdicts. Nothing is committed.",
+  "audit": []
+}

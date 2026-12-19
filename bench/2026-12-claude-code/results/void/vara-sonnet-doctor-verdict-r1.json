@@ -1,0 +1,41 @@
+{
+  "agent": "vara",
+  "model": "claude-sonnet-5-5",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": "1",
+  "at": "2026-12-19T04:22:21.163Z",
+  "varaCommit": "87b02ab",
+  "diff": "",
+  "pass": false,
+  "testsOk": false,
+  "tscOk": true,
+  "tests": "3 failed (3)",
+  "elapsedMs": 3588,
+  "exit": 0,
+  "state": "paused",
+  "stateReason": "Model error: Model error 400 (invalid_request_error): benchmark budget reached (run $0.0211 of $0.2, total $0.1638 of $0.95)",
+  "calls": 3,
+  "toolCalls": 4,
+  "turns": 3,
+  "tokens": {
+    "input": 8,
+    "output": 296,
+    "read": 11783,
+    "w5": 6762,
+    "w1h": 0
+  },
+  "costUsd": 0.0210593,
+  "meterRequests": 2,
+  "varaLedger": {
+    "tokens": {
+      "input": 8,
+      "output": 296,
+      "read": 11783,
+      "w5": 6762
+    },
+    "costUsd": 0.0210593,
+    "calls": 3
+  },
+  "audit": []
+}

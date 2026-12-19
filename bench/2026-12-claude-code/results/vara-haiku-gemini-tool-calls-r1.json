@@ -1,0 +1,41 @@
+{
+  "agent": "vara",
+  "model": "claude-haiku-5-5",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": "1",
+  "at": "2026-12-19T03:47:18.331Z",
+  "varaCommit": "87b02ab",
+  "diff": "2 files changed, 121 insertions(+), 4 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 66813,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "Fixed the glued tool-call names for Gemini's OpenAI-compatible stream. In openaiProvider (src/llm/openai.ts), tool-call deltas were keyed only by `tc.index`. Gemini omits `index`, so every call fell into the same `undefined` slot and their names were concatenated (e.g. read_fileread_fileshell). Calls are now keyed by `index` when present (unchanged behaviour for OpenAI-style streams: index-numbered calls with arguments split across chunks). When `index` is absent, the key is the call's `id`, so each whole Gemini call stays its own entry. A delta with neither index nor id continues the previous call. Added tests/openai-tool-calls.test.ts with three cases: multiple index-less Gemini calls in one chunk, Gemini calls in separate chunks, and the indexed chunked OpenAI case. The two Gemini cases fail on the original code and pass with the fix.",
+  "calls": 8,
+  "toolCalls": 11,
+  "turns": 8,
+  "tokens": {
+    "input": 32,
+    "output": 5476,
+    "read": 87713,
+    "w5": 16184,
+    "w1h": 0
+  },
+  "costUsd": 0.00564133,
+  "meterRequests": 8,
+  "varaLedger": {
+    "tokens": {
+      "input": 32,
+      "output": 5476,
+      "read": 87713,
+      "w5": 16184
+    },
+    "costUsd": 0.00564133,
+    "calls": 8
+  },
+  "audit": []
+}

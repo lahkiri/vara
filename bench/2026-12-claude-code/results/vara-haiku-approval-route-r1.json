@@ -1,0 +1,41 @@
+{
+  "agent": "vara",
+  "model": "claude-haiku-5-5",
+  "task": "approval-route",
+  "level": "medium",
+  "rep": "1",
+  "at": "2026-12-19T04:09:08.093Z",
+  "varaCommit": "87b02ab",
+  "diff": "3 files changed, 155 insertions(+), 1 deletion(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "2 passed (2)",
+  "elapsedMs": 135509,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "Fixed the approval card bug and added the sub-agent cancel route.\n\nRoot cause: the approvals route in src/server/http.ts read the approval id from parts[3], which is the literal segment \"approvals\". So every Allow/Decline posted the id \"approvals\" and got a 404. The id is parts[4]. The host and engine resolution were already correct.\n\nChanges:\n- src/server/http.ts: approvals route now uses parts[4]. New route POST /api/sessions/:id/agents/cancel reads optional body { id } and calls host.cancelAgents.\n- src/server/host.ts: new cancelAgents(p, id, agentId?). It returns 404 for an unknown session or one the caller cannot read, 403 when the caller can read but not pause, and otherwise { cancelled } from runner.cancelAgents (which delegates to engine.cancelSubagents; false when nothing is running).\n- tests/approvals-http.test.ts (new): HTTP-level tests for unknown approval id 404, approve 200 with the MCP server applied, decline 200 with no change, cancel 404 for an unknown session, { cancelled: false } with no running agent, and 403 for a participant guest on a shared session.\n\nCommitted locally as feafb66 (publishing is disabled, so nothing was pushed).",
+  "calls": 36,
+  "toolCalls": 48,
+  "turns": 36,
+  "tokens": {
+    "input": 144,
+    "output": 15738,
+    "read": 1002983,
+    "w5": 73927,
+    "w1h": 0
+  },
+  "costUsd": 0.027154105,
+  "meterRequests": 36,
+  "varaLedger": {
+    "tokens": {
+      "input": 144,
+      "output": 15738,
+      "read": 1002983,
+      "w5": 73927
+    },
+    "costUsd": 0.027154105,
+    "calls": 36
+  },
+  "audit": []
+}

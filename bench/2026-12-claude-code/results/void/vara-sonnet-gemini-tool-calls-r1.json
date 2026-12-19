@@ -1,0 +1,41 @@
+{
+  "agent": "vara",
+  "model": "claude-sonnet-5-5",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": "1",
+  "at": "2026-12-19T04:21:15.844Z",
+  "varaCommit": "87b02ab",
+  "diff": "1 file changed, 22 insertions(+), 3 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 9135,
+  "exit": 0,
+  "state": "paused",
+  "stateReason": "Model error: Model error 400 (invalid_request_error): benchmark budget reached (run $0.0277 of $0.2, total $0.1428 of $0.95)",
+  "calls": 4,
+  "toolCalls": 5,
+  "turns": 4,
+  "tokens": {
+    "input": 12,
+    "output": 1231,
+    "read": 18971,
+    "w5": 5370,
+    "w1h": 0
+  },
+  "costUsd": 0.027656100000000003,
+  "meterRequests": 3,
+  "varaLedger": {
+    "tokens": {
+      "input": 12,
+      "output": 1231,
+      "read": 18971,
+      "w5": 5370
+    },
+    "costUsd": 0.0276561,
+    "calls": 4
+  },
+  "audit": []
+}

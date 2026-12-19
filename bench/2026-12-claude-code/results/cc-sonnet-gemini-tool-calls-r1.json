@@ -1,0 +1,49 @@
+{
+  "agent": "cc",
+  "model": "claude-sonnet-5-5",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": "1",
+  "at": "2026-12-19T04:21:50.123Z",
+  "varaCommit": "87b02ab",
+  "diff": "1 file changed, 10 insertions(+), 3 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 21727,
+  "exit": 0,
+  "state": "success",
+  "isError": false,
+  "calls": 6,
+  "toolCalls": 5,
+  "tokens": {
+    "input": 10,
+    "output": 1525,
+    "read": 70735,
+    "w5": 0,
+    "w1h": 4866
+  },
+  "costUsd": 0.041807500000000004,
+  "recomputedUsd": 0.0418075,
+  "modelUsage": {
+    "claude-sonnet-5-5": {
+      "inputTokens": 10,
+      "outputTokens": 1525,
+      "cacheReadInputTokens": 70735,
+      "cacheCreationInputTokens": 4866,
+      "webSearchRequests": 0,
+      "costUSD": 0.041807500000000004,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 182,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 4866,
+      "canonicalModel": "claude-sonnet-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "result": "I fixed the glued tool calls in `src/llm/openai.ts`, and `npx tsc --noEmit` passes. I didn't add or run any tests. There's no OpenAI test file in `tests`, so I didn't try the Gemini case against a mock stream.\n\n**Cause:** the streaming code keyed each call by `tc.index`. Gemini sends no `index`, so every call landed under the same `undefined` key. Their names were then concatenated into one call, like `read_fileread_fileshell`.\n\n**Fix:** `index` is now optional in the chunk type, and calls are keyed like this:\n- **Chunk has an `index`:** it behaves exactly as before, so OpenAI-style streams that split one call's arguments across several chunks still merge correctly.\n- **No `index`, but an `id`:** a new `id` starts a new call. An `id` already seen goes to the existing call.\n- **No `index` and no `id`:** the chunk is treated as a continuation of the most recent call.",
+  "audit": []
+}

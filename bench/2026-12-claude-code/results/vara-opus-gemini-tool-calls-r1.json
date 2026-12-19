@@ -1,0 +1,41 @@
+{
+  "agent": "vara",
+  "model": "claude-opus-5-5",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": "1",
+  "at": "2026-12-19T04:32:21.493Z",
+  "varaCommit": "87b02ab",
+  "diff": "2 files changed, 114 insertions(+), 5 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "elapsedMs": 66361,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "Fixed openaiProvider (src/llm/openai.ts): tool calls were keyed only by `index`, so Gemini's index-less calls all collapsed under `undefined` and their names were concatenated. Calls are now kept in arrival order: indexed fragments are grouped by `index` as before (a different id under an already-used index starts a new call); index-less fragments are grouped by `id`, and an id-less fragment continues the last call. Added tests/openai-tool-calls.test.ts covering Gemini whole calls, same-index/different-id calls, OpenAI split-argument indexed calls, and repeated-id fragments.",
+  "calls": 9,
+  "toolCalls": 14,
+  "turns": 9,
+  "tokens": {
+    "input": 36,
+    "output": 4821,
+    "read": 99309,
+    "w5": 12937,
+    "w1h": 0
+  },
+  "costUsd": 0.1811108,
+  "meterRequests": 9,
+  "varaLedger": {
+    "tokens": {
+      "input": 36,
+      "output": 4821,
+      "read": 99309,
+      "w5": 12937
+    },
+    "costUsd": 0.18111080000000002,
+    "calls": 9
+  },
+  "audit": []
+}

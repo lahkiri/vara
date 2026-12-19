@@ -1,0 +1,49 @@
+{
+  "agent": "cc",
+  "model": "claude-haiku-5-5",
+  "task": "append-only-state",
+  "level": "hard",
+  "rep": "1",
+  "at": "2026-12-19T04:19:18.361Z",
+  "varaCommit": "87b02ab",
+  "diff": "3 files changed, 150 insertions(+), 6 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "14 passed (14)",
+  "elapsedMs": 97344,
+  "exit": 0,
+  "state": "success",
+  "isError": false,
+  "calls": 21,
+  "toolCalls": 20,
+  "tokens": {
+    "input": 34,
+    "output": 14833,
+    "read": 442709,
+    "w5": 0,
+    "w1h": 26545
+  },
+  "costUsd": 0.01715599,
+  "recomputedUsd": 0.01715599,
+  "modelUsage": {
+    "claude-haiku-5-5": {
+      "inputTokens": 34,
+      "outputTokens": 14833,
+      "cacheReadInputTokens": 442709,
+      "cacheCreationInputTokens": 26545,
+      "webSearchRequests": 0,
+      "costUSD": 0.01715599,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 7348,
+      "cacheCreationEphemeral5mInputTokens": 0,
+      "cacheCreationEphemeral1hInputTokens": 26545,
+      "canonicalModel": "claude-haiku-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "result": "each turn, so request N was never a prefix of request N+1.\n\n**Fix:**\n- **`src/core/types.ts`:** `Session` gets an optional `stateNotes?: Array<{ at: number; text: string }>`. `at` is the transcript length when the note was sent.\n- **`recordStateNote()` (new, in `engine.ts`):** for work turns at depth 0, it records a note anchored at the current transcript length. If nothing was added to the transcript since the last note (a retry), it refreshes that note rather than adding a second one.\n- **`toModelMessages`:** every stored note is placed after transcript message `at - 1`, so older notes never move. The newest note is always kept. Older notes count against the token budget like ordinary text and can be dropped when the budget is exceeded.\n- **Persistence:** `saveSession` serialises the whole session, so notes survive save and resume without further changes. They never enter `session.transcript`.\n\n**Choices you may want to revisit:**\n- Notes are placed by transcript index. The transcript is only ever appended to, so this is stable. If something later splices it, the anchors would need to change.\n- Old notes now accumulate in every request, so long sessions send more text. I made them budget-checked to bound this, but the budget trimming still drops older content, which breaks the prefix in that case. This matches how existing message trimming already behaves.\n- Notes are shown on every request once they exist, including chat turns. Only new notes are added on work turns, so the prefix stays stable.\n\n**Tests:**\n- New `tests/state-note.test.ts` covers: each request extends the previous one as an exact prefix; one note per request, newest last, none in the transcript; retries don't duplicate; notes survive a JSON round trip.\n- `tests/engine.test.ts`, `tests/store.test.ts`, `tests/engine-repair.test.ts`, `tests/cost-engine.test.ts`, and the new file all pass (45 tests).\n- `npx tsc --noEmit` passes.\n- I did not run the full suite, as you asked.\n\nI did not commit anything.",
+  "audit": []
+}

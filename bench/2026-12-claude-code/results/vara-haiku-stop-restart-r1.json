@@ -1,0 +1,41 @@
+{
+  "agent": "vara",
+  "model": "claude-haiku-5-5",
+  "task": "stop-restart",
+  "level": "hard",
+  "rep": "1",
+  "at": "2026-12-19T04:13:31.792Z",
+  "varaCommit": "87b02ab",
+  "diff": "3 files changed, 149 insertions(+), 13 deletions(-)",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "1 passed (1)",
+  "elapsedMs": 151778,
+  "exit": 0,
+  "state": "completed",
+  "stateReason": "Fixed both halves of the stop bug.\n\n1. Message sent while a run is stopping was lost (src/core/runner.ts): after pause(), the engine's loop exits, but send() still routed text into the stopping engine's follow-up queue, which is discarded. Now the runner tracks whether the engine can still accept follow-ups (acceptingFollowUps, cleared on pause and when the engine's run returns). Anything sent otherwise goes to pendingFollowUps, and start() loops: after a run ends, if messages are pending it builds a fresh engine and runs again with them, so the provider receives them. isRunning is cleared in a single outer finally, which also saves the session and now covers engine construction errors. A later send()+start() works as before.\n\n2. Stop pressed during a tool was forgotten (src/core/engine.ts): stop() only aborted the current turn's AbortController, and runTurn creates a new one for the next model call. Added a sticky stopRequested flag set by stop(). The run loop checks it before each turn, and runTurn checks it at its start (covering awaits between turns), so a requested stop pauses the run (state 'paused') instead of starting another model call.\n\nTests: added tests/runner-stop.test.ts with 3 cases: a send during unwinding makes the run continue with that text in the next provider request; a send after a finished run is picked up by the next start(); a stop during a tool pauses before the next model call (provider called once, state paused, isRunning false).\n\nNote: in the first test the follow-up run keeps issuing text-only replies (the engine's existing work-mode nudge), so the test asserts the follow-up text appears in the second request rather than an exact request count.",
+  "calls": 21,
+  "toolCalls": 36,
+  "turns": 21,
+  "tokens": {
+    "input": 84,
+    "output": 18036,
+    "read": 537354,
+    "w5": 41861,
+    "w1h": 0
+  },
+  "costUsd": 0.019632564999999998,
+  "meterRequests": 21,
+  "varaLedger": {
+    "tokens": {
+      "input": 84,
+      "output": 18036,
+      "read": 537354,
+      "w5": 41861
+    },
+    "costUsd": 0.019632564999999998,
+    "calls": 21
+  },
+  "audit": []
+}

@@ -8,6 +8,8 @@
 
 The harness, 19 tasks and the report are built and tested. The offline mode (scripted model) runs in CI. **Only one small live check has been run** (Claude Haiku 5.5, three tasks once each, 2026-12-13, below): it shows the requests work on the real API, not cost or quality at scale. Run it on your own provider (below) — that is the only measurement that counts for you.
 
+The whole agent has since been measured on real work: [BENCHMARK.md](BENCHMARK.md) runs VARA and Claude Code on 13 real bug fixes with Haiku, Sonnet and Opus 5.5 (2026-12-19). Both solved all 13, and VARA spent 12% less at list price. That compares two agents. It does not compare the cost engine ON vs OFF, which is still unmeasured on a real provider at scale.
+
 ## What it does
 
 For every task × arm × model × repetition it:
@@ -116,11 +118,11 @@ Run on 2026-12-13 with a key from a workspace capped at $1. A local pass-through
 | implement-csv-quotes | ✓ | 5 | 8 | 60,087 | 6,991 | 1,224 | $0.0026 |
 | rename-across-files | ✓ | 9 | 12 | 94,174 | 7,251 | 1,499 | $0.0031 |
 
-5/5 passed, 6.6 turns and about $0.0037 per task on average; 85% of input tokens were cache reads. Claude Code's own prompt is about 17K tokens before the task starts and it writes its cache at the 1-hour rate (2× input); VARA's prompt is several times smaller and uses 5-minute writes (1.25×), so VARA should spend less per turn — **that is the claim the live run has to check**. Five tiny tasks say nothing about large projects or long sessions.
+5/5 passed, 6.6 turns and about $0.0037 per task on average; 85% of input tokens were cache reads. Claude Code's own prompt is about 17K tokens before the task starts and it writes its cache at the 1-hour rate (2× input); VARA's prompt is several times smaller and uses 5-minute writes (1.25×), so VARA should spend less per turn — **that is the claim the live run has to check**. It was checked on 13 real bug fixes in [BENCHMARK.md](BENCHMARK.md): VARA spent 12% less in total, and much of that difference is the cache-write rate. Five tiny tasks say nothing about large projects or long sessions.
 
 ## What is NOT measured (yet)
 
-- **Any real provider.** No live run has been published. The claim "the cost engine does not lower quality" is therefore **unproven for real models**; offline only shows the engine does not break the plumbing.
+- **The cost engine ON vs OFF on a real provider, at scale.** Only the small live check above has run. The whole agent has been measured against Claude Code on real bug fixes ([BENCHMARK.md](BENCHMARK.md)), but that compares two agents, not the two arms. So the claim "the cost engine does not lower quality" is still **unproven for real models**; offline only shows the engine does not break the plumbing.
 - **Sample size.** 19 tasks can reveal a big quality drop; they cannot rule out a small one (with 19/19 the 95% interval for the true pass rate is still about 83–100%). Use `--repeat`.
 - **Scope.** Small JavaScript tasks. No large repositories, other languages, long multi-hour sessions, or tasks that need the browser, MCP or sub-agents.
 - **Routing quality.** Whether cheaper-tier turns hurt depends on your tier models; run with your own routing config to find out.
