@@ -69,6 +69,15 @@ class Prefs(context: Context) : HostConfig {
 
     val hasKey: Boolean get() = sealedKey != null
 
+    /** The phone's Linux VARA: its owner token, sealed (SecretBox.LINUX); never shown, never sent off the phone. */
+    var linuxToken: String?
+        get() = p.getString("linuxToken", null)
+        set(v) = p.edit().putString("linuxToken", v).apply()
+    /** "stable" or "beta": where the app and the Linux agent look for updates. */
+    var channel: String
+        get() = p.getString("channel", "stable") ?: "stable"
+        set(v) = p.edit().putString("channel", v).apply()
+
     val paired: Boolean get() = deviceId != null && (localUrl != null || remoteUrl != null)
 
     /** For the outbox: messages written offline (text the user typed, no secrets of the app). */

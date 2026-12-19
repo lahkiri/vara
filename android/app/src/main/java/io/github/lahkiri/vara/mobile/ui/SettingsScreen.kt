@@ -22,6 +22,7 @@ data class SettingsState(
     val offlineBytes: Long,
     val version: String,
     val protocol: Int,
+    val linux: String = "",
 )
 
 class SettingsActions(
@@ -34,6 +35,7 @@ class SettingsActions(
     val cost: () -> Unit,
     val activity: () -> Unit,
     val clearOffline: () -> Unit,
+    val linux: () -> Unit = {},
 )
 
 @Composable
@@ -48,6 +50,7 @@ fun SettingsScreen(s: SettingsState, a: SettingsActions) {
                     subtitle = s.provider?.takeIf { it.hasKey }?.let { stringResource(R.string.d_phone_ready, it.model, providerName(it.provider)) } ?: stringResource(R.string.d_phone_no_key),
                     icon = VIcons.Key, onClick = a.provider,
                 )
+                ListRow(stringResource(R.string.lx_title), subtitle = s.linux, icon = VIcons.Server, onClick = a.linux)
                 ListRow(stringResource(R.string.set_budget), subtitle = if (s.budgetUsd < 0) stringResource(R.string.set_budget_none) else stringResource(R.string.set_budget_body, money(s.budgetUsd)), icon = VIcons.Coin, onClick = a.budget)
             }
         }

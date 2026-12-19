@@ -73,6 +73,31 @@ While the agent works, a "VARA is working on this phone" notification keeps it r
 - **Phone → computer**: "Move to my computer" sends the conversation's words. Tool steps travel as one-line summaries; the files stay on the phone and are listed. The computer checks it (`POST /api/sessions/import`), and only then does the phone copy become read-only with a link to the new session. If the upload fails, nothing changes on the phone. Sending again never makes a second copy.
 - **Computer → phone**: "Continue on this phone" starts a phone session from the words so far. From there only the phone's tools apply, and the chat says so.
 
+## 1c. Linux on this phone (the full VARA)
+
+The light phone agent above has a closed tool list. For everything the computer version does (shell, npm, git, tests, MCP, skills, every permission mode), install a Linux system inside the app:
+
+1. **Settings → Linux on this phone**, choose **Alpine** (small: about 4 MB to download, about 150 MB once Node.js and git are in) or **Ubuntu 24.04** (apt and glibc; roughly 400 MB with Node.js and git, not yet measured).
+2. The app downloads the official files over HTTPS (Alpine's `latest-releases.yaml`, Ubuntu Base's `SHA256SUMS`, Node.js's `SHASUMS256.txt`), checks each against the SHA-256 that project publishes, and refuses to unpack anything that does not match. The archive extractor refuses absolute paths, `..`, and writing through a link that leads out of the folder.
+3. It installs Node.js, npm, git, bash and curl (`apk add` on Alpine; `apt-get` plus the official Node.js 22 build on Ubuntu), then the VARA core: `vara.mjs` from the release named by your update channel's `update.json`, checked by SHA-256.
+4. **Start VARA** runs `vara serve --local --port 7791` inside, as a foreground service with a notification (Stop is on it). **Open VARA** shows the same web page the computer serves, so every feature is there: sessions, approvals, permission modes (ask / risky / auto / bypass), providers and models, skills, MCP, memory and cost. Add your provider key on that page (Settings → Providers); it is stored inside this Linux, on the phone.
+5. Once VARA runs, a message typed on the home screen with **This phone** selected starts a session in it (instead of the light agent) and opens it.
+6. **Terminal** is a simple shell in `/root/work` (the agent's folder): type a line, read the output. Install anything: `apk add python3`, `apt install build-essential`, `npm i -g typescript`.
+
+**How it runs.** proot (from Termux, GPL-2.0) and its libraries ship inside the APK as `lib*.so` files, because Android only lets an app execute files from its native library folder. proot makes the system think it runs as root in its own `/`; nothing outside the app's folder changes and no root is needed. See [android/native/README.md](../android/native/README.md).
+
+**Security.**
+- The VARA inside listens on 127.0.0.1 only and requires an owner token: 32 random bytes made on the phone, sealed by its own Android Keystore key, passed to the server through its environment (never on a command line) and to the page in the URL fragment (never sent over the network). Without it, or with a wrong one, the API answers 401.
+- The in-app page stays on `http://127.0.0.1:7791` only; any other link opens in the phone's browser, which never sees the token. The page cannot read the app's files.
+- The permission mode you pick for a session is enforced by the VARA engine inside, as on the computer. **Bypass** means the agent runs commands in this Linux without asking; what it can reach is this Linux and the network, not the rest of the phone.
+
+**Limits.**
+- **Not yet run on a phone.** The build machine cannot execute Android binaries, so proot, the install and Node.js inside have not been run end to end; what was run: the extractor and parsers in JVM tests; the extractor on the real arm64 downloads (Alpine 3.25.1 minirootfs, Ubuntu Base 24.04.4, Node.js 22.24.0), giving trees identical to GNU tar's (every file's contents, every link, hard links kept); and the released `vara.mjs` (v0.7.1-beta.1) serving on a computer exactly as the app starts it (`/api/health`, 401 without or with a wrong token, creating a session). Start-up time, memory, battery and storage on the Redmi A5 (3 GB) are not measured.
+- proot cannot fake every kernel feature: Docker, systemd, mounting disks, and some debuggers do not work. Programs run slower than on a computer (every system call is translated).
+- The terminal has no pseudo-terminal: full-screen programs (vim, htop) and password prompts do not work, and Stop ends the shell (there is no Ctrl+C).
+- Debian is not offered: it publishes its root filesystem only as `.tar.xz`, which the app does not unpack yet.
+- Android may stop the service on phones with strict battery rules (set VARA's battery saver to "No restrictions").
+
 ## 2. Use it from anywhere
 
 Once paired, the phone also works through the host's public link (`vara ui --share`, or your own tunnel/domain): the app tries the local address first, then the public one.
@@ -116,7 +141,7 @@ Or **Settings → Devices → Sign out** from any of your devices.
 - **No QR scanner inside the app.** The QR is a `vara://pair` link that many camera apps offer to open (not checked on the Redmi camera yet). If yours does not, paste the link or type the three values.
 - **Notifications need a connection.** There is no push service (no Google account, no third party). A foreground service keeps one connection to your computer, with a quiet "Connected" notification. Xiaomi/Redmi may stop it unless VARA's battery saver is set to "No restrictions" (Settings → Open battery settings). When the computer is off or unreachable, nothing arrives. After the phone restarts, the app reconnects by itself (if notifications are on); if Android refuses that, it reconnects the next time you open the app.
 - **One computer per phone** for now.
-- **The phone agent is light on purpose.** It cannot run code, commands, git, tests or package managers, and cannot reach your local network; move the session to your computer for that. It has no MCP, no skills, no images and no sub-agents.
+- **The light phone agent is light on purpose.** It cannot run code, commands, git, tests or package managers, and cannot reach your local network; for that, install Linux on the phone (§1c) or move the session to your computer. It has no MCP, no skills, no images and no sub-agents.
 - **Offline copies cover what the phone has seen.** A computer session you never opened on the phone has only its list entry offline. A copy is refreshed when you open the session and each time a run stops.
 - **Moving a session carries words, not state.** Tool results are summarised, phone files are not copied to the computer, and the computer's tool history does not come back to the phone.
 - **The cost summary** adds the phone's recorded calls (by day) to the computer's sessions (by last activity, so a long session counts on the day it was last active).
