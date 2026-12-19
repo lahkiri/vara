@@ -19,6 +19,7 @@ import { adoptStaged, neutralize, readAttachment } from '../core/attachments.js'
 import { Uploads, type UploadInfo } from './uploads.js'
 import { previews, type PreviewInfo } from '../preview/manager.js'
 import { listSessions, loadSession, saveSession, type SessionSummary } from '../core/store.js'
+import { cleanWorkspaceInput, createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, updateWorkspace, type Workspace } from '../core/workspaces.js'
 import { SessionRunner } from '../core/runner.js'
 import { makeSessionRunner } from '../core/runner-factory.js'
 import type { McpHub } from '../mcp/hub.js'
@@ -97,6 +98,8 @@ export interface SessionView {
   intent?: string
   shared: boolean
   participant?: { id: string; name: string }
+  /** Owner only. */
+  workspaceId?: string
   usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null }
   /** Skills and MCP servers switched off for this session only. */
   disabledSkills: string[]
@@ -169,6 +172,87 @@ export class VaraHost {
     this.folder = target
     this.fileCache = null
     return { ok: true, value: { current: target } }
+  }
+
+  /* ---------- workspaces (owner only) ---------- */
+
+  /** Every workspace, with how many chats it has. */
+  async workspaces(p: Principal): Promise<Result<Array<Workspace & { sessions: number }>>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    const rows = await this.summaries()
+    return { ok: true, value: (await listWorkspaces()).map((w) => ({ ...w, sessions: rows.filter((r) => r.workspaceId === w.id).length })) }
+  }
+
+  /** A workspace folder must exist and stay inside the area this host allows. */
+  private checkWorkspaceFolder(folder: string | undefined): string | undefined | { error: string; status: 400 | 403 } {
+    if (!folder) return undefined
+    const target = resolve(folder)
+    if (!this.withinRoot(target)) return { status: 403, error: 'that folder is outside the area this host allows' }
+    if (!isDir(target)) return { status: 400, error: 'that folder does not exist' }
+    return target
+  }
+
+  async createWorkspace(p: Principal, body: Record<string, unknown>): Promise<Result<Workspace>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    try {
+      const input = cleanWorkspaceInput(body)
+      const folder = this.checkWorkspaceFolder(input.folder)
+      if (typeof folder === 'object') return fail(folder.status, folder.error)
+      return { ok: true, value: await createWorkspace({ name: input.name!, ...(input.instructions !== undefined ? { instructions: input.instructions } : {}), ...(folder ? { folder } : {}) }) }
+    } catch (err) {
+      return fail(400, (err as Error).message)
+    }
+  }
+
+  async updateWorkspace(p: Principal, id: string, body: Record<string, unknown>): Promise<Result<Workspace>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    try {
+      const patch = cleanWorkspaceInput(body, true)
+      if (patch.folder !== undefined) {
+        const folder = this.checkWorkspaceFolder(patch.folder)
+        if (typeof folder === 'object') return fail(folder.status, folder.error)
+        patch.folder = folder ?? ''
+      }
+      const ws = await updateWorkspace(id, patch)
+      return ws ? { ok: true, value: ws } : fail(404, 'no such workspace')
+    } catch (err) {
+      return fail(400, (err as Error).message)
+    }
+  }
+
+  /** Remove a workspace. Its chats are kept and belong to no workspace again. */
+  async deleteWorkspace(p: Principal, id: string): Promise<Result<true>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    if (!(await deleteWorkspace(id))) return fail(404, 'no such workspace')
+    for (const live of this.live.values()) {
+      if (live.session.workspaceId !== id) continue
+      delete live.session.workspaceId
+      if (!live.runner.isRunning) await saveSession(live.session)
+    }
+    return { ok: true, value: true }
+  }
+
+  /** Put a chat in a workspace, or take it out (null). The owner's chats only. */
+  async moveToWorkspace(p: Principal, id: string, workspaceId: string | null): Promise<Result<true>> {
+    if (p.kind !== 'owner') return fail(403, 'only the owner can do that')
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    if (live.session.participant) return fail(400, "a guest's chat cannot go into a workspace")
+    if (workspaceId && !(await getWorkspace(workspaceId))) return fail(404, 'no such workspace')
+    if (workspaceId) live.session.workspaceId = workspaceId
+    else delete live.session.workspaceId
+    if (!live.runner.isRunning) await saveSession(live.session)
+    return { ok: true, value: true }
+  }
+
+  /** Before each run: the workspace's current name and instructions, or none if it was deleted. */
+  private async syncWorkspace(s: Session): Promise<void> {
+    const ws = s.participant ? undefined : await getWorkspace(s.workspaceId)
+    if (ws) s.config.workspace = { id: ws.id, name: ws.name, instructions: ws.instructions }
+    else {
+      delete s.config.workspace
+      if (s.workspaceId && !s.participant) delete s.workspaceId
+    }
   }
 
   /** Owner: list sub-folders of a folder, so the interface can offer a folder picker. */
@@ -299,6 +383,7 @@ export class VaraHost {
         model: s.config.model,
         intent: s.intent,
         shared: s.shared === true,
+        ...(s.workspaceId ? { workspaceId: s.workspaceId } : { workspaceId: undefined }),
       }
     })
   }
@@ -310,13 +395,23 @@ export class VaraHost {
   /* ---------- queries ---------- */
 
   /** Sessions of the current folder; the owner may ask for every folder. */
-  async list(p: Principal, everyFolder = false): Promise<Result<SessionSummary[]>> {
+  async list(p: Principal, everyFolder = false, workspaceId?: string): Promise<Result<SessionSummary[]>> {
     const d = authorize(p, 'session.list')
     if (!d.ok) return fail(403, d.reason)
     const every = everyFolder && p.kind === 'owner'
-    const all = (await this.summaries()).filter((r) => every || this.sameFolder(r.cwd, this.folder))
+    // A workspace shows its chats from every folder; only the owner has workspaces.
+    const inWorkspace = p.kind === 'owner' && workspaceId ? workspaceId : undefined
+    const known = p.kind === 'owner' ? new Set((await listWorkspaces()).map((w) => w.id)) : new Set<string>()
+    const all = (await this.summaries()).filter((r) => (inWorkspace ? r.workspaceId === inWorkspace : every || this.sameFolder(r.cwd, this.folder)))
     const rows = all.filter((r) => authorize(p, 'session.read', { id: r.id, ...(r.participant ? { participantId: r.participant.id } : {}), shared: r.shared }).ok)
-    return { ok: true, value: rows.map((r) => ({ ...r, objective: cleanTitle(scrubAll(r.objective)) })) }
+    return {
+      ok: true,
+      value: rows.map((r) => {
+        const { workspaceId: w, ...rest } = r
+        // Guests never learn the owner's workspaces; a deleted workspace is simply none.
+        return { ...rest, ...(w && known.has(w) ? { workspaceId: w } : {}), objective: cleanTitle(scrubAll(r.objective)) }
+      }),
+    }
   }
 
   async get(p: Principal, id: string): Promise<Result<SessionView>> {
@@ -343,6 +438,7 @@ export class VaraHost {
       ...(s.intent ? { intent: s.intent } : {}),
       shared: s.shared === true,
       ...(s.participant ? { participant: s.participant } : {}),
+      ...(p.kind === 'owner' && s.workspaceId ? { workspaceId: s.workspaceId } : {}),
       usage: {
         turns: s.usage.turns,
         modelCalls: s.usage.modelCalls,
@@ -410,11 +506,15 @@ export class VaraHost {
     })
   }
 
-  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[] }): Promise<Result<SessionView>> {
+  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string }): Promise<Result<SessionView>> {
     const typed = neutralize(input.message.trim())
     if (!typed) return fail(400, 'write a message first')
+    // Workspaces are the owner's: a guest cannot start a chat in one, or learn that one exists.
+    const ws = input.workspaceId && p.kind === 'owner' ? await getWorkspace(input.workspaceId) : undefined
+    if (input.workspaceId && p.kind === 'owner' && !ws) return fail(404, 'no such workspace')
+    const folder = ws?.folder && this.withinRoot(ws.folder) && isDir(ws.folder) ? resolve(ws.folder) : this.folder
     // Only the owner may pull host files into a prompt with @path.
-    const mentioned = p.kind === 'owner' ? (await expandMentions(typed, this.folder, { dropped: false })).text : typed
+    const mentioned = p.kind === 'owner' ? (await expandMentions(typed, folder, { dropped: false })).text : typed
     const claimed = this.claimUploads(p, input.attachments)
     if (!Array.isArray(claimed)) return claimed
     const text = withBlocks(mentioned, claimed)
@@ -434,7 +534,7 @@ export class VaraHost {
       kind: auto || (input.kind === 'goal' && disabledFeatures().has('goals')) ? 'task' : input.kind,
       mode: wantMode,
       objective: text,
-      cwd: this.folder,
+      cwd: folder,
       verifyCommand: cfg.defaultVerifyCommand || undefined,
       model,
       auto,
@@ -443,6 +543,7 @@ export class VaraHost {
     const session = createSession(parsed, cfg)
     if (wanted.customMode) session.config.customMode = wanted.customMode
     if (p.kind === 'guest') session.participant = { id: p.id, name: p.name }
+    if (ws) session.workspaceId = ws.id
     await adoptStaged(session.id, text)
     await saveSession(session)
     const live = this.adopt(session)
@@ -561,6 +662,7 @@ export class VaraHost {
 
   private async run(live: Live): Promise<void> {
     try {
+      await this.syncWorkspace(live.session)
       await live.runner.start()
     } catch (err) {
       this.publish(live, { type: 'error', message: scrubAll((err as Error).message) })
@@ -947,3 +1049,12 @@ function authorOf(p: Principal): { id: string; name: string; owner: boolean } {
 }
 
 export type { Action }
+
+/** Is this path an existing directory? */
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}

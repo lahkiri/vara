@@ -177,6 +177,8 @@ export interface SessionConfig {
   model?: string
   /** Whether the agent may push / publish (gh, git push). Default false. */
   allowPublish: boolean
+  /** The workspace this session belongs to, as it was when the current run started (core/workspaces.ts). */
+  workspace?: { id: string; name: string; instructions: string }
   /**
    * True when the user did not force TASK/GOAL: every message is routed (chat /
    * question / task / goal) by intent. False pins the session to `kind`.
@@ -197,6 +199,8 @@ export interface Session {
   activeRequirements?: string[]
   /** Why the session is in its current state (e.g. "waiting for decision on X"). */
   stateReason?: string
+  /** Workspace it belongs to (core/workspaces.ts); absent = none. */
+  workspaceId?: string
   config: SessionConfig
   transcript: TranscriptMessage[]
   followUps: FollowUp[]

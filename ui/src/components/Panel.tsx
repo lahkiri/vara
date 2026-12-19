@@ -5,6 +5,9 @@ import { changedFiles, formatCost, formatTokens, relativeTime } from '../transcr
 import type { Insights, McpServerRow, SessionView, SkillRow } from '../types'
 import { SessionTools } from './SessionTools'
 import { Icon } from './ui'
+import { useResource } from '../hooks'
+import { WorkspaceMove } from './Workspaces'
+import type { Workspace } from '../types'
 import { AgentsPanel, type SwarmLimitsView } from './AgentsPanel'
 import type { SideTab } from '../layout'
 import type { SwarmRunModel } from '../swarm-model'
@@ -26,6 +29,19 @@ function Gauge({ value, max, label, tone }: { value: number; max: number; label:
         <i className={t ? `g-${t}` : ''} style={{ width: `${pct}%` }} />
       </div>
     </div>
+  )
+}
+
+/** Which workspace this chat is in (the owner's own chats). Hidden when the host has workspaces off or there are none. */
+function WorkspaceSection({ view }: { view: SessionView }) {
+  const t = useT()
+  const list = useResource<Workspace[]>('/api/workspaces')
+  if (!list.data?.length) return null
+  return (
+    <section>
+      <h3>{t('ws_title')}</h3>
+      <WorkspaceMove sessionId={view.id} current={view.workspaceId} list={list.data} onMoved={() => window.dispatchEvent(new Event('vara:sessions-changed'))} />
+    </section>
   )
 }
 
@@ -275,6 +291,7 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
         ) : null}
       </div>
       <div className="panel-body" role="tabpanel" id={`ppane-${cur}`} aria-labelledby={`ptab-${cur}`}>
+        {cur === 'proof' && owner && !view.participant && !simple ? <WorkspaceSection view={view} /> : null}
         {cur === 'proof' ? <Proof view={view} insights={insights} /> : null}
         {cur === 'cost' ? simple ? <PlanUsage view={view} /> : <Cost view={view} insights={insights} /> : null}
         {cur === 'agents' ? <AgentsPanel runs={swarm} limits={swarmLimits ?? null} canControl={view.can.pause} busy={busy} onPause={onPause} onStop={onStop} onCancel={onCancelAgents} /> : null}

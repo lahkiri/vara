@@ -308,6 +308,8 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 
 **Roles:** the owner (everything) · a guest with a `Grant`: `watch` (see the shared session), `sendShared` (write in it — the model receives it prefixed `[from <name>]`), `ownSession` (their own session in the same folder), `modelPolicy` (`locked` | `list` | `any`), `mode` as a power ceiling (`plan` = read-only | `build`) and `canChangeMode`, `canInterrupt`, caps `maxModelCalls`/`maxCostUsd`, and an expiry. Presets: `viewer` · `participant` · `collaborator`. The owner can edit or revoke a grant and it takes effect on the guest's **next request** (their agents are stopped within seconds).
 
+**Workspaces (`core/workspaces.ts`, owner only).** A workspace groups the owner's chats: a name, instructions and an optional folder, stored in `workspaces.json`. A session points at one with `workspaceId`; before every run the host copies the workspace's current name and instructions into `config.workspace`, and `prompt.ts` adds them to both the work and the conversation prompt, fenced as `<workspace-instructions>`. A workspace lists its chats from every folder; deleting it leaves its chats in none. Guests cannot reach `/api/workspaces` (403), a workspace they ask for is ignored, and `workspaceId` is stripped from everything they read. Routes: `GET|POST /api/workspaces`, `PATCH|DELETE /api/workspaces/:id`, `POST /api/sessions/:id/workspace`, `GET /api/sessions?workspace=`.
+
 **Rules that are never broken:**
 1. Permissions are enforced in `authorize()` on the server, not in the interface.
 2. Another guest's session **does not exist** for you (404, not 403).
@@ -511,6 +513,7 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
 ├── memory/MEMORY.md        # your cross-session notes (projects add <cwd>/.vara/memory.md)
 ├── proposals/<id>.json     # skills the agent proposed, waiting for you
 ├── schedules.json          # scheduled jobs; schedules/<id>.log = their logs
+├── workspaces.json         # the owner's workspaces: name, instructions, optional folder
 └── sessions/<id>/
     ├── state.json          # full state snapshot (Session)
     └── events.jsonl        # complete event log (append-only)

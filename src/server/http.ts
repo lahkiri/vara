@@ -345,12 +345,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
     /* ---- sessions ---- */
     if (a === 'sessions') {
-      if (!b && method === 'GET') return reply(await host.list(p, url.searchParams.get('all') === '1'))
+      if (!b && method === 'GET') return reply(await host.list(p, url.searchParams.get('all') === '1', url.searchParams.get('workspace') || undefined))
       if (!b && method === 'POST') {
         const body = await readBody(req)
         const kind = body['kind'] === 'task' || body['kind'] === 'goal' || body['kind'] === 'auto' ? body['kind'] : undefined
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
-        return reply(await host.create(p, { message: str(body['message']), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}) }))
+        return reply(await host.create(p, { message: str(body['message']), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}) }))
       }
       if (b && !c && method === 'GET') return reply(await host.get(p, b))
       if (b && c === 'messages' && method === 'POST') {
@@ -399,11 +399,25 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const focus = (await readBody(req))['focus']
         return reply(await host.compact(p, b, typeof focus === 'string' && focus.trim() ? str(focus, 300) : undefined))
       }
+      if (b && c === 'workspace' && method === 'POST') {
+        if (off('workspaces')) return json(res, 403, { error: OFF_MESSAGE })
+        const w = (await readBody(req))['workspaceId']
+        return reply(await host.moveToWorkspace(p, b, typeof w === 'string' && w ? str(w, 40) : null))
+      }
       if (b && c === 'kind' && method === 'POST') {
         const kind = (await readBody(req))['kind']
         if (kind !== 'task' && kind !== 'goal') return json(res, 400, { error: 'kind must be task or goal' })
         return reply(await host.setKind(p, b, kind))
       }
+    }
+
+    /* ---- workspaces (owner): named groups of chats with shared instructions ---- */
+    if (a === 'workspaces') {
+      if (off('workspaces')) return json(res, 403, { error: OFF_MESSAGE })
+      if (!b && method === 'GET') return reply(await host.workspaces(p))
+      if (!b && method === 'POST') return reply(await host.createWorkspace(p, await readBody(req)))
+      if (b && !c && method === 'PATCH') return reply(await host.updateWorkspace(p, b, await readBody(req)))
+      if (b && !c && method === 'DELETE') return reply(await host.deleteWorkspace(p, b))
     }
 
     /* ---- uploads: raw bytes, kept until the message that carries them is sent ---- */
