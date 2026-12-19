@@ -3,7 +3,7 @@ import React from 'react'
 import { render } from 'ink'
 import { App } from './tui/App.js'
 import { loadConfig, saveConfig, DEFAULT_CONFIG, persistConfig, type VaraConfig } from './config/config.js'
-import { activate, activeProviderName, defaultModelFor } from './config/providers.js'
+import { activate, activeProviderName, defaultModelFor, thinkingFor } from './config/providers.js'
 import { keySource } from './runtime.js'
 import { SetupApp } from './tui/setup.js'
 import { applyTheme } from './tui/theme.js'
@@ -293,6 +293,7 @@ async function headlessRun(args: string[]): Promise<void> {
   const engine = new Engine({
     session,
     provider,
+    thinkingLevel: (m) => thinkingFor(config, m).level,
     onEvent: (event) => {
       if (event.type === 'text') process.stdout.write(event.delta)
       else if (event.type === 'tool_start') process.stdout.write(`\n[${session.usage.turns}] > ${event.name} ${scrubAll(event.args).slice(0, 140)}\n`)

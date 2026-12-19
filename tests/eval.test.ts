@@ -6,6 +6,8 @@ import { runEval } from '../src/eval/command.js'
 import { buildReport, renderMarkdown, verdict } from '../src/eval/report.js'
 import { compare, materialise, runCheck, wilson, type RunResult } from '../src/eval/runner.js'
 import { TASKS } from '../src/eval/tasks.js'
+import { scriptedProvider } from '../src/eval/scripted.js'
+import type { ProviderRequest } from '../src/llm/provider.js'
 import { readFile, writeFile } from 'node:fs/promises'
 
 describe('eval tasks', () => {
@@ -112,6 +114,33 @@ describe('eval offline run (scripted model, no network)', () => {
     expect(md).toContain('NOT evidence about how a real model behaves')
     expect(report.limits.some((l) => l.startsWith('OFFLINE'))).toBe(true)
   }, 120_000)
+
+  it('hands the thinking level the user set to every model call, in both arms', async () => {
+    const task = TASKS.find((t) => t.id === 'sum-off-by-one')!
+    const seen: Array<ProviderRequest['thinking']> = []
+    const report = await runEval({
+      tasks: [task],
+      models: ['claude-haiku-5-5'],
+      arms: ['on', 'off'],
+      repeat: 1,
+      providerFor: () => {
+        // A fresh script per run, wrapped to record what the engine asked for.
+        let inner: ReturnType<typeof scriptedProvider> | null = null
+        return {
+          id: 'anthropic',
+          chat(req: ProviderRequest) {
+            if (!inner || req.messages.length <= 2) inner = scriptedProvider(task)
+            seen.push(req.thinking)
+            return inner.chat(req)
+          },
+        } as never
+      },
+      thinkingLevel: () => 'medium',
+    })
+    expect(report.results.every((r) => r.passed)).toBe(true)
+    expect(seen.length).toBeGreaterThan(2)
+    expect(new Set(seen)).toEqual(new Set(['medium']))
+  }, 60_000)
 
   it('a live report carries the live caveats, not the offline ones', () => {
     const r = buildReport({ version: 'x', generatedAt: 'now', mode: 'live', provider: 'p', models: ['m'], tasks: ['t1'], repeats: 1, onArm: 'on', offArm: 'off', results: [run({ arm: 'on' }), run({ arm: 'off' })] })

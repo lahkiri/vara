@@ -1,9 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { loadConfig } from '../config/config.js'
-import { activate, defaultModelFor } from '../config/providers.js'
+import { activate, defaultModelFor, thinkingFor } from '../config/providers.js'
 import { routerFromConfig } from '../core/cost-wiring.js'
 import type { RouterSettings } from '../core/router.js'
+import type { ThinkLevel } from '../llm/capabilities.js'
 import type { Provider } from '../llm/provider.js'
 import { buildProvider } from '../runtime.js'
 import { VERSION } from '../version.js'
@@ -34,6 +35,7 @@ export interface EvalOptions {
   /** Real provider for a model, or undefined for the offline scripted model. */
   providerFor?: (model: string) => Provider
   router?: () => RouterSettings
+  thinkingLevel?: (model: string) => ThinkLevel | undefined
   maxTurns?: number
   maxModelCalls?: number
   maxMs?: number
@@ -59,6 +61,7 @@ export async function runEval(o: EvalOptions): Promise<EvalReport> {
             repeat,
             ...(provider ? { provider } : {}),
             ...(o.router && arm === 'on' ? { router: o.router } : {}),
+            ...(o.thinkingLevel ? { thinkingLevel: o.thinkingLevel } : {}),
             maxTurns: o.maxTurns ?? 30,
             maxModelCalls: o.maxModelCalls ?? 80,
             maxMs: o.maxMs ?? 600_000,
@@ -142,6 +145,7 @@ export async function evalCommand(args: string[]): Promise<void> {
       built.set(m, (await buildProvider(config)).provider)
     }
     opts.router = () => routerFromConfig(base)
+    opts.thinkingLevel = (m) => thinkingFor(activate(base, providerName, m), m).level
     opts.providerName = providerName
   }
 

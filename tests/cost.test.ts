@@ -67,9 +67,11 @@ describe('registry safety', () => {
   it('every registered model with pricing has non-negative finite rates', () => {
     for (const model of listModels()) {
       if (!model.pricing) continue
-      for (const rate of Object.values(model.pricing)) {
-        expect(rate).toBeGreaterThanOrEqual(0)
-        expect(Number.isFinite(rate)).toBe(true)
+      for (const card of [model.pricing, model.longPrompt?.pricing]) {
+        for (const rate of Object.values(card ?? {})) {
+          expect(rate).toBeGreaterThanOrEqual(0)
+          expect(Number.isFinite(rate)).toBe(true)
+        }
       }
     }
   })

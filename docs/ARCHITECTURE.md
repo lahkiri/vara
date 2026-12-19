@@ -201,7 +201,19 @@ Interfaces show `unknown` honestly (with a `+` when part of the cost is unpriced
 
 ## 7.1 Thinking (`llm/capabilities.ts`)
 
-`thinkingSupport({type, baseUrl, model})` decides from the model id and endpoint whether the model supports thinking and by which mechanism: `effort` (OpenAI o-series/gpt-5, Gemini), `budget` (Claude: extended-thinking token budget), `openrouter`. An unknown model means no support, so **no parameter is sent**. The level is stored per model (`models[id].thinking`) and sent only on **work** turns. With Anthropic, signed thinking blocks are kept (`reasoning`) and returned with tool turns, as the API requires.
+`thinkingSupport({type, baseUrl, model})` decides from the model id and endpoint whether the model supports thinking and by which mechanism: `effort` (OpenAI o-series/gpt-5, Gemini), `budget` (Claude 3.7 and 4.0–4.5: extended-thinking token budget), `adaptive` (newer Claude: adaptive thinking + `output_config.effort`), `openrouter`. An unknown model means no support, so **no parameter is sent**. The level is stored per model (`models[id].thinking`) and sent only on **work** turns. With Anthropic, signed thinking blocks are kept (`reasoning`) and returned with tool turns, as the API requires.
+
+For Claude, `claudeThinkStyle()` reads the generation from the id and `anthropicThinkingPlan()` builds every thinking-related field of the request:
+
+| Style | Models | Work turn | Turn without thinking |
+| --- | --- | --- | --- |
+| `budget` | 3.7, 4.0–4.5 | `{type:'enabled', budget_tokens}` | no field |
+| `opt-in` | Opus 4.6–4.8, Sonnet 4.6 | `adaptive` + effort | no field |
+| `default-on` | Opus 5, Sonnet 5 | `adaptive` + effort | `{type:'disabled'}` |
+| `always-on` | Fable 5 | `adaptive` + effort | `adaptive` + effort `low` (cannot be switched off) |
+| `bound` | Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.1+, later generations | `adaptive` + effort + `block_binding: drop_block` + beta header | the same with effort `low` |
+
+`bound` models tie each thinking block to the exact conversation before it. VARA compacts and trims old turns, so a replayed block can stop matching; `drop_block` makes the API drop that block instead of rejecting the request. `display: 'summarized'` is sent so the reasoning stream is not empty (it changes what is shown, not what is billed). A `refusal` stop reason (a safety classifier declined) is reported as an error, not as an empty answer.
 
 ## 7.2 The cost-saving engine (in `engine.ts` and `anthropic.ts`)
 
