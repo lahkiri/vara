@@ -28,7 +28,7 @@ export class SessionRunner {
     private readonly model: string | undefined,
     private readonly onEvent: (event: EngineEvent) => void,
     private readonly contextSettings?: () => ContextSettings,
-    private readonly extras: Pick<EngineOptions, 'loadSkills' | 'budgetFor' | 'routeModel' | 'thinkingLevel' | 'shellApproval' | 'modePolicy' | 'swarm' | 'vision' | 'admin' | 'interactive' | 'extraTools' | 'internalSecretNames' | 'memoryBlock' | 'mcpSummary' | 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> = {},
+    private readonly extras: Pick<EngineOptions, 'loadSkills' | 'budgetFor' | 'routeModel' | 'thinkingLevel' | 'shellApproval' | 'approvalTimeoutMs' | 'modePolicy' | 'swarm' | 'vision' | 'admin' | 'interactive' | 'extraTools' | 'internalSecretNames' | 'memoryBlock' | 'mcpSummary' | 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> = {},
   ) {}
 
   get isRunning(): boolean {
@@ -54,8 +54,8 @@ export class SessionRunner {
   }
 
   /** Answer an approval the agent is waiting on. */
-  resolveApproval(id: string, approved: boolean, note?: string): boolean {
-    return this.engine?.resolveApproval(id, approved, note) ?? false
+  resolveApproval(id: string, approved: boolean, note?: string, by?: string): boolean {
+    return this.engine?.resolveApproval(id, approved, note, by) ?? false
   }
 
   /** Cancel one running sub-agent (by its task id) or, with no id, the whole swarm. False when none is running. */

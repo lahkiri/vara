@@ -105,7 +105,9 @@ export interface SessionView {
   disabledSkills: string[]
   disabledMcp: string[]
   /** Changes the agent asked to make to itself, waiting for the owner's yes or no. */
-  pendingApprovals: Array<{ id: string; action: string; title: string; detail: string }>
+  pendingApprovals: Array<{ id: string; action: string; title: string; detail: string; at?: string; expiresAt?: string }>
+  /** The agent's `ask_user` question waiting for the next message. */
+  pendingQuestion?: { id: string; text: string; at: string }
   plan: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
   requirements: string[]
   /** Requirement numbers ("1", "2"…) the last accepted completion covered. */
@@ -464,7 +466,8 @@ export class VaraHost {
       },
       disabledSkills: s.config.disabledSkills ?? [],
       disabledMcp: s.config.disabledMcp ?? [],
-      pendingApprovals: p.kind === 'owner' ? (s.pendingApprovals ?? []).map((r) => ({ id: r.id, action: r.action, title: scrubAll(r.title), detail: scrubAll(r.detail) })) : [],
+      pendingApprovals: p.kind === 'owner' ? (s.pendingApprovals ?? []).map((r) => ({ id: r.id, action: r.action, title: scrubAll(r.title), detail: scrubAll(r.detail), at: r.at, ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}) })) : [],
+      ...(s.pendingQuestion ? { pendingQuestion: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } : {}),
       plan: latestPlan(s.transcript) ?? [],
       requirements: (s.activeRequirements ?? []).map((r) => cleanTitle(scrubAll(r))),
       verified: s.state === 'completed' ? (s.completionClaim?.verifiedRequirements ?? []) : [],
@@ -1017,12 +1020,17 @@ export class VaraHost {
   }
 
   /** Owner: answer a change the agent asked to make to itself. */
-  async resolveApproval(p: Principal, id: string, approvalId: string, approved: boolean): Promise<Result<true>> {
+  async resolveApproval(p: Principal, id: string, approvalId: string, approved: boolean, by?: string): Promise<Result<true>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
-    if (!live.runner.resolveApproval(approvalId, approved)) return fail(404, 'no such request (already answered?)')
+    // The first answer wins; a second one (another device, a late tap) is told it was already decided.
+    if (!live.runner.resolveApproval(approvalId, approved, undefined, by ?? (p.kind === 'owner' ? 'owner' : p.name))) {
+      const done = sessionLog(id).recent().reverse().find((r) => r.event.type === 'approval_resolved' && r.event.id === approvalId)
+      if (done) return fail(409, `already ${done.event.approved ? 'approved' : 'declined'}${done.event.by ? ` by ${String(done.event.by)}` : ''}`)
+      return fail(404, 'no such request')
+    }
     return { ok: true, value: true }
   }
 

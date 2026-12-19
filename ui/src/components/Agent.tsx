@@ -121,6 +121,15 @@ export function AgentPanel({ state, set, models }: { state: SettingsState | null
           ))}
         </div>
       </Row>
+      <Row label={t('a_wait')} help={t('a_waitHelp')}>
+        <div className="seg" role="radiogroup" aria-label={t('a_wait')}>
+          {([5, 15, 60, 0] as const).map((m) => (
+            <button key={m} role="radio" aria-checked={(state.agent.approvalTimeoutMin ?? 15) === m} className={(state.agent.approvalTimeoutMin ?? 15) === m ? 'on' : ''} onClick={() => void patch({ agent: { approvalTimeoutMin: m } })}>
+              {t(m === 5 ? 'a_wait5' : m === 15 ? 'a_wait15' : m === 60 ? 'a_wait60' : 'a_waitOff')}
+            </button>
+          ))}
+        </div>
+      </Row>
       <Row label={t('a_chats')} help={t('a_chatsHelp')}>
         <div className="seg" role="radiogroup" aria-label={t('a_chats')}>
           {(['off', 'workspace', 'all'] as const).map((m) => (
