@@ -25,12 +25,19 @@ import { getMasterKey } from './security/vault.js'
 import { scrubAll } from './security/redact.js'
 import { formatUsd } from './llm/cost.js'
 import type { Session } from './core/types.js'
-import { cliCommandHelp, cliUsage, unknownCommandMessage } from './cli-help.js'
+import { cliCommandHelp, cliUsage, helpAfterCommand, unknownCommandMessage } from './cli-help.js'
 
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
   const cmd = args[0]
+
+  // `vara <command> --help` explains and never runs the command (before anything is created or changed).
+  const help = helpAfterCommand(args)
+  if (help !== null) {
+    console.log(help)
+    return
+  }
 
   await ensureStore()
 

@@ -183,6 +183,18 @@ export function findCliCommand(word: string): CliCommand | undefined {
   return name === undefined ? undefined : ALL.find((c) => c.name === name)
 }
 
+/**
+ * `vara <command> … --help` (or `-h`) anywhere after the command asks for help: the
+ * command must not run. Returns the text to print, or null when help was not asked.
+ * `vara update --help` used to update, `vara invite --help` created a real invite.
+ */
+export function helpAfterCommand(args: string[]): string | null {
+  const [cmd, ...rest] = args
+  if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') return null
+  if (!rest.some((a) => a === '--help' || a === '-h')) return null
+  return cliCommandHelp(cmd) ?? unknownCommandMessage(cmd)
+}
+
 /** `vara help <word>`: usage, summary and every flag of one command. */
 export function cliCommandHelp(word: string): string | null {
   const c = findCliCommand(word)
