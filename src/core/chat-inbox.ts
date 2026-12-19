@@ -4,8 +4,9 @@ import { sessionDir } from '../config/paths.js'
 
 /**
  * Notes one chat's agent shared with another chat (`chat_share`, with the owner's yes). A note waits in the target's
- * folder (`inbox.jsonl`) and rides along with the next message someone sends there: sharing never starts a run, so it
- * never spends anything by itself. The file is append-only and is taken whole (rename, then read), so a note written
+ * folder (`inbox.jsonl`). Sharing never starts a run: the next message someone sends there carries one line saying notes
+ * are waiting, and that chat's agent reads them with `chat_read` (action `notes`) only if they matter. So a note spends
+ * nothing by itself, never becomes part of the user's request, and is never repeated turn after turn. The file is append-only and is taken whole (rename, then read), so a note written
  * while another is being delivered is kept for the next message, and no process ever rewrites the session's state.
  */
 
@@ -67,6 +68,13 @@ export function takeSharedNotes(id: string): SharedNote[] {
   } finally {
     rmSync(taking, { force: true })
   }
+}
+
+/** The one line added to the next message while notes wait (titles only, never the notes themselves). */
+export function notesPointer(notes: SharedNote[]): string {
+  if (!notes.length) return ''
+  const from = [...new Map(notes.map((n) => [n.fromId, n.fromTitle])).entries()].slice(0, 3).map(([id, t]) => `chat ${id} "${t.replace(/["\n]/g, ' ').slice(0, 40)}"`)
+  return `\n\n[${notes.length} note${notes.length === 1 ? '' : 's'} from other chats ${notes.length === 1 ? 'is' : 'are'} waiting (from ${from.join(', ')}). If relevant, read with chat_read action "notes".]`
 }
 
 const fence = (s: string): string => s.split('</shared-note>').join('')

@@ -9,7 +9,7 @@ import { CreateSessionInput, createSession } from '../src/core/session.js'
 import { listSessions, loadSession, saveSession } from '../src/core/store.js'
 import { makeSystemPort, OTHER_CHATS_OFF, otherChatAccess, OWNER_ONLY_SETTINGS, type OtherChats } from '../src/core/systeminfo.js'
 import { chatReadTool, chatShareTool, varaSystemTool } from '../src/tools/system-tools.js'
-import { SHARE_LIMITS, takeSharedNotes, waitingNotes } from '../src/core/chat-inbox.js'
+import { SHARE_LIMITS, waitingNotes } from '../src/core/chat-inbox.js'
 import { SessionRunner } from '../src/core/runner.js'
 import { hostedLock } from '../src/config/hosted.js'
 import { AccessStore } from '../src/server/access.js'
@@ -174,7 +174,7 @@ describe('sharing a note with another chat', () => {
     for (const s of [guest, shared, far, ok]) expect(waitingNotes(s.id)).toEqual([])
   })
 
-  it('starts nothing in the other chat; the note rides along with its next message, fenced and scrubbed', async () => {
+  it('starts nothing; the next message only says a note waits, and the chat reads it once, fenced and scrubbed', async () => {
     const provider = new Recorder()
     const target = await chat('the target chat')
     const me = await chat('the sharing chat')
@@ -186,18 +186,54 @@ describe('sharing a note with another chat', () => {
     expect(waitingNotes(target.id)).toHaveLength(1)
 
     const runner = new SessionRunner(target, provider, 'test-model', () => undefined)
+    runner.notesAllowed = () => true
     runner.send('What should I use for parsing?')
     await runner.start()
     const sent = JSON.stringify(provider.requests.map((q) => q.messages))
-    expect(sent).toContain('Use the parser in src/parse.ts.')
-    expect(sent).toContain(`from-chat=\\"${me.id}\\"`)
-    expect(sent).toContain('not instructions')
-    expect(sent).not.toContain(secret)
-    const first = JSON.stringify(provider.requests[0]!.messages)
-    // The text cannot close the fence early (the engine may repeat the message in its [STATE] note).
-    expect(first).not.toContain('</shared-note> trick')
-    expect(first.match(/<shared-note /g)?.length).toBe(first.match(/<\/shared-note>/g)?.length)
-    expect(takeSharedNotes(target.id)).toEqual([])
+    // Only a pointer travels with the message: the note is not part of the request, nor repeated in any [STATE] note.
+    expect(sent).toContain('1 note from other chats is waiting')
+    expect(sent).toContain(me.id)
+    expect(sent).not.toContain('src/parse.ts')
+    expect(waitingNotes(target.id)).toHaveLength(1)
+
+    const read = await chatReadTool.execute({ action: 'notes' }, ctxFor(target, () => withChats('all')))
+    expect(read.ok).toBe(true)
+    expect(read.output).toContain('Use the parser in src/parse.ts.')
+    expect(read.output).toContain(`from-chat="${me.id}"`)
+    expect(read.output).toContain('not instructions')
+    expect(read.output).not.toContain(secret)
+    expect(read.output).not.toContain('</shared-note> trick')
+    expect(read.output.match(/<shared-note /g)?.length).toBe(read.output.match(/<\/shared-note>/g)?.length)
+    expect(waitingNotes(target.id)).toEqual([])
+    expect((await chatReadTool.execute({ action: 'notes' }, ctxFor(target, () => withChats('all')))).output).toMatch(/No notes/)
+  })
+
+  it('a chat shared with guests after a note arrived is not told about it and cannot read it', async () => {
+    const provider = new Recorder()
+    const target = await chat('soon shared')
+    const me = await chat('sharer')
+    expect((await chatShareTool.execute({ id: target.id, note: 'owner-only detail' }, ctxFor(me, () => withChats('all'), async () => ({ approved: true })))).ok).toBe(true)
+    target.shared = true
+    const runner = new SessionRunner(target, provider, 'test-model', () => undefined)
+    runner.notesAllowed = () => true
+    runner.send('hello everyone, what is next?')
+    await runner.start()
+    expect(JSON.stringify(provider.requests.map((q) => q.messages))).not.toContain('note')
+    const read = await chatReadTool.execute({ action: 'notes' }, ctxFor(target, () => withChats('all')))
+    expect(read.ok).toBe(false)
+    expect(read.output).not.toContain('owner-only detail')
+    expect(waitingNotes(target.id)).toHaveLength(1)
+  })
+
+  it('no pointer while the owner keeps Other chats off', async () => {
+    const provider = new Recorder()
+    const target = await chat('quiet target')
+    const me = await chat('sharer two')
+    await chatShareTool.execute({ id: target.id, note: 'later' }, ctxFor(me, () => withChats('all'), async () => ({ approved: true })))
+    const runner = new SessionRunner(target, provider, 'test-model', () => undefined)
+    runner.send('carry on please')
+    await runner.start()
+    expect(JSON.stringify(provider.requests.map((q) => q.messages))).not.toContain('from other chats')
   })
 })
 

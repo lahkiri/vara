@@ -2,6 +2,8 @@ import { z } from 'zod'
 import type { Tool, ToolResult } from './types.js'
 import { listSessions, loadSession } from '../core/store.js'
 import { scrubAll } from '../security/redact.js'
+import { loadConfig } from '../config/config.js'
+import { OTHER_CHATS_OFF, otherChatAccess } from '../core/systeminfo.js'
 
 type Args = { query: string; limit?: number; allFolders?: boolean }
 
@@ -32,9 +34,15 @@ export const sessionSearchTool: Tool<Args> = {
   async execute(args, ctx): Promise<ToolResult> {
     const words = wordsOf(args.query)
     if (!words.length) return { ok: false, output: 'Give at least one word of two letters or more.' }
+    // Other chats' messages: never from a guest's chat, and only as far as the owner allows (agent.otherChats).
+    const caller = await loadSession(ctx.sessionId)
+    if (caller?.participant) return { ok: false, output: "Searching other chats is not available in a guest's chat." }
+    const setting = ctx.admin?.system?.otherChats() ?? (await loadConfig()).agent.otherChats
+    if (setting === 'off') return { ok: false, output: OTHER_CHATS_OFF }
+    const me = caller ?? { id: ctx.sessionId }
     const here = ctx.cwd.toLowerCase()
     const recent = (await listSessions())
-      .filter((s) => s.id !== ctx.sessionId && (args.allFolders || s.cwd.toLowerCase() === here))
+      .filter((s) => s.id !== ctx.sessionId && (args.allFolders || s.cwd.toLowerCase() === here) && !otherChatAccess(setting, me, s, 'read'))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, MAX_SESSIONS_SCANNED)
     const hits: Array<{ id: string; at: string; objective: string; role: string; text: string; score: number }> = []

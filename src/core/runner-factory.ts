@@ -52,7 +52,7 @@ export function makeSessionRunner(opts: {
   const model = () => s.config.model ?? config().provider.model
   const memoryTool = makeMemoryTool(() => config().memory)
   const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => config().agent.browser })
-  return new SessionRunner(
+  const runner = new SessionRunner(
     s,
     opts.provider(),
     model(),
@@ -90,4 +90,6 @@ export function makeSessionRunner(opts: {
       mcpSummary: () => hub.summary(new Set(s.config.disabledMcp ?? [])),
     },
   )
+  runner.notesAllowed = () => config().agent.otherChats !== 'off' && !!opts.applyConfig && !s.participant
+  return runner
 }

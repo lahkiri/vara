@@ -15,7 +15,7 @@ import { modeNames, validModeName, type ModeDef } from './modes.js'
 import { discoverAllSkills, projectSkillsDir, validSkillName } from './skills.js'
 import type { SessionSummary } from './store.js'
 import type { Session } from './types.js'
-import { addSharedNote, type SharedNote } from './chat-inbox.js'
+import { addSharedNote, sharedNotesBlock, takeSharedNotes, type SharedNote } from './chat-inbox.js'
 
 /**
  * The agent's window onto VARA's own environment (and the few write operations beyond selfmanage.ts).
@@ -88,7 +88,9 @@ export interface SystemPort {
   setSetting(key: string, value: unknown): Promise<string>
   connector(action: 'add' | 'remove', id: string): Promise<string>
   /** Other chats the owner lets this chat reach (agent.otherChats): list them or read one. */
-  chats(q: { action: 'list' | 'read'; id?: string; limit?: number }): Promise<string>
+  chats(q: { action: 'list' | 'read' | 'notes'; id?: string; limit?: number }): Promise<string>
+  /** The owner's agent.otherChats, live. */
+  otherChats(): OtherChats
   /** Leave a note for another chat; it rides along with that chat's next message and starts nothing. */
   share(id: string, text: string): Promise<string>
 }
@@ -479,10 +481,16 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     return parsed.data
   }
 
-  const chats = async (q: { action: 'list' | 'read'; id?: string; limit?: number }): Promise<string> => {
+  const chats = async (q: { action: 'list' | 'read' | 'notes'; id?: string; limit?: number }): Promise<string> => {
     const setting = deps.config().agent.otherChats
     if (session.participant) throw new Error("A guest's chat cannot reach other chats.")
     if (setting === 'off') throw new Error(OTHER_CHATS_OFF)
+    if (q.action === 'notes') {
+      if (session.shared) throw new Error('This chat is shared with guests, so notes from other chats stay unread until it is not.')
+      const notes = takeSharedNotes(session.id)
+      if (!notes.length) return 'No notes from other chats are waiting.'
+      return scrubAll(`${sharedNotesBlock(notes)}(${notes.length} note${notes.length === 1 ? '' : 's'}, now read and removed from the inbox.)`)
+    }
     if (q.action === 'read') return inspectSession({ topic: 'session', id: q.id ?? '', section: 'transcript', ...(q.limit !== undefined ? { limit: q.limit } : {}) })
     const rows = (await deps.listSessions()).filter((r) => r.id !== session.id && !otherChatAccess(setting, session, r, 'read'))
     const limit = Math.min(50, Math.max(1, Math.floor(q.limit ?? 20)))
@@ -495,6 +503,8 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
   }
 
   return {
+    otherChats: () => deps.config().agent.otherChats,
+
     chats: async (q) => {
       try {
         return await chats(q)
@@ -510,7 +520,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       if (why) throw new Error(why)
       const note = addSharedNote(target.id, { fromId: session.id, fromTitle: clip(session.config.objective, 80), text: scrubAll(text) })
       deps.onShared?.(target.id, note)
-      return `Left a note for chat ${target.id}. It reaches that chat with the next message someone sends there; nothing runs there until then.`
+      return `Left a note for chat ${target.id}. Nothing runs there now; the next message someone sends there says a note is waiting, and that chat reads it if relevant.`
     },
 
     inspect: async (q) => {
