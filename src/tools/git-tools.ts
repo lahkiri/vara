@@ -67,20 +67,70 @@ export const gitCommitTool: Tool<{ message: string; paths?: string[] }> = {
   },
 }
 
+/**
+ * `gh` subcommands that only read. Everything else counts as a write, whatever the model says: an unknown first word
+ * may be an alias or an extension, which can run anything.
+ */
+const GH_READ: Record<string, ReadonlySet<string> | 'any'> = {
+  repo: new Set(['view', 'list']),
+  issue: new Set(['list', 'view', 'status']),
+  pr: new Set(['list', 'view', 'diff', 'checks', 'status']),
+  run: new Set(['list', 'view']),
+  workflow: new Set(['list', 'view']),
+  release: new Set(['list', 'view']),
+  gist: new Set(['list', 'view']),
+  label: new Set(['list']),
+  search: 'any',
+  status: 'any',
+  browse: new Set(),
+  auth: new Set(['status']),
+}
+
+/** Flags that make `gh api` send a body, which turns it into a POST. */
+const GH_API_BODY = /^(-f|-F|--field|--raw-field|--input)(=|$)/
+
+/** True when this `gh` call may change something on GitHub (decided from the arguments, never from the model). */
+export function ghWrites(args: string): boolean {
+  const words = args.trim().split(/\s+/).filter(Boolean)
+  // Global flags before the subcommand (`-R owner/repo`, `--repo x`) do not change what it does.
+  let i = 0
+  while (i < words.length && words[i]!.startsWith('-')) i += /^(-R|--repo|--hostname)$/.test(words[i]!) ? 2 : 1
+  const [cmd, sub] = [words[i], words[i + 1]]
+  if (!cmd) return true
+  if (cmd === 'api') {
+    const rest = words.slice(i + 1)
+    for (let k = 0; k < rest.length; k++) {
+      const w = rest[k]!
+      const method = /^(-X|--method)$/.test(w) ? rest[k + 1] : /^(-X|--method)=?(.+)$/.exec(w)?.[2]
+      if (method !== undefined && method.toUpperCase() !== 'GET') return true
+      if (GH_API_BODY.test(w)) return true
+      if (/^--method$|^-X$/.test(w)) k++
+    }
+    // GraphQL goes through POST and can mutate.
+    return rest.some((w) => /^graphql$/i.test(w))
+  }
+  const read = GH_READ[cmd]
+  if (!read) return true
+  if (read === 'any') return false
+  return sub === undefined ? read.size > 0 : !read.has(sub)
+}
+
 export const ghTool: Tool<{ args: string; write?: boolean }> = {
   name: 'gh',
   description:
     'Run the GitHub CLI (gh) with the session token injected as GH_TOKEN. Example args: "repo view", "issue list". ' +
-    'Write operations require publishing to be enabled.',
+    'Anything that is not a known read (repo/issue/pr view or list, search, run view…) counts as a write and requires publishing to be enabled.',
   readonly: false,
   schema: z
     .object({
       args: z.string().min(1).describe('Arguments passed to gh, without the binary name'),
-      write: z.boolean().optional().describe('True if this call mutates anything on GitHub'),
+      write: z.boolean().optional().describe('Ignored: VARA decides from the arguments whether a call writes'),
     })
     .describe('GitHub CLI'),
   guard: (args, ctx) => {
-    if ((args as { write?: boolean }).write && !ctx.allowPublish) {
+    // The arguments decide, not the model's own `write` flag: `repo delete o/r --yes` with write:false is still a write.
+    const a = args as { args: string; write?: boolean }
+    if ((a.write || ghWrites(a.args)) && !ctx.allowPublish) {
       return 'GitHub write operations are disabled for this session. Ask the user to enable publishing.'
     }
     return null

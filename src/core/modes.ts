@@ -59,10 +59,10 @@ export function toolPolicyDenial(toolName: string, policy: ModePolicy | undefine
   return null
 }
 
-/** Split a shell line into its simple commands (`a && b | c; d`). */
+/** Split a shell line into its simple commands (`a && b | c; d`, and `a & b`, `a |& b`). */
 export function splitCommand(command: string): string[] {
   return command
-    .split(/&&|\|\||[;|\n\r]/)
+    .split(/&&|\|\||\|&|[;|&\n\r]/)
     .map((s) => s.trim())
     .filter(Boolean)
 }
@@ -70,11 +70,47 @@ export function splitCommand(command: string): string[] {
 /** Constructs that hide a second command from a list match: substitution and redirection. */
 const HIDDEN = /`|\$\(|<\(|>\(|[<>]/
 
+/** Words that run the command after them (`env rm`, `sudo rm`, `xargs rm`): the real command is what follows. */
+const WRAPPERS = new Set(['env', 'command', 'exec', 'nohup', 'time', 'nice', 'ionice', 'xargs', 'sudo', 'doas', 'builtin', 'stdbuf', 'timeout', 'setsid'])
+
+/**
+ * Every command a line can run, for a deny list: each simple command, what is inside `$( )`, backticks and
+ * `bash|sh|zsh -c "…"` (recursively), with a leading path (`/bin/rm`), a backslash (`\rm`), variable assignments
+ * (`X=1 rm`) and wrapper words (`env`, `sudo`, `xargs`…) taken off. A deny list stays an accident guard, not a
+ * sandbox (`python3 -c`, aliases and scripts are out of its sight); an allow list is the real restriction.
+ */
+export function commandsInside(command: string, depth = 0): string[] {
+  if (depth > 4) return []
+  const out: string[] = []
+  const inner: string[] = []
+  for (const m of command.matchAll(/\$\(([^()]*(?:\([^()]*\)[^()]*)*)\)|`([^`]*)`|<\(([^()]*)\)|>\(([^()]*)\)/g)) inner.push(m[1] ?? m[2] ?? m[3] ?? m[4] ?? '')
+  for (const part of splitCommand(command)) {
+    const words = part.replace(/^[({\s]+|[)}\s]+$/g, '').split(/\s+/).filter(Boolean)
+    const base = (w: string): string => w.replace(/^\\/, '').split('/').pop()!
+    while (words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!) || WRAPPERS.has(base(words[0]!)))) {
+      const w = words.shift()!
+      // Options of a wrapper (`env -i`, `timeout 5`, `nice -n 5`) are not the command either.
+      while (WRAPPERS.has(base(w)) && words.length && (/^-/.test(words[0]!) || /^\d+[smhd]?$/.test(words[0]!))) words.shift()
+    }
+    if (!words.length) continue
+    words[0] = words[0]!.replace(/^\\/, '').replace(/^['"]|['"]$/g, '').split('/').pop()!
+    const cmd = words.join(' ')
+    out.push(cmd)
+    if (/^(ba|z|da|k)?sh$/.test(words[0]!) || words[0] === 'eval') {
+      const at = words.findIndex((w) => w === '-c' || /^-[a-z]*c$/.test(w))
+      const script = (words[0] === 'eval' ? words.slice(1) : at >= 0 ? words.slice(at + 1) : []).join(' ').replace(/^['"]|['"]$/g, '')
+      if (script) out.push(...commandsInside(script, depth + 1))
+    }
+  }
+  for (const s of inner) out.push(...commandsInside(s, depth + 1))
+  return out
+}
+
 /** Why a shell command is refused by the policy, or null when it may run. */
 export function commandPolicyDenial(command: string, policy: ModePolicy | undefined): string | null {
   if (!policy) return null
   const parts = splitCommand(command)
-  for (const part of parts) {
+  for (const part of [...parts, ...commandsInside(command)]) {
     if (policy.denyCommands.some((p) => globMatch(p, part))) {
       return `Mode "${policy.name}" does not allow this command: ${part}`
     }
