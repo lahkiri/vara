@@ -2,6 +2,7 @@ import { disabledFeatures } from './features.js'
 import type { EngineEvent, Session } from '../core/types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
+import { buildShellEnv, internalSecretNames } from '../security/shell-env.js'
 import { activeProviderName } from '../config/providers.js'
 import { existsSync, statSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
@@ -494,7 +495,9 @@ export class VaraHost {
     const cmd = command.trim()
     if (!cmd) return fail(400, 'write the command that starts your dev server, e.g. npm run dev')
     try {
-      const preview = await previews.start(id, { command: cmd, cwd: s.config.cwd })
+      // The owner's own command, but still without VARA's credentials in its environment (security/shell-env.ts).
+      const env = buildShellEnv(process.env, {}, { internal: internalSecretNames(this.opts.config()), guest: false }).env
+      const preview = await previews.start(id, { command: cmd, cwd: s.config.cwd, env })
       return { ok: true, value: { preview, logs: previews.logs(id, 80) } }
     } catch (err) {
       return fail(400, scrubAll((err as Error).message))
