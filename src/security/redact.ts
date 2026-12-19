@@ -78,3 +78,41 @@ export function scrubSystem(input: string): string {
   out = out.replace(ASSIGNMENT, (_m, head: string) => `${head}⟦secret⟧`)
   return out.replace(BLOB, '⟦token⟧')
 }
+
+/**
+ * A copy of `value` with every string passed through `scrubAll`, for writing to disk (state.json, events.jsonl).
+ * Objects and arrays are copied, other values kept. `keep(key, value)` may return a replacement for one
+ * property (`undefined` drops it) — used for signed reasoning blocks, which cannot be edited.
+ */
+export function scrubDeep<T>(value: T, keep?: (key: string, value: unknown) => { value: unknown } | null): T {
+  const walk = (v: unknown): unknown => {
+    // Inline images (data URLs) are binary in text form: a pattern could match by chance and corrupt them.
+    if (typeof v === 'string') return /^data:[\w/+.-]+;base64,/.test(v) ? v : scrubAll(v)
+    if (Array.isArray(v)) return v.map(walk)
+    if (v && typeof v === 'object') {
+      const out: Record<string, unknown> = {}
+      for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+        const special = keep?.(k, x)
+        if (special) {
+          if (special.value !== undefined) out[k] = special.value
+        } else out[k] = walk(x)
+      }
+      return out
+    }
+    return v
+  }
+  return walk(value) as T
+}
+
+/**
+ * Signed reasoning blocks (thinking) cannot be redacted without breaking their signature: a block that
+ * holds a secret is dropped from the stored copy instead (the reply works without it), the rest are kept as they are.
+ */
+export function reasoningForDisk(_key: string, value: unknown): { value: unknown } | null {
+  if (_key !== 'reasoning' || !Array.isArray(value)) return null
+  const clean = value.filter((block) => {
+    const text = JSON.stringify(block)
+    return scrubAll(text) === text
+  })
+  return { value: clean.length ? clean : undefined }
+}

@@ -1,3 +1,4 @@
+import { reasoningForDisk, scrubDeep } from '../security/redact.js'
 import { mkdir, readFile, writeFile, readdir, rename, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { sessionDir, sessionEventsFile, sessionStateFile, sessionsDir } from '../config/paths.js'
@@ -19,7 +20,9 @@ export async function ensureStore(): Promise<void> {
 export async function saveSession(session: Session): Promise<void> {
   const dir = sessionDir(session.id)
   await mkdir(dir, { recursive: true })
-  const state: Session = { ...session, updatedAt: new Date().toISOString() }
+  // Secrets never reach the disk: the model's own text, tool arguments and the user's words are scrubbed in
+  // the stored copy (the live session keeps them for the run in progress). Audit 2026-12-19, spec §3.3.
+  const state: Session = scrubDeep({ ...session, updatedAt: new Date().toISOString() }, reasoningForDisk)
   await writeAtomic(sessionStateFile(session.id), JSON.stringify(state, null, 2))
 }
 
@@ -52,7 +55,7 @@ async function writeAtomic(file: string, text: string): Promise<void> {
 export async function appendEvent(sessionId: string, event: EngineEvent): Promise<void> {
   const file = sessionEventsFile(sessionId)
   await mkdir(sessionDir(sessionId), { recursive: true })
-  const line = JSON.stringify({ at: new Date().toISOString(), ...event }) + '\n'
+  const line = JSON.stringify(scrubDeep({ at: new Date().toISOString(), ...event }, reasoningForDisk)) + '\n'
   const { appendFile } = await import('node:fs/promises')
   await appendFile(file, line, 'utf8')
 }
