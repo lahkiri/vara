@@ -373,6 +373,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (b && c === 'share' && method === 'POST' && off('team')) return json(res, 403, { error: OFF_MESSAGE })
       if (b && c === 'share' && method === 'POST') return reply(await host.share(p, b, (await readBody(req))['shared'] === true))
       if (b && c === 'events' && method === 'GET') return sse(req, res, url, who.token, p, b)
+      if (b && c === 'log' && method === 'GET') {
+        // A page of the numbered session log, for a first sync or a mirror (VARA Mobile spec §7.2).
+        const since = Number(url.searchParams.get('since') ?? 0)
+        const limit = Number(url.searchParams.get('limit') ?? 500)
+        if (!Number.isInteger(since) || since < 0 || !Number.isInteger(limit) || limit < 1) return json(res, 400, { error: 'since must be a whole number ≥ 0 and limit ≥ 1' })
+        return reply(await host.logPage(p, b, since, Math.min(limit, 1000)))
+      }
       if (b && c === 'preview') {
         if (method === 'GET') return reply(await host.previewState(p, b))
         if (method === 'POST') return reply(await host.previewStart(p, b, str((await readBody(req))['command'], 500)))
@@ -491,7 +498,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   }
 
   const sse = async (req: IncomingMessage, res: ServerResponse, url: URL, token: string, p: Principal, id: string): Promise<void> => {
-    const after = Number(url.searchParams.get('after') ?? req.headers['last-event-id'] ?? 0) || 0
+    // Resume point: `Last-Event-ID` (what EventSource sends on reconnect), `?after=` or `?since=` — the last seq the client has.
+    const after = Number(url.searchParams.get('after') ?? url.searchParams.get('since') ?? req.headers['last-event-id'] ?? 0) || 0
     let closed = false
     const timers: Array<ReturnType<typeof setInterval>> = []
     const finish = (): void => {
@@ -508,7 +516,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     let unsub: (() => void) | undefined
     const write = (e: StampedEvent): void => {
       if (closed) return
-      res.write(`id: ${e.id}\ndata: ${JSON.stringify({ at: e.at, ...e.event })}\n\n`)
+      // Live-only events (reasoning, revoked, resync) carry no id, so a client's resume point stays on the log.
+      res.write(`${e.id !== undefined ? `id: ${e.id}\n` : ''}data: ${JSON.stringify({ at: e.at, ...(e.id !== undefined ? { seq: e.id } : {}), ...e.event })}\n\n`)
     }
     const sub = await host.subscribe(p, id, after, { send: write, close: finish })
     if (!sub.ok) return json(res, sub.status, { error: sub.error })
@@ -521,13 +530,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     })
     res.write(': connected\n\n')
     for (const e of sub.value.backlog) write(e)
+    sub.value.live()
     timers.push(setInterval(() => !closed && res.write(': ping\n\n'), 15_000))
     // A guest revoked or expired mid-stream is cut off within seconds.
     if (p.kind === 'guest') {
       timers.push(
         setInterval(() => {
           if (!host.access.authenticate(token)) {
-            write({ id: Date.now(), at: new Date().toISOString(), event: { type: 'revoked' } })
+            write({ at: new Date().toISOString(), event: { type: 'revoked' } })
             finish()
           }
         }, 5_000),

@@ -52,9 +52,9 @@ export function hostAgentPort(host: VaraHost): AgentPort {
       await host.resolveApproval(OWNER, id, approvalId, approved)
     },
     async watch(id, events) {
-      // After a huge id: nothing from the past is replayed, only what happens from now on.
+      // -1: nothing from the past is replayed, only what happens from now on.
       const sub = must(
-        await host.subscribe(OWNER, id, Number.MAX_SAFE_INTEGER, {
+        await host.subscribe(OWNER, id, -1, {
           send: ({ event }) => {
             const e = event as unknown as Record<string, unknown>
             if (e['type'] === 'text' && typeof e['delta'] === 'string') events.onText(e['delta'])
@@ -65,6 +65,7 @@ export function hostAgentPort(host: VaraHost): AgentPort {
           close: () => {},
         }),
       )
+      sub.live()
       return sub.unsubscribe
     },
   }
