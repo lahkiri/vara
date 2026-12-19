@@ -40,6 +40,8 @@ afterAll(async () => {
 function config(): VaraConfig {
   return {
     ...DEFAULT_CONFIG,
+    // Reading other chats is on here: these tests check what such a read may show, not whether it is allowed.
+    agent: { ...DEFAULT_CONFIG.agent, otherChats: 'all' },
     providers: {
       openai: { type: 'openai', baseUrl: `https://user:${SECRETS.urlPass}@api.openai.com/v1?key=${SECRETS.query}`, apiKeySecret: 'OPENAI_API_KEY', apiKeyEnv: 'OPENAI_API_KEY', keyless: false, models: { 'gpt-4o': { status: 'ok' } } },
     },

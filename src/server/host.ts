@@ -21,6 +21,7 @@ import { Uploads, type UploadInfo } from './uploads.js'
 import { previews, type PreviewInfo } from '../preview/manager.js'
 import { listSessions, loadSession, saveSession, type SessionSummary } from '../core/store.js'
 import { cleanWorkspaceInput, createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, updateWorkspace, type Workspace } from '../core/workspaces.js'
+import type { SharedNote } from '../core/chat-inbox.js'
 import { SessionRunner } from '../core/runner.js'
 import { makeSessionRunner } from '../core/runner-factory.js'
 import type { McpHub } from '../mcp/hub.js'
@@ -322,9 +323,16 @@ export class VaraHost {
       onEvent: (e) => this.publish(live, e),
       // Only the owner's own sessions may change the host's setup — never a guest's agent.
       ...(this.opts.applyConfig && !live.session.participant
-        ? { applyConfig: this.opts.applyConfig, ...(this.opts.update ? { update: () => (this.opts.config().updates.check ? this.opts.update?.() : undefined) } : {}), ...(this.opts.hostStatus ? { host: this.opts.hostStatus } : {}) }
+        ? { applyConfig: this.opts.applyConfig, onShared: (target: string, note: SharedNote) => this.noteShared(target, note), ...(this.opts.update ? { update: () => (this.opts.config().updates.check ? this.opts.update?.() : undefined) } : {}), ...(this.opts.hostStatus ? { host: this.opts.hostStatus } : {}) }
         : {}),
     })
+  }
+
+  /** Another chat's agent left a note here: whoever has this chat open sees it now; the model sees it with the next message. */
+  private noteShared(target: string, note: SharedNote): void {
+    const live = this.live.get(target)
+    if (!live) return
+    this.publish(live, { type: 'message', author: { id: `chat:${note.fromId}`, name: `Shared from chat ${note.fromId}`, owner: false }, text: scrubAll(note.text) })
   }
 
   /** An idle session picks up a provider/model/key change before its next turn. */

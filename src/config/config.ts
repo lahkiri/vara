@@ -178,6 +178,11 @@ export const AgentSchema = z.object({
   /** Offer the `desktop` tool (screen, mouse and keyboard). Off until the owner turns it on; still asks once per session. */
   desktop: z.boolean().default(false),
   /**
+   * Whether a chat's agent may read other chats and share notes with them (owner only). off: never (reading another
+   * chat's messages costs tokens); workspace: chats in the same workspace; all: every chat on this machine.
+   */
+  otherChats: z.enum(['off', 'workspace', 'all']).default('off'),
+  /**
    * Names the owner lets back into the agent's shell although VARA uses them itself (security/shell-env.ts), e.g.
    * OPENAI_API_KEY for a project whose tests call the API. Owner only; never VARA_* credentials.
    */
