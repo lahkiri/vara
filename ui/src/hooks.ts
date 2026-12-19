@@ -23,7 +23,35 @@ export function useMe(authed: boolean): { me: Me | null; error: string | null; r
   return { me, error, reload: () => setTick((t) => t + 1) }
 }
 
-/** The session list, refreshed every few seconds and on demand. */
+/**
+ * Run `fn` every `ms` while the page is shown; stop while it is hidden (a sleeping phone tab
+ * hammering the host through a tunnel helps nobody), and run it at once when the page is shown
+ * again or the network comes back.
+ */
+export function usePolling(fn: () => void, ms: number, enabled = true): void {
+  const ref = useRef(fn)
+  ref.current = fn
+  useEffect(() => {
+    if (!enabled) return
+    const hidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+    ref.current()
+    const id = setInterval(() => {
+      if (!hidden()) ref.current()
+    }, ms)
+    const wake = (): void => {
+      if (!hidden()) ref.current()
+    }
+    window.addEventListener('online', wake)
+    document.addEventListener('visibilitychange', wake)
+    return () => {
+      clearInterval(id)
+      window.removeEventListener('online', wake)
+      document.removeEventListener('visibilitychange', wake)
+    }
+  }, [ms, enabled])
+}
+
+/** The session list, refreshed every few seconds while shown, and on demand. */
 export function useSessions(enabled: boolean, all = false): { sessions: SessionSummary[]; reload: () => void; loaded: boolean } {
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -35,12 +63,7 @@ export function useSessions(enabled: boolean, all = false): { sessions: SessionS
       })
       .catch(() => {})
   }, [all])
-  useEffect(() => {
-    if (!enabled) return
-    reload()
-    const id = setInterval(reload, 4000)
-    return () => clearInterval(id)
-  }, [enabled, reload])
+  usePolling(reload, 4000, enabled)
   return { sessions, reload, loaded }
 }
 
@@ -92,7 +115,7 @@ export function eventLine(e: HostEvent): string {
 }
 
 /** Events that mean the saved transcript changed: refetch it (debounced). */
-const REFRESH_ON = new Set(['state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved'])
+const REFRESH_ON = new Set(['resync', 'state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved'])
 
 /**
  * One session, kept fresh: a snapshot from the host, plus its live event stream. The text the
@@ -149,7 +172,14 @@ export function useLiveSession(id: string | null): LiveSession {
     if (!id) return
     load()
     const stop = streamEvents(id, {
-      onStatus: setConnected,
+      onStatus: (up, reconnected) => {
+        setConnected(up)
+        // Back after a drop: whatever happened meanwhile is in the saved session, not in the stream.
+        if (up && reconnected) {
+          sealed.current = true
+          schedule()
+        }
+      },
       onEvent: (e: HostEvent) => {
         if (e.type === 'text') {
           if (sealed.current) {

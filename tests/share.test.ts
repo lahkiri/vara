@@ -142,10 +142,10 @@ describe('Sharing life cycle', () => {
     expect(s.current()).toBeUndefined()
   })
 
-  it('closes itself and says so when the tunnel process dies', async () => {
+  it('closes itself and says so when the tunnel process dies and reopening is off', async () => {
     const w = wiring()
     const deps = fakeDeps(url)
-    const s = new Sharing({ port: 1, allowedHosts: w.allowedHosts, publicHosts: w.publicHosts, setGuestBase: (u) => w.bases.push(u), onEnd: (r) => w.ended.push(r), deps })
+    const s = new Sharing({ port: 1, allowedHosts: w.allowedHosts, publicHosts: w.publicHosts, setGuestBase: (u) => w.bases.push(u), onEnd: (r) => w.ended.push(r), restarts: 0, deps })
     await s.start('auto', { minutes: 0 })
     expect(s.current()?.expiresAt).toBeUndefined()
     deps.children[0]!.say('lost connection to edge')
@@ -153,6 +153,74 @@ describe('Sharing life cycle', () => {
     await vi.waitFor(() => expect(w.ended).toHaveLength(1))
     expect(w.ended[0]).toContain('lost connection')
     expect(w.allowedHosts).toEqual(['kept.example'])
+  })
+
+  it('reopens a dropped tunnel under its new address, swaps the host name, and keeps the expiry', async () => {
+    const w = wiring()
+    const restarted: string[] = []
+    let n = 0
+    const deps = fakeDeps((c) => c.say(`https://link-${++n}.trycloudflare.com`))
+    const s = new Sharing({
+      port: 1, allowedHosts: w.allowedHosts, publicHosts: w.publicHosts, setGuestBase: (u) => w.bases.push(u),
+      onEnd: (r) => w.ended.push(r), onRestart: (info, why) => restarted.push(`${info.url} ${why}`), restartDelaysMs: [1], deps,
+    })
+    const first = await s.start('auto', { minutes: 30 })
+    deps.children[0]!.say('connection reset by peer')
+    deps.children[0]!.die(1)
+    await vi.waitFor(() => expect(restarted).toHaveLength(1))
+    expect(restarted[0]).toMatch(/^https:\/\/link-2\.trycloudflare\.com .*connection reset/)
+    expect(s.current()?.url).toBe('https://link-2.trycloudflare.com')
+    expect(s.current()?.expiresAt).toBe(first.expiresAt)
+    // the dead address no longer gets in; the new one does
+    expect(w.allowedHosts).toEqual(['kept.example', 'link-2.trycloudflare.com'])
+    expect(w.publicHosts).toEqual(['link-2.trycloudflare.com'])
+    expect(w.bases.at(-1)).toBe('https://link-2.trycloudflare.com')
+    expect(w.ended).toEqual([])
+    await s.stop()
+    expect(w.allowedHosts).toEqual(['kept.example'])
+    expect(deps.children[1]!.killed).toBe(true)
+  })
+
+  it('gives up after the allowed attempts and says why', async () => {
+    const w = wiring()
+    let first = true
+    const deps = fakeDeps((c) => {
+      if (first) {
+        first = false
+        return url(c)
+      }
+      c.say('failed to dial edge: network is unreachable')
+      c.die(1)
+    })
+    const s = new Sharing({ port: 1, allowedHosts: w.allowedHosts, publicHosts: w.publicHosts, setGuestBase: (u) => w.bases.push(u), onEnd: (r) => w.ended.push(r), restarts: 2, restartDelaysMs: [1], deps })
+    await s.start('auto', { minutes: 0 })
+    deps.children[0]!.die(1)
+    await vi.waitFor(() => expect(w.ended).toHaveLength(1))
+    expect(deps.children).toHaveLength(3)
+    expect(w.ended[0]).toMatch(/network is unreachable.*tried 2 times/)
+    expect(w.allowedHosts).toEqual(['kept.example'])
+    expect(s.current()).toBeUndefined()
+    // a fresh start is tried again (not refused as "already open"); this fake tool still fails
+    await expect(s.start('auto')).rejects.toThrow(/network is unreachable/)
+  })
+
+  it('an owner stop while a reopen is waiting cancels it', async () => {
+    const w = wiring()
+    const deps = fakeDeps(url)
+    const s = new Sharing({ port: 1, allowedHosts: w.allowedHosts, publicHosts: w.publicHosts, setGuestBase: (u) => w.bases.push(u), onEnd: (r) => w.ended.push(r), restartDelaysMs: [60_000], deps })
+    await s.start('auto', { minutes: 0 })
+    deps.children[0]!.die(1)
+    await vi.waitFor(() => expect(w.allowedHosts).toEqual(['kept.example']))
+    await s.stop()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(deps.children).toHaveLength(1)
+    expect(w.ended).toEqual([])
+    expect(s.current()).toBeUndefined()
+  })
+
+  it('ssh keeps the relay alive and notices a dead one within a minute', () => {
+    const args = PROVIDERS[1]!.args(1, {})
+    expect(args).toEqual(expect.arrayContaining(['ServerAliveInterval=15', 'ServerAliveCountMax=3', 'ConnectTimeout=15']))
   })
 })
 

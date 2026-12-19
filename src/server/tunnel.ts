@@ -60,7 +60,8 @@ export const PROVIDERS: TunnelProvider[] = [
     id: 'ssh',
     label: 'SSH reverse tunnel (localhost.run)',
     binary: 'ssh',
-    args: (port, o) => ['-T', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ServerAliveInterval=30', '-o', 'ExitOnForwardFailure=yes', '-R', `80:127.0.0.1:${port}`, `nokey@${o.sshHost ?? 'localhost.run'}`],
+    // keep-alives every 15 s, given up after 3 unanswered (45 s): a dead relay is noticed and the tunnel reopened (share.ts)
+    args: (port, o) => ['-T', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'ConnectTimeout=15', '-o', 'TCPKeepAlive=yes', '-o', 'ExitOnForwardFailure=yes', '-R', `80:127.0.0.1:${port}`, `nokey@${o.sshHost ?? 'localhost.run'}`],
     // the relay prints "... tunneled with tls termination, https://<id>.lhr.life"; skip its admin/docs links
     urlPattern: /(https:\/\/(?!admin\.|localhost\.run|www\.)[a-z0-9-]+\.(?:lhr\.life|localhost\.run|serveo\.net|serveousercontent\.com))/i,
     install: 'ssh is part of OpenSSH (Windows 10+ has it as an optional feature; macOS and Linux ship it)',

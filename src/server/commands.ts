@@ -267,6 +267,8 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
       writeFileSync(hostInfoFile(), JSON.stringify({ pid: process.pid, port: server.port, baseUrl: guestBase ?? baseUrl } satisfies HostInfo))
     },
     onEnd: (why) => say(`${daemon ? '' : '\n'}[vara] Public link closed: ${why}. Guests can no longer reach this host from outside; the host keeps running locally.`),
+    // A quick tunnel comes back under a new address, so the old links stop working: say so plainly.
+    onRestart: (info, why) => say(`${daemon ? '' : '\n'}[vara] Public link dropped (${why}) and was reopened: ${info.url}\n       The old address no longer works. Guests need a new invite made on this address.`),
   })
 
   let ownerUrl: string | undefined

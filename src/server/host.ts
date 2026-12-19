@@ -32,10 +32,15 @@ export type HostEvent =
   | EngineEvent
   | { type: 'message'; author: { id: string; name: string; owner: boolean }; text: string }
   | { type: 'revoked' }
+  /** The client missed events it can no longer get (host restarted, or it was away longer than the buffer): reload the session. */
+  | { type: 'resync' }
   | { type: 'grant'; grant: unknown }
 
 export interface StampedEvent {
-  /** Increasing per session; clients resume with `after=<id>`. */
+  /**
+   * Increasing per session, and across host restarts: a session's counter starts from the clock
+   * (ms × 1000), so an open tab that resumes with `after=<id>` after a restart is never ahead of it.
+   */
   id: number
   at: string
   event: HostEvent
@@ -45,6 +50,8 @@ export type Result<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 
 const fail = (status: 400 | 403 | 404 | 409, error: string): { ok: false; status: 400 | 403 | 404 | 409; error: string } => ({ ok: false, status, error })
 
 const EVENT_BUFFER = 2_000
+/** The first event id of a session loaded now: later than any id a previous run of the host can have handed out. */
+export const firstEventId = (now = Date.now()): number => now * 1000
 
 interface Live {
   session: Session
@@ -214,7 +221,7 @@ export class VaraHost {
   }
 
   private adopt(session: Session): Live {
-    const live: Live = { session, runner: null as never, events: [], nextId: 1, listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
+    const live: Live = { session, runner: null as never, events: [], nextId: firstEventId(), listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
     live.runner = this.newRunner(live)
     this.live.set(session.id, live)
     return live
@@ -676,6 +683,9 @@ export class VaraHost {
     const listener = { principal: p, ...handlers }
     live.listeners.add(listener)
     const backlog = live.events.filter((e) => e.id > after && !(e.event.type === 'thinking' && p.kind !== 'owner'))
+    // Resuming from an id older than what is kept here means events were lost in between: say so first.
+    const oldest = live.events[0]?.id ?? live.nextId
+    if (after > 0 && after < oldest - 1) backlog.unshift({ id: oldest - 1, at: new Date().toISOString(), event: { type: 'resync' } })
     return { ok: true, value: { backlog, unsubscribe: () => live.listeners.delete(listener) } }
   }
 

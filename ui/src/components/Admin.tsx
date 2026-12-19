@@ -1,6 +1,7 @@
 import qrcode from 'qrcode-generator'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
+import { usePolling } from '../hooks'
 import { useT } from '../i18n'
 import { formatCost, relativeTime, until } from '../transcript'
 import type { CreatedInvite, Grant, GuestRecord, GuestRow, InviteRecord, ModelsInfo, Overview } from '../types'
@@ -240,11 +241,7 @@ export function Team({ models, onOpenSession, onToggleSidebar }: { models: Model
       })
       .catch((e: Error) => setError(e.message))
   }, [])
-  useEffect(() => {
-    load()
-    const id = setInterval(load, 5000)
-    return () => clearInterval(id)
-  }, [load])
+  usePolling(load, 5000)
 
   const guests: GuestRow[] = (overview?.guests ?? []).filter((g) => !g.revoked)
   const openInvites = invites.filter((i) => !i.revoked && i.uses < i.maxUses && Date.parse(i.expiresAt) > Date.now())
