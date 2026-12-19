@@ -328,3 +328,15 @@ table.data td.actions { white-space: nowrap; text-align: end; }
 .ws-picker select { flex: 1; min-width: 0; }
 .ws-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12px; }
 .ws-dialog textarea { min-height: 140px; width: 100%; }
+
+/* Settings → Devices */
+.pair-box { display: grid; gap: 10px; justify-items: start; margin-block: 8px 16px; }
+.pair-box .qr { border-radius: var(--radius-sm); }
+.pair-facts { display: grid; gap: 4px; margin: 0; }
+.pair-facts div { display: flex; gap: 8px; align-items: center; }
+.pair-facts dt { color: var(--muted); min-width: 7em; }
+.pair-facts dd { margin: 0; }
+.pair-request { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; margin-block: 10px; display: grid; gap: 6px; }
+.row-actions { display: flex; gap: 8px; }
+.device-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.device-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }

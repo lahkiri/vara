@@ -1,3 +1,4 @@
+import { PairedDevices } from './paired.js'
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
@@ -62,6 +63,10 @@ interface HostInfo {
   port: number
   /** Base URL guests should use (LAN address or the tunnel host). */
   baseUrl: string
+  /** An address a phone on the same network can reach (absent when the host listens on loopback only). */
+  lanUrl?: string
+  /** The public link, while one is open. */
+  remoteUrl?: string
 }
 
 const hostInfoFile = (): string => join(hostDir, 'running.json')
@@ -210,6 +215,8 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   if (disabled.size) say(`Turned off on this host: ${[...disabled].join(', ')}`)
   let sharing: Sharing | null = null
   let baseBeforeShare: string | undefined
+  /** The address a phone on the same network pairs with (never the tunnel). */
+  let pairLocal: string | undefined
   let server!: Awaited<ReturnType<typeof startServer>>
   // `vara ui` is a local convenience: if 7777 is taken (a second window, another checkout), move to the
   // next free port instead of refusing to start. An explicit --port / VARA_PORT is obeyed exactly.
@@ -222,6 +229,9 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
         manager,
         ...(auth ? { ownerTokenDigest: auth.digest } : { ownerToken: ownerToken! }),
         ...(devices ? { devices } : {}),
+        // The phone app pairs with a key of its own (paired.ts); the QR carries the address it can reach.
+        paired: new PairedDevices(hostDir),
+        pairAddresses: () => ({ ...(pairLocal ? { local: pairLocal } : {}), ...(sharing?.current()?.url ? { remote: sharing.current()!.url } : {}) }),
         trustProxy: settings.trustProxy,
         publicUrl: () => guestBase,
         bind: settings.bind,
@@ -255,16 +265,18 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   const baseUrl = publicHost ? `https://${publicHost}` : (lanUrls[0] ?? localUrl)
   // Invites made in the browser must carry the address a guest can actually reach.
   guestBase = lan || publicHost ? baseUrl : undefined
-  writeFileSync(hostInfoFile(), JSON.stringify({ pid: process.pid, port: server.port, baseUrl } satisfies HostInfo))
+  const lanUrl = lanUrls[0]
+  writeFileSync(hostInfoFile(), JSON.stringify({ pid: process.pid, port: server.port, baseUrl, ...(lanUrl ? { lanUrl } : {}) } satisfies HostInfo))
 
   baseBeforeShare = guestBase
+  pairLocal = lanUrl
   sharing = new Sharing({
     port: server.port,
     allowedHosts,
     publicHosts,
     setGuestBase: (u) => {
       guestBase = u ?? baseBeforeShare
-      writeFileSync(hostInfoFile(), JSON.stringify({ pid: process.pid, port: server.port, baseUrl: guestBase ?? baseUrl } satisfies HostInfo))
+      writeFileSync(hostInfoFile(), JSON.stringify({ pid: process.pid, port: server.port, baseUrl: guestBase ?? baseUrl, ...(lanUrl ? { lanUrl } : {}), ...(u ? { remoteUrl: u } : {}) } satisfies HostInfo))
     },
     onEnd: (why) => say(`${daemon ? '' : '\n'}[vara] Public link closed: ${why}. Guests can no longer reach this host from outside; the host keeps running locally.`),
     // A quick tunnel comes back under a new address, so the old links stop working: say so plainly.
