@@ -113,6 +113,16 @@ Why: in build mode the `shell` tool ran any command without a question, and the 
 
 **Proof:** `tests/shell-approval.test.ts` (fails on the code before this change: 49 of 62 cases), one case in `tests/hosted-lock.test.ts`; the defence-line tests are unchanged and pass.
 
+### R15 · Limits you set or switch off — design note for the protected file (`engine.ts`)
+
+Why: people hit "Budget exhausted" on work that was nowhere near done, and could not do much about it. Three causes: a limit could not be switched off (every field had a minimum of 1); turns and model calls added up over the whole life of a session, so a long conversation that did a little work now and then paused a fresh request at once, and "continue" paused again straight away; and a session kept the limits it was created with, so raising them in Settings did not help a paused session.
+
+**`src/core/engine.ts` — the budget arithmetic moves out, one decision changes:** `checkBudget` and `warnBudget` call `budgetSpent` / `budgetShare` in the new `src/core/budget.ts`. There, a limit of `0` means no limit (it stays `0` in the config and in saved sessions; `Infinity` would become `null` in JSON) and usage is counted from the start of the current run (`usage.runStartTurns`, `usage.runStartModelCalls`, set when a run starts). When a top-level run starts and the engine was given `budgetFor`, the session takes the limits set now. Sub-agents keep the budget their parent gives them; `vara eval` and scheduled runs, which set their own budget and pass no `budgetFor`, are unchanged. The `[STATE]` note shows this run's turn (`turn 3/60`, or `turn 3` with no limit).
+
+**What must not change:** the warnings at 70/80/90% and the honest report on exhaustion; the hosted lock (on a hosted plan `0` becomes the operator's ceiling, never "no limit"); the agent cannot switch its own limits off (its settings tool still requires at least 1). Only a person, in Settings, can choose 0.
+
+**Proof:** `tests/budget-off.test.ts` (5 of 6 fail on the code before this change; the sixth guards the agent's own settings), one case each in `tests/manage.test.ts` and `tests/hosted-lock.test.ts`.
+
 ## 3. Under study (do not implement before agreeing)
 
 | Item | Open question |

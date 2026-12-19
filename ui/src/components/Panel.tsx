@@ -19,7 +19,7 @@ function Gauge({ value, max, label, tone }: { value: number; max: number; label:
       <div className="gauge-label">
         <span>{label}</span>
         <span className="muted num">
-          {formatTokens(value)} / {formatTokens(max)}
+          {formatTokens(value)} / {max > 0 ? formatTokens(max) : '∞'}
         </span>
       </div>
       <div className="gauge" role="meter" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max} aria-label={label}>

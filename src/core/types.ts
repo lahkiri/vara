@@ -77,6 +77,7 @@ export interface FollowUp {
   appliedAtTurn?: number
 }
 
+/** Limits of one run of work. 0 in any field = no limit for it (core/budget.ts). */
 export interface Budget {
   maxTurns: number
   maxDurationMs: number
@@ -90,6 +91,9 @@ export interface Usage {
   toolCalls: number
   startedAt: string
   elapsedMs: number
+  /** Turns and model calls already spent when the current run of work began (budgets count from here; core/budget.ts). */
+  runStartTurns?: number
+  runStartModelCalls?: number
   /**
    * Cost Truth Foundation.
    *

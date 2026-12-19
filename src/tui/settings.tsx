@@ -42,6 +42,9 @@ function posInt(text: string, min = 1): number | undefined {
   const n = Number(text.trim())
   return Number.isInteger(n) && n >= min ? n : undefined
 }
+/** A work budget: a whole number, or 0 (also "off" / "none") for no limit. */
+const budgetInt = (text: string): number | undefined => (/^(off|none|no limit|∞)$/i.test(text.trim()) ? 0 : posInt(text, 0))
+const limitText = (n: number): string => (n > 0 ? String(n) : 'no limit')
 
 const SECTION_LABELS: Array<[keyof SidebarSections, string, string]> = [
   ['session', 'Session info', 'intent, mode, provider and model'],
@@ -177,65 +180,65 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
       id: 'taskTurns',
       group: 'Budgets',
       label: 'Task: max turns',
-      help: 'A task pauses after this many turns.',
+      help: 'A task pauses after this many turns in one run. 0 = no limit.',
       kind: 'number',
-      show: (c) => String(c.budgets.task.maxTurns),
+      show: (c) => limitText(c.budgets.task.maxTurns),
       edit: (c) => String(c.budgets.task.maxTurns),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number ≥ 1.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxTurns: n } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number, 0 for no limit.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxTurns: n } } }
       },
     },
     {
       id: 'taskMinutes',
       group: 'Budgets',
       label: 'Task: max minutes',
-      help: 'Wall-clock limit for one task.',
+      help: 'Wall-clock limit for one run of a task. 0 = no limit.',
       kind: 'number',
-      show: (c) => `${minutes(c.budgets.task.maxDurationMs)} min`,
+      show: (c) => (c.budgets.task.maxDurationMs > 0 ? `${minutes(c.budgets.task.maxDurationMs)} min` : 'no limit'),
       edit: (c) => minutes(c.budgets.task.maxDurationMs),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number of minutes ≥ 1.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxDurationMs: n * 60_000 } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number of minutes, 0 for no limit.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxDurationMs: n * 60_000 } } }
       },
     },
     {
       id: 'taskCalls',
       group: 'Budgets',
       label: 'Task: max model calls',
-      help: 'Hard cap on requests to the model.',
+      help: 'Hard cap on requests to the model in one run. 0 = no limit.',
       kind: 'number',
-      show: (c) => String(c.budgets.task.maxModelCalls),
+      show: (c) => limitText(c.budgets.task.maxModelCalls),
       edit: (c) => String(c.budgets.task.maxModelCalls),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number ≥ 1.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxModelCalls: n } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number, 0 for no limit.' : { ...c, budgets: { ...c.budgets, task: { ...c.budgets.task, maxModelCalls: n } } }
       },
     },
     {
       id: 'goalTurns',
       group: 'Budgets',
       label: 'Goal: max turns',
-      help: 'A goal pauses after this many cycles.',
+      help: 'A goal pauses after this many cycles in one run. 0 = no limit.',
       kind: 'number',
-      show: (c) => String(c.budgets.goal.maxTurns),
+      show: (c) => limitText(c.budgets.goal.maxTurns),
       edit: (c) => String(c.budgets.goal.maxTurns),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number ≥ 1.' : { ...c, budgets: { ...c.budgets, goal: { ...c.budgets.goal, maxTurns: n } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number, 0 for no limit.' : { ...c, budgets: { ...c.budgets, goal: { ...c.budgets.goal, maxTurns: n } } }
       },
     },
     {
       id: 'goalMinutes',
       group: 'Budgets',
       label: 'Goal: max minutes',
-      help: 'Wall-clock limit for one goal run.',
+      help: 'Wall-clock limit for one goal run. 0 = no limit.',
       kind: 'number',
-      show: (c) => `${minutes(c.budgets.goal.maxDurationMs)} min`,
+      show: (c) => (c.budgets.goal.maxDurationMs > 0 ? `${minutes(c.budgets.goal.maxDurationMs)} min` : 'no limit'),
       edit: (c) => minutes(c.budgets.goal.maxDurationMs),
       commit: (c, t) => {
-        const n = posInt(t)
-        return n === undefined ? 'Enter a whole number of minutes ≥ 1.' : { ...c, budgets: { ...c.budgets, goal: { ...c.budgets.goal, maxDurationMs: n * 60_000 } } }
+        const n = budgetInt(t)
+        return n === undefined ? 'Enter a whole number of minutes, 0 for no limit.' : { ...c, budgets: { ...c.budgets, goal: { ...c.budgets.goal, maxDurationMs: n * 60_000 } } }
       },
     },
     {

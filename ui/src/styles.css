@@ -323,3 +323,4 @@ table.data td.actions { white-space: nowrap; text-align: end; }
 .approval-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
 .approval-detail { max-height: 220px; overflow: auto; margin: 0; padding: 8px 10px; background: var(--surface); border-radius: var(--radius-sm); font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.limit-cell { display: inline-flex; align-items: center; gap: 10px; }

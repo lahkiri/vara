@@ -338,9 +338,9 @@ export class Manager {
           for (const k of ['task', 'goal'] as const) {
             const src = budgets[k]
             if (!src) continue
-            if ('maxTurns' in src) next[k].maxTurns = int(src['maxTurns'], 1, 100_000) ?? (() => { throw new Error('Max turns: a whole number ≥ 1.') })()
-            if ('maxMinutes' in src) next[k].maxDurationMs = (int(src['maxMinutes'], 1, 100_000) ?? (() => { throw new Error('Max minutes: a whole number ≥ 1.') })()) * MIN
-            if ('maxModelCalls' in src) next[k].maxModelCalls = int(src['maxModelCalls'], 1, 1_000_000) ?? (() => { throw new Error('Max model calls: a whole number ≥ 1.') })()
+            if ('maxTurns' in src) next[k].maxTurns = int(src['maxTurns'], 0, 100_000) ?? (() => { throw new Error('Max turns: a whole number, 0 for no limit.') })()
+            if ('maxMinutes' in src) next[k].maxDurationMs = (int(src['maxMinutes'], 0, 100_000) ?? (() => { throw new Error('Max minutes: a whole number, 0 for no limit.') })()) * MIN
+            if ('maxModelCalls' in src) next[k].maxModelCalls = int(src['maxModelCalls'], 0, 1_000_000) ?? (() => { throw new Error('Max model calls: a whole number, 0 for no limit.') })()
           }
           n = { ...n, budgets: next }
         }

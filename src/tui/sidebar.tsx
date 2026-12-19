@@ -12,6 +12,7 @@ import { truncate } from './entries.js'
 import { glyph, theme } from './theme.js'
 import { AgentsSection } from './agents-view.js'
 import type { SwarmView } from './agents.js'
+import { limitOf, ofLimit, runUsage } from '../core/budget.js'
 
 /** Total columns the sidebar occupies (App subtracts this from the transcript). */
 export const SIDEBAR_WIDTH = 34
@@ -186,9 +187,9 @@ export function Sidebar({
       {sections.budget ? (
         <Section title="Budget">
           <Text>
-            turns {session.usage.turns}/{budget.maxTurns} {glyph.sep} calls {session.usage.modelCalls}/{budget.maxModelCalls}
+            turns {ofLimit(runUsage(session).turns, budget.maxTurns)} {glyph.sep} calls {ofLimit(runUsage(session).modelCalls, budget.maxModelCalls)}
           </Text>
-          {percentBar(Math.max(session.usage.turns / Math.max(1, budget.maxTurns), session.usage.modelCalls / Math.max(1, budget.maxModelCalls)) * 100, inner - 6)}
+          {percentBar(Math.max(runUsage(session).turns / limitOf(budget.maxTurns), runUsage(session).modelCalls / limitOf(budget.maxModelCalls)) * 100, inner - 6)}
           <Text color={theme.muted}>
             evidence {session.evidence.length} {glyph.sep} tools {session.usage.toolCalls}
           </Text>

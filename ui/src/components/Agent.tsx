@@ -58,24 +58,39 @@ export function AgentPanel({ state, set, models }: { state: SettingsState | null
     if (r) set(r)
     return !!r
   }
-  const num = (path: (n: number) => unknown) => async (v: string): Promise<boolean> => {
+  const num = (path: (n: number) => unknown, min = 1) => async (v: string): Promise<boolean> => {
     const n = Number(v.trim())
-    if (!Number.isInteger(n) || n < 1) return patch(path(NaN)) // the server answers with the exact message
+    if (!Number.isInteger(n) || n < min) return patch(path(NaN)) // the server answers with the exact message
     return patch(path(n))
   }
-  const budget = (kind: 'task' | 'goal') => (
-    <>
-      <Row label={t('a_turns')} help={t(kind === 'task' ? 'a_turnsTask' : 'a_turnsGoal')}>
-        <Commit kind="number" value={String(state.budgets[kind].maxTurns)} onCommit={num((n) => ({ budgets: { [kind]: { maxTurns: n } } }))} />
-      </Row>
-      <Row label={t('a_minutes')} help={t('a_minutesHelp')}>
-        <Commit kind="number" unit={t('a_min')} value={String(state.budgets[kind].maxMinutes)} onCommit={num((n) => ({ budgets: { [kind]: { maxMinutes: n } } }))} />
-      </Row>
-      <Row label={t('a_calls')} help={t('a_callsHelp')}>
-        <Commit kind="number" value={String(state.budgets[kind].maxModelCalls)} onCommit={num((n) => ({ budgets: { [kind]: { maxModelCalls: n } } }))} />
-      </Row>
-    </>
-  )
+  /** A work budget: a number, or switched off (0 = no limit). */
+  const limit = (kind: 'task' | 'goal', field: 'maxTurns' | 'maxMinutes' | 'maxModelCalls', fallback: number, unit?: string) => {
+    const v = state.budgets[kind][field]
+    const set = (n: number) => ({ budgets: { [kind]: { [field]: n } } })
+    return (
+      <span className="limit-cell">
+        <Switch checked={v > 0} label={t('a_limitOn')} onChange={(on) => void patch(set(on ? fallback : 0))} />
+        {v > 0 ? <Commit kind="number" {...(unit ? { unit } : {})} value={String(v)} onCommit={num(set)} /> : <span className="muted">{t('a_noLimit')}</span>}
+      </span>
+    )
+  }
+  const budget = (kind: 'task' | 'goal') => {
+    const d = kind === 'task' ? { maxTurns: 60, maxMinutes: 60, maxModelCalls: 300 } : { maxTurns: 400, maxMinutes: 240, maxModelCalls: 1500 }
+    return (
+      <>
+        <Row label={t('a_turns')} help={t(kind === 'task' ? 'a_turnsTask' : 'a_turnsGoal')}>
+          {limit(kind, 'maxTurns', d.maxTurns)}
+        </Row>
+        <Row label={t('a_minutes')} help={t('a_minutesHelp')}>
+          {limit(kind, 'maxMinutes', d.maxMinutes, t('a_min'))}
+        </Row>
+        <Row label={t('a_calls')} help={t('a_callsHelp')}>
+          {limit(kind, 'maxModelCalls', d.maxModelCalls)}
+        </Row>
+        {state.budgets[kind].maxTurns <= 0 && state.budgets[kind].maxMinutes <= 0 && state.budgets[kind].maxModelCalls <= 0 ? <p className="warn small">{t('a_noLimitWarn')}</p> : null}
+      </>
+    )
+  }
   return (
     <div className="agent-panel">
       <datalist id="model-ids">
