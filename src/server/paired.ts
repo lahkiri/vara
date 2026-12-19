@@ -10,8 +10,10 @@ import { join } from 'node:path'
  *      code (~50 bits), valid 10 minutes, used once, wrong guesses use it up after 5 tries. The QR carries the
  *      host's address, the code and the fingerprint of the host's own key.
  *   2. The device sends the code, a name and its PUBLIC key (P-256 or Ed25519; the private key never leaves
- *      the device — Android Keystore). The host answers with a signature of the device's nonce by the host key,
- *      so the device can check it reached the host whose fingerprint it scanned.
+ *      the device — Android Keystore). The host answers with its signature over the device's nonce, the code
+ *      AND the fingerprint of the key it received, so the device can check it reached the host whose
+ *      fingerprint it scanned and that nobody in between swapped its key (plain HTTP on a LAN).
+ *      The host key is P-256 (ECDSA, SHA-256): every Android version can verify it.
  *   3. Nothing is trusted yet: the owner must accept "New device: <name>" on the host (browser or terminal).
  *      Never silent.
  *   4. Afterwards the device signs a fresh challenge to get a session token (`vk_…`, one hour, kept only in
@@ -100,13 +102,15 @@ export function verifySignature(alg: KeyAlg, spkiBase64: string, data: string, s
 /** What a device signs to get a session token. */
 export const authPayload = (deviceId: string, nonce: string): string => `vara-device-auth\n${deviceId}\n${nonce}`
 /** What the host signs during pairing, so the device knows it reached the host it scanned. */
-export const pairPayload = (nonce: string, code: string): string => `vara-host-pair\n${nonce}\n${normCode(code)}`
+/** What the host signs when a device asks to pair: binds the device's nonce, the code and the device key it received. */
+export const pairPayload = (nonce: string, code: string, deviceKey: string): string => `vara-host-pair\n${nonce}\n${normCode(code)}\n${fingerprintOf(deviceKey)}`
 
 export class PairedDevices {
   private readonly file: string
   private readonly keyFile: string
   private state: State = { devices: [], codes: [], pending: [] }
   private mtime = -1
+  private ino = -1
   private hostKey: KeyObject | null = null
   private readonly challenges = new Map<string, { deviceId: string; expiresAt: number }>()
   private readonly sessions = new Map<string, { deviceId: string; expiresAt: number }>()
@@ -125,10 +129,14 @@ export class PairedDevices {
 
   private key(): KeyObject {
     if (this.hostKey) return this.hostKey
-    if (existsSync(this.keyFile)) this.hostKey = createPrivateKey(readFileSync(this.keyFile, 'utf8'))
-    else {
+    if (existsSync(this.keyFile)) {
+      const k = createPrivateKey(readFileSync(this.keyFile, 'utf8'))
+      // A pre-release host key (Ed25519) is replaced: phones verify P-256 on every Android version.
+      if (k.asymmetricKeyType === 'ec' && k.asymmetricKeyDetails?.namedCurve === 'prime256v1') this.hostKey = k
+    }
+    if (!this.hostKey) {
       mkdirSync(this.dir, { recursive: true })
-      const { privateKey } = generateKeyPairSync('ed25519')
+      const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
       writeFileSync(this.keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
       this.hostKey = privateKey
     }
@@ -150,11 +158,14 @@ export class PairedDevices {
   private load(): void {
     try {
       if (!existsSync(this.file)) return
-      const m = statSync(this.file).mtimeMs
-      if (m === this.mtime) return
+      const st = statSync(this.file)
+      const m = st.mtimeMs
+      // Every save renames a new file into place, so the inode changes even when two writes share a clock tick.
+      if (m === this.mtime && st.ino === this.ino) return
       const raw = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<State>
       this.state = { devices: Array.isArray(raw.devices) ? raw.devices : [], codes: Array.isArray(raw.codes) ? raw.codes : [], pending: Array.isArray(raw.pending) ? raw.pending : [] }
       this.mtime = m
+      this.ino = st.ino
       // A device revoked by another process loses its tokens here too.
       for (const [h, s] of this.sessions) if (!this.active(s.deviceId)) this.sessions.delete(h)
     } catch {
@@ -170,7 +181,9 @@ export class PairedDevices {
     const tmp = `${this.file}.${process.pid}.tmp`
     writeFileSync(tmp, JSON.stringify(this.state, null, 1), { mode: 0o600 })
     renameSync(tmp, this.file)
-    this.mtime = statSync(this.file).mtimeMs
+    const st = statSync(this.file)
+    this.mtime = st.mtimeMs
+    this.ino = st.ino
   }
 
   private active(deviceId: string): PairedDevice | undefined {
@@ -219,7 +232,7 @@ export class PairedDevices {
     const pending: PendingPair = { id: randomBytes(6).toString('hex'), pollHash: sha(poll), name, alg, publicKey: input.publicKey, at: t, expiresAt: t + PENDING_TTL, state: 'waiting' }
     this.state.pending.push(pending)
     this.save()
-    const hostSignature = sign(null, Buffer.from(pairPayload(input.nonce, code), 'utf8'), this.key()).toString('base64')
+    const hostSignature = sign('sha256', Buffer.from(pairPayload(input.nonce, code, input.publicKey), 'utf8'), this.key()).toString('base64')
     return { ok: true, requestId: pending.id, poll, hostKey: this.hostPublicKey(), hostSignature, fingerprint: this.fingerprint() }
   }
 

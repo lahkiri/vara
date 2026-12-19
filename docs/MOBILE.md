@@ -46,7 +46,11 @@ Or **Settings → Devices → Sign out** from any of your devices.
 | Computer, `~/.vara/host/host-identity.pem` (mode 600) | The host's own private key, used to prove to a phone that it reached the right computer. |
 | Computer, memory only | Device session tokens (one hour), as hashes. A host restart signs devices in again automatically. |
 
-## 5. How sign-in works
+## 5. How pairing and sign-in are checked
+
+**Pairing.** The phone sends the code, its name, its public key and a random nonce. The host signs `vara-host-pair\n<nonce>\n<code>\n<fingerprint of the key it received>` with its P-256 key. The phone checks three things: the host key's fingerprint matches the QR, the signature verifies, and the signed fingerprint is that of *its own* key. A machine in between that swapped in its own key fails the last check.
+
+**Sign-in.**
 
 1. The phone asks for a challenge (`POST /api/device/challenge`, valid 60 seconds, usable once).
 2. It signs `vara-device-auth\n<device id>\n<challenge>` with its key and trades it for a one-hour token (`POST /api/device/session`).
@@ -54,6 +58,7 @@ Or **Settings → Devices → Sign out** from any of your devices.
 
 ## 6. Limits (stated plainly)
 
+- **`vara serve --public` puts the server's public IP in the QR, over plain HTTP.** Pairing stays protected by the host-key check, but prefer a tunnel or your own HTTPS domain on a public server.
 - **On the same Wi-Fi the traffic is plain HTTP.** Pairing is protected by the host-key check, but message contents on the LAN are not encrypted. Use the public link (HTTPS through your tunnel) on networks you do not trust.
 - **A quick Cloudflare tunnel changes its address each time it restarts.** The app keeps the local address and asks you to update the public one; a named tunnel or your own domain avoids this.
 - At most 10 paired devices per host.

@@ -1,0 +1,22 @@
+{
+  "_comment": "Fixed values both the host (tests/protocol-vectors.test.ts) and the Android app (ProtocolVectorsTest.kt) must agree on. Test keys only: never used anywhere else.",
+  "hostKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+MxrE5M9fYMGi/553uy10zITD55iFcaLQ+oCMn9JdwKEpmbyldNz7LVz7F5mFueKuJ9iI3AUpMGfu1vIrX818A==",
+  "deviceKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEvgR4GM/aCsvZpbZP6/anDmN+2dYHWG72QT/6z+LzEeJRfPfgV2GS3Yw7TFRaIdmnLLutZhbXYcremDeMtXv0Sw==",
+  "nonce": "q8VfK2mZ0r7bXcT4uYw1aA",
+  "code": "K7MPQ2XR9T",
+  "deviceId": "d_0123456789abcdef",
+  "challenge": "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFi",
+  "hostFingerprint": "5z6vUYj3owhrhwfx",
+  "deviceFingerprint": "1byC35OuFJwVwbpl",
+  "pairPayload": "vara-host-pair\nq8VfK2mZ0r7bXcT4uYw1aA\nK7MPQ2XR9T\n1byC35OuFJwVwbpl",
+  "authPayload": "vara-device-auth\nd_0123456789abcdef\nZm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFi",
+  "hostSignature": "MEUCIEgJGDjdXpCwayXK2I3CWX7aTj18/5yjm2n/SVEK5y5jAiEAhSxvScscE1RHfWVGUCeqUbKBlXa5sebgYYoDDiVRrMQ=",
+  "deviceSignature": "MEUCIQCwdR7J3h6Mvh8kYo03rpNglN+AamOdOXN8YxSsDg6qTQIgQxHIVN8XwMM91Xo8JMoV/0MtdPzgKuteESlJSaJILPo=",
+  "link": "vara://pair?u=http%3A%2F%2F192.168.1.20%3A7777&c=K7MPQ2XR9T&f=5z6vUYj3owhrhwfx&t=https%3A%2F%2Fabc.trycloudflare.com",
+  "linkParts": {
+    "u": "http://192.168.1.20:7777",
+    "c": "K7MPQ2XR9T",
+    "f": "5z6vUYj3owhrhwfx",
+    "t": "https://abc.trycloudflare.com"
+  }
+}
