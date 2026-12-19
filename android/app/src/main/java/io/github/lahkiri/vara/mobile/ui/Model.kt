@@ -62,6 +62,8 @@ data class ChatState(
     val approvals: List<Approval> = emptyList(),
     val question: Question? = null,
     val canMoveToComputer: Boolean = false,
+    /** A light phone session while Linux on this phone runs: one tap hands the words to the Linux engine. */
+    val canContinueOnLinux: Boolean = false,
     val canContinueHere: Boolean = false,
     val movedTo: Place? = null,
     val running: Boolean = false,

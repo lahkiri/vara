@@ -1,14 +1,18 @@
 package io.github.lahkiri.vara.mobile.linux
 
+import io.github.lahkiri.vara.mobile.HttpError
+import io.github.lahkiri.vara.mobile.StreamSource
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * The app talking to the VARA inside the phone's Linux: always http://127.0.0.1:<port> (never another address),
  * always with the owner token. Pure planning functions are tested on the computer; [call] does the request.
  */
-class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> String, private val http: Http) {
+class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> String, private val http: Http) : StreamSource {
     /** One HTTP request; returns (status, body). Implemented by HostClient.raw on the phone, by a fake in tests. */
     fun interface Http {
         fun request(method: String, url: String, body: JSONObject?, bearer: String): Pair<Int, String>
@@ -23,6 +27,23 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         val (status, text) = http.request(method, base + path, body, token())
         if (status >= 400) throw Refused(status, runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "HTTP $status")
         return text
+    }
+
+    /** Open the session's live event stream on 127.0.0.1 with the owner token. The caller reads and closes it. */
+    override fun openStream(path: String, lastEventId: String?): HttpURLConnection {
+        require(path.startsWith("/api/") && !path.contains("..") && !path.contains("://")) { "bad path" }
+        val c = URL(base + path).openConnection() as HttpURLConnection
+        c.connectTimeout = 4000
+        c.readTimeout = 45_000
+        c.setRequestProperty("accept", "text/event-stream")
+        c.setRequestProperty("authorization", "Bearer ${token()}")
+        if (lastEventId != null) c.setRequestProperty("last-event-id", lastEventId)
+        val status = c.responseCode
+        if (status == 200) return c
+        val text = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+        c.disconnect()
+        val msg = runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "HTTP $status"
+        throw HttpError(status, msg)
     }
 
     fun sessions(): JSONArray = JSONArray(call("GET", "/api/sessions"))

@@ -35,6 +35,7 @@ import io.github.lahkiri.vara.mobile.ui.HomeScreen
 import io.github.lahkiri.vara.mobile.ui.HomeState
 import io.github.lahkiri.vara.mobile.ui.InboxScreen
 import io.github.lahkiri.vara.mobile.ui.NewSessionActions
+import io.github.lahkiri.vara.mobile.ui.NewSessionLinux
 import io.github.lahkiri.vara.mobile.ui.NewSessionScreen
 import io.github.lahkiri.vara.mobile.ui.NewSessionState
 import io.github.lahkiri.vara.mobile.ui.PairActions
@@ -216,12 +217,8 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     override fun openChat(key: String) {
-        // A session of the phone's Linux VARA opens on its own page (the full UI), at that session.
-        if (key.startsWith("l:")) {
-            while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession || top is Screen.Web)) stack.removeAt(stack.lastIndex)
-            return push(Screen.Web("#/s/" + key.substring(2)))
-        }
-        // One chat at a time: opening another replaces the open one in the stack.
+        // One chat at a time: opening another replaces the open one in the stack. Linux sessions ("l:") are
+        // native chats like phone and computer sessions; the web interface is never a session screen.
         while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
         closeChat()
         push(Screen.Chat(key))
@@ -231,7 +228,11 @@ class MainActivity : ComponentActivity(), Nav {
     private fun startChat(key: String) {
         closeChat()
         val id = key.substring(2)
-        val c = if (key.startsWith("p:")) LocalChat(this, model, id) else RemoteChat(this, model, id)
+        val c = when {
+            key.startsWith("p:") -> LocalChat(this, model, id)
+            key.startsWith("l:") -> LinuxChat(this, model, id)
+            else -> RemoteChat(this, model, id)
+        }
         chat = c
         c.start()
     }
@@ -263,16 +264,20 @@ class MainActivity : ComponentActivity(), Nav {
             when (val s = top) {
                 is Screen.Tabs -> Tabs(s.tab)
                 is Screen.Chat -> chat?.let { c -> c.state?.let { st -> ChatScreen(st, c.actions(this)) } }
-                Screen.NewSession -> NewSessionScreen(
-                    NewSessionState(model.phoneReady, if (model.phoneReady) app.prefs.model else null, model.host, model.workspaces, if (model.phoneReady || !app.prefs.paired) Place.PHONE else Place.COMPUTER, newBusy, newError),
-                    NewSessionActions(::back, ::startSession, ::openProvider) { push(Screen.Pair) },
-                )
+                Screen.NewSession -> {
+                    val linux = linuxCard()
+                    val phoneReady = model.phoneReady || (linux.running && linux.hasModel)
+                    NewSessionScreen(
+                        NewSessionState(phoneReady, if (model.phoneReady) app.prefs.model else null, model.host, model.workspaces, if (phoneReady || !app.prefs.paired) Place.PHONE else Place.COMPUTER, newBusy, newError, linux),
+                        NewSessionActions(::back, ::startSession, ::openProvider, { push(Screen.Pair) }, installLinux = { installLinux(Distro.ALPINE) }, startLinux = { LinuxService.start(this) }, openLinux = ::openLinux),
+                    )
+                }
                 Screen.Pair -> PairScreen(pair, PairActions(if (stack.size > 1) ::back else null, { pair = pair.copy(form = it) }, ::pastePair, ::doPair))
                 Screen.Provider -> ProviderScreen(model.provider ?: ProviderInfo(app.prefs.provider, app.prefs.model, app.prefs.baseUrl, false), CHOICES, ProviderActions(::back, ::saveProvider, ::removeKey), providerError)
                 Screen.Cost -> CostScreen(model.costSummary(), ::back)
                 Screen.Audit -> AuditScreen(model.audit(), ::back)
                 is Screen.Files -> FilesScreen(
-                    app.local.store.meta(s.sessionId)?.title ?: "", model.files(s.sessionId), openFile, openFileText,
+                    if (s.sessionId.startsWith("l:")) model.sessions.firstOrNull { it.key == s.sessionId }?.title ?: getString(R.string.files_title) else app.local.store.meta(s.sessionId)?.title ?: "", model.files(s.sessionId), openFile, openFileText,
                     { f -> if (!f.dir) { openFile = f; openFileText = model.fileText(s.sessionId, f.path) } },
                 ) { if (openFile != null) { openFile = null; openFileText = null } else back() }
                 Screen.Welcome -> WelcomeScreen(
@@ -280,8 +285,10 @@ class MainActivity : ComponentActivity(), Nav {
                     onComputer = { onboard(); push(Screen.Pair) },
                     onSkip = { onboard() },
                     onLanguage = ::switchLanguage,
+                    linux = linuxCard(),
                 )
                 Screen.Linux -> LinuxScreen(linuxState, LinuxActions(::back, ::installLinux, { app.linux.cancelInstall() }, { LinuxService.start(this) }, { LinuxService.stop(this) }, { push(Screen.Web(null)) }, ::openTerminal, ::updateCore, ::pickChannel, ::removeLinux))
+                // Screen.Web is reached only from the advanced row in Linux settings; no session opens it.
                 Screen.Terminal -> TerminalScreen(
                     getString(R.string.lx_terminal_title, app.linux.status.distro?.label ?: "Linux"), shellLines,
                     TerminalActions(::back, { l -> val sh = app.shell; Thread({ sh?.send(l) }, "vara-shell-send").start() }, { app.shell?.interrupt() }, { app.shell?.clear() }),
@@ -321,8 +328,8 @@ class MainActivity : ComponentActivity(), Nav {
                 Tab.DEVICES -> {
                     LaunchedEffect(Unit) { model.loadDevices() }
                     DevicesScreen(
-                        DevicesState(model.provider, model.host, model.devices, model.sessions.count { it.place == Place.PHONE }),
-                        DevicesActions(::openProvider, { push(Screen.Pair) }, ::saveRemote, ::signOut, ::confirmUnpair) { model.refresh(); model.loadDevices() },
+                        DevicesState(model.provider, model.host, model.devices, model.sessions.count { it.place == Place.PHONE }, linuxCard()),
+                        DevicesActions(::openProvider, { push(Screen.Pair) }, ::saveRemote, ::signOut, ::confirmUnpair, { model.refresh(); model.loadDevices() }, ::openLinux),
                     )
                 }
                 Tab.SETTINGS -> SettingsScreen(
@@ -433,6 +440,18 @@ class MainActivity : ComponentActivity(), Nav {
         return LinuxState(st.phase, st.distro, st.step, st.done, st.total, st.error, st.coreTag, app.prefs.channel, env.abis, env.abiSupported, linuxSize, env.log(), env.bundled)
     }
 
+    private fun linuxCard(): NewSessionLinux = NewSessionLinux(
+        phase = when (linuxState.phase) { LinuxEnv.Phase.NONE -> "none"; LinuxEnv.Phase.INSTALLING -> "installing"; LinuxEnv.Phase.READY -> "ready"; LinuxEnv.Phase.STARTING -> "starting"; LinuxEnv.Phase.RUNNING -> "running"; LinuxEnv.Phase.FAILED -> "failed" },
+        installed = app.linux.installed() != null,
+        running = linuxState.phase == LinuxEnv.Phase.RUNNING,
+        hasModel = model.linuxHasModel,
+        distro = linuxState.distro?.label,
+        step = linuxState.step,
+        error = linuxState.error,
+        done = linuxState.done,
+        total = linuxState.total,
+    )
+
     private fun linuxSummary(): String = when (linuxState.phase) {
         LinuxEnv.Phase.RUNNING -> getString(R.string.lx_running, linuxState.distro?.label ?: "")
         LinuxEnv.Phase.READY, LinuxEnv.Phase.STARTING -> getString(R.string.lx_stopped, linuxState.distro?.label ?: "")
@@ -492,9 +511,10 @@ class MainActivity : ComponentActivity(), Nav {
         }, { id ->
             newBusy = false
             if (id == null) {
-                toast(getString(R.string.lx_need_model))
-                push(Screen.Web("#/settings/models"))
-            } else push(Screen.Web("#/s/$id"))
+                // Never a silent web page: the form says what is missing, and the Linux screen is one tap away.
+                val msg = getString(R.string.lx_need_model)
+                if (top == Screen.NewSession) newError = msg else toast(msg)
+            } else openChat("l:$id")
         }, {
             newBusy = false
             if (top == Screen.NewSession) newError = it else toast(it)
