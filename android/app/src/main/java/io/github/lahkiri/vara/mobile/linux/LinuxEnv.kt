@@ -64,7 +64,11 @@ class LinuxEnv(
         listeners.forEach { it(status) }
     }
 
-    val abi: String? get() = abis.firstOrNull { File(libDir, "libproot.so").exists() && it in SUPPORTED }
+    /** proot is in this install of the app (Android unpacked the native libraries). */
+    val bundled: Boolean get() = File(libDir, "libproot.so").exists()
+    /** The phone's processor is one VARA has Linux builds for. */
+    val abiSupported: Boolean get() = abis.any { it in SUPPORTED }
+    val abi: String? get() = if (bundled) abis.firstOrNull { it in SUPPORTED } else null
     private val marker get() = File(home, "installed.properties")
     fun rootfs(d: Distro) = File(home, "${d.id}/rootfs")
     val port = PORT
@@ -112,6 +116,7 @@ class LinuxEnv(
      */
     fun install(d: Distro, channel: Updates.Channel) {
         cancel = false
+        if (!bundled) return fail(d, "proot is missing from this install of the app (${libDir.path}); reinstall the APK")
         val abi = abi ?: return fail(d, "this phone's processor (${abis.joinToString()}) is not supported")
         try {
             stop()

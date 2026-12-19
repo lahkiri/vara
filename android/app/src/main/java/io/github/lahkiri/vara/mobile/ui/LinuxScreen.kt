@@ -71,6 +71,7 @@ data class LinuxState(
     val supported: Boolean = true,
     val sizeBytes: Long = 0,
     val log: List<String> = emptyList(),
+    val bundled: Boolean = true,
 )
 
 class LinuxActions(
@@ -96,12 +97,13 @@ fun LinuxScreen(s: LinuxState, a: LinuxActions) {
     Scaffold(topBar = { VaraTopBar(stringResource(R.string.lx_title), onBack = a.back) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
             if (!s.supported) item { Banner(stringResource(R.string.lx_unsupported, s.abis.joinToString()), tone = "bad") }
+            else if (!s.bundled) item { Banner(stringResource(R.string.lx_not_bundled), tone = "bad") }
             when (s.phase) {
                 Phase.NONE -> {
                     item { Text(stringResource(R.string.lx_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
                     item { SectionLabel(stringResource(R.string.lx_choose)) }
-                    item { DistroCard(Distro.ALPINE, stringResource(R.string.lx_alpine_body), s.supported) { a.install(Distro.ALPINE) } }
-                    item { DistroCard(Distro.UBUNTU, stringResource(R.string.lx_ubuntu_body), s.supported) { a.install(Distro.UBUNTU) } }
+                    item { DistroCard(Distro.ALPINE, stringResource(R.string.lx_alpine_body), s.supported && s.bundled) { a.install(Distro.ALPINE) } }
+                    item { DistroCard(Distro.UBUNTU, stringResource(R.string.lx_ubuntu_body), s.supported && s.bundled) { a.install(Distro.UBUNTU) } }
                     item { Text(stringResource(R.string.lx_limits), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(20.dp)) }
                 }
                 Phase.INSTALLING -> {
