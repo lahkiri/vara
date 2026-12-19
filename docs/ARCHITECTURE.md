@@ -129,7 +129,7 @@ There are exactly **three** runtime dependencies (`ink`, `react`, `zod`). The HT
 | `write_file` `edit_file` `delete_file` | ✗ | ✓ |
 | `shell` | ✗ (forbidden outright — it would bypass the write ban) | ✓ with command policy; risky commands wait for the owner's yes (step 5) |
 | `git_commit` | ✗ | ✓ |
-| `gh` | ✗ | ✓ (writes need publishing enabled) |
+| `gh` | ✗ | ✓ (writes need publishing enabled; VARA decides from the arguments what is a write: only known reads such as `repo view`, `pr list`, `search`, `api` with GET pass without it) |
 | `ask_user` | ✓ — pauses the session until you answer | ✓ |
 | `delegate` `skill` `escalate` | ✓ | ✓ |
 | `switch_mode` | ✓ (needs approval) | ✓ (needs approval) |
@@ -145,7 +145,7 @@ There are exactly **three** runtime dependencies (`ink`, `react`, `zod`). The HT
 4. `checkCommandAllowed`:
    - **Always destructive:** `rm` or `find -delete` aimed at the root or the home folder in any spelling (`rm -rf /*`, `rm -fr ~`, `rm -r "$HOME"`, `--no-preserve-root`, `find / -delete`), `dd of=/dev/sd…`, `mkfs`, `format C:` … → flat refusal. Each command of a line (`a && b; c | d`) is checked with its quotes removed.
    - **Publishing:** `git push` (also behind git's own options: `git -c k=v push`, `git -C dir push`), `gh repo create/edit/delete`, `gh api POST/PATCH/DELETE`, `npm publish`, `docker push` … → refused unless `allowPublish` is on for that session.
-   - **Custom-mode command lists** (`allowCommands` / `denyCommands`), evaluated last. With an allow list, substitution and redirection (`` ` ``, `$()`, `<`, `>`) are refused because they hide a second command.
+   - **Custom-mode command lists** (`allowCommands` / `denyCommands`), evaluated last. With an allow list, substitution and redirection (`` ` ``, `$()`, `<`, `>`) are refused because they hide a second command. A line splits on `&&`, `||`, `;`, `|`, `|&` and a single `&` (also inside quotes, so `curl "…?a=1&b=2"` counts as two parts, as quoted `;` and `|` already did). A deny list is also matched against what is inside `$()`, backticks and `sh -c "…"`, with paths (`/bin/rm`), `\rm`, `X=1` and wrapper words (`env`, `sudo`, `xargs`, `timeout`…) taken off. **A deny list is an accident guard, not a sandbox** (`python3 -c`, scripts and aliases are out of its sight); an allow list is the real restriction, and neither replaces running untrusted work in a container.
 5. `commandApproval` — run by the `shell` and `preview` tools themselves, after step 4, so the model cannot skip it. `agent.shellApproval` (owner only; the agent cannot change it) decides which commands need a yes:
    - **`risky` (default):** commands that can lose work or change the machine — recursive deletes (`rm -r`, `find -delete`, `Remove-Item -Recurse`, `rmdir /s`), `git reset --hard`, `git clean -f`, `git checkout -- .`, `git push --force`, `sudo`, `chmod/chown -R`, `curl … | sh`, `kill -9`/`pkill`, `shutdown`/`systemctl stop`, `docker system prune`/`rm`, `DROP TABLE`. The list is `RISKY_COMMANDS` in `permissions.ts`; each entry says what the owner is told.
    - **`all`:** every command asks. **`off`:** none asks — only where the folder is disposable (a container per customer, a CI box).
@@ -362,9 +362,12 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 | --- | --- |
 | `security/vault.ts` | AES-256-GCM. The master key is generated locally and protected by **DPAPI** (Windows) or the login **Keychain** (macOS); elsewhere it is a `0600` file. Secrets carry a scope (`global` or a session scope). Nothing is unlocked when no secret is stored. |
 | `security/redact.ts` | Every text leaving a tool or the model passes `scrubAll` before saving: known key patterns plus every secret registered live are wiped. |
+| `security/shell-env.ts` | What commands see. The shell, verify command and preview get the environment **minus VARA's own credentials**: provider keys (built-in names and the config's `apiKeySecret`/`apiKeyEnv`), gateway bot tokens, `VARA_*` tokens and keys, MCP `secretEnv`/`bearerSecret`, web-search keys, the plan key. Secrets the owner stored for their own work stay; the owner can let a name back in with `agent.shellPassthrough` (never a `VARA_*` credential; owner only, kept by the hosted lock). A guest's session, and its sub-agents, get no vault secrets and only basic variables (`PATH`, `HOME`, locale, temp folder…). The preview button uses the same environment. Every hidden value is still registered for scrubbing, and the scrub list only grows (it was cleared at each run start, dropping other sessions' secrets). |
 | `.gitignore` | `.env` and variants are ignored; only `.env.example` is tracked. |
 
 **Non-negotiable:** any new path that shows model or tool output must pass `scrubAll` before it is saved or displayed.
+
+**Known limit:** a secret the shell can see can still be sent over the network by a command; scrubbing only keeps it out of what is shown and stored. Keep project secrets the agent does not need out of the vault's global scope, and run untrusted work in a container. The stored transcript keeps the model's own text and tool arguments as sent (rewriting them would break the append-only request prefix); views scrub them.
 
 ---
 
