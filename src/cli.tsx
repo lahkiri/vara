@@ -18,7 +18,8 @@ import { connectorsCommand } from './mcp/connectors-cli.js'
 import { ensureStore, listSessions, loadSession, saveSession } from './core/store.js'
 import { createSession, CreateSessionInput } from './core/session.js'
 import { buildProvider } from './runtime.js'
-import { Engine } from './core/engine.js'
+import { makeSessionRunner } from './core/runner-factory.js'
+import { McpHub } from './mcp/hub.js'
 import { setSecret, listSecrets, deleteSecret } from './security/vault.js'
 import { getMasterKey } from './security/vault.js'
 import { scrubAll } from './security/redact.js'
@@ -286,16 +287,22 @@ async function headlessRun(args: string[]): Promise<void> {
     allowPublish: args.includes('--publish') || config.allowPublish,
     model: flag('--model') ?? config.provider.model,
   })
+  // Nobody answers questions in a headless run: risky commands are refused unless --yes allows every command.
+  if (args.includes('--yes')) config = { ...config, agent: { ...config.agent, shellApproval: 'off' } }
   const session = createSession(parsed, config)
   await saveSession(session)
 
   const { provider } = await buildProvider(config)
-  const engine = new Engine({
+  // The same assembly as the terminal and the browser (skills, the cost engine, MCP, budgets, routing),
+  // so a headless run is the same agent people use — it used to get a bare engine without them.
+  const hub = new McpHub()
+  await hub.sync(config.mcp.servers as never)
+  const runConfig = config
+  const runner = makeSessionRunner({
     session,
-    provider,
-    thinkingLevel: (m) => thinkingFor(config, m).level,
-    // Nobody answers questions in a headless run: risky commands are refused unless --yes allows every command.
-    shellApproval: () => (args.includes('--yes') ? 'off' : config.agent.shellApproval),
+    provider: () => provider,
+    config: () => runConfig,
+    hub,
     onEvent: (event) => {
       if (event.type === 'text') process.stdout.write(event.delta)
       else if (event.type === 'tool_start') process.stdout.write(`\n[${session.usage.turns}] > ${event.name} ${scrubAll(event.args).slice(0, 140)}\n`)
@@ -318,12 +325,13 @@ async function headlessRun(args: string[]): Promise<void> {
     },
   })
 
-  process.on('SIGINT', () => {
-    engine.stop()
-    session.state = 'paused'
-  })
+  process.on('SIGINT', () => runner.pause())
 
-  await engine.run()
+  try {
+    await runner.start()
+  } finally {
+    hub.closeAll()
+  }
   await saveSession(session)
   console.log(`\nSession ${session.id} → ${session.state}${session.stateReason ? ` (${session.stateReason})` : ''}`)
 }
