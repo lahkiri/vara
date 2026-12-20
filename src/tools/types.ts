@@ -12,6 +12,8 @@ export interface ToolContext {
   /** Environment for spawned processes (base env + injected scoped secrets). */
   env: Record<string, string>
   allowPublish: boolean
+  /** A guest's session: the owner's private files (dot-files, .env, keys) are out of reach of the file tools. */
+  guest?: boolean
   /** Restrictions of the session's custom mode (only ever narrows plan/build). */
   modePolicy?: ModePolicy
   /** Changes to the agent's own setup. Absent = the agent may not manage itself here. */

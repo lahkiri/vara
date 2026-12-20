@@ -408,6 +408,7 @@ export class Engine {
   private toolContext(): ToolContext {
     return {
       cwd: this.session.config.cwd,
+      ...(this.session.participant ? { guest: true } : {}),
       mode: this.session.config.mode,
       sessionId: this.session.id,
       scope: `session:${this.session.id}`,
