@@ -154,6 +154,22 @@ describe('manager — a key for a custom MCP server', () => {
     expect(await m.putMcpKey('plain', { key: 'x', header: 'Content-Length' })).toMatchObject({ ok: false })
   })
 
+  it('a connected connector\'s key can be changed; nothing else can be written that way', async () => {
+    // The first connector that takes a key: connect it, then change its key.
+    const c = (await import('../src/mcp/connectors.js')).CONNECTORS.find((x) => !x.oauth && x.secrets.length > 0)!
+    const name = c.secrets[0]!.name
+    expect(await m.connectorSecrets(c.id, { secrets: { [name]: 'new' } })).toMatchObject({ ok: false, status: 404 })
+    expect((await m.addConnector({ id: c.id, secrets: Object.fromEntries(c.secrets.map((s) => [s.name, 'first-SECRET'])) })).ok).toBe(true)
+    const r = await m.connectorSecrets(c.id, { secrets: { [name]: 'second-SECRET-7', OTHER_NAME: 'x' } })
+    expect(r.ok).toBe(true)
+    expect(JSON.stringify(r)).not.toContain('second-SECRET-7')
+    expect(keys.get(name)).toBe('second-SECRET-7')
+    expect(keys.has('OTHER_NAME')).toBe(false)
+    expect(await m.connectorSecrets(c.id, { secrets: { [name]: '  ' } })).toMatchObject({ ok: false })
+    expect(await m.connectorSecrets(c.id, { secrets: { [name]: 'a\nb' } })).toMatchObject({ ok: false })
+    expect(await m.connectorSecrets('nope', { secrets: {} })).toMatchObject({ ok: false, status: 404 })
+  })
+
   it('removing a server deletes its own key, not keys it does not own', async () => {
     expect((await m.removeMcp('docs')).ok).toBe(true)
     expect(keys.has('MCP_DOCS_KEY')).toBe(false)
@@ -207,6 +223,16 @@ describe('HTTP — the key route is the owner\'s alone', () => {
     const o = await put(owner)
     expect(o.status).toBe(200)
     expect(await o.text()).not.toContain('http-SECRET-4')
+  })
+
+  it('a guest cannot change a connector key or remove a gateway', async () => {
+    const guest = host.access.redeem(host.access.createInvite({ ...PRESETS.collaborator }, { label: 't', ttlMs: 60_000, maxUses: 1 }).token, 'Gus') as { accessToken: string }
+    const call = (method: string, path: string, token: string | null, body?: unknown) =>
+      fetch(`${base}/api/manage/${path}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) })
+    for (const [method, path, body] of [['PUT', 'connectors/context7/secrets', { secrets: { CONTEXT7_API_KEY: 'x' } }], ['DELETE', 'gateways/telegram', undefined]] as const) {
+      expect((await call(method, path, null, body)).status).toBe(401)
+      expect([401, 403]).toContain((await call(method, path, guest.accessToken, body)).status)
+    }
   })
 
   it('a guest cannot start, read, finish or end a sign-in for a server', async () => {

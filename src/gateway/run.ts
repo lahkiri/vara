@@ -1,5 +1,5 @@
 import type { VaraHost } from '../server/host.js'
-import { getSecretsForScope, setSecret } from '../security/vault.js'
+import { deleteSecret, getSecretsForScope, setSecret } from '../security/vault.js'
 import { registerSecret } from '../security/redact.js'
 import { loadConfig, persistConfig } from '../config/config.js'
 import { askHidden } from '../mcp/connectors-cli.js'
@@ -77,7 +77,7 @@ export function hostAgentPort(host: VaraHost): AgentPort {
 }
 
 export function hostGateway(host: VaraHost, config: () => import('../config/config.js').VaraConfig, log: (l: string) => void) {
-  return makeGatewayControl({ config, secrets: gatewaySecrets, saveSecret: saveGatewaySecret, agent: () => hostAgentPort(host), log })
+  return makeGatewayControl({ config, secrets: gatewaySecrets, saveSecret: saveGatewaySecret, deleteSecret: async (n) => void (await deleteSecret(n)), agent: () => hostAgentPort(host), log })
 }
 
 /** `vara gateway [list | <platform> setup | pair | unpair | status]` */
