@@ -24,6 +24,8 @@ class RemoteFilesTest {
             {"path":"/etc/passwd","dir":false,"size":1},
             {"path":"","dir":false},
             "not an object",
+            {"path":".aws/credentials","dir":false,"size":1},
+            {"path":"deploy/id_rsa","dir":false,"size":1},
             {"path":"ok.txt","dir":false,"size":2}
         ]"""))
         assertEquals(listOf("ok.txt"), rows.map { it.path })

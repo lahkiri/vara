@@ -17,7 +17,7 @@ class FileTree(root: File) {
     fun at(rel: String): File? {
         val p = rel.trim().replace('\\', '/').trim('/')
         if (p.isEmpty()) return root.takeIf { it.isDirectory }
-        if (p.contains('\u0000') || p.split('/').any { it == ".." || it == "." || it.isEmpty() }) return null
+        if (p.contains('\u0000') || p.split('/').any { it == ".." || it == "." || it.isEmpty() || hidden(it) }) return null
         val f = File(root, p)
         var cur: File? = f
         while (cur != null && cur != root) {
@@ -40,7 +40,7 @@ class FileTree(root: File) {
     fun list(rel: String): List<FileEntry> {
         val d = at(rel)?.takeIf { it.isDirectory } ?: return emptyList()
         return (d.listFiles() ?: return emptyList())
-            .filter { !Files.isSymbolicLink(it.toPath()) }
+            .filter { !Files.isSymbolicLink(it.toPath()) && !hidden(it.name) }
             .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
             .map(::entry)
     }
@@ -51,8 +51,8 @@ class FileTree(root: File) {
         if (q.isEmpty()) return emptyList()
         val out = ArrayList<FileEntry>()
         root.walkTopDown().maxDepth(12)
-            .onEnter { it == root || (!Files.isSymbolicLink(it.toPath()) && it.name !in HEAVY) }
-            .forEach { f -> if (out.size < limit && f != root && !Files.isSymbolicLink(f.toPath()) && f.name.lowercase().contains(q)) out += entry(f) }
+            .onEnter { it == root || (!Files.isSymbolicLink(it.toPath()) && it.name !in HEAVY && !hidden(it.name)) }
+            .forEach { f -> if (out.size < limit && f != root && !Files.isSymbolicLink(f.toPath()) && !hidden(f.name) && f.name.lowercase().contains(q)) out += entry(f) }
         return out.sortedWith(compareBy<FileEntry>({ !it.dir }, { it.path.lowercase() }))
     }
 
@@ -71,6 +71,13 @@ class FileTree(root: File) {
     data class Text(val text: String, val truncated: Boolean)
 
     companion object {
+        /** Same rule as the computer's browser (src/server/file-tree.ts): dot-entries except project files, and key files. */
+        private val DOT_ALLOWED = setOf(".github", ".gitignore", ".gitattributes", ".editorconfig", ".prettierrc", ".prettierignore", ".eslintrc", ".eslintrc.json", ".eslintrc.js", ".eslintrc.cjs", ".eslintignore", ".nvmrc", ".node-version", ".dockerignore", ".vscode", ".devcontainer", ".husky", ".changeset", ".storybook")
+        private val SECRET_NAME = Regex("^(id_(rsa|dsa|ecdsa|ed25519)(\\.pub)?|.*\\.(pem|key|p12|pfx|jks|keystore|kdbx|ovpn)|credentials(\\.json)?|secrets?\\.(json|ya?ml|toml|env)|service[-_]account.*\\.json|known_hosts|authorized_keys|htpasswd|shadow)$", RegexOption.IGNORE_CASE)
+
+        /** Never listed, searched, read, shared or saved from the Files screen. */
+        fun hidden(name: String): Boolean = if (name.startsWith(".")) name.lowercase() !in DOT_ALLOWED else SECRET_NAME.matches(name)
+
         private val HEAVY = setOf("node_modules", ".git", "dist", "build", ".gradle", "__pycache__", "venv", ".venv", "target")
         private val IMAGE = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
         private val VIDEO = setOf("mp4", "webm", "mkv", "mov", "3gp", "m4v")

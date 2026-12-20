@@ -25,6 +25,29 @@ class FileTreeTest {
         return FileTree(root) to root
     }
 
+    /** Field test: a computer chat in the home folder showed .aws and .claude. Same rule on the phone. */
+    @Test fun dotFoldersEnvAndKeyFilesAreNeverShownReadOrFound() {
+        val (t, root) = tree()
+        for (d in listOf(".ssh", ".aws", ".git", ".github/workflows", "deploy")) File(root, d).mkdirs()
+        File(root, ".ssh/id_ed25519").writeText("PRIVATE")
+        File(root, ".aws/credentials").writeText("SECRET")
+        File(root, ".env").writeText("TOKEN=SECRET")
+        File(root, "deploy/server.pem").writeText("PRIVATE")
+        File(root, "credentials.json").writeText("{}")
+        File(root, ".gitignore").writeText("dist")
+        File(root, ".github/workflows/ci.yml").writeText("on: push")
+        val top = t.list("").map { it.name }
+        assertTrue(".github" in top && ".gitignore" in top)
+        for (n in listOf(".ssh", ".aws", ".git", ".env", "credentials.json")) assertTrue(n, n !in top)
+        assertEquals(emptyList<String>(), t.list("deploy").map { it.name })
+        for (bad in listOf(".ssh/id_ed25519", ".aws/credentials", ".env", "deploy/server.pem", "credentials.json", ".aws")) {
+            assertNull(bad, t.at(bad))
+            assertNull(bad, t.text(bad))
+        }
+        for (q in listOf("credentials", "id_", ".env", "pem", "aws")) assertEquals(q, emptyList<String>(), t.search(q).map { it.path })
+        assertEquals("on: push", t.text(".github/workflows/ci.yml")?.text)
+    }
+
     @Test fun oneFolderAtATimeFoldersFirstThenByName() {
         val (t, _) = tree()
         assertEquals(listOf("Assets", "node_modules", "src", "b.txt", "README.md"), t.list("").map { it.name })
