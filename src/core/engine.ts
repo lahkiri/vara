@@ -1256,14 +1256,15 @@ export class Engine {
    * Their model calls are merged into the parent's ledger so cost stays true.
    */
   /** The user's agents this session can call: kept ones and this chat's own (core/agents.ts). */
+  /** Kept agents are the owner's: a guest's own session gets none (their roles are the owner's words), only its chat's. */
   private agents(): ReturnType<typeof allAgents> {
-    return allAgents(this.options.swarm?.()?.roles ?? {}, this.session.config.agents)
+    return allAgents(this.session.participant ? {} : (this.options.swarm?.()?.roles ?? {}), this.session.config.agents)
   }
 
   private async spawnSubagents(inputs: SwarmTaskInput[]): Promise<string> {
     const base = clampLimits(this.options.swarm?.())
     // The chat's own agents run like kept ones (they never shadow a kept agent or a built-in role).
-    const limits = { ...base, roles: { ...base.roles, ...Object.fromEntries(Object.entries(this.agents()).filter(([, a]) => a.scope === 'chat')) } }
+    const limits = { ...base, roles: { ...(this.session.participant ? {} : base.roles), ...Object.fromEntries(Object.entries(this.agents()).filter(([, a]) => a.scope === 'chat')) } }
     // A question never changes anything, even in a build session: its sub-agents only read, like plan mode's (R16).
     const readOnly = this.session.config.mode === 'plan' || this.intent === 'question'
     const parentMode = readOnly ? 'plan' : this.session.config.mode
