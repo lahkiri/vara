@@ -93,6 +93,8 @@ const TUI: Record<Place, Words> = {
 const APP: Partial<Record<Place, Words>> = {
   permissions: { en: 'the permissions chip at the top of this chat', ar: 'شارة الصلاحيات أعلى هذه المحادثة' },
   mode: { en: 'the mode chip at the top of this chat', ar: 'شارة الوضع أعلى هذه المحادثة' },
+  skills: { en: 'Settings → Your computer and phone Linux → Skills', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← المهارات' },
+  mcp: { en: 'Settings → Your computer and phone Linux → MCP servers', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← خوادم MCP' },
 }
 
 /** The app's screens, as named in the app (Arabic and English). */

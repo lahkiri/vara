@@ -138,4 +138,109 @@ class ManageApiTest {
         assertEquals(ManageProblem.OFF, manageFailure(LinuxLink.Refused(403, "That feature is turned off on this host.")).problem)
         assertEquals(ManageProblem.UNREACHABLE, manageFailure(java.net.ConnectException("refused")).problem)
     }
+    @Test fun skillsAndProposalsAreReadAsTheHostAnswersThem() {
+        val skills = ManageParse.skills(org.json.JSONArray("""[{"name":"release-notes","description":"Write release notes","source":"user","enabled":true,"body":"Steps…","editable":true,"warnings":[{"code":"sends"}]},{"name":"review","description":"Review code","source":"builtin","enabled":false,"body":"Look…","editable":false,"warnings":[]}]"""))
+        assertEquals(2, skills.size)
+        assertEquals("user", skills[0].source)
+        assertTrue(skills[0].editable)
+        assertEquals(listOf("sends"), skills[0].warnings.map { it.code })
+        assertFalse(skills[1].enabled)
+        assertFalse(skills[1].editable)
+        // An older host that omits fields never crashes the screen.
+        val bare = ManageParse.skills(org.json.JSONArray("""[{"name":"x"}]"""))
+        assertEquals("user", bare[0].source)
+        assertTrue(bare[0].warnings.isEmpty())
+
+        val proposals = ManageParse.proposals(org.json.JSONArray("""[{"id":"p1","name":"deploy","scope":"project","description":"Deploy it","reason":"Asked twice","body":"Run…","replaces":"user","cwd":"/home/w/app","createdAt":"2026-12-20T10:00:00Z","warnings":[{"code":"private","detail":".env"}]}]"""))
+        assertEquals("p1", proposals[0].id)
+        assertEquals("project", proposals[0].scope)
+        assertEquals("user", proposals[0].replaces)
+        assertEquals(".env", proposals[0].warnings[0].detail)
+    }
+
+    @Test fun mcpServersAreReadAsTheHostAnswersThem() {
+        val m = ManageParse.mcp(JSONObject("""{"servers":[
+            {"name":"docs","status":"ready","tools":3,"error":"","needsAuth":false,"auth":"key","keyHeader":"X-API-Key","enabled":true,"kind":"remote","target":"https://docs.example/mcp","toolList":[{"name":"search","description":"Search the docs","readOnly":true}]},
+            {"name":"github","status":"error","tools":0,"error":"401","needsAuth":true,"auth":"oauth","enabled":true,"kind":"remote","target":"https://api.githubcopilot.com/mcp/","toolList":[],"connector":true},
+            {"name":"memory","status":"disabled","tools":0,"error":"","auth":"none","enabled":false,"kind":"local","target":"npx -y @modelcontextprotocol/server-memory","toolList":[]}],
+            "presets":[{"name":"memory","label":"Memory","note":"remember things","added":true},{"name":"playwright","label":"Playwright (browser)","note":"drive a real browser","added":false}]}"""))
+        assertEquals(3, m.servers.size)
+        val docs = m.servers[0]
+        assertEquals("ready", docs.status)
+        assertEquals(3, docs.tools)
+        assertEquals("X-API-Key", docs.keyHeader)
+        assertEquals("search", docs.toolList[0].name)
+        assertTrue(docs.toolList[0].readOnly)
+        assertTrue(m.servers[1].needsAuth)
+        assertTrue(m.servers[1].connector)
+        assertFalse(m.servers[2].enabled)
+        assertEquals(listOf(true, false), m.presets.map { it.added })
+        // An older host that omits fields never crashes the screen.
+        val bare = ManageParse.mcp(JSONObject("""{"servers":[{"name":"x"}]}"""))
+        assertTrue(bare.servers[0].enabled)
+        assertEquals("none", bare.servers[0].auth)
+        assertTrue(bare.presets.isEmpty())
+    }
+
+    @Test fun skillAndMcpActionsCallTheSameRoutesAsTheBrowser() {
+        val r = Rec()
+        val api = ManageApi(HostTarget.COMPUTER, r)
+        r.answer = "[]"
+        api.skills()
+        api.createSkill("release-notes", "project")
+        api.setSkillEnabled("release-notes", false)
+        api.saveSkill("release-notes", "---\nname: release-notes\n---\nSteps")
+        api.proposals()
+        api.approveProposal("p 1")
+        api.rejectProposal("p2")
+        r.answer = """{"content":"---\nname: x\n---\nBody"}"""
+        assertEquals("---\nname: x\n---\nBody", api.skillSource("x"))
+        r.answer = """{"servers":[],"presets":[]}"""
+        api.mcp()
+        api.addMcpPreset("memory")
+        api.addMcp("docs", "https://docs.example/mcp", "key", "X-API-Key", "sekret")
+        api.addMcp("linear", "https://mcp.linear.app/mcp", "oauth", null, null)
+        api.addMcp("local", "npx -y server", "none", null, null)
+        api.setMcpEnabled("docs", false)
+        api.reconnectMcp("docs")
+        api.editMcp("docs", "https://other.example/mcp")
+        api.putMcpKey("docs", "", "sekret2")
+        api.removeMcp("docs")
+        api.logoutMcp("linear")
+        r.answer = """{"authUrl":"https://linear.app/oauth/authorize?x=1","redirectUri":"http://127.0.0.1:8917/callback"}"""
+        val start = api.startMcpLogin("linear")
+        assertEquals("http://127.0.0.1:8917/callback", start.redirectUri)
+        r.answer = """{"state":"pending","error":"","redirectUri":"http://127.0.0.1:8917/callback"}"""
+        assertEquals("pending", api.mcpLoginStatus("linear").state)
+        api.submitMcpLoginCode("linear", "http://127.0.0.1:8917/callback?code=abc")
+        api.cancelMcpLogin("linear")
+
+        assertEquals(
+            listOf(
+                "GET /api/manage/skills", "POST /api/manage/skills", "PATCH /api/manage/skills/release-notes",
+                "PATCH /api/manage/skills/release-notes", "GET /api/manage/skill-proposals",
+                "POST /api/manage/skill-proposals/p%201/approve", "DELETE /api/manage/skill-proposals/p2",
+                "GET /api/manage/skills/x/source",
+                "GET /api/manage/mcp", "POST /api/manage/mcp", "POST /api/manage/mcp", "POST /api/manage/mcp", "POST /api/manage/mcp",
+                "PATCH /api/manage/mcp/docs", "PATCH /api/manage/mcp/docs", "PATCH /api/manage/mcp/docs",
+                "PUT /api/manage/mcp/docs/key", "DELETE /api/manage/mcp/docs", "POST /api/manage/mcp/linear/logout",
+                "POST /api/manage/mcp/linear/login", "GET /api/manage/mcp/linear/login",
+                "POST /api/manage/mcp/linear/login/code", "DELETE /api/manage/mcp/linear/login",
+            ),
+            r.calls.map { "${it.first} ${it.second}" },
+        )
+        val body = { i: Int -> JSONObject(r.calls[i].third!!) }
+        assertEquals("project", body(1).getString("scope"))
+        assertEquals(false, body(2).getBoolean("enabled"))
+        assertEquals("memory", body(9).getString("preset"))
+        assertEquals("key", body(10).getJSONObject("auth").getString("type"))
+        assertEquals("X-API-Key", body(10).getJSONObject("auth").getString("header"))
+        assertEquals("oauth", body(11).getJSONObject("auth").getString("type"))
+        assertFalse("a local command sends no auth", body(12).has("auth"))
+        assertEquals(true, body(14).getBoolean("reconnect"))
+        assertEquals("https://other.example/mcp", body(15).getString("input"))
+        assertEquals("Authorization", body(16).getString("header"))
+        assertEquals("http://127.0.0.1:8917/callback?code=abc", body(21).getString("pasted"))
+    }
+
 }

@@ -39,6 +39,12 @@ describe('the agent never names a page the person does not have', () => {
     expect(whereIs('permissions', { surface: 'tui' })).toBe('/permissions')
     for (const p of PLACES) for (const s of ['android-app', 'pc-web', 'tui', 'headless', 'gateway'] as const) expect(whereIs(p, { surface: s }).length).toBeGreaterThan(3)
   })
+  it('skills and MCP servers are native in the app now, for the computer and phone Linux alike', () => {
+    for (const rt of ['computer', 'android-linux'] as const) {
+      expect(whereIs('skills', app, rt)).toBe('الإعدادات ← حاسوبك ولينكس الهاتف ← المهارات')
+      expect(whereIs('mcp', { surface: 'android-app', lang: 'en' }, rt)).toBe('Settings → Your computer and phone Linux → MCP servers')
+    }
+  })
   it('the facts list the app screens and say where the agent runs', () => {
     const f = surfaceFacts(app, 'android-linux')
     expect(f['runsOn']).toMatch(/Linux of the VARA Android app/)

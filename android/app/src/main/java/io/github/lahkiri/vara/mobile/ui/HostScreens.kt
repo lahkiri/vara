@@ -52,16 +52,16 @@ fun hostName(h: HostView): String = if (h.target == HostTarget.LINUX) stringReso
 
 /** Busy line under the bar and the host's refusal, said plainly. Shared by every settings screen of a host. */
 @Composable
-private fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
+fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (error != null) Banner(error, "bad", VIcons.Warning, action = retry?.let { r -> { TextButton(onClick = r) { Text(stringResource(R.string.retry)) } } })
 }
 
 /* ---------------- the hub ---------------- */
 
-data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: String? = null)
+data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: String? = null, val proposals: Int = 0)
 
-class HostHubActions(val back: () -> Unit, val models: () -> Unit, val agent: () -> Unit, val retry: () -> Unit)
+class HostHubActions(val back: () -> Unit, val models: () -> Unit, val agent: () -> Unit, val skills: () -> Unit, val mcp: () -> Unit, val retry: () -> Unit)
 
 /**
  * Settings of the computer (or of the phone's Linux), drawn natively. The same settings as that VARA's browser
@@ -86,6 +86,17 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
                         stringResource(R.string.hs_agent_settings),
                         subtitle = stringResource(R.string.hs_agent_sub),
                         icon = VIcons.Tune, onClick = a.agent,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_skills),
+                        subtitle = stringResource(R.string.hs_skills_sub),
+                        icon = VIcons.File, onClick = a.skills,
+                        trailing = if (s.proposals > 0) ({ Pill(stringResource(R.string.hs_proposed, s.proposals), Vara.colors.waiting) }) else null,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_mcp),
+                        subtitle = stringResource(R.string.hs_mcp_sub),
+                        icon = VIcons.Link, onClick = a.mcp,
                     )
                 }
             }
@@ -345,7 +356,7 @@ private fun SettingRow(title: String, help: String, control: @Composable () -> U
 }
 
 @Composable
-private fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)

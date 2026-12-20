@@ -52,11 +52,19 @@ import io.github.lahkiri.vara.mobile.ui.ProviderActions
 import io.github.lahkiri.vara.mobile.ui.ProviderChoice
 import io.github.lahkiri.vara.mobile.ui.ProviderInfo
 import io.github.lahkiri.vara.mobile.ui.ProviderScreen
+import io.github.lahkiri.vara.mobile.ui.HostAddMcpScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddProviderScreen
+import io.github.lahkiri.vara.mobile.ui.HostAddSkillScreen
 import io.github.lahkiri.vara.mobile.ui.HostAgentScreen
 import io.github.lahkiri.vara.mobile.ui.HostHubScreen
+import io.github.lahkiri.vara.mobile.ui.HostMcpLoginScreen
+import io.github.lahkiri.vara.mobile.ui.HostMcpScreen
+import io.github.lahkiri.vara.mobile.ui.HostMcpServerScreen
+import io.github.lahkiri.vara.mobile.ui.HostProposalScreen
 import io.github.lahkiri.vara.mobile.ui.HostProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostProvidersScreen
+import io.github.lahkiri.vara.mobile.ui.HostSkillScreen
+import io.github.lahkiri.vara.mobile.ui.HostSkillsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsActions
 import io.github.lahkiri.vara.mobile.ui.SettingsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsState
@@ -235,6 +243,8 @@ class MainActivity : ComponentActivity(), Nav {
             return
         }
         val gone = stack.removeAt(stack.lastIndex)
+        // Leaving a sign-in by the system back cancels it on the host and stops the polling.
+        if (gone is Screen.Host && gone.page is HostPage.McpLogin) hostSettings(gone.target).leaveLogin(gone.page.name)
         if (gone is Screen.Chat) closeChat()
         if (gone is Screen.Pair) polling = false
         if (gone is Screen.Files) closeFiles()
@@ -334,6 +344,14 @@ class MainActivity : ComponentActivity(), Nav {
                         is HostPage.Provider -> HostProviderScreen(h.providersState(), pg.name, h.providerActions(pg.name, nav))
                         HostPage.AddProvider -> HostAddProviderScreen(h.providersState(), h.addActions(nav))
                         HostPage.Agent -> HostAgentScreen(h.agentState(), h.agentActions(nav))
+                        HostPage.Skills -> HostSkillsScreen(h.skillsState(), h.skillsActions(nav))
+                        is HostPage.Skill -> HostSkillScreen(h.skillsState(), pg.name, h.skillSource?.takeIf { it.first == pg.name }?.second, h.skillActions(pg.name, nav))
+                        HostPage.AddSkill -> HostAddSkillScreen(h.skillsState(), h.addSkillActions(nav))
+                        is HostPage.Proposal -> HostProposalScreen(h.skillsState(), pg.id, h.proposalActions(pg.id, nav))
+                        HostPage.Mcp -> HostMcpScreen(h.mcpState(), h.mcpActions(nav))
+                        is HostPage.McpServer -> HostMcpServerScreen(h.mcpState(), pg.name, h.mcpServerActions(pg.name, nav))
+                        HostPage.AddMcp -> HostAddMcpScreen(h.mcpState(), h.addMcpActions(nav))
+                        is HostPage.McpLogin -> HostMcpLoginScreen(h.loginState(pg.name), h.loginActions(pg.name, nav))
                     }
                 }
             }
