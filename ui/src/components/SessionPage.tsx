@@ -72,7 +72,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   const costUsd = view?.usage.costUsd ?? null
   useEffect(() => {
     if (!view) return
-    setInfo.current?.(id, { title: view.objective, state: view.state, ...(view.model ? { model: view.model } : {}), costUsd, costPartial: view.usage.costPartial, modelCalls: view.usage.modelCalls, agentsRunning: sum.running, agentsTotal: sum.total, connected: live.connected })
+    setInfo.current?.(id, { title: view.objective, state: view.state, ...(view.model ? { model: view.model } : {}), costUsd, costPartial: view.usage.costPartial, tokens: view.usage.inputTokens === null && view.usage.outputTokens === null ? null : (view.usage.inputTokens ?? 0) + (view.usage.outputTokens ?? 0), modelCalls: view.usage.modelCalls, agentsRunning: sum.running, agentsTotal: sum.total, connected: live.connected })
   }, [id, view?.objective, view?.state, view?.model, costUsd, view?.usage.costPartial, view?.usage.modelCalls, sum.running, sum.total, live.connected]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setInfo.current?.(id, null), [id])
 

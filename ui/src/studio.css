@@ -204,3 +204,5 @@ body { font-size: 14.5px; line-height: 1.55; letter-spacing: 0; font-feature-set
   .home h1 { font-size: clamp(26px, 8vw, 30px); }
   .home h1 + p { font-size: 15px; }
 }
+/* Open chats on a phone: each tab keeps a readable title and the strip scrolls ("U…", "Tr…" before). */
+.wb[data-mode="narrow"] .tab { flex: 0 0 auto; min-inline-size: 120px; max-inline-size: 62vw; }
