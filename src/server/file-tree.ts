@@ -1,5 +1,6 @@
 import { lstat, open, readdir, realpath, stat } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { homedir } from 'node:os'
+import { join, relative, resolve, sep } from 'node:path'
 
 /**
  * Browsing a session's working folder one level at a time (the Files view in the browser and the phone). Every
@@ -15,6 +16,36 @@ export interface TreeEntry {
   items: number
 }
 
+/**
+ * Never shown, listed, searched, read or downloaded, whatever folder a chat works in: every dot-entry except a
+ * short list of project files (".aws", ".ssh", ".claude", ".vara", ".env", ".git" with its tokens…), and key or
+ * credential files by name. The agent's own tools have their own rules; this is the browser's view of the disk.
+ */
+const DOT_ALLOWED = new Set(['.github', '.gitignore', '.gitattributes', '.editorconfig', '.prettierrc', '.prettierignore', '.eslintrc', '.eslintrc.json', '.eslintrc.js', '.eslintrc.cjs', '.eslintignore', '.nvmrc', '.node-version', '.dockerignore', '.vscode', '.devcontainer', '.husky', '.changeset', '.storybook'])
+const SECRET_NAME = /^(id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(pem|key|p12|pfx|jks|keystore|kdbx|ovpn)|credentials(\.json)?|secrets?\.(json|ya?ml|toml|env)|service[-_]account.*\.json|known_hosts|authorized_keys|htpasswd|shadow)$/i
+export function hiddenName(name: string): boolean {
+  if (name.startsWith('.')) return !DOT_ALLOWED.has(name.toLowerCase())
+  return SECRET_NAME.test(name)
+}
+
+/**
+ * A folder too wide to browse: the disk's root, a home folder, or a system folder. A chat working there would show
+ * the whole machine (another project's keys, other users' files), so the browser refuses it and says why.
+ */
+export function tooWide(root: string): boolean {
+  const r = (/^[a-z]:/i.test(root) ? root : resolve(root)).replace(/[\\/]+$/, '') || sep
+  const home = resolve(homedir()).replace(/[\\/]+$/, '')
+  const all = r.split(/[\\/]/).filter(Boolean)
+  // A drive letter ("C:") is the disk's root; what follows is judged like any other path.
+  const parts = /^[a-z]:$/i.test(all[0] ?? '') ? all.slice(1) : all
+  if (parts.length === 0 || r === home) return true
+  const top = (parts[0] ?? '').toLowerCase()
+  if (parts.length === 1 && ['root', 'home', 'users', 'etc', 'usr', 'var', 'bin', 'sbin', 'lib', 'lib64', 'proc', 'sys', 'dev', 'boot', 'run', 'tmp', 'mnt', 'media', 'srv', 'opt', 'snap', 'private', 'system', 'library', 'applications', 'volumes', 'data', 'sdcard', 'storage', 'windows', 'program files', 'program files (x86)', 'programdata'].includes(top)) return true
+  // /home/<user>, /Users/<user>, C:\Users\<user>, /storage/emulated
+  if (parts.length === 2 && ['home', 'users', 'storage', 'sdcard'].includes(top)) return true
+  return false
+}
+
 const HEAVY = new Set(['node_modules', '.git', 'dist', 'build', '.gradle', '__pycache__', 'venv', '.venv', 'target', 'coverage'])
 
 /** The real path of `rel` inside `root`, or null when it is outside, goes through a link, or does not exist. */
@@ -27,7 +58,7 @@ export async function inside(root: string, rel: string): Promise<string | null> 
     return null
   }
   if (!p) return realRoot
-  if (p.includes('\0') || /^[A-Za-z]:/.test(p) || p.split('/').some((s) => s === '..' || s === '.' || s === '')) return null
+  if (p.includes('\0') || /^[A-Za-z]:/.test(p) || p.split('/').some((s) => s === '..' || s === '.' || s === '' || hiddenName(s))) return null
   // No link anywhere along the path (a link inside the folder could point anywhere).
   let cur = realRoot
   for (const part of p.split('/')) {
@@ -63,7 +94,7 @@ export async function listDir(root: string, rel: string, limit = 2000): Promise<
   const at = await inside(root, rel)
   if (!realRoot || !at) return null
   if (!(await stat(at)).isDirectory()) return null
-  const names = (await readdir(at)).slice(0, limit)
+  const names = (await readdir(at)).filter((n) => !hiddenName(n)).slice(0, limit)
   const out = (await Promise.all(names.map((n) => entry(realRoot, join(at, n), n)))).filter((e): e is TreeEntry => e !== null)
   return out.sort(order)
 }
@@ -81,7 +112,7 @@ export async function searchTree(root: string, query: string, limit = 200): Prom
     for (const d of items) {
       if (out.length >= limit) return
       seen++
-      if (d.isSymbolicLink()) continue
+      if (d.isSymbolicLink() || hiddenName(d.name)) continue
       const full = join(dir, d.name)
       if (d.name.toLowerCase().includes(q)) {
         const e = await entry(realRoot, full, d.name)

@@ -117,6 +117,11 @@ export function formatCost(usd: number | null, partial = false): string | null {
   return `$${usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2)}${partial ? '+' : ''}`
 }
 
+/** The status bar's cost: the price when known, else the tokens used (no price from the provider), else "$ —". Never "unknown". */
+export function costOrTokens(costUsd: number | null, partial: boolean, tokens: number | null, tokensWord: (n: string) => string): string {
+  return formatCost(costUsd, partial) ?? (tokens !== null ? tokensWord(formatTokens(tokens)) : '$ —')
+}
+
 export function formatTokens(n: number | null): string {
   if (n === null) return '?'
   return n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}k` : String(n)
