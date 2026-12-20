@@ -104,6 +104,8 @@ class RemoteTranscript(
     var tokens: Long? = null
     var conn = Conn.CONNECTING
     var copyFrom: String? = null
+    /** The host's enabled skills ("/" in the box); empty when the host does not list them. */
+    var skills: List<SkillHint> = emptyList()
 
     private fun k(p: String) = p + (n++)
 
@@ -236,6 +238,7 @@ class RemoteTranscript(
             costUsd = cost, costPartial = partial, tokens = tokens, conn = conn, copyFrom = copyFrom,
             items = shown, approvals = approvals.values.toList(), question = question,
             canContinueHere = place == Place.COMPUTER, running = state == "running", shared = place == Place.COMPUTER,
+            skills = skills,
         )
     }
 
