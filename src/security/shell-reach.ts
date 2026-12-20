@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { hiddenPath } from './secret-files.js'
 import { privacyOf, type PrivacyContext } from './private-access.js'
 
@@ -38,8 +38,8 @@ function words(command: string): string[] {
 /** Why the command reaches outside the chat's folder, or null. */
 export function shellReach(command: string, cwd: string): string | null {
   if (HOME_WORD.test(command)) return 'it names your home folder'
-  // `cd` alone goes to the home folder; `cd -` back to wherever the shell was before.
-  if (/(^|[;&|(]\s*)cd(\s+-)?\s*($|[;&|)])/.test(command)) return "it leaves this chat's folder"
+  // In sh, `cd` alone goes to the home folder and `cd -` back to wherever the shell was (cmd's `cd` only prints).
+  if (process.platform !== 'win32' && /(^|[;&|(]\s*)cd(\s+-)?\s*($|[;&|)])/.test(command)) return "it leaves this chat's folder"
   const ws = words(command)
   for (const w of ws) {
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(w)) continue // a URL
@@ -56,7 +56,8 @@ export function shellReach(command: string, cwd: string): string | null {
       if (up === probe) break
       probe = up
     }
-    if (!existsSync(probe) || (probe === resolve('/') && abs !== probe)) continue
+    // Only the root of a drive exists (C:\\, /): the word is not a place here (a cmd switch like /s, a URL path).
+    if (!existsSync(probe) || (dirname(probe) === probe && abs !== probe)) continue
     return `it reaches outside this chat's folder (${w})`
   }
   return null
