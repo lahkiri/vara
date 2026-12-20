@@ -43,6 +43,12 @@ let hostNoteCache: string | null = null
  * for example a hosting service telling its agent which bot it works on. Read once; trusted like the rest of the
  * system prompt because only the operator can set it. At most 6000 characters.
  */
+/** A chat started in a home, root or system folder works in a folder of its own (security/wide-folders.ts). */
+function folderNote(startedIn: string | undefined): string {
+  if (!startedIn) return ''
+  return `\n(This chat was started in ${startedIn}, a home, root or system folder. VARA never works there, so this chat has a folder of its own: you cannot see or open the rest of the machine, and private files stay private. If the user wants a project, ask them to open its folder.)`
+}
+
 export function hostBlock(): string {
   if (hostNoteCache !== null) return hostNoteCache
   const file = String(process.env['VARA_HOST_NOTE_FILE'] ?? '').trim()
@@ -184,7 +190,7 @@ ${publishBlock}
 ${platformBlock}
 
 # Working Directory
-${config.cwd}
+${config.cwd}${folderNote(config.startedIn)}
 
 # Critical Rules
 
@@ -270,7 +276,7 @@ function conversationPrompt(session: Session, intent: 'chat' | 'question', opts:
 - When you have the answer, reply in plain text WITHOUT a tool call. That ends your turn.`
   return `You are VARA, an engineering agent.
 
-Working directory: ${config.cwd}
+Working directory: ${config.cwd}${folderNote(config.startedIn)}
 Platform: ${platformLine()}
 ${modeNote}
 ${opts.modeNote ? `${opts.modeNote}

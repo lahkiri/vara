@@ -210,6 +210,7 @@ export class VaraHost {
       ok = false
     }
     if (!ok) return fail(400, 'that folder does not exist')
+    if (tooWide(target)) return fail(400, 'that is a home, root or system folder: VARA never works there (the whole machine would be in reach). Choose a project folder.')
     this.folder = target
     this.fileCache = null
     return { ok: true, value: { current: target } }
@@ -230,6 +231,7 @@ export class VaraHost {
     const target = resolve(folder)
     if (!this.withinRoot(target)) return { status: 403, error: 'that folder is outside the area this host allows' }
     if (!isDir(target)) return { status: 400, error: 'that folder does not exist' }
+    if (tooWide(target)) return { status: 400, error: 'that is a home, root or system folder: VARA never works there. Choose a project folder.' }
     return target
   }
 

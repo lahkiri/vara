@@ -130,9 +130,11 @@ describe('paths that must keep working', () => {
   })
 
   it('writes and reads a file named ..notes.txt', async () => {
-    const wrote = await writeFileTool.execute({ path: '..notes.txt', content: 'note\n' }, ctx)
+    // A dot-name is private by default (it asks first); the path rule is what this test is about.
+    const open: ToolContext = { ...ctx, privacy: 'open' }
+    const wrote = await writeFileTool.execute({ path: '..notes.txt', content: 'note\n' }, open)
     expect(wrote.ok).toBe(true)
-    const read = await readFileTool.execute({ path: '..notes.txt' }, ctx)
+    const read = await readFileTool.execute({ path: '..notes.txt' }, open)
     expect(read.ok).toBe(true)
     expect(read.output).toContain('note')
   })

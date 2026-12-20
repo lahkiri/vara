@@ -121,6 +121,15 @@ export function AgentPanel({ state, set, models }: { state: SettingsState | null
           ))}
         </div>
       </Row>
+      <Row label={t('a_privacy')} help={t('a_privacyHelp')}>
+        <div className="seg" role="radiogroup" aria-label={t('a_privacy')}>
+          {(['ask', 'block', 'open'] as const).map((m) => (
+            <button key={m} role="radio" aria-checked={(state.agent.privacy ?? 'ask') === m} className={(state.agent.privacy ?? 'ask') === m ? 'on' : ''} onClick={() => void patch({ agent: { privacy: m } })}>
+              {t(m === 'ask' ? 'a_privacyAsk' : m === 'block' ? 'a_privacyBlock' : 'a_privacyOpen')}
+            </button>
+          ))}
+        </div>
+      </Row>
       <Row label={t('a_wait')} help={t('a_waitHelp')}>
         <div className="seg" role="radiogroup" aria-label={t('a_wait')}>
           {([5, 15, 60, 0] as const).map((m) => (

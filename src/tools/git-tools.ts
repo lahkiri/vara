@@ -4,8 +4,14 @@ import { spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { Tool, ToolResult } from './types.js'
 import { scrubAll } from '../security/redact.js'
+import { relative, resolve } from 'node:path'
+import { staysInside } from './real-path.js'
+import { hidesPrivate, privateGate } from '../security/private-access.js'
 
 const run = promisify(execFile)
+
+/** Left out of a whole-tree diff unless the owner opened private files (agent.privacy: open). */
+const PRIVATE_PATHSPECS = ['**/.env', '**/.env.*', '**/.ssh/**', '**/.aws/**', '**/.secrets/**', '**/.npmrc', '**/.netrc', '**/.pypirc', '**/*.pem', '**/*.key', '**/*.p12', '**/*.pfx', '**/id_rsa*', '**/id_ed25519*', '**/credentials', '**/credentials.json', '**/secrets.*'].map((g) => `:(exclude,glob)${g}`)
 
 async function git(args: string[], cwd: string): Promise<ToolResult> {
   try {
@@ -35,8 +41,15 @@ export const gitDiffTool: Tool<{ staged?: boolean; path?: string }> = {
       path: z.string().optional().describe('Limit the diff to one path'),
     })
     .describe('Git diff'),
-  execute: (args, ctx) => {
-    const cmd = ['diff', ...(args.staged ? ['--staged'] : []), '--', args.path ?? '.']
+  execute: async (args, ctx) => {
+    if (args.path) {
+      // A diff of a private file shows its content: the person is asked first (security/private-access.ts).
+      const abs = resolve(ctx.cwd, args.path)
+      if (!staysInside(ctx.cwd, abs)) return { ok: false, output: `Path escapes the working directory: ${args.path}` }
+      const refused = await privateGate(relative(ctx.cwd, abs), ctx, 'read')
+      if (refused) return { ok: false, output: refused }
+    }
+    const cmd = ['diff', ...(args.staged ? ['--staged'] : []), '--', args.path ?? '.', ...(args.path || !hidesPrivate(ctx) ? [] : PRIVATE_PATHSPECS)]
     return git(cmd, ctx.cwd)
   },
 }

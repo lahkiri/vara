@@ -181,6 +181,8 @@ export interface SessionConfig {
   /** The project's own agent instructions (VARA.md / AGENTS.md / CLAUDE.md), read when the session was created. */
   instructions?: { file: string; text: string }
   cwd: string
+  /** The home, root or system folder the chat was started in; it got a folder of its own instead (security/wide-folders.ts). */
+  startedIn?: string
   /** Model to use; falls back to config default. */
   model?: string
   /** Whether the agent may push / publish (gh, git push). Default false. */

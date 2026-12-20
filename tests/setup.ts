@@ -6,3 +6,5 @@ import { join } from 'node:path'
 // src/config/paths.ts reads VARA_HOME at import time. Without this, tests
 // would write sessions and vault data into the real ~/.vara.
 process.env['VARA_HOME'] = mkdtempSync(join(tmpdir(), 'vara-test-'))
+// Chats started in a home or system folder get a folder of their own (security/wide-folders.ts): keep those in tmp.
+process.env['VARA_CHATS'] = mkdtempSync(join(tmpdir(), 'vara-chats-'))

@@ -77,6 +77,7 @@ export function makeSessionRunner(opts: {
       ...costExtras(config),
       thinkingLevel: (m) => thinkingFor(config(), m).level,
       shellApproval: () => config().agent.shellApproval,
+      privacy: () => config().agent.privacy,
       approvalTimeoutMs: () => config().agent.approvalTimeoutMin * 60_000,
       modePolicy: () => policyFor(config().modes, s.config.customMode),
       swarm: () => config().swarm,
