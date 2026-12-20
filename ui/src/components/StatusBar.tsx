@@ -1,6 +1,6 @@
 import { useT } from '../i18n'
 import { PRESETS, type PresetId } from '../layout'
-import { formatCost } from '../transcript'
+import { costOrTokens } from '../transcript'
 import type { SessionInfo } from './Workbench'
 import { Icon, Menu, MenuItem } from './ui'
 
@@ -33,7 +33,6 @@ export function StatusBar({
   narrow: boolean
 }) {
   const t = useT()
-  const cost = info ? formatCost(info.costUsd, info.costPartial) : null
   return (
     <footer className="statusbar" role="contentinfo">
       {folder ? (
@@ -56,7 +55,7 @@ export function StatusBar({
             </button>
           ) : null}
           <span className="sb-item num" title={t('cost')}>
-            {cost ?? t('unknown')}
+            {costOrTokens(info.costUsd, info.costPartial, info.tokens, (n) => t('sb_tokens', { n }))}
             <span className="muted"> · {info.modelCalls} {t('calls')}</span>
           </span>
           {!info.connected ? <span className="sb-item sb-warn">{t('connecting')}</span> : null}
