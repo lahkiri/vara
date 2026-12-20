@@ -392,4 +392,20 @@
     <string name="pair_err_busy">Too many attempts. Wait a few minutes and try again.</string>
     <string name="pair_err_forbidden">The computer refused this request. Update VARA on the computer (pairing through the public link needs the latest version).</string>
     <string name="pair_err_host">The computer answered HTTP %1$d: %2$s</string>
+    <string name="files_share">Share</string>
+    <string name="files_save">Save to…</string>
+    <string name="files_saved">Saved %1$s</string>
+    <string name="files_search">Search files</string>
+    <string name="files_clear">Clear</string>
+    <string name="files_root">Session folder</string>
+    <string name="files_items">%1$d items</string>
+    <string name="files_no_match">Nothing matches</string>
+    <string name="files_empty_dir">This folder is empty</string>
+    <string name="files_truncated">Only the start of this file is shown. Save it or open it in another app to see all of it.</string>
+    <string name="files_no_preview">No preview for this kind of file</string>
+    <string name="files_no_preview_body">Open it in another app, or save it where you choose.</string>
+    <string name="files_open_with">Open with</string>
+    <string name="files_where_linux">/root/work in the Linux on this phone: where its sessions work. Shared with every Linux session.</string>
+    <string name="files_too_big">This file is over 200 MB: too big to share from here.</string>
+    <string name="files_no_app">No app on this phone can open this file.</string>
 </resources>

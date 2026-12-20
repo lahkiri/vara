@@ -71,29 +71,6 @@ private fun Total(label: String, v: Double?, partial: Boolean, modifier: Modifie
     }
 }
 
-/** The files a phone session wrote, in the app's own folder. Opening one shows it as text. */
-@Composable
-fun FilesScreen(title: String, files: List<FileEntry>, open: FileEntry?, content: String?, onOpen: (FileEntry) -> Unit, back: () -> Unit) {
-    Scaffold(topBar = { VaraTopBar(open?.path ?: title, onBack = back) }) { pad ->
-        if (open != null) {
-            Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-                CodeBlock(content ?: "")
-            }
-        } else LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item { Text(stringResource(R.string.files_where), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
-            if (files.isEmpty()) item { EmptyState(VIcons.Folder, stringResource(R.string.files_none), stringResource(R.string.files_none_body)) }
-            items(files, key = { it.path }) { f ->
-                ListRow(
-                    f.path,
-                    subtitle = if (f.dir) null else "${f.size} B · ${shortTime(f.modified)}",
-                    icon = if (f.dir) VIcons.Folder else VIcons.File,
-                    onClick = if (f.dir) null else ({ onOpen(f) }),
-                )
-            }
-        }
-    }
-}
-
 /** What was decided and from where: pairings, approvals, moves. */
 @Composable
 fun AuditScreen(entries: List<AuditEntry>, back: () -> Unit) {

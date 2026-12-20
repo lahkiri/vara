@@ -31,6 +31,11 @@ import io.github.lahkiri.vara.mobile.ui.DevicesScreen
 import io.github.lahkiri.vara.mobile.ui.DevicesState
 import io.github.lahkiri.vara.mobile.ui.FileEntry
 import io.github.lahkiri.vara.mobile.ui.FilesScreen
+import io.github.lahkiri.vara.mobile.ui.FilesState
+import io.github.lahkiri.vara.mobile.ui.FilesActions
+import io.github.lahkiri.vara.mobile.ui.FilePreview
+import io.github.lahkiri.vara.mobile.engine.FileTree
+import androidx.compose.ui.graphics.asImageBitmap
 import io.github.lahkiri.vara.mobile.ui.HomeScreen
 import io.github.lahkiri.vara.mobile.ui.HomeState
 import io.github.lahkiri.vara.mobile.ui.InboxScreen
@@ -104,7 +109,17 @@ class MainActivity : ComponentActivity(), Nav {
     private var newBusy by mutableStateOf(false)
     private var newError by mutableStateOf<String?>(null)
     private var openFile by mutableStateOf<FileEntry?>(null)
-    private var openFileText by mutableStateOf<String?>(null)
+    private var filePreview by mutableStateOf<FilePreview?>(null)
+    private var filesDir by mutableStateOf("")
+    private var filesQuery by mutableStateOf("")
+    /** The file waiting for the person to choose where to save it (the system's own save dialog). */
+    private var pendingSave: java.io.File? = null
+    private val saveTo = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val f = pendingSave ?: return@registerForActivityResult
+        pendingSave = null
+        if (uri == null) return@registerForActivityResult
+        work({ contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } } ?: throw java.io.IOException(getString(R.string.err_generic)) }, { toast(getString(R.string.files_saved, f.name)) })
+    }
     private var dialog by mutableStateOf<DialogSpec?>(null)
     @Volatile private var polling = false
     private var linuxState by mutableStateOf(LinuxState(LinuxEnv.Phase.NONE, null))
@@ -211,7 +226,7 @@ class MainActivity : ComponentActivity(), Nav {
         val gone = stack.removeAt(stack.lastIndex)
         if (gone is Screen.Chat) closeChat()
         if (gone is Screen.Pair) polling = false
-        if (gone is Screen.Files) { openFile = null; openFileText = null }
+        if (gone is Screen.Files) closeFiles()
         (top as? Screen.Chat)?.let { if (chat == null) startChat(it.key) }
         model.refresh()
     }
@@ -276,10 +291,7 @@ class MainActivity : ComponentActivity(), Nav {
                 Screen.Provider -> ProviderScreen(model.provider ?: ProviderInfo(app.prefs.provider, app.prefs.model, app.prefs.baseUrl, false), CHOICES, ProviderActions(::back, ::saveProvider, ::removeKey), providerError)
                 Screen.Cost -> CostScreen(model.costSummary(), ::back)
                 Screen.Audit -> AuditScreen(model.audit(), ::back)
-                is Screen.Files -> FilesScreen(
-                    if (s.sessionId.startsWith("l:")) model.sessions.firstOrNull { it.key == s.sessionId }?.title ?: getString(R.string.files_title) else app.local.store.meta(s.sessionId)?.title ?: "", model.files(s.sessionId), openFile, openFileText,
-                    { f -> if (!f.dir) { openFile = f; openFileText = model.fileText(s.sessionId, f.path) } },
-                ) { if (openFile != null) { openFile = null; openFileText = null } else back() }
+                is Screen.Files -> FilesScreen(filesState(s.sessionId), filesActions(s.sessionId))
                 Screen.Welcome -> WelcomeScreen(
                     onPhone = { onboard(); openProvider() },
                     onComputer = { onboard(); push(Screen.Pair) },
@@ -557,6 +569,80 @@ class MainActivity : ComponentActivity(), Nav {
         SecretBox.delete()
         app.local.store.auditAdd("Model key removed", "this phone", "key_removed")
         model.touch()
+    }
+
+    // ---- files (a real browser: folders, search, preview, share, save) ----
+
+    private fun closeFiles() {
+        openFile = null; filePreview = null; filesDir = ""; filesQuery = ""
+    }
+
+    private fun filesState(id: String): FilesState {
+        val tree = model.fileTree(id)
+        val title = if (id.startsWith("l:")) model.sessions.firstOrNull { it.key == id }?.title ?: getString(R.string.files_title) else app.local.store.meta(id)?.title ?: getString(R.string.files_title)
+        val where = getString(if (id.startsWith("l:")) R.string.files_where_linux else R.string.files_where)
+        return FilesState(
+            title, where, filesDir,
+            tree?.list(filesDir) ?: emptyList(),
+            filesQuery,
+            if (filesQuery.isBlank()) null else tree?.search(filesQuery) ?: emptyList(),
+            openFile, filePreview,
+        )
+    }
+
+    private fun filesActions(id: String) = FilesActions(
+        back = ::back,
+        openDir = { d -> filesQuery = ""; filesDir = d; openFile = null; filePreview = null },
+        openFile = { f -> openFile = f; filePreview = null; loadPreview(id, f) },
+        closeFile = { openFile = null; filePreview = null },
+        search = { q -> filesQuery = q },
+        share = { f -> sendFile(id, f, Intent.ACTION_SEND) },
+        openWith = { f -> sendFile(id, f, Intent.ACTION_VIEW) },
+        save = { f ->
+            model.fileTree(id)?.at(f.path)?.takeIf { it.isFile }?.let { file ->
+                pendingSave = file
+                saveTo.launch(file.name)
+            }
+        },
+    )
+
+    /** Text and pictures open inside the app; a picture is read at a size the screen needs, never in full. */
+    private fun loadPreview(id: String, f: FileEntry) {
+        val tree = model.fileTree(id) ?: return
+        work({
+            when (FileTree.kind(f.name)) {
+                "image" -> tree.at(f.path)?.let { file ->
+                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(file.path, o)
+                    var sample = 1
+                    while (maxOf(o.outWidth, o.outHeight) / sample > 2048) sample *= 2
+                    android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                }?.let { FilePreview.Picture(it.asImageBitmap()) } ?: FilePreview.None("image")
+                "text" -> tree.text(f.path)?.let { FilePreview.Text(it.text, it.truncated) } ?: FilePreview.None("binary")
+                else -> FilePreview.None(FileTree.kind(f.name))
+            }
+        }, { p -> if (openFile?.path == f.path) filePreview = p }, { filePreview = FilePreview.None("binary") })
+    }
+
+    /**
+     * Share a file or open it in another app. A copy goes to the app's cache (shared/), and only that copy is
+     * offered, read-only, to the app the person picks: the session folder itself is never exposed.
+     */
+    private fun sendFile(id: String, f: FileEntry, action: String) {
+        val file = model.fileTree(id)?.at(f.path)?.takeIf { it.isFile } ?: return
+        if (file.length() > 200L * 1024 * 1024) return toast(getString(R.string.files_too_big))
+        work({
+            val dir = java.io.File(cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
+            val copy = java.io.File(dir, file.name)
+            file.copyTo(copy, overwrite = true)
+            copy
+        }, { copy ->
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.updates", copy)
+            val type = contentResolver.getType(uri) ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(copy.extension.lowercase()) ?: "application/octet-stream"
+            val i = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (action == Intent.ACTION_SEND) i.setType(type).putExtra(Intent.EXTRA_STREAM, uri) else i.setDataAndType(uri, type)
+            try { startActivity(Intent.createChooser(i, f.name)) } catch (_: Exception) { toast(getString(R.string.files_no_app)) }
+        })
     }
 
     // ---- pairing (docs/MOBILE.md §1) ----

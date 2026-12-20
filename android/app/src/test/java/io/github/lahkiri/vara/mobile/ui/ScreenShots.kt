@@ -167,12 +167,42 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun chatMoved() = shot { ChatScreen(Fixtures.phoneChat(ar).let { c -> c.copy(state = "moved", movedTo = Place.COMPUTER, canMoveToComputer = false, approvals = emptyList(), running = false, items = c.items.map { if (it is ChatItem.Assistant) it.copy(streaming = false) else it }) }, ChatActions({}, {}, { _, _ -> }, {}, {}, files = {})) }
 
-    @Test fun files() = shot {
-        FilesScreen(if (ar) "خطة رحلة مسقط" else "Muscat trip plan", listOf(
-            FileEntry("notes", 0, "2026-12-19T13:10:00Z", true),
-            FileEntry("notes/hotels.md", 2_140, "2026-12-19T13:12:00Z", false),
-            FileEntry("plan.md", 5_812, "2026-12-19T13:20:00Z", false),
-        ), null, null, {}, {})
+    private val tripFiles = listOf(
+        FileEntry("notes", 0, "2026-12-19T13:10:00Z", true, 3),
+        FileEntry("photos", 0, "2026-12-19T13:11:00Z", true, 12),
+        FileEntry("budget.csv", 1_204, "2026-12-19T13:14:00Z", false),
+        FileEntry("plan.md", 5_812, "2026-12-19T13:20:00Z", false),
+        FileEntry("route-map.png", 284_330, "2026-12-19T13:22:00Z", false),
+    )
+    private fun filesTitle() = if (ar) "خطة رحلة مسقط" else "Muscat trip plan"
+    private fun filesWhere() = if (ar) "مجلد التطبيق الخاص بهذه الجلسة." else "The app's own folder for this session."
+    private val noFileActions = FilesActions({}, {}, {}, {}, {}, {}, {}, {})
+
+    @Test fun files() = shot { FilesScreen(FilesState(filesTitle(), filesWhere(), "", tripFiles), noFileActions) }
+
+    @Test fun filesInFolder() = shot {
+        FilesScreen(FilesState(filesTitle(), filesWhere(), "notes/days", listOf(
+            FileEntry("notes/days/day-1-muttrah.md", 2_140, "2026-12-19T13:12:00Z", false),
+            FileEntry("notes/days/day-2-nizwa.md", 1_830, "2026-12-19T13:13:00Z", false),
+        )), noFileActions)
+    }
+
+    @Test fun filesSearch() = shot {
+        FilesScreen(FilesState(filesTitle(), filesWhere(), "", tripFiles, "day", listOf(
+            FileEntry("notes/days", 0, "2026-12-19T13:12:00Z", true, 2),
+            FileEntry("notes/days/day-1-muttrah.md", 2_140, "2026-12-19T13:12:00Z", false),
+            FileEntry("notes/days/day-2-nizwa.md", 1_830, "2026-12-19T13:13:00Z", false),
+        )), noFileActions)
+    }
+
+    @Test fun filesPreview() = shot {
+        val f = FileEntry("plan.md", 5_812, "2026-12-19T13:20:00Z", false)
+        FilesScreen(FilesState(filesTitle(), filesWhere(), "", tripFiles, open = f, preview = FilePreview.Text("# Muscat, 3 days\n\n- Day 1: Muttrah souq, corniche\n- Day 2: Nizwa fort\n- Day 3: Wadi Shab\n", false)), noFileActions)
+    }
+
+    @Test fun filesNoPreview() = shot {
+        val f = FileEntry("tickets.pdf", 92_400, "2026-12-19T13:30:00Z", false)
+        FilesScreen(FilesState(filesTitle(), filesWhere(), "", tripFiles, open = f, preview = FilePreview.None("binary")), noFileActions)
     }
 
     @Test fun audit() = shot {

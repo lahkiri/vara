@@ -113,6 +113,9 @@ data class CostSummary(
     val rows: List<CostRow>,
 )
 
-data class FileEntry(val path: String, val size: Long, val modified: String, val dir: Boolean)
+/** One file or folder in a session folder; [items] is how many entries a folder holds (-1 for a file). */
+data class FileEntry(val path: String, val size: Long, val modified: String, val dir: Boolean, val items: Int = -1) {
+    val name: String get() = path.substringAfterLast('/')
+}
 
 data class AuditEntry(val at: String, val what: String, val where: String)
