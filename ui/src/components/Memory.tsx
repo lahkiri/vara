@@ -4,6 +4,7 @@ import { useT } from '../i18n'
 import type { MemoryFile, MemoryState } from '../types'
 import { useAct } from './toast'
 import { Button, Field, Switch } from './ui'
+import { Picker } from './Picker'
 
 const BASE = '/api/manage/memory'
 
@@ -55,11 +56,7 @@ export function MemoryPanel({ state, set }: { state: MemoryState | null; set: (s
         </li>
       </ul>
       <Field label={t('mem_writes')} hint={t('mem_writesHelp')}>
-        <select value={state.agentWrites} onChange={(e) => patch({ agentWrites: e.target.value })}>
-          <option value="ask">{t('mem_w_ask')}</option>
-          <option value="auto">{t('mem_w_auto')}</option>
-          <option value="off">{t('mem_w_off')}</option>
-        </select>
+        <Picker value={state.agentWrites} options={[{ value: 'ask', label: t('mem_w_ask') }, { value: 'auto', label: t('mem_w_auto') }, { value: 'off', label: t('mem_w_off') }]} onChange={(v) => patch({ agentWrites: v })} label={t('mem_writes')} search={false} />
       </Field>
       <Field label={t('mem_budget')} hint={t('mem_budgetHelp')}>
         <input type="number" min={50} max={2000} step={50} defaultValue={state.maxTokens} key={state.maxTokens} onBlur={(e) => Number(e.target.value) !== state.maxTokens && patch({ maxTokens: Number(e.target.value) })} dir="ltr" />

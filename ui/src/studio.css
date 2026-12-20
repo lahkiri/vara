@@ -141,3 +141,50 @@ body { font-size: 14.5px; line-height: 1.55; letter-spacing: 0; font-feature-set
 [dir="rtl"] .fb-name, [dir="rtl"] .fb-meta { text-align: right; }
 .fb-meta { display: block; }
 .fb .fb-search input:focus { box-shadow: none; border: 0; }
+
+/* ---------- picker: the one menu used instead of <select> ---------- */
+.picker { display: inline-flex; align-items: center; gap: 6px; min-inline-size: 0; max-inline-size: 100%; min-block-size: 30px; padding: 0 8px 0 10px; border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted); font-size: 13px; font-weight: 500; line-height: 1.2; white-space: nowrap; cursor: pointer; }
+[dir="rtl"] .picker { padding: 0 10px 0 8px; }
+.picker:hover, .picker[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--text) 11%, transparent); }
+.picker:focus-visible { outline: none; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--brand) 70%, transparent); }
+.picker:disabled { opacity: .5; cursor: default; }
+.picker-value { overflow: hidden; text-overflow: ellipsis; min-inline-size: 0; }
+.picker-caret { flex: none; transform: rotate(90deg); opacity: .6; transition: transform .15s var(--ease); }
+.picker[aria-expanded="true"] .picker-caret { transform: rotate(-90deg); }
+.picker.perm-bypass, .picker-warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); box-shadow: none; }
+.field .picker, .picker.ws-select { display: flex; inline-size: 100%; min-block-size: 38px; font-size: 14px; color: var(--text); justify-content: flex-start; }
+.field .picker .picker-value, .picker.ws-select .picker-value { flex: 1; text-align: start; }
+.picker.ws-select { flex: 1; min-block-size: 34px; font-size: 13.5px; background: transparent; box-shadow: 0 0 0 1px var(--hair); }
+.composer-controls .model-picker .picker-value { max-inline-size: 22ch; }
+
+.picker-pop { position: fixed; z-index: 1000; display: flex; flex-direction: column; max-block-size: min(420px, 70vh); padding: 5px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--lift), var(--shadow-float); font-size: 13.5px; animation: pk-in .12s var(--ease); }
+@keyframes pk-in { from { opacity: 0; transform: translateY(4px); } }
+.picker-scrim { position: fixed; inset: 0; z-index: 999; background: rgb(0 0 0 / .35); }
+.picker-pop.sheet { inset: auto 0 0 0; inline-size: 100%; max-block-size: 72dvh; border-radius: 18px 18px 0 0; padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); font-size: 15px; animation-name: pk-up; }
+@keyframes pk-up { from { transform: translateY(24px); opacity: .4; } }
+.picker-head { padding: 10px 10px 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.picker-search { display: flex; align-items: center; gap: 8px; margin: 2px 2px 6px; padding: 0 10px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--muted); }
+.picker-search input, .picker-search input:focus { flex: 1; min-inline-size: 0; block-size: 34px; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: inherit; color: var(--text); }
+.picker-list { overflow-y: auto; overscroll-behavior: contain; }
+.picker-group { padding: 10px 10px 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+.picker-block:first-child .picker-group { padding-top: 4px; }
+.picker-opt { display: flex; align-items: center; gap: 10px; inline-size: 100%; padding: 7px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); text-align: start; font: inherit; cursor: pointer; }
+.sheet .picker-opt { padding-block: 11px; }
+.picker-opt.active { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.picker-opt[aria-selected="true"] { color: var(--brand); }
+.picker-opt.tone-warn { color: var(--warn); }
+.picker-text { flex: 1; display: grid; gap: 2px; min-inline-size: 0; overflow-wrap: anywhere; }
+.picker-hint { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.sheet .picker-hint { font-size: 13px; }
+.picker-check { flex: none; color: var(--brand); }
+.picker-none { padding: 14px 10px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .picker-pop, .picker-caret { animation: none; transition: none; } }
+@media (max-width: 760px) { .composer-controls .picker { font-size: 13.5px; min-block-size: 34px; } }
+.picker-text > bdi { justify-self: start; }
+.picker-list { scrollbar-width: thin; }
+/* Phones: the choices wrap onto a second line instead of hiding behind a sideways scroll. */
+@media (max-width: 760px) {
+  .composer-controls { flex-wrap: wrap; overflow: visible; mask-image: none; -webkit-mask-image: none; padding-inline-end: 0; gap: 6px; }
+  [dir="rtl"] .composer-controls { mask-image: none; -webkit-mask-image: none; }
+  .composer-controls > * { flex-shrink: 1; min-inline-size: 0; }
+}
