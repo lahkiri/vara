@@ -184,6 +184,18 @@ describe('manager — settings', () => {
     expect(config.updates.check).toBe(true)
   })
 
+  it('the update check interval can be set, and nonsense is ignored', async () => {
+    expect((manager.settings() as { updates: { intervalMinutes: number } }).updates.intervalMinutes).toBe(60)
+    expect((await manager.patchSettings({ updates: { intervalMinutes: 15 } })).ok).toBe(true)
+    expect(config.updates.intervalMinutes).toBe(15)
+    expect((manager.settings() as { updates: { intervalMinutes: number } }).updates.intervalMinutes).toBe(15)
+    await manager.patchSettings({ updates: { intervalMinutes: 1 } })
+    expect(config.updates.intervalMinutes).toBe(15)
+    await manager.patchSettings({ updates: { intervalMinutes: 99999 } })
+    expect(config.updates.intervalMinutes).toBe(15)
+    await manager.patchSettings({ updates: { intervalMinutes: 60 } })
+  })
+
   it('reads and patches budgets, agent, verify command and context', async () => {
     const r = await manager.patchSettings({
       agent: { cheapModel: 'small-model', autoIntent: false, defaultMode: 'plan' },

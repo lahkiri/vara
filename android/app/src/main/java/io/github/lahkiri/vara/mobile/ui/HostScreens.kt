@@ -492,6 +492,15 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
                         listOf("stable" to stringResource(R.string.ag_channel_stable), "beta" to stringResource(R.string.ag_channel_beta)), d.updatesChannel, en) {
                         a.patch(org.json.JSONObject().put("updates", org.json.JSONObject().put("channel", it)))
                     }
+                    ChoiceRow(stringResource(R.string.ag_interval), stringResource(R.string.ag_interval_help),
+                        listOf(
+                            "5" to stringResource(R.string.ag_every_5), "15" to stringResource(R.string.up_every_15),
+                            "30" to stringResource(R.string.up_every_30), "60" to stringResource(R.string.up_every_60),
+                            "180" to stringResource(R.string.up_every_180), "360" to stringResource(R.string.up_every_360),
+                            "720" to stringResource(R.string.up_every_720), "1440" to stringResource(R.string.up_every_1440),
+                        ), d.updatesIntervalMinutes.toString(), en && d.updatesCheck) {
+                        it.toIntOrNull()?.let { minutes -> a.patch(org.json.JSONObject().put("updates", org.json.JSONObject().put("intervalMinutes", minutes))) }
+                    }
                 }
             }
 

@@ -153,8 +153,21 @@ describe('the quiet update notice', () => {
     expect(f).toHaveBeenCalledTimes(2)
   })
 
-  it('the default config checks, and the setting exists', () => {
+  it('a short configured interval re-asks after minutes, not a day', async () => {
+    const { cacheFile } = await setup()
+    const f = vi.fn(async () => json(release('v0.4.0')))
+    const deps: UpdateDeps = { fetch: f as never, repo: 'o/r', currentVersion: '0.3.0' }
+    const intervalMs = 15 * 60_000
+    await checkForUpdate({ enabled: true, deps, cacheFile, packaged: true, now: 1_000, intervalMs })
+    await checkForUpdate({ enabled: true, deps, cacheFile, packaged: true, now: 1_000 + 14 * 60_000, intervalMs })
+    expect(f).toHaveBeenCalledTimes(1) // still inside the interval: cached
+    await checkForUpdate({ enabled: true, deps, cacheFile, packaged: true, now: 1_000 + 16 * 60_000, intervalMs })
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('the default config checks hourly, and the setting exists', () => {
     expect(DEFAULT_CONFIG.updates.check).toBe(true)
+    expect(DEFAULT_CONFIG.updates.intervalMinutes).toBe(60)
   })
 })
 

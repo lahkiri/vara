@@ -140,6 +140,8 @@ class MainActivity : ComponentActivity(), Nav {
     private var offer: Updates.Manifest? = null
     private var apkFile: java.io.File? = null
     @Volatile private var cancelDownload = false
+    /** A release whose automatic download the person cancelled: do not restart it until a newer one appears. */
+    private var autoSuppressedTag: String? = null
     private val onLinux: (LinuxEnv.Status) -> Unit = { st ->
         App.main.post {
             val was = linuxState.phase
@@ -149,6 +151,11 @@ class MainActivity : ComponentActivity(), Nav {
     }
     private val onShell: () -> Unit = { App.main.post { shellLines = app.shell?.lines() ?: emptyList() } }
     private val refresher = Runnable { model.refresh(); schedule() }
+    /** The foreground half of the update watcher: while the app is open, check at the chosen interval. */
+    private val updateTicker = Runnable {
+        if (UpdateSchedule.due(System.currentTimeMillis(), app.prefs.updateCheckedAt, app.prefs.updateIntervalMinutes)) checkUpdates(true)
+        scheduleUpdateTicker()
+    }
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(withLanguage(base))
@@ -161,6 +168,11 @@ class MainActivity : ComponentActivity(), Nav {
         stack += Screen.Tabs(Tab.SESSIONS)
         if (!prefs.onboarded && !prefs.paired && app.local.store.list().isEmpty()) stack += Screen.Welcome
         pair = PairState(PairForm(name = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(60)))
+        // An update downloaded in the background before this process started is ready to install.
+        app.prefs.updateReadyFile?.let { name ->
+            val f = java.io.File(AppUpdate.dir(this), name)
+            if (f.isFile) { apkFile = f; updates = updates.copy(ready = true) }
+        }
         app.linux.listen(onLinux)
         linuxState = linuxView()
         handle(intent)
@@ -183,13 +195,17 @@ class MainActivity : ComponentActivity(), Nav {
         super.onResume()
         InboxService.start(this)
         model.refresh()
-        // Once a day at most, quietly: only the Settings line changes when something newer exists.
-        if (System.currentTimeMillis() - app.prefs.updateCheckedAt > 24 * 3600_000L) checkUpdates(true)
+        // The update watcher, foreground half: quietly, at the interval chosen in Settings → Updates (the
+        // background half is UpdateWatchService). A newer build is downloaded at once when auto-download is on.
+        UpdateWatcher.schedule(this)
+        if (UpdateSchedule.due(System.currentTimeMillis(), app.prefs.updateCheckedAt, app.prefs.updateIntervalMinutes)) checkUpdates(true)
         schedule()
+        scheduleUpdateTicker()
     }
 
     override fun onPause() {
         App.main.removeCallbacks(refresher)
+        App.main.removeCallbacks(updateTicker)
         super.onPause()
     }
 
@@ -206,6 +222,12 @@ class MainActivity : ComponentActivity(), Nav {
         App.main.postDelayed(refresher, 15_000)
     }
 
+    private fun scheduleUpdateTicker() {
+        App.main.removeCallbacks(updateTicker)
+        val minutes = app.prefs.updateIntervalMinutes
+        if (minutes > 0) App.main.postDelayed(updateTicker, minutes * 60_000L)
+    }
+
     /** A `vara://pair` link (from the QR) or a notification that names a session. */
     private fun handle(i: Intent?) {
         i ?: return
@@ -213,6 +235,11 @@ class MainActivity : ComponentActivity(), Nav {
             onboard()
             push(Screen.Pair)
             fillPair(link)
+        }
+        if (i.getBooleanExtra(EXTRA_UPDATES, false)) {
+            i.removeExtra(EXTRA_UPDATES)
+            onboard()
+            if (top != Screen.Updates) openUpdates()
         }
         i.getStringExtra(EXTRA_OPEN)?.let { key ->
             i.removeExtra(EXTRA_OPEN)
@@ -321,8 +348,8 @@ class MainActivity : ComponentActivity(), Nav {
                     TerminalActions(::back, { l -> val sh = app.shell; Thread({ sh?.send(l) }, "vara-shell-send").start() }, { app.shell?.interrupt() }, { app.shell?.clear() }),
                 )
                 Screen.Updates -> UpdatesScreen(
-                    updates.copy(channel = app.prefs.channel, coreTag = linuxState.coreTag),
-                    UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, { cancelDownload = true }, ::installUpdate, if (app.linux.installed() != null) ::updateCore else null),
+                    updates.copy(channel = app.prefs.channel, coreTag = linuxState.coreTag, intervalMinutes = app.prefs.updateIntervalMinutes, autoDownload = app.prefs.autoDownloadUpdates),
+                    UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, ::cancelUpdateDownload, ::installUpdate, if (app.linux.installed() != null) ::updateCore else null, ::pickUpdateInterval, ::setAutoDownload),
                 )
                 is Screen.Web -> VaraWebScreen(WebPolicy.ownerUrl(app.linux.token()), s.route, ::back)
                 is Screen.Host -> {
@@ -425,7 +452,12 @@ class MainActivity : ComponentActivity(), Nav {
     private fun updatesSummary(): String {
         val o = updates.offer
         val ch = getString(if (app.prefs.channel == "beta") R.string.up_beta else R.string.up_stable)
-        return if (o != null && o.newer) getString(R.string.set_updates_available, o.version) else "$ch · ${BuildConfig.VERSION_NAME}"
+        val readyVersion = app.prefs.updateReadyVersion
+        return when {
+            readyVersion != null && updates.ready -> getString(R.string.set_updates_ready, readyVersion)
+            o != null && o.newer -> getString(R.string.set_updates_available, o.version)
+            else -> "$ch · ${BuildConfig.VERSION_NAME}"
+        }
     }
 
     private fun openUpdates() {
@@ -433,7 +465,8 @@ class MainActivity : ComponentActivity(), Nav {
         if (updates.offer == null && !updates.checking) checkUpdates(false)
     }
 
-    /** [quiet]: the daily check on resume, which only fills the Settings line and never shows errors. */
+    /** [quiet]: a watcher check (resume, foreground timer), which never shows errors. Either way, a newer build
+     *  is downloaded at once when auto-download is on, unless the person cancelled that release's download. */
     private fun checkUpdates(quiet: Boolean) {
         val ch = Updates.Channel.of(app.prefs.channel)
         if (!quiet) updates = updates.copy(checking = true, error = null)
@@ -444,22 +477,35 @@ class MainActivity : ComponentActivity(), Nav {
                 r.onSuccess { m ->
                     offer = m
                     val v = Updates.verdict(m, BuildConfig.VERSION_CODE.toLong())
-                    updates = updates.copy(checking = false, error = null, lastChecked = java.time.LocalTime.now().withNano(0).toString(),
+                    // The background watcher may have downloaded it while this screen was away.
+                    if (app.prefs.updateReadyTag == m.tag) app.prefs.updateReadyFile?.let { name ->
+                        val f = java.io.File(AppUpdate.dir(this), name)
+                        if (f.isFile) apkFile = f
+                    }
+                    val alreadyReady = v == Updates.Verdict.NEWER && app.prefs.updateReadyTag == m.tag && apkFile?.isFile == true
+                    updates = updates.copy(checking = false, error = null, lastChecked = java.time.LocalTime.now().withNano(0).toString(), ready = alreadyReady,
                         offer = UpdateOffer(m.tag, m.version, m.prerelease, v == Updates.Verdict.NEWER, v == Updates.Verdict.OLDER, m.apk?.size ?: 0, m.notes))
                     model.touch()
+                    if (v == Updates.Verdict.NEWER && !alreadyReady && app.prefs.autoDownloadUpdates &&
+                        autoSuppressedTag != m.tag && !updates.downloading) downloadUpdate()
                 }.onFailure { e -> updates = updates.copy(checking = false, error = if (quiet) updates.error else friendly(this, e)) }
             }
         }
     }
 
     private fun downloadUpdate() {
+        if (updates.downloading) return
         val m = offer ?: return
         cancelDownload = false
         updates = updates.copy(downloading = true, done = 0, total = m.apk?.size ?: -1, error = null)
         Thread({
             val r = runCatching { AppUpdate.download(this, m, { d, t -> App.main.post { updates = updates.copy(done = d, total = t) } }, { cancelDownload }) }
             App.main.post {
-                r.onSuccess { f -> apkFile = f; updates = updates.copy(downloading = false, ready = true) }
+                r.onSuccess { f ->
+                    apkFile = f
+                    app.prefs.updateReadyTag = m.tag; app.prefs.updateReadyVersion = m.version; app.prefs.updateReadyFile = f.name
+                    updates = updates.copy(downloading = false, ready = true)
+                }
                     .onFailure { e -> updates = updates.copy(downloading = false, error = if (e is io.github.lahkiri.vara.mobile.linux.Fetch.BadHash) getString(R.string.up_bad_file) else if (cancelDownload) null else friendly(this, e)) }
             }
         }, "vara-update").start()
@@ -472,6 +518,50 @@ class MainActivity : ComponentActivity(), Nav {
             return AppUpdate.askPermission(this)
         }
         runCatching { AppUpdate.install(this, f) }.onFailure { updates = updates.copy(error = friendly(this, it)) }
+    }
+
+    private fun cancelUpdateDownload() {
+        cancelDownload = true
+        autoSuppressedTag = offer?.tag
+    }
+
+    private fun pickUpdateInterval() {
+        val choices = UpdateSchedule.CHOICES
+        showDialog(DialogSpec.Choice(
+            getString(R.string.up_interval), choices.map { updateIntervalLabelText(it) }, choices.indexOf(app.prefs.updateIntervalMinutes).coerceAtLeast(0),
+            { i ->
+                app.prefs.updateIntervalMinutes = choices[i]
+                UpdateWatcher.schedule(this)
+                scheduleUpdateTicker()
+                model.touch()
+                if (UpdateSchedule.due(System.currentTimeMillis(), app.prefs.updateCheckedAt, choices[i])) checkUpdates(true)
+            }, getString(R.string.up_watcher_note),
+        ))
+    }
+
+    /** updateIntervalLabel is a composable; the dialog needs the same words outside composition. */
+    private fun updateIntervalLabelText(minutes: Int): String = getString(
+        when (minutes) {
+            0 -> R.string.up_off
+            15 -> R.string.up_every_15
+            30 -> R.string.up_every_30
+            60 -> R.string.up_every_60
+            180 -> R.string.up_every_180
+            360 -> R.string.up_every_360
+            720 -> R.string.up_every_720
+            else -> R.string.up_every_1440
+        },
+    )
+
+    private fun setAutoDownload(on: Boolean) {
+        app.prefs.autoDownloadUpdates = on
+        model.touch()
+        if (on) {
+            autoSuppressedTag = null
+            val o = updates.offer
+            if (o != null && o.newer && !updates.ready && !updates.downloading) downloadUpdate()
+            else if (o == null) checkUpdates(true)
+        }
     }
 
     // ---- Linux on this phone ----
@@ -538,7 +628,9 @@ class MainActivity : ComponentActivity(), Nav {
         { i ->
             app.prefs.channel = if (i == 1) "beta" else "stable"
             model.touch(); linuxState = linuxView()
-            offer = null; apkFile = null
+            offer = null; apkFile = null; autoSuppressedTag = null
+            app.prefs.updateReadyTag = null; app.prefs.updateReadyVersion = null; app.prefs.updateReadyFile = null
+            Notify.cancelUpdate(this)
             updates = updates.copy(offer = null, ready = false, error = null)
             if (top == Screen.Updates) checkUpdates(false)
         }, getString(R.string.up_channel_body),
@@ -971,6 +1063,7 @@ class MainActivity : ComponentActivity(), Nav {
 
     companion object {
         const val EXTRA_OPEN = "open"
+        const val EXTRA_UPDATES = "updates"
 
         /** Model suggestions per provider; any model name can be typed. */
         val CHOICES = listOf(

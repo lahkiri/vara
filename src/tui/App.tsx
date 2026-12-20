@@ -452,12 +452,25 @@ export function App({ session, provider: initialProvider, config: initialConfig,
     })
   }, [push])
 
-  // A quiet, non-blocking "update available" note (at most one request a day; off in /settings).
+  // A quiet, non-blocking "update available" note, re-checked at the interval in /settings while the
+  // terminal stays open; each new release is noted once, not every check.
   useEffect(() => {
-    void checkForUpdate({ enabled: configRef.current.updates.check, deps: { channel: configRef.current.updates.channel } }).then((n) => {
-      updateRef.current = n ?? undefined
-      if (n) push({ kind: 'note', text: `VARA ${n.latest} is available (you have ${n.current}) — quit and run: vara update`, color: 'cyan' })
-    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const poll = (): void => {
+      const cfg = configRef.current
+      void checkForUpdate({ enabled: cfg.updates.check, intervalMs: cfg.updates.intervalMinutes * 60_000, deps: { channel: cfg.updates.channel } }).then((n) => {
+        if (n && n.latest !== updateRef.current?.latest)
+          push({ kind: 'note', text: `VARA ${n.latest} is available (you have ${n.current}) — quit and run: vara update`, color: 'cyan' })
+        updateRef.current = n ?? undefined
+      })
+      if (!stopped) timer = setTimeout(poll, Math.max(5, cfg.updates.intervalMinutes) * 60_000)
+    }
+    poll()
+    return () => {
+      stopped = true
+      if (timer) clearTimeout(timer)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

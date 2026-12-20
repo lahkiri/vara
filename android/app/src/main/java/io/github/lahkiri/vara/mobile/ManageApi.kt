@@ -82,7 +82,7 @@ data class HostAgentSettings(
     val browser: Boolean, val desktop: Boolean, val webSearch: Boolean, val webFetch: Boolean,
     val verifyCommand: String, val allowPublish: Boolean,
     val swarmTasks: Int, val swarmParallel: Int, val swarmCalls: Int, val swarmCostUsd: Double?,
-    val updatesCheck: Boolean, val updatesChannel: String,
+    val updatesCheck: Boolean, val updatesChannel: String, val updatesIntervalMinutes: Int,
     val task: HostBudget, val goal: HostBudget,
     val contextWindow: Long?, val contextReserve: Long,
 )
@@ -168,6 +168,7 @@ object ManageParse {
             swarmCostUsd = if (sw.has("maxCostUsd") && !sw.isNull("maxCostUsd")) sw.optDouble("maxCostUsd").takeIf { it > 0 } else null,
             updatesCheck = up.optBoolean("check"),
             updatesChannel = up.str("channel").ifBlank { "stable" },
+            updatesIntervalMinutes = if (up.has("intervalMinutes")) up.optInt("intervalMinutes", 60) else 60,
             task = budget("task"),
             goal = budget("goal"),
             contextWindow = cx.longOrNull("windowTokens"),

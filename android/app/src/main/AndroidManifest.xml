@@ -67,6 +67,13 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- The update watcher: Android runs it at the interval chosen in Settings → Updates (15 minutes at the
+             soonest, its own floor for periodic work; battery saving may defer it). -->
+        <service
+            android:name=".UpdateWatchService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"

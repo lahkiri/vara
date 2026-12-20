@@ -372,6 +372,25 @@
     <string name="up_trust">Downloaded from the project\'s GitHub releases over HTTPS and checked against the SHA-256 in the release\'s update.json. Android installs it only if it is signed with the same key as this app.</string>
     <string name="up_need_permission">Allow VARA to install apps (Android asks once), then tap Install again.</string>
     <string name="up_bad_file">The downloaded file did not match its published fingerprint and was deleted. Try again.</string>
+    <string name="up_interval">Check for updates</string>
+    <string name="up_interval_body">How often VARA asks GitHub whether a newer build exists, in the background and while the app is open.</string>
+    <string name="up_every_15">Every 15 min</string>
+    <string name="up_every_30">Every 30 min</string>
+    <string name="up_every_60">Every hour</string>
+    <string name="up_every_180">Every 3 hours</string>
+    <string name="up_every_360">Every 6 hours</string>
+    <string name="up_every_720">Every 12 hours</string>
+    <string name="up_every_1440">Once a day</string>
+    <string name="up_off">Off</string>
+    <string name="up_auto_download">Download automatically</string>
+    <string name="up_auto_download_body">As soon as a check finds a newer build, download and verify it, then tell you it is ready. Installing always asks you first.</string>
+    <string name="up_watcher_note">Android does not let any app check in the background more often than every 15 minutes, and battery saving can delay a check further. While VARA is open it keeps the interval you chose.</string>
+    <string name="set_updates_ready">Update downloaded: %1$s — tap to install</string>
+    <string name="ch_updates">Updates</string>
+    <string name="n_update_available">VARA %1$s is available</string>
+    <string name="n_update_available_body">Tap to see what is new and download it.</string>
+    <string name="n_update_ready">VARA %1$s is downloaded</string>
+    <string name="n_update_ready_body">Verified and ready. Tap to install — Android asks you to confirm.</string>
     <string name="set_updates_available">Update available: %1$s</string>
 
     <string name="lx_need_model">Choose a model and add its key in VARA\'s settings, then send your message again.</string>
@@ -493,7 +512,10 @@
     <string name="ag_swarm_cost">Cost cap (USD)</string>
     <string name="ag_swarm_cost_help">Stop starting sub-agents once the known cost reaches this. Empty = no cap.</string>
     <string name="ag_updates">Check for updates</string>
-    <string name="ag_updates_help">Once a day VARA asks GitHub whether a newer release exists.</string>
+    <string name="ag_updates_help">VARA asks GitHub whether a newer release exists, at the interval below.</string>
+    <string name="ag_interval">Check interval</string>
+    <string name="ag_interval_help">How often that VARA looks for a newer release while it runs. The phone app has its own interval in Settings → Updates.</string>
+    <string name="ag_every_5">Every 5 min</string>
     <string name="ag_channel">Update channel</string>
     <string name="ag_channel_help">Stable: tested releases. Beta: every development build; it changes often and may break.</string>
     <string name="ag_channel_stable">Stable</string>

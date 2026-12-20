@@ -115,7 +115,7 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
     {
       feature: 'updates',
       what: 'New versions of VARA, from the official or the beta channel.',
-      state: `check ${onOff(cfg.updates.check)}, channel ${cfg.updates.channel}`,
+      state: `check ${onOff(cfg.updates.check)} every ${cfg.updates.intervalMinutes} min, channel ${cfg.updates.channel}`,
       agentTools: [],
       change: `${host}: \`vara update\``,
     },
