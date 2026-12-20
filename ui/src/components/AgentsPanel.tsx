@@ -3,6 +3,7 @@ import { useT, type Key } from '../i18n'
 import { countStatus, elapsedMs, formatDuration, levels, runStatus, runTotals, traceLayout, type AgentRow, type AgentStatus, type SwarmRunModel } from '../swarm-model'
 import { Markdown } from './Markdown'
 import { Badge, Button, CopyButton, Icon } from './ui'
+import { Picker } from './Picker'
 
 export interface SwarmLimitsView {
   maxTasks: number
@@ -219,13 +220,7 @@ export function AgentsPanel({
           </Badge>
           <span className="num strong">{t('ag_progress', { done, total: run.agents.length })}</span>
           {runs.length > 1 ? (
-            <select value={run.key} onChange={(e) => (setRunKey(e.target.value), setSel(null))} aria-label={t('ag_runs')} className="agents-runs">
-              {runs.map((r, i) => (
-                <option key={r.key} value={r.key}>
-                  {t('ag_runN', { n: i + 1 })}{r.live ? ` · ${t('ag_live')}` : ''}
-                </option>
-              ))}
-            </select>
+            <Picker className="agents-runs" value={run.key} options={runs.map((r, i) => ({ value: r.key, label: `${t('ag_runN', { n: i + 1 })}${r.live ? ` · ${t('ag_live')}` : ''}` }))} onChange={(v) => (setRunKey(v), setSel(null))} label={t('ag_runs')} />
           ) : null}
         </div>
         <div className="agents-gauge" role="progressbar" aria-valuemin={0} aria-valuemax={run.agents.length} aria-valuenow={done} aria-label={t('ag_progress', { done, total: run.agents.length })}>

@@ -4,6 +4,7 @@ import { useT } from '../i18n'
 import type { Workspace } from '../types'
 import { useAct } from './toast'
 import { Button, Dialog, Field, Icon } from './ui'
+import { Picker } from './Picker'
 
 /**
  * Workspaces (owner only): group chats like projects, each with instructions every chat in it
@@ -17,26 +18,18 @@ export function WorkspacePicker({ list, current, onPick, onChanged }: { list: Wo
   const active = list.find((w) => w.id === current) ?? null
   return (
     <div className="ws-picker">
-      <label className="ws-select">
-        <Icon name="folder" size={14} />
-        <select
-          value={active?.id ?? ''}
-          aria-label={t('ws_title')}
-          onChange={(e) => {
-            if (e.target.value === '__new') setEditing('new')
-            else onPick(e.target.value || null)
-          }}
-        >
-          <option value="">{t('ws_all')}</option>
-          {list.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-              {typeof w.sessions === 'number' ? ` (${w.sessions})` : ''}
-            </option>
-          ))}
-          <option value="__new">{t('ws_new')}</option>
-        </select>
-      </label>
+      <Picker
+        className="ws-select"
+        icon={<Icon name="folder" size={14} />}
+        value={active?.id ?? ''}
+        options={[
+          { value: '', label: t('ws_all') },
+          ...list.map((w) => ({ value: w.id, label: typeof w.sessions === 'number' ? `${w.name} (${w.sessions})` : w.name })),
+          { value: '__new', label: t('ws_new') },
+        ]}
+        onChange={(v) => (v === '__new' ? setEditing('new') : onPick(v || null))}
+        label={t('ws_title')}
+      />
       {active ? (
         <button className="icon-btn" onClick={() => setEditing(active)} aria-label={t('ws_edit')} title={t('ws_edit')}>
           <Icon name="settings" size={14} />
@@ -116,24 +109,17 @@ export function WorkspaceMove({ sessionId, current, list, onMoved }: { sessionId
   const { act } = useAct()
   const [value, setValue] = useState(current ?? '')
   return (
-    <select
+    <Picker
       value={value}
-      aria-label={t('ws_title')}
-      onChange={(e) => {
-        const next = e.target.value
+      options={[{ value: '', label: t('ws_none') }, ...list.map((w) => ({ value: w.id, label: w.name }))]}
+      onChange={(next) => {
         void act('ws-move', () => api<true>('POST', `/api/sessions/${encodeURIComponent(sessionId)}/workspace`, { workspaceId: next || null }), t('saved')).then((r) => {
           if (!r) return
           setValue(next)
           onMoved()
         })
       }}
-    >
-      <option value="">{t('ws_none')}</option>
-      {list.map((w) => (
-        <option key={w.id} value={w.id}>
-          {w.name}
-        </option>
-      ))}
-    </select>
+      label={t('ws_title')}
+    />
   )
 }

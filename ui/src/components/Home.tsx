@@ -10,6 +10,7 @@ import { VaraNotice, homeWords, isSimple } from './Simple'
 import type { Route } from './Sidebar'
 import { useToast } from './toast'
 import { Button, Icon, PermissionSelect, StateBadge } from './ui'
+import { modelDisplay, modelOptions, Picker } from './Picker'
 
 const SUGGESTIONS = ['Explain how this project is organised', 'Find and fix the failing tests', 'Review my latest changes', 'Keep the build green and tell me when it breaks']
 
@@ -96,43 +97,48 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
               {...(simple ? { placeholder: hw.placeholder } : {})}
               controls={
                 simple ? null : <>
-                  <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} aria-label={t('kind')}>
-                    <option value="auto">{t('kind_auto')}</option>
-                    <option value="task">{t('kind_task')}</option>
-                    <option value="goal">{t('kind_goal')}</option>
-                  </select>
+                  <Picker
+                    value={kind}
+                    options={[
+                      { value: 'auto', label: t('kind_auto') },
+                      { value: 'task', label: t('kind_task') },
+                      { value: 'goal', label: t('kind_goal') },
+                    ]}
+                    onChange={(k) => setKind(k as typeof kind)}
+                    label={t('kind')}
+                  />
                   {canPickMode ? (
-                    <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label={t('mode')}>
-                      <option value="plan">{t('mode_plan')}</option>
-                      <option value="build">{t('mode_build')}</option>
-                      {(customModes.data ?? []).map((m) => (
-                        <option key={m.name} value={m.name}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Picker
+                      value={mode}
+                      options={[
+                        { value: 'plan', label: t('mode_s_plan'), hint: t('mode_h_plan') },
+                        { value: 'build', label: t('mode_build'), hint: t('mode_h_build') },
+                        ...(customModes.data ?? []).map((m) => ({ value: m.name, label: m.name })),
+                      ]}
+                      onChange={setMode}
+                      label={t('mode')}
+                    />
                   ) : (
                     <span className="chip" title={t('mode')}>
-                      {mode === 'plan' ? t('mode_plan') : mode === 'build' ? t('mode_build') : mode}
+                      {mode === 'plan' ? t('mode_s_plan') : mode === 'build' ? t('mode_build') : mode}
                     </span>
                   )}
                   {owner ? <PermissionSelect value={perm} onChange={setPerm} allowDefault /> : null}
                   {canPickModel && modelList.length > 1 ? (
-                    <select value={model} onChange={(e) => setModel(e.target.value)} aria-label={t('model')}>
-                      <option value="">{models?.current}</option>
-                      {modelList
-                        .filter((m) => m !== models?.current)
-                        .map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                    </select>
-                  ) : (
+                    <Picker
+                      className="model-picker"
+                      value={model || models?.current || ''}
+                      options={modelOptions(modelList, models?.provider)}
+                      onChange={(m) => setModel(m === models?.current ? '' : m)}
+                      label={t('model')}
+                      display={modelDisplay(model || models?.current || '')}
+                      search={modelList.length > 6}
+                    />
+                  ) : (models?.allowed === 'any' || !guest ? model || models?.current : models?.current) ? (
                     <span className="chip mono" title={t('model')}>
-                      {models?.allowed === 'any' || !guest ? (model || models?.current) : models?.current}
+                      <bdi>{modelDisplay((models?.allowed === 'any' || !guest ? model || models?.current : models?.current) ?? '')}</bdi>
                     </span>
-                  )}
+                  ) : null}
                 </>
               }
             />

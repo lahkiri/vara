@@ -4,6 +4,7 @@ import { useT } from '../i18n'
 import type { ModeRow } from '../types'
 import { useAct } from './toast'
 import { Badge, Button, Dialog, Field } from './ui'
+import { Picker } from './Picker'
 
 const BASE = '/api/manage/modes'
 const lines = (v: string): string[] => v.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
@@ -33,10 +34,7 @@ function Editor({ mode, onClose, onSaved }: { mode: ModeRow | null; onClose: () 
         <input value={description} onChange={(e) => setDescription(e.target.value)} aria-label={t('m_desc')} />
       </Field>
       <Field label={t('m_base')} hint={t('m_baseHelp')}>
-        <select value={base} onChange={(e) => setBase(e.target.value as 'plan' | 'build')} aria-label={t('m_base')}>
-          <option value="plan">{t('mode_plan')}</option>
-          <option value="build">{t('mode_build')}</option>
-        </select>
+        <Picker value={base} options={[{ value: 'plan', label: t('mode_plan') }, { value: 'build', label: t('mode_build') }]} onChange={(v) => setBase(v as 'plan' | 'build')} label={t('m_base')} search={false} />
       </Field>
       {area(allowTools, setAllowTools, t('m_allowTools'), t('m_allowToolsHelp'))}
       {area(denyTools, setDenyTools, t('m_denyTools'), t('m_listHelp'))}

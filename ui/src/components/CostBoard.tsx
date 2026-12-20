@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { MeterBody } from './CostMeter'
+import { Picker } from './Picker'
 import { fmtTokens, fmtUsd, useCostBoard, useCostT, type CostBoardData, type CostSavings } from './CostShared'
 
 /**
@@ -124,12 +125,7 @@ function LimitForm({ data, patch }: { data: CostBoardData; patch: (b: unknown) =
     <div style={{ display: 'grid', gap: 10 }}>
       <div style={rowStyle}>
         <Field label={t('unit')}>
-          <select value={l.unit} onChange={(e) => void patch({ limits: { unit: e.target.value } })} style={inputStyle}>
-            <option value="none">{t('none')}</option>
-            <option value="tokens">{t('tokens')}</option>
-            <option value="usd">{t('usd')}</option>
-            <option value="percent">{t('percent')}</option>
-          </select>
+          <Picker value={l.unit} options={[{ value: 'none', label: t('none') }, { value: 'tokens', label: t('tokens') }, { value: 'usd', label: t('usd') }, { value: 'percent', label: t('percent') }]} onChange={(v) => void patch({ limits: { unit: v } })} label={t('unit')} search={false} />
         </Field>
         {l.unit === 'tokens' || l.unit === 'usd' ? (
           <Field label={`${t('amount')} (${l.unit === 'usd' ? '$' : t('tokens')})`}>
@@ -138,12 +134,7 @@ function LimitForm({ data, patch }: { data: CostBoardData; patch: (b: unknown) =
         ) : null}
         {l.unit !== 'none' ? (
           <Field label={t('window')}>
-            <select value={l.window.kind} onChange={(e) => void patch({ limits: { window: { kind: e.target.value } } })} style={inputStyle}>
-              <option value="rolling">{t('rolling')}</option>
-              <option value="day">{t('day')}</option>
-              <option value="week">{t('week')}</option>
-              <option value="month">{t('month')}</option>
-            </select>
+            <Picker value={l.window.kind} options={[{ value: 'rolling', label: t('rolling') }, { value: 'day', label: t('day') }, { value: 'week', label: t('week') }, { value: 'month', label: t('month') }]} onChange={(v) => void patch({ limits: { window: { kind: v } } })} label={t('window')} search={false} />
           </Field>
         ) : null}
         {l.unit !== 'none' && l.window.kind === 'rolling' ? (
@@ -221,11 +212,7 @@ function RoutingForm({ data, patch }: { data: CostBoardData; patch: (b: unknown)
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <Field label={t('floor')}>
-        <select value={r.floor} onChange={(e) => void patch({ routing: { floor: e.target.value } })} style={inputStyle}>
-          <option value="cheap">cheap</option>
-          <option value="standard">standard</option>
-          <option value="strong">strong</option>
-        </select>
+        <Picker value={r.floor} options={[{ value: 'cheap', label: 'cheap' }, { value: 'standard', label: 'standard' }, { value: 'strong', label: 'strong' }]} onChange={(v) => void patch({ routing: { floor: v } })} label={t('floor')} search={false} />
       </Field>
       {tier('strong', t('tierStrong'))}
       {tier('standard', t('tierStandard'))}

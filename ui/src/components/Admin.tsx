@@ -6,6 +6,7 @@ import { useT } from '../i18n'
 import { formatCost, relativeTime, until } from '../transcript'
 import type { CreatedInvite, Grant, GuestRecord, GuestRow, InviteRecord, ModelsInfo, Overview } from '../types'
 import { Badge, Button, CopyButton, Dialog, Field, Icon, Switch } from './ui'
+import { Picker } from './Picker'
 
 /** The same presets the host has (src/server/access.ts) — used only to prefill the form. */
 export const PRESET_GRANTS: Record<'viewer' | 'participant' | 'collaborator', Grant> = {
@@ -62,10 +63,7 @@ function GrantForm({ grant, onChange, models }: { grant: Grant; onChange: (g: Gr
       </div>
 
       <Field label={t('agentPower')}>
-        <select value={grant.mode} onChange={(e) => set('mode', e.target.value as Grant['mode'])}>
-          <option value="plan">{t('power_plan')}</option>
-          <option value="build">{t('power_build')}</option>
-        </select>
+        <Picker value={grant.mode} options={[{ value: 'plan', label: t('power_plan') }, { value: 'build', label: t('power_build') }]} onChange={(v) => set('mode', v as Grant['mode'])} label={t('agentPower')} search={false} />
       </Field>
       {grant.mode === 'build' ? (
         <div className="warn-box" role="alert">
@@ -75,11 +73,7 @@ function GrantForm({ grant, onChange, models }: { grant: Grant; onChange: (g: Gr
       <Switch checked={grant.canChangeMode} disabled={grant.mode === 'plan'} onChange={(v) => set('canChangeMode', v)} label={t('canChangeMode')} />
 
       <Field label={t('modelPolicy')}>
-        <select value={grant.modelPolicy} onChange={(e) => set('modelPolicy', e.target.value as Grant['modelPolicy'])}>
-          <option value="locked">{t('policy_locked')}</option>
-          <option value="list">{t('policy_list')}</option>
-          <option value="any">{t('policy_any')}</option>
-        </select>
+        <Picker value={grant.modelPolicy} options={[{ value: 'locked', label: t('policy_locked') }, { value: 'list', label: t('policy_list') }, { value: 'any', label: t('policy_any') }]} onChange={(v) => set('modelPolicy', v as Grant['modelPolicy'])} label={t('modelPolicy')} search={false} />
       </Field>
       {grant.modelPolicy === 'list' ? (
         <div className="model-pick" role="group" aria-label={t('modelPolicy')}>
