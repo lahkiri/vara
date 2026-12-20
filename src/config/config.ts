@@ -174,6 +174,8 @@ export const AgentSchema = z.object({
   cheapModel: z.string().default(''),
   /** Route every message: chat / question / task / goal. Off = always run as the chosen kind. */
   autoIntent: z.boolean().default(true),
+  /** Standing instructions about the agent itself (name, tone, language, habits), owner sessions only. The agent may edit them with approval (setting_change); every edit can be undone. */
+  instructions: z.string().max(2000).default(''),
   defaultMode: z.enum(['plan', 'build']).default('build'),
   /** Ask the owner before shell commands: risky = only those that can lose work or change the machine; all = every one; off = never. */
   shellApproval: z.enum(['risky', 'all', 'off']).default('risky'),
