@@ -116,29 +116,73 @@ function AddDialog({ state, onClose, onAdded }: { state: McpState; onClose: () =
   )
 }
 
+/** Change what a server runs or where it is. Moving to another host drops its key and sign-in (enter them again). */
+function EditDialog({ s, onClose, set }: { s: McpServerRow; onClose: () => void; set: (m: McpState) => void }) {
+  const t = useT()
+  const { busy, act } = useAct()
+  const [input, setInput] = useState(s.target)
+  const host = (u: string): string => {
+    try {
+      return new URL(u).host.toLowerCase()
+    } catch {
+      return ''
+    }
+  }
+  const moving = s.kind === 'remote' && s.auth !== undefined && s.auth !== 'none' && /^https?:\/\//i.test(input.trim()) && host(input.trim()) !== host(s.target)
+  return (
+    <Dialog title={t('m_editTitle', { name: s.name })} onClose={onClose}>
+      <Field label={s.kind === 'remote' ? t('m_url') : t('m_command')} hint={s.kind === 'remote' ? t('m_editUrlHint') : t('m_editCommandHint')}>
+        <input value={input} onChange={(e) => setInput(e.target.value)} dir="ltr" spellCheck={false} autoFocus />
+      </Field>
+      {moving ? (
+        <p className="mcp-auth" role="note">
+          <Icon name="shield" size={14} />
+          <span>{t('m_editMoves')}</span>
+        </p>
+      ) : null}
+      <div className="dialog-foot">
+        <Button kind="ghost" onClick={onClose}>
+          {t('cancel')}
+        </Button>
+        <Button
+          kind="primary"
+          disabled={!input.trim() || input.trim() === s.target || !!busy}
+          onClick={() => void act('edit', () => api<McpState>('PATCH', `${BASE}/${encodeURIComponent(s.name)}`, { input: input.trim() }), t('m_edited')).then((r) => r && (set(r), onClose()))}
+        >
+          {t('save')}
+        </Button>
+      </div>
+    </Dialog>
+  )
+}
+
+/**
+ * One server: a short row (state, name, what it is, its tools count, on/off). Tapping it opens the details: where it
+ * runs, its tools, and what can be done with it. A server that asks for a key or a sign-in says so without a tap.
+ */
 function Server({ s, set, signIn }: { s: McpServerRow; set: (m: McpState) => void; signIn: (name: string) => void }) {
   const t = useT()
   const { busy, act } = useAct()
-  const [tools, setTools] = useState(false)
+  const [open, setOpen] = useState(false)
   const [keying, setKeying] = useState(false)
+  const [editing, setEditing] = useState(false)
   const url = `${BASE}/${encodeURIComponent(s.name)}`
+  const detailsId = `mcp-details-${s.name}`
   return (
-    <li className="rowitem server">
+    <li className={`rowitem server${s.enabled ? '' : ' is-off'}${open ? ' is-open' : ''}`}>
       <span className={`dot dot-mcp-${s.status}`} role="img" aria-label={t(`m_st_${s.status}` as 'm_st_ready')} title={t(`m_st_${s.status}` as 'm_st_ready')} />
       <div className="rowitem-main">
-        <div className="rowitem-title">
-          <strong className="mono" dir="ltr">{s.name}</strong>
-          <Badge tone="muted">{s.kind === 'remote' ? t('m_remote') : t('m_local')}</Badge>
-          {s.auth === 'key' ? <Badge tone="muted">{t('mk_withKey')}</Badge> : s.auth === 'oauth' && !s.needsAuth ? <Badge tone="muted">{t('mk_signedIn')}</Badge> : null}
-          {s.status === 'ready' ? (
-            <button className="link-btn" onClick={() => setTools((o) => !o)} aria-expanded={tools}>
-              {t('m_tools', { n: s.tools })}
-            </button>
-          ) : (
-            <span className="muted">{t(`m_st_${s.status}` as 'm_st_ready')}</span>
-          )}
-        </div>
-        <span className="muted mono clip" dir="ltr">{s.target}</span>
+        <button className="row-open" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls={detailsId}>
+          <span className="rowitem-title">
+            <strong className="mono" dir="ltr">
+              {s.name}
+            </strong>
+            <Badge tone="muted">{s.kind === 'remote' ? t('m_remote') : t('m_local')}</Badge>
+            {s.auth === 'key' ? <Badge tone="muted">{t('mk_withKey')}</Badge> : s.auth === 'oauth' && !s.needsAuth ? <Badge tone="muted">{t('mk_signedIn')}</Badge> : null}
+            <span className="muted">{s.status === 'ready' ? t('m_tools', { n: s.tools }) : t(`m_st_${s.status}` as 'm_st_ready')}</span>
+          </span>
+          <Icon name="chevron" size={15} />
+        </button>
         {s.status === 'error' && s.needsAuth ? (
           <div className="mcp-auth" role="alert">
             <Icon name="shield" size={14} />
@@ -161,34 +205,49 @@ function Server({ s, set, signIn }: { s: McpServerRow; set: (m: McpState) => voi
             {s.error}
           </span>
         ) : null}
-        {s.kind === 'remote' && s.auth === 'key' && !s.needsAuth ? (
-          <button className="link-btn small" onClick={() => setKeying(true)}>
-            {t('mk_replaceKey')}
-          </button>
-        ) : null}
-        {s.auth === 'oauth' && !s.needsAuth ? (
-          <button className="link-btn small" disabled={!!busy} onClick={() => void act('out', () => api('POST', `${url}/logout`, {}), t('mk_signedOut')).then(() => api<McpState>('GET', BASE).then(set))}>
-            {t('mk_signOut')}
-          </button>
+        {open ? (
+          <div className="mcp-details" id={detailsId}>
+            <span className="muted mono wrap" dir="ltr">
+              {s.target}
+            </span>
+            {s.status === 'ready' && s.toolList.length ? (
+              <ul className="tool-list" dir="ltr">
+                {s.toolList.map((x) => (
+                  <li key={x.name}>
+                    <span className="mono">{x.name}</span>
+                    <span className="muted clip">{x.description}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="mcp-actions">
+              {s.connector ? null : (
+                <Button small onClick={() => setEditing(true)}>
+                  {t('m_edit')}
+                </Button>
+              )}
+              {s.kind === 'remote' && s.auth === 'key' && !s.needsAuth && !s.connector ? (
+                <Button small onClick={() => setKeying(true)}>
+                  {t('mk_replaceKey')}
+                </Button>
+              ) : null}
+              {s.auth === 'oauth' && !s.needsAuth ? (
+                <Button small disabled={!!busy} onClick={() => void act('out', () => api('POST', `${url}/logout`, {}), t('mk_signedOut')).then(() => api<McpState>('GET', BASE).then(set))}>
+                  {t('mk_signOut')}
+                </Button>
+              ) : null}
+              <Button small kind="ghost" onClick={() => void act('re', () => api<McpState>('PATCH', url, { reconnect: true })).then((r) => r && set(r))} disabled={!!busy || !s.enabled}>
+                {t('m_reconnect')}
+              </Button>
+              <Button small kind="ghost" icon="trash" disabled={!!busy} onClick={() => void act('rm', () => api<McpState>('DELETE', url)).then((r) => r && set(r))}>
+                {t('remove')}
+              </Button>
+            </div>
+          </div>
         ) : null}
         {keying ? <KeyDialog s={s} onClose={() => setKeying(false)} set={set} /> : null}
-        {tools ? (
-          <ul className="tool-list" dir="ltr">
-            {s.toolList.map((x) => (
-              <li key={x.name}>
-                <span className="mono">{x.name}</span>
-                <span className="muted clip">{x.description}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        {editing ? <EditDialog s={s} onClose={() => setEditing(false)} set={set} /> : null}
       </div>
-      <Button small kind="ghost" onClick={() => void act('re', () => api<McpState>('PATCH', url, { reconnect: true })).then((r) => r && set(r))} disabled={!!busy || !s.enabled}>
-        {t('m_reconnect')}
-      </Button>
-      <button className="icon-btn" aria-label={t('remove')} title={t('remove')} disabled={!!busy} onClick={() => void act('rm', () => api<McpState>('DELETE', url)).then((r) => r && set(r))}>
-        <Icon name="trash" size={15} />
-      </button>
       <Switch checked={s.enabled} onChange={(v) => void act('en', () => api<McpState>('PATCH', url, { enabled: v })).then((r) => r && set(r))} label={<span className="sr-only">{s.name}</span>} />
     </li>
   )
