@@ -103,11 +103,12 @@ const STATE_TONE: Record<string, string> = {
   idle: 'muted',
 }
 
-export function StateBadge({ state }: { state: string }) {
+export function StateBadge({ state, unchecked }: { state: string; unchecked?: boolean }) {
   const t = useT()
-  const label = (`state_${state}` as Key)
+  // "Done" on the agent's word alone is not "done and checked": it gets its own label and tone.
+  const label = (state === 'completed' && unchecked ? 'state_completed_unchecked' : `state_${state}`) as Key
   return (
-    <span className={`badge tone-${STATE_TONE[state] ?? 'muted'}`}>
+    <span className={`badge tone-${state === 'completed' && unchecked ? 'warn' : (STATE_TONE[state] ?? 'muted')}`} title={state === 'completed' && unchecked ? t('verify_unchecked') : undefined}>
       {state === 'running' ? <span className="pulse" aria-hidden="true" /> : null}
       {t(label)}
     </span>

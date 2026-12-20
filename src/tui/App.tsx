@@ -335,6 +335,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
             text: event.summary,
             requirements: event.requirements,
             evidence,
+            ...(event.checkedBy !== undefined ? { checkedBy: event.checkedBy } : {}),
             stats:
               `${verifiedCount}/${event.requirements.length} requirements verified · ` +
               `${event.turns} turns · ${event.toolCalls} tool calls · ${formatElapsed(event.elapsedMs / 1000)}` +
