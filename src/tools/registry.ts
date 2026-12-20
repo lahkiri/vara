@@ -7,7 +7,7 @@ import { shellTool } from './shell-tool.js'
 import { ghTool, gitCommitTool, gitDiffTool, gitLogTool, gitStatusTool } from './git-tools.js'
 import { askUserTool, completeTool, delegateTool, escalateTool, skillTool } from './control-tools.js'
 import { mcpManageTool, skillToggleTool, skillWriteTool, switchModeTool, SELF_TOOL_NAMES } from './self-tools.js'
-import { agentManageTool, connectorManageTool, modeManageTool, settingChangeTool, skillDeleteTool, varaSystemTool, SYSTEM_READ_TOOL_NAME, SYSTEM_WRITE_TOOL_NAMES } from './system-tools.js'
+import { agentManageTool, undoChangeTool, connectorManageTool, modeManageTool, settingChangeTool, skillDeleteTool, varaSystemTool, SYSTEM_READ_TOOL_NAME, SYSTEM_WRITE_TOOL_NAMES } from './system-tools.js'
 import { checkCommandAllowed } from './permissions.js'
 import { todoTool } from './todo-tool.js'
 import { sessionSearchTool } from './session-search.js'
@@ -49,6 +49,7 @@ const ALL_TOOLS: Tool<never>[] = [
   skillDeleteTool,
   modeManageTool,
   agentManageTool,
+  undoChangeTool,
   settingChangeTool,
   connectorManageTool,
 ] as unknown as Tool<never>[]

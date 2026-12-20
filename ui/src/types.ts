@@ -267,6 +267,27 @@ export interface AgentRow {
   kind: 'explore' | 'work'
 }
 
+/** One key a change touched (values only for plain settings). */
+export interface ChangeItem {
+  path: string[]
+  verb: 'added' | 'removed' | 'changed'
+  before?: string
+  after?: string
+}
+/** A change the agent made to VARA itself, as Settings lists it. */
+export interface ChangeRow {
+  id: string
+  at: string
+  sessionId: string
+  scope: 'config' | 'chat'
+  title: string
+  items: ChangeItem[]
+  more: number
+  undoneAt?: string
+  canUndo: boolean
+  why?: string
+}
+
 export interface ModeRow {
   name: string
   description: string

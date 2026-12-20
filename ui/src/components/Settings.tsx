@@ -4,7 +4,7 @@ import { LangContext, useT, type Lang } from '../i18n'
 import { useResource } from '../hooks'
 import { usePrefs } from '../prefs'
 import { ACCENT_IDS, DENSITY_IDS, FONTS, THEMES, applyAccent, applyDensity, applyFont, savedAccent, savedDensity, savedFont, type AccentId, type DensityId, type Theme } from '../theme'
-import type { AgentRow, Grant, McpState, Me, MemoryState, ModeRow, ProposalRow, ProvidersState, SettingsState, SkillRow } from '../types'
+import type { AgentRow, ChangeRow, Grant, McpState, Me, MemoryState, ModeRow, ProposalRow, ProvidersState, SettingsState, SkillRow } from '../types'
 import { AgentPanel, Row } from './Agent'
 import { ConnectorsPanel, type ConnectorRow } from './Connectors'
 import { GatewaysPanel, type GatewayState } from './Gateways'
@@ -15,6 +15,7 @@ import { MemoryPanel } from './Memory'
 import { ProposalsPanel } from './Proposals'
 import { ModesPanel } from './Modes'
 import { MyAgentsPanel } from './MyAgents'
+import { ChangesPanel } from './Changes'
 import { DevicesPanel, type DevicesState } from './Devices'
 import { Icon, Switch } from './ui'
 
@@ -191,6 +192,7 @@ export function Settings({ me, tab, onTab, theme, onTheme, onToggleSidebar }: { 
   const settings = useResource<SettingsState>(owner && active === 'agent' ? '/api/manage/settings' : null)
   const modes = useResource<ModeRow[]>(owner && active === 'agent' ? '/api/manage/modes' : null)
   const myAgents = useResource<AgentRow[]>(owner && active === 'agent' ? '/api/manage/agents' : null)
+  const changes = useResource<ChangeRow[]>(owner && active === 'agent' ? '/api/manage/changes' : null)
   const skills = useResource<SkillRow[]>(owner && active === 'skills' ? '/api/manage/skills' : null)
   const memory = useResource<MemoryState>(owner && active === 'memory' ? '/api/manage/memory' : null)
   const proposals = useResource<ProposalRow[]>(owner && active === 'skills' ? '/api/manage/skill-proposals' : null)
@@ -226,6 +228,7 @@ export function Settings({ me, tab, onTab, theme, onTheme, onToggleSidebar }: { 
               <AgentPanel state={settings.data} set={settings.set} models={modelIds} />
               <MyAgentsPanel rows={myAgents.data} set={myAgents.set} />
               <ModesPanel modes={modes.data} set={modes.set} />
+              <ChangesPanel rows={changes.data} set={changes.set} />
             </>
           ) : null}
           {active === 'skills' ? (
