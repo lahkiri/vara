@@ -129,7 +129,7 @@ class RemoteTranscript(
                     val calls = m.optJSONArray("toolCalls")
                     if (calls != null) for (j in 0 until calls.length()) {
                         val call = calls.getJSONObject(j)
-                        items += ChatItem.Tool(k("t"), call.optString("name"), argSummary(call.opt("arguments") ?: call.opt("input")), "ok")
+                        items += ChatItem.Tool(k("t"), call.optString("name"), io.github.lahkiri.vara.mobile.ui.ToolRows.detail(call.optString("name"), call.opt("arguments") ?: call.opt("input")), "ok")
                     }
                 }
             }
@@ -161,12 +161,6 @@ class RemoteTranscript(
         approvals[r.getString("id")] = Approval(r.getString("id"), r.optString("title"), r.optString("detail"), r.optString("expiresAt").ifEmpty { null }, r.optString("action").ifEmpty { null })
     }
 
-    private fun argSummary(a: Any?): String {
-        val o = when (a) { is JSONObject -> a; is String -> try { JSONObject(a) } catch (_: Exception) { null }; else -> null } ?: return ""
-        for (key in listOf("path", "command", "file", "url", "query", "pattern")) o.optString(key).takeIf { it.isNotEmpty() }?.let { return it }
-        return o.toString().take(80)
-    }
-
     /** Applies one live event. Returns true when the screen should re-read the session (cost, resync). */
     fun event(e: JSONObject): Boolean {
         when (e.optString("type")) {
@@ -193,7 +187,7 @@ class RemoteTranscript(
             "tool_start" -> {
                 endLive()
                 tools[e.optString("id")] = items.size
-                items += ChatItem.Tool(k("t"), e.optString("name"), argSummary(e.opt("args") ?: e.opt("input") ?: e.opt("arguments")), "running")
+                items += ChatItem.Tool(k("t"), e.optString("name"), io.github.lahkiri.vara.mobile.ui.ToolRows.detail(e.optString("name"), e.opt("args") ?: e.opt("input") ?: e.opt("arguments")), "running")
             }
             "tool_end" -> tools[e.optString("id")]?.let { i ->
                 val t = items[i] as ChatItem.Tool

@@ -411,4 +411,6 @@
     <string name="files_no_app">لا يوجد تطبيق على هذا الهاتف يفتح هذا الملف.</string>
     <string name="files_where_computer">مجلد عمل هذه الجلسة على الحاسوب. الملفات تُفتح وتُنزَّل عبر المضيف.</string>
     <string name="files_loading">جارٍ التحميل…</string>
+    <string name="steps_count">الخطوات: %1$d</string>
+    <string name="steps_failed">فشل: %1$d</string>
 </resources>
