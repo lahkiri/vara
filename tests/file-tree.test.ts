@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG } from '../src/config/config.js'
-import { inside, listDir, rawFile, readText, searchTree } from '../src/server/file-tree.js'
+import { hiddenName, inside, listDir, rawFile, readText, searchTree, tooWide } from '../src/server/file-tree.js'
 
 async function folder(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'vara-tree-'))
@@ -60,7 +60,84 @@ describe('browsing a session folder', () => {
   })
 })
 
+describe('what the browser never shows (field test: a chat in the home folder showed .aws and .claude)', () => {
+  it('dot-folders, .env and key files are not listed, searched, read or downloaded; project dot-files are', async () => {
+    const root = await folder()
+    for (const d of ['.aws', '.ssh', '.claude', '.vara', '.git', '.github/workflows', 'deploy']) await mkdir(join(root, d), { recursive: true })
+    await writeFile(join(root, '.aws/credentials'), 'aws_secret_access_key=AKIA-SECRET')
+    await writeFile(join(root, '.ssh/id_ed25519'), 'PRIVATE')
+    await writeFile(join(root, '.env'), 'TOKEN=SECRET')
+    await writeFile(join(root, '.env.production'), 'TOKEN=SECRET')
+    await writeFile(join(root, 'deploy/server.pem'), 'PRIVATE')
+    await writeFile(join(root, 'deploy/id_rsa'), 'PRIVATE')
+    await writeFile(join(root, 'credentials.json'), '{}')
+    await writeFile(join(root, '.gitignore'), 'dist')
+    await writeFile(join(root, '.github/workflows/ci.yml'), 'on: push')
+    const top = (await listDir(root, ''))!.map((e) => e.name)
+    expect(top).toContain('.github')
+    expect(top).toContain('.gitignore')
+    for (const n of ['.aws', '.ssh', '.claude', '.vara', '.git', '.env', '.env.production', 'credentials.json']) expect(top).not.toContain(n)
+    expect((await listDir(root, 'deploy'))!.map((e) => e.name)).toEqual([])
+    for (const bad of ['.aws/credentials', '.ssh/id_ed25519', '.env', 'deploy/server.pem', 'deploy/id_rsa', 'credentials.json', '.aws']) {
+      expect(await inside(root, bad)).toBeNull()
+      expect(await readText(root, bad)).toBeNull()
+      expect(await rawFile(root, bad)).toBeNull()
+    }
+    expect(await listDir(root, '.aws')).toBeNull()
+    for (const q of ['credentials', 'id_', '.env', 'pem', 'aws']) expect(await searchTree(root, q)).toEqual([])
+    expect(await readText(root, '.github/workflows/ci.yml')).toMatchObject({ text: 'on: push' })
+    expect(hiddenName('README.md')).toBe(false)
+    expect(hiddenName('key.ts')).toBe(false)
+  })
+
+  it('a home, root or system folder is too wide to browse; a project folder is not', () => {
+    const { homedir } = require('node:os') as typeof import('node:os')
+    for (const w of ['/', homedir(), '/root', '/home', '/home/bob', '/Users/bob', '/etc', '/opt', '/tmp', 'C:\\', 'C:\\Users\\bob', '/storage/emulated', '/sdcard']) expect([w, tooWide(w)]).toEqual([w, true])
+    for (const ok of ['/bot', '/opt/vara', '/home/bob/project', '/root/vara-dev', '/srv/app/web', 'C:\\code\\app']) expect([ok, tooWide(ok)]).toEqual([ok, false])
+  })
+})
+
 describe('the Files routes', () => {
+  it('a chat working in the home folder gets a refusal that says why, not the whole machine', async () => {
+    const { McpHub } = await import('../src/mcp/hub.js')
+    const { AccessStore } = await import('../src/server/access.js')
+    const { VaraHost } = await import('../src/server/host.js')
+    const { newOwnerToken, startServer } = await import('../src/server/http.js')
+    class Quiet {
+      id = 'openai' as const
+      async *chat() {
+        yield { type: 'done' as const, result: { content: 'ok', toolCalls: [] } }
+      }
+    }
+    const fakeHome = await mkdtemp(join(tmpdir(), 'vara-home-'))
+    await mkdir(join(fakeHome, '.aws'))
+    await writeFile(join(fakeHome, 'notes.txt'), 'x')
+    const dir = await mkdtemp(join(tmpdir(), 'vara-treeh2-'))
+    const prev = process.env['HOME']
+    process.env['HOME'] = fakeHome
+    process.env['USERPROFILE'] = fakeHome
+    const host = new VaraHost({ config: () => DEFAULT_CONFIG, provider: () => new Quiet(), hub: new McpHub(), access: new AccessStore(join(dir, 'host')), cwd: fakeHome })
+    const token = newOwnerToken()
+    const srv = await startServer({ host, ownerToken: token, port: 0 })
+    const get = (path: string) => fetch(`http://127.0.0.1:${srv.port}${path}`, { headers: { authorization: `Bearer ${token}` } })
+    try {
+      const r = await fetch(`http://127.0.0.1:${srv.port}/api/sessions`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'hello' }) })
+      const id = ((await r.json()) as { id: string }).id
+      for (const path of [`/api/sessions/${id}/tree`, `/api/sessions/${id}/tree?q=aws`, `/api/sessions/${id}/tree-file?path=notes.txt`, `/api/sessions/${id}/tree-file/raw?path=notes.txt`]) {
+        const res = await get(path)
+        expect([path, res.status]).toEqual([path, 403])
+        expect(((await res.json()) as { error: string }).error).toMatch(/home or system folder/)
+      }
+    } finally {
+      if (prev === undefined) delete process.env['HOME']
+      else process.env['HOME'] = prev
+      delete process.env['USERPROFILE']
+      await host.closeAll()
+      await srv.close()
+    }
+  })
+
+
   it('owner lists, searches, reads and downloads; a guest and a path outside get nothing', async () => {
     const { McpHub } = await import('../src/mcp/hub.js')
     const { AccessStore, PRESETS } = await import('../src/server/access.js')
