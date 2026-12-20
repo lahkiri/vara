@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { parseClientHeader } from '../core/surfaces.js'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -495,6 +496,26 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (method === 'GET') return reply(await host.previewState(p, b))
         if (method === 'POST') return reply(await host.previewStart(p, b, str((await readBody(req))['command'], 500)))
         if (method === 'DELETE') return reply(await host.previewStop(p, b))
+      }
+      // The session's working folder, one level at a time (owner only): list or search, read text, or the bytes.
+      if (b && c === 'tree' && method === 'GET') {
+        const q = url.searchParams.get('q')
+        if (q !== null) return reply(await host.treeSearch(p, b, str(q, 100)))
+        return reply(await host.treeList(p, b, str(url.searchParams.get('path') ?? '', 2000)))
+      }
+      if (b && c === 'tree-file' && method === 'GET') {
+        const path = str(url.searchParams.get('path') ?? '', 2000)
+        if (parts[4] !== 'raw') return reply(await host.treeRead(p, b, path))
+        const r = await host.treeRaw(p, b, path)
+        if (!r.ok) return json(res, r.status, { error: r.error })
+        // Always a download, never rendered by the browser on this origin (an .html or .svg here could run script).
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-length': String(r.value.size),
+          'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(r.value.name)}`,
+        })
+        createReadStream(r.value.path).pipe(res)
+        return
       }
       if (b && c === 'insights' && method === 'GET') return reply(await host.insights(p, b))
       if (b && c === 'export' && method === 'GET') return reply(await host.exportMarkdown(p, b))
