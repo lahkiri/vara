@@ -95,7 +95,8 @@ input[aria-invalid="true"] { border-color: var(--err); }
 
 .preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-block: 8px 14px; }
 .preset { display: grid; gap: 2px; text-align: start; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
-.preset .muted { font-size: 12.5px; }
+.preset .muted { font-size: 12.5px; overflow-wrap: anywhere; }
+.preset { min-inline-size: 0; }
 .preset:hover:not(:disabled) { border-color: var(--muted); }
 .preset.on { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 22%, transparent); }
 .preset:disabled { opacity: .5; cursor: not-allowed; }

@@ -5,7 +5,7 @@ import type { McpServerConfig } from '../mcp/client.js'
 import { MCP_PRESETS, type McpHub } from '../mcp/hub.js'
 import { serverFromInput } from '../mcp/input.js'
 import { CONNECTORS, connectorServer, findConnector, type Connector } from '../mcp/connectors.js'
-import { beginLogin, oauthLogout, oauthStatus, type LoginHandle } from '../mcp/oauth.js'
+import { beginLogin, oauthLogout, oauthSecretName, oauthStatus, type LoginHandle } from '../mcp/oauth.js'
 import type { VaraConfig, ProviderEntry } from '../config/config.js'
 import {
   activate,
@@ -71,6 +71,33 @@ const int = (v: unknown, min: number, max: number): number | undefined => {
   return n !== undefined && Number.isInteger(n) && n >= min && n <= max ? n : undefined
 }
 const text = (v: unknown, max = 500): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+/** The vault name of a custom MCP server's key — always derived, never chosen by the caller. */
+export const mcpKeySecret = (server: string): string => `MCP_${server.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_KEY`
+/** Headers a key may not go in (they are the transport's own, or would change where the request goes). */
+const RESERVED_HEADERS = new Set(['host', 'content-length', 'content-type', 'accept', 'connection', 'transfer-encoding', 'mcp-session-id', 'cookie', 'te', 'upgrade', 'proxy-authorization'])
+
+/** A key the owner typed for a remote MCP server: where it goes, validated; the value only ever reaches the vault. */
+function parseKeyAuth(body: unknown): { header: string; key: string } | string {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+  const key = typeof b['key'] === 'string' ? b['key'].trim() : ''
+  if (!key) return 'Paste the key or token.'
+  if (key.length > 4_000) return 'That key is too long (4000 characters at most).'
+  if (/[\r\n\0]/.test(key)) return 'The key cannot contain line breaks.'
+  const header = typeof b['header'] === 'string' && b['header'].trim() ? b['header'].trim() : 'Authorization'
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/.test(header)) return 'Header name: letters, digits and - only (e.g. Authorization or X-API-Key).'
+  if (RESERVED_HEADERS.has(header.toLowerCase())) return `The key cannot go in the ${header} header.`
+  return { header, key }
+}
+
+/** How a configured server signs in, as the settings screen shows it (names only, never values). */
+function authOf(name: string, cfg: McpServerConfig): { auth: 'none' | 'key' | 'oauth'; keyHeader?: string } {
+  if (cfg.oauth) return { auth: 'oauth' }
+  if (cfg.bearerSecret) return { auth: 'key', keyHeader: 'Authorization' }
+  const ref = `\${${mcpKeySecret(name)}}`
+  const h = Object.entries(cfg.headers ?? {}).find(([, v]) => v.includes(ref) || /\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(v))
+  return h ? { auth: 'key', keyHeader: h[0] } : { auth: 'none' }
+}
 
 /**
  * Owner-only management of providers, models, settings, skills and MCP servers — what the
@@ -420,6 +447,8 @@ export class Manager {
         status: v.status,
         tools: v.tools,
         error: scrubAll(v.error),
+        needsAuth: v.needsAuth,
+        ...authOf(v.name, v.config),
         enabled: v.config.enabled !== false,
         kind: v.config.url ? 'remote' : 'local',
         target: v.config.url ?? [v.config.command, ...(v.config.args ?? [])].join(' '),
@@ -443,13 +472,69 @@ export class Manager {
     }
     if (typeof server === 'string') return bad(server)
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,30}$/.test(name)) return bad('Name: letters, digits, "-" or "_" (max 31).')
+    if (this.d.config().mcp.servers[name]) return bad(`"${name}" already exists.`)
+    const auth = (body['auth'] && typeof body['auth'] === 'object' ? body['auth'] : { type: 'none' }) as Record<string, unknown>
+    let secret: string | null = null
+    if (auth['type'] === 'key') {
+      if (!server.url) return bad('A key is only for a server reached by URL; a local command gets its keys as environment variables.')
+      const k = parseKeyAuth(auth)
+      if (typeof k === 'string') return bad(k)
+      const taken = this.secretTaken(mcpKeySecret(name), name)
+      if (taken) return bad(taken, 409)
+      secret = mcpKeySecret(name)
+      server = withKey(server, k.header, secret)
+      await this.d.saveKey(secret, k.key)
+    } else if (auth['type'] === 'oauth') {
+      if (!server.url) return bad('A browser sign-in is only for a server reached by URL.')
+      const clash = this.oauthClash(name)
+      if (clash) return bad(clash, 409)
+      server = { ...server, oauth: true }
+    } else if (auth['type'] !== undefined && auth['type'] !== 'none') {
+      return bad('Unknown sign-in type.')
+    }
+    const entry = server
     const r = await this.guard(() =>
       this.update((c) => {
         if (c.mcp.servers[name]) throw new Error(`"${name}" already exists.`)
-        return { ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: { args: [], env: {}, secretEnv: [], headers: {}, ...server, enabled: true } as never } } }
+        return { ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: { args: [], env: {}, secretEnv: [], headers: {}, ...entry, enabled: true } as never } } }
       }),
     )
+    if (!r.ok && secret) await this.d.deleteKey(secret).catch(() => false)
     return r.ok ? good(this.mcp()) : r
+  }
+
+  /** Another server, provider or connector already uses this vault name: never overwrite its key. */
+  private secretTaken(secret: string, server: string): string | null {
+    const cfg = this.d.config()
+    for (const [n, e] of Object.entries(cfg.providers)) if (e.apiKeySecret === secret) return `The vault name ${secret} belongs to provider "${n}". Choose another server name.`
+    for (const [n, e] of Object.entries(cfg.mcp.servers)) {
+      if (n === server) continue
+      if (e.bearerSecret === secret || e.secretEnv.includes(secret) || Object.values(e.headers).some((v) => v.includes(`\${${secret}}`))) return `The vault name ${secret} belongs to MCP server "${n}". Choose another server name.`
+    }
+    for (const c of CONNECTORS) if (c.secrets.some((x) => x.name === secret)) return `The vault name ${secret} belongs to the ${c.name} connector. Choose another server name.`
+    return null
+  }
+
+  /** Enter or replace the key of a remote server (the "Enter key" answer to a 401). The value goes only to the vault. */
+  async putMcpKey(name: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
+    const cur = this.d.config().mcp.servers[name] as McpServerConfig | undefined
+    if (!cur) return bad('No such server.', 404)
+    if (!cur.url) return bad('A key is only for a server reached by URL.')
+    if (findConnector(name)) return bad('This server comes from a connector: set its key under Connectors.')
+    const k = parseKeyAuth(body)
+    if (typeof k === 'string') return bad(k)
+    const secret = mcpKeySecret(name)
+    const taken = this.secretTaken(secret, name)
+    if (taken) return bad(taken, 409)
+    await this.d.saveKey(secret, k.key)
+    const next = withKey({ ...cur, oauth: undefined }, k.header, secret)
+    const same = JSON.stringify(next) === JSON.stringify(cur)
+    const r = await this.guard(() => this.update((c) => ({ ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: next as never } } })))
+    if (!r.ok) return r
+    if (cur.oauth) await oauthLogout(name).catch(() => {})
+    // Same config (only the vault value changed): the hub would not restart it on its own.
+    if (same) await this.d.hub.reconnect(name).catch(() => {})
+    return good(this.mcp())
   }
 
   async patchMcp(name: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
@@ -464,14 +549,18 @@ export class Manager {
   }
 
   async removeMcp(name: string): Promise<MResult<unknown>> {
-    if (!this.d.config().mcp.servers[name]) return bad('No such server.', 404)
+    const was = this.d.config().mcp.servers[name] as McpServerConfig | undefined
+    if (!was) return bad('No such server.', 404)
     const r = await this.guard(() =>
       this.update((c) => {
         const { [name]: _gone, ...rest } = c.mcp.servers
         return { ...c, mcp: { ...c.mcp, servers: rest } }
       }),
     )
-    if (r.ok && findConnector(name)?.oauth) await oauthLogout(name).catch(() => {})
+    if (r.ok && (findConnector(name)?.oauth || was.oauth)) await oauthLogout(name).catch(() => {})
+    // Its own key goes with it (only the derived name, and only when nothing else uses it).
+    const secret = mcpKeySecret(name)
+    if (r.ok && !findConnector(name) && (was.bearerSecret === secret || Object.values(was.headers ?? {}).some((v) => v.includes(`\${${secret}}`))) && !this.secretTaken(secret, name)) await this.d.deleteKey(secret).catch(() => false)
     return r.ok ? good(this.mcp()) : r
   }
 
@@ -616,40 +705,59 @@ export class Manager {
 
   /* ---------------- OAuth sign-in ---------------- */
 
-  private oauthConnector(id: string): { c: Connector } | { err: MResult<never> } {
+  /**
+   * What a browser sign-in is for: a connector that uses OAuth, or a configured remote server the owner added by URL.
+   * Tokens live in the vault under a name derived from the id, so two ids that map to the same name are refused.
+   */
+  private oauthTarget(id: string): { t: OAuthTarget } | { err: MResult<never> } {
     const c = findConnector(id)
-    if (!c) return { err: bad('Unknown connector.', 404) }
-    if (!c.oauth) return { err: bad(`"${c.name}" does not use a browser sign-in.`) }
-    return { c }
+    if (c) {
+      if (!c.oauth) return { err: bad(`"${c.name}" does not use a browser sign-in.`) }
+      return { t: { id: c.id, url: c.config.url!, ...(c.oauth.scope ? { scope: c.oauth.scope } : {}), connector: c } }
+    }
+    const servers = this.d.config().mcp.servers as Record<string, McpServerConfig>
+    const cur = servers[id]
+    if (!cur) return { err: bad('Unknown connector or server.', 404) }
+    if (!cur.url) return { err: bad('A browser sign-in is only for a server reached by URL.') }
+    const clash = this.oauthClash(id)
+    if (clash) return { err: bad(clash, 409) }
+    return { t: { id, url: cur.url } }
+  }
+
+  /** Sign-in tokens are stored under a name derived from the id: refuse an id whose name another server or connector maps to. */
+  private oauthClash(id: string): string | null {
+    const vault = oauthSecretName(id)
+    const other = [...Object.keys(this.d.config().mcp.servers), ...CONNECTORS.map((x) => x.id)].find((n) => n !== id && oauthSecretName(n) === vault)
+    return other ? `"${id}" and "${other}" would share one sign-in in the vault (${vault}). Use another server name.` : null
   }
 
   /** Start a sign-in. The reply holds the address to open in a browser — no token ever. Poll `loginStatus`. */
   async startLogin(id: string, body: Record<string, unknown> = {}): Promise<MResult<unknown>> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    const { c } = r
-    this.logins.get(c.id)?.handle.cancel()
+    const { t } = r
+    this.logins.get(t.id)?.handle.cancel()
     const port = int(body['port'], 1024, 65535)
     let handle: LoginHandle
     try {
-      handle = await beginLogin({ id: c.id, resourceUrl: c.config.url!, ...(c.oauth!.scope ? { scope: c.oauth!.scope } : {}), ...(port ? { port } : {}), clientName: 'VARA' })
+      handle = await beginLogin({ id: t.id, resourceUrl: t.url, ...(t.scope ? { scope: t.scope } : {}), ...(port ? { port } : {}), clientName: 'VARA' })
     } catch (err) {
       return bad(scrubAll((err as Error).message), 502)
     }
     const entry = { handle, state: 'pending' as 'pending' | 'done' | 'error', error: '', authUrl: handle.authUrl, redirectUri: handle.redirectUri }
-    this.logins.set(c.id, entry)
+    this.logins.set(t.id, entry)
     handle.done.then(
       async () => {
         try {
-          await this.afterLogin(c)
-          if (this.logins.get(c.id) === entry) entry.state = 'done'
+          await this.afterLogin(t)
+          if (this.logins.get(t.id) === entry) entry.state = 'done'
         } catch (err) {
           entry.state = 'error'
           entry.error = scrubAll((err as Error).message)
         }
       },
       (err: Error) => {
-        if (this.logins.get(c.id) === entry) {
+        if (this.logins.get(t.id) === entry) {
           entry.state = 'error'
           entry.error = scrubAll(err.message)
         }
@@ -658,28 +766,45 @@ export class Manager {
     return good({ authUrl: entry.authUrl, redirectUri: entry.redirectUri })
   }
 
-  /** Signed in: make sure the server entry exists (with `oauth`) and that it reconnects with the new token. */
-  private async afterLogin(c: Connector): Promise<void> {
-    if (this.d.config().mcp.servers[c.id]) {
-      await this.d.hub.reconnect(c.id).catch(() => {})
+  /**
+   * Signed in: a connector gets its server entry (with `oauth`); a custom server switches to `oauth` and drops the key
+   * it used before (its own derived vault name only). Either way it reconnects with the new token.
+   */
+  private async afterLogin(t: OAuthTarget): Promise<void> {
+    const cur = this.d.config().mcp.servers[t.id] as McpServerConfig | undefined
+    if (t.connector && !cur) {
+      const c = t.connector
+      const r = await this.guard(() => this.update((cfg) => ({ ...cfg, mcp: { ...cfg.mcp, servers: { ...cfg.mcp.servers, [c.id]: connectorServer(c) as never } } })))
+      if (!r.ok) throw new Error(r.error)
       return
     }
-    const r = await this.guard(() => this.update((cfg) => ({ ...cfg, mcp: { ...cfg.mcp, servers: { ...cfg.mcp.servers, [c.id]: connectorServer(c) as never } } })))
+    if (!cur) throw new Error('The server was removed while signing in.')
+    if (t.connector || cur.oauth) {
+      await this.d.hub.reconnect(t.id).catch(() => {})
+      return
+    }
+    const secret = mcpKeySecret(t.id)
+    const usedKey = cur.bearerSecret === secret || Object.values(cur.headers ?? {}).some((v) => v.includes(`\${${secret}}`))
+    const headers = Object.fromEntries(Object.entries(cur.headers ?? {}).filter(([, v]) => !v.includes(`\${${secret}}`)))
+    const { bearerSecret: _drop, ...rest } = cur
+    const next: McpServerConfig = { ...rest, ...(cur.bearerSecret && cur.bearerSecret !== secret ? { bearerSecret: cur.bearerSecret } : {}), headers, oauth: true }
+    const r = await this.guard(() => this.update((cfg) => ({ ...cfg, mcp: { ...cfg.mcp, servers: { ...cfg.mcp.servers, [t.id]: next as never } } })))
     if (!r.ok) throw new Error(r.error)
+    if (usedKey && !this.secretTaken(secret, t.id)) await this.d.deleteKey(secret).catch(() => false)
   }
 
   loginStatus(id: string): MResult<unknown> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    const l = this.logins.get(r.c.id)
+    const l = this.logins.get(r.t.id)
     return good(l ? { state: l.state, error: l.error, redirectUri: l.redirectUri } : { state: 'none', error: '' })
   }
 
   /** Headless fallback: the owner pastes the address their browser ended up on. */
   async loginCode(id: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    const l = this.logins.get(r.c.id)
+    const l = this.logins.get(r.t.id)
     if (!l || l.state !== 'pending') return bad('No sign-in is waiting. Press Connect again.', 409)
     const pasted = text(body['pasted'], 4_000)
     if (!pasted) return bad('Paste the address from your browser after approving.')
@@ -692,22 +817,24 @@ export class Manager {
   }
 
   cancelLogin(id: string): MResult<unknown> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    this.logins.get(r.c.id)?.handle.cancel()
-    this.logins.delete(r.c.id)
+    this.logins.get(r.t.id)?.handle.cancel()
+    this.logins.delete(r.t.id)
     return good({ state: 'none', error: '' })
   }
 
   /** Sign out: revoke at the service when it supports that, delete the stored tokens, drop the connection. */
   async logout(id: string): Promise<MResult<unknown>> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    this.logins.get(r.c.id)?.handle.cancel()
-    this.logins.delete(r.c.id)
-    const out = await oauthLogout(r.c.id)
-    if (this.d.config().mcp.servers[r.c.id]) await this.d.hub.reconnect(r.c.id).catch(() => {})
-    return good({ revoked: out.revoked, wasSignedIn: out.was, connectors: await this.connectors() })
+    const { t } = r
+    if (!t.connector && !(this.d.config().mcp.servers[t.id] as McpServerConfig).oauth) return bad('This server does not use a browser sign-in.')
+    this.logins.get(t.id)?.handle.cancel()
+    this.logins.delete(t.id)
+    const out = await oauthLogout(t.id)
+    if (this.d.config().mcp.servers[t.id]) await this.d.hub.reconnect(t.id).catch(() => {})
+    return good({ revoked: out.revoked, wasSignedIn: out.was, ...(t.connector ? { connectors: await this.connectors() } : this.mcp() as object) })
   }
 
   /* ---------------- memory and skill proposals ---------------- */
@@ -830,9 +957,33 @@ export class Manager {
       if (!b && method === 'POST') return this.addMcp(body)
       if (b && !c && method === 'PATCH') return this.patchMcp(dec(b), body)
       if (b && !c && method === 'DELETE') return this.removeMcp(dec(b))
+      if (b && c === 'key' && method === 'PUT') return this.putMcpKey(dec(b), body)
+      // Browser sign-in for a server added by URL (the same flow as a connector's).
+      if (b && c === 'login' && !d) {
+        if (method === 'POST') return this.startLogin(dec(b), body)
+        if (method === 'GET') return this.loginStatus(dec(b))
+        if (method === 'DELETE') return this.cancelLogin(dec(b))
+      }
+      if (b && c === 'login' && d === 'code' && method === 'POST') return this.loginCode(dec(b), body)
+      if (b && c === 'logout' && method === 'POST') return this.logout(dec(b))
     }
     return bad('not found', 404)
   }
 }
 
+/** The server config with its key referenced by vault name: Authorization → bearer; any other header → `${NAME}`. */
+function withKey(server: McpServerConfig, header: string, secret: string): McpServerConfig {
+  const headers = Object.fromEntries(Object.entries(server.headers ?? {}).filter(([h, v]) => h.toLowerCase() !== header.toLowerCase() && !v.includes(`\${${secret}}`)))
+  const { bearerSecret: _old, oauth: _oauth, ...rest } = server
+  return header.toLowerCase() === 'authorization' ? { ...rest, headers, bearerSecret: secret } : { ...rest, headers: { ...headers, [header]: `\${${secret}}` } }
+}
+
 export { validProviderName }
+
+/** What a browser sign-in is for: a connector, or a remote server the owner added. */
+interface OAuthTarget {
+  id: string
+  url: string
+  scope?: string
+  connector?: Connector
+}
