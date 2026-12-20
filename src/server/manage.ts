@@ -28,7 +28,8 @@ import {
 import { PRESETS, findPreset } from '../llm/presets.js'
 import type { CheckResult, Endpoint } from '../llm/discovery.js'
 import type { FoundModel } from '../config/providers.js'
-import { memoryFile, readNotes, writeNotes, type MemoryScope } from '../core/memory.js'
+import { sessionDir } from '../config/paths.js'
+import { isSessionId, memoryFile, readNotes, writeNotes, type MemoryScope } from '../core/memory.js'
 import { approveProposal, listProposals, rejectProposal } from '../core/proposals.js'
 import { discoverAllSkills, scaffoldSkill, validSkillName } from '../core/skills.js'
 import { validModeName, type ModeDef } from '../core/modes.js'
@@ -906,18 +907,27 @@ export class Manager {
 
   /* ---------------- memory and skill proposals ---------------- */
 
-  memory(): unknown {
+  /** With `sessionId`: that chat's own notes too (`session`), for the chat's side panel. */
+  memory(sessionId?: string): unknown {
     const m = this.d.config().memory
-    const view = (s: MemoryScope) => ({ file: memoryFile(s, this.d.cwd), notes: readNotes(s, this.d.cwd) })
-    return { enabled: m.enabled, agentWrites: m.agentWrites, maxTokens: m.maxTokens, user: view('user'), project: view('project') }
+    const view = (s: MemoryScope) => ({ file: memoryFile(s, this.d.cwd, sessionId), notes: readNotes(s, this.d.cwd, sessionId) })
+    return { enabled: m.enabled, agentWrites: m.agentWrites, maxTokens: m.maxTokens, user: view('user'), project: view('project'), ...(sessionId ? { session: view('session') } : {}) }
   }
 
-  /** Replace one file's notes (the editor in Settings → Memory) and/or change the memory switches. */
-  async putMemory(body: Record<string, unknown>): Promise<MResult<unknown>> {
-    const scope = body['scope'] === 'user' ? 'user' : body['scope'] === 'project' ? 'project' : null
+  /** A saved chat's id, or why it cannot have notes. */
+  private chatFor(id: string): MResult<string> {
+    if (!isSessionId(id)) return bad('That is not a chat id.')
+    if (!existsSync(sessionDir(id))) return { ok: false, status: 404, error: 'There is no such chat.' }
+    return good(id)
+  }
+
+  /** Replace one file's notes (the editor in Settings → Memory, or a chat's panel) and/or change the memory switches. */
+  async putMemory(body: Record<string, unknown>, sessionId?: string): Promise<MResult<unknown>> {
+    const scope = body['scope'] === 'user' ? 'user' : body['scope'] === 'project' ? 'project' : body['scope'] === 'session' && sessionId ? 'session' : null
+    if (body['scope'] === 'session' && !sessionId) return bad("A chat's notes are changed through /memory/<chat id>.")
     if (scope && Array.isArray(body['notes'])) {
       try {
-        writeNotes(scope, this.d.cwd, (body['notes'] as unknown[]).map((n) => String(n)))
+        writeNotes(scope, this.d.cwd, (body['notes'] as unknown[]).map((n) => String(n)), sessionId)
       } catch (err) {
         return bad(scrubAll((err as Error).message))
       }
@@ -931,7 +941,7 @@ export class Manager {
       const r = await this.guard(() => this.update((c) => ({ ...c, memory: { ...c.memory, ...patch } })))
       if (!r.ok) return r
     }
-    return good(this.memory())
+    return good(this.memory(sessionId))
   }
 
   async proposals(): Promise<unknown> {
@@ -990,6 +1000,12 @@ export class Manager {
     if (a === 'memory') {
       if (!b && method === 'GET') return good(this.memory())
       if (!b && method === 'PUT') return this.putMemory(body)
+      if (b && !c) {
+        const chat = this.chatFor(dec(b))
+        if (!chat.ok) return chat
+        if (method === 'GET') return good(this.memory(chat.value))
+        if (method === 'PUT') return this.putMemory(body, chat.value)
+      }
     }
     if (a === 'skill-proposals') {
       if (!b && method === 'GET') return good(await this.proposals())

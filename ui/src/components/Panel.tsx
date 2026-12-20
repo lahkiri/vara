@@ -5,6 +5,7 @@ import { LangContext, useT, type Key } from '../i18n'
 import { changedFiles, formatCost, formatTokens, relativeTime } from '../transcript'
 import type { Insights, McpServerRow, SessionView, SkillRow } from '../types'
 import { SessionTools } from './SessionTools'
+import { ChatMemory } from './Memory'
 import { Icon } from './ui'
 import { useResource } from '../hooks'
 import { WorkspaceMove } from './Workspaces'
@@ -321,6 +322,7 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
         {cur === 'agents' ? <AgentsPanel runs={swarm} limits={swarmLimits ?? null} canControl={view.can.pause} busy={busy} onPause={onPause} onStop={onStop} onCancel={onCancelAgents} /> : null}
         {cur === 'files' ? <Files view={view} browse={!!owner && !view.participant} /> : null}
         {cur === 'tools' && tools ? <SessionTools view={view} skills={tools.skills} servers={tools.servers} onToggle={tools.onToggle} /> : null}
+        {cur === 'tools' && tools && owner && !view.participant ? <ChatMemory sessionId={view.id} /> : null}
       </div>
     </div>
   )
