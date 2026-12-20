@@ -18,6 +18,8 @@ export interface ToolContext {
   privacy?: 'block' | 'ask' | 'open'
   /** What outside text this chat has read (a web page, an MCP reply, a guest's message…), or null (security/untrusted.ts). */
   outsideBy?: () => string | null
+  /** The folder's own instructions, skills and memory are not used in this run (security/project-trust.ts). */
+  projectOff?: boolean
   /** Ask a person (private files, and sending out after outside text). Never answered by bypass mode; absent = refused. */
   approvePrivate?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
   /** Restrictions of the session's custom mode (only ever narrows plan/build). */

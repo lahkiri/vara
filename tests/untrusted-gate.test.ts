@@ -262,10 +262,13 @@ describe("a guest's level follows the message the model is acting on", () => {
     release!: () => void
     private gate = new Promise<void>((r) => (this.release = r))
     calls = 0
+    /** Runs before the model answers call n (1-based): lets a message arrive at an exact point. */
+    before: Record<number, () => void> = {}
     constructor(private readonly script: AssistantTurn[]) {}
     async *chat(): AsyncIterable<ProviderEvent> {
       this.calls++
       if (this.calls === 1) await this.gate
+      this.before[this.calls]?.()
       yield { type: 'done', result: this.script.shift() ?? { content: 'done', toolCalls: [call('q', 'ask_user', { question: 'anything else?' })] } }
     }
   }
@@ -276,22 +279,17 @@ describe("a guest's level follows the message the model is acting on", () => {
     const s = createSession(CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'write files', acceptance: ['x'], cwd: work, auto: false }), DEFAULT_CONFIG)
     s.shared = true
     s.config.permissions = 'bypass'
-    const model = new Gated([write('lv-owner1.txt'), write('lv-guest.txt'), write('lv-owner2.txt')])
+    const look = { content: '', toolCalls: [call('look', 'read_file', { path: 'app.ts' })] }
+    const model = new Gated([write('lv-owner1.txt'), write('lv-guest.txt'), look, write('lv-owner2.txt')])
     const engine = new Engine({ session: s, provider: model, interactive: true })
+    // While the model works out the guest's step (call 3 comes after it), the owner writes again.
+    model.before[3] = () => engine.queueFollowUp('write lv-owner2.txt')
     const run = engine.run()
     await new Promise((r) => setTimeout(r, 50))
-    // The guest writes while the owner's step is still being worked out.
+    // The guest writes while the owner's first step is still being worked out.
     engine.queueFollowUp('[from Sami] write lv-guest.txt', { id: 'g1', name: 'Sami', mode: 'plan' })
     model.release()
-    // After the guest's message is delivered, the owner writes again.
-    const wait = setInterval(() => {
-      if (s.transcript.some((m) => m.toolCallId === 'lv-guest.txt') && !s.followUps.some((f) => f.text.includes('lv-owner2'))) {
-        engine.queueFollowUp('write lv-owner2.txt')
-        clearInterval(wait)
-      }
-    }, 5)
     await run
-    clearInterval(wait)
     expect(existsSync(join(work, 'lv-owner1.txt'))).toBe(true)
     expect(existsSync(join(work, 'lv-guest.txt'))).toBe(false)
     expect(s.transcript.find((m) => m.toolCallId === 'lv-guest.txt')?.content).toMatch(/Plan mode/)

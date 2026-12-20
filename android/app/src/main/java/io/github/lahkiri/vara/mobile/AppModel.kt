@@ -530,6 +530,8 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
         continueHere = { continueHere(nav) },
         retry = { load() },
         setPermissions = if (rc.canSetPermissions) ::pickPermissions else null,
+        // The host refuses anyone but the owner; the banner shows only to the owner (the view says so only to them).
+        trustFolder = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/trust-folder") }, { act.toast(act.getString(R.string.chat_trusted)); load() }) },
         // The computer's working folder for this session (owner devices; the host refuses anyone else).
         files = { nav.openFiles("h:$id") },
     )
@@ -674,6 +676,7 @@ class LinuxChat(private val act: MainActivity, private val model: AppModel, priv
         files = { nav.openFiles("l:$id") },
         retry = { load() },
         setPermissions = if (rc.canSetPermissions) ::pickPermissions else null,
+        trustFolder = { act.work({ link.call("POST", "/api/sessions/$id/trust-folder") }, { act.toast(act.getString(R.string.chat_trusted)); load() }) },
     )
 
     /** The four modes, enforced by the Linux VARA; only the owner's device may change it. */

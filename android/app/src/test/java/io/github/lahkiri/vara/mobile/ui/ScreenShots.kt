@@ -174,6 +174,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     /** A chat that read a web page: the guard is said at the top (host: security/untrusted.ts). */
     @Test fun chatOutsideText() = shot { ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), outside = io.github.lahkiri.vara.mobile.Outside("web", "docs.example.com", "a web page (docs.example.com)")), ChatActions({}, {}, { _, _ -> }, {}, {})) }
+    @Test fun chatUntrustedFolder() = shot { ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), projectOff = listOf("AGENTS.md", ".vara/skills/deploy/SKILL.md")), ChatActions({}, {}, { _, _ -> }, {}, {}, trustFolder = {})) }
 
     /** A model's tables: a real grid up to three columns, one card per row when wider; never raw pipes. */
     @Test fun markdownTables() = shot {

@@ -1,3 +1,4 @@
+import { projectTrust, scanForOrders, trustProject } from '../security/project-trust.js'
 import { z } from 'zod'
 import type { Tool, ToolContext, ToolResult } from './types.js'
 
@@ -45,9 +46,18 @@ export const skillWriteTool: Tool<{ name: string; description: string; body: str
     .describe('Create or edit a skill (needs approval)'),
   async execute(args, ctx) {
     const scope = args.scope ?? 'project'
-    const g = await gate(ctx, 'skill_write', `Write skill "${args.name}" (${scope})`, `${args.description}\n\n${args.body}`)
+    // A skill is read as instructions in every later chat: show what looks like a hidden order before the yes.
+    const warnings = scanForOrders(`${args.description}\n${args.body}`)
+    const title = `Write skill "${args.name}" (${scope})${warnings.length ? ' — with warnings' : ''}`
+    const head = warnings.length ? `Warnings — this text contains:\n${warnings.map((w) => `- ${w}`).join('\n')}\n\n` : ''
+    const g = await gate(ctx, 'skill_write', title, `${head}${args.description}\n\n${args.body}`)
     if (!g.ok) return g.result
-    return attempt(() => g.admin.writeSkill(args.name.trim().toLowerCase(), args.description, args.body, scope))
+    // A project skill VARA writes after the owner's yes keeps the folder trusted (unless the chat read outside text).
+    const keep = scope === 'project' && !ctx.outsideBy?.()
+    const before = keep ? projectTrust(ctx.cwd).state : 'none'
+    const r = await attempt(() => g.admin.writeSkill(args.name.trim().toLowerCase(), args.description, args.body, scope))
+    if (keep && before === 'trusted') trustProject(ctx.cwd)
+    return r
   },
 }
 

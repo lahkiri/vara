@@ -426,4 +426,7 @@
     <string name="outside_mcp">an MCP server\'s reply</string>
     <string name="outside_mcp_named">an MCP server\'s reply (%1$s)</string>
     <string name="outside_guest">a message from %1$s (a guest)</string>
+    <string name="chat_project_off">This chat is not using this folder\'s own instructions, skills and memory (files: %1$d — %2$s): you have not trusted them as they are now.</string>
+    <string name="chat_trust_folder">Trust</string>
+    <string name="chat_trusted">Trusted: the next message uses them</string>
 </resources>
