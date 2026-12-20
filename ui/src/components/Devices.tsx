@@ -107,6 +107,12 @@ export function DevicesPanel({ state, reload }: { state: DevicesState | null; re
               <dt>{t('dv_address')}</dt>
               <dd dir="ltr">{pairing.address}</dd>
             </div>
+            {pairing.remote && pairing.remote !== pairing.address ? (
+              <div>
+                <dt>{t('dv_remote')}</dt>
+                <dd dir="ltr">{pairing.remote}</dd>
+              </div>
+            ) : null}
             <div>
               <dt>{t('dv_code')}</dt>
               <dd dir="ltr">

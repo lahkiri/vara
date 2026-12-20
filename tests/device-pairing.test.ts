@@ -29,6 +29,8 @@ let host: VaraHost
 let paired: PairedDevices
 let clock = Date.now()
 const ownerToken = newOwnerToken()
+const BOTH = { local: 'http://192.168.1.20:7777', remote: `https://${TUNNEL}` }
+let where: { local?: string; remote?: string } = BOTH
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'vara-pair-'))
@@ -39,7 +41,7 @@ beforeAll(async () => {
     ownerToken,
     port: 0,
     paired,
-    pairAddresses: () => ({ local: 'http://192.168.1.20:7777', remote: `https://${TUNNEL}` }),
+    pairAddresses: () => where,
     allowedHosts: [TUNNEL],
     publicHosts: [TUNNEL],
     limits: { failures: 10_000, joins: 10_000 },
@@ -174,11 +176,57 @@ describe('pairing refuses what it must', () => {
     expect(expired.status).toBe(400)
   })
 
-  it('pairing through the public link, starting it from a phone or from the tunnel, or with an unsupported key: refused', async () => {
+  it('a phone away from the network pairs through the public link, still only with the owner yes on the host', async () => {
     const p = phone()
     const start = await call('POST', '/api/pair/start', { token: ownerToken })
-    const tunnel = await call('POST', '/api/pair/complete', { json: { code: start.body.code, name: 'x', publicKey: p.spki, nonce: randomBytes(18).toString('base64url') }, hostHeader: TUNNEL })
-    expect(tunnel.status).toBe(403)
+    // A wrong code through the tunnel is refused and counts against the open code.
+    const wrong = await call('POST', '/api/pair/complete', { json: { code: 'AAAAAAAAAA', name: 'x', publicKey: p.spki, nonce: randomBytes(18).toString('base64url') }, hostHeader: TUNNEL })
+    expect(wrong.status).toBe(400)
+    const nonce = randomBytes(18).toString('base64url')
+    const done = await call('POST', '/api/pair/complete', { json: { code: start.body.code, name: 'Away', publicKey: p.spki, nonce }, hostHeader: TUNNEL })
+    expect(done.status).toBe(200)
+    expect(fingerprintOf(done.body.hostKey)).toBe(start.body.fingerprint)
+    // Not trusted yet: waiting for the owner, and the phone cannot sign in.
+    const poll = `/api/pair/status?r=${done.body.requestId}&p=${done.body.poll}`
+    expect((await call('GET', poll, { hostHeader: TUNNEL })).body.state).toBe('waiting')
+    // The owner cannot decide through the tunnel either: only on the host.
+    expect((await call('POST', `/api/pair/${done.body.requestId}/accept`, { token: ownerToken, hostHeader: TUNNEL })).status).toBe(403)
+    expect((await call('GET', poll, { hostHeader: TUNNEL })).body.state).toBe('waiting')
+    expect((await call('POST', `/api/pair/${done.body.requestId}/accept`, { token: ownerToken })).status).toBe(200)
+    const st = await call('GET', poll, { hostHeader: TUNNEL })
+    expect(st.body.state).toBe('accepted')
+    expect((await signIn(p, st.body.deviceId, TUNNEL)).status).toBe(200)
+    // The code was used once: the same code through the tunnel again is refused.
+    const again = await call('POST', '/api/pair/complete', { json: { code: start.body.code, name: 'x', publicKey: phone().spki, nonce: randomBytes(18).toString('base64url') }, hostHeader: TUNNEL })
+    expect(again.status).toBe(400)
+  })
+
+  it('a host with only a public link puts that link in the QR; a host with neither says a phone cannot reach it', async () => {
+    try {
+      where = { remote: `https://${TUNNEL}` }
+      const s1 = await call('POST', '/api/pair/start', { token: ownerToken })
+      expect(s1.body.address).toBe(`https://${TUNNEL}`)
+      expect(s1.body.reachable).toBe(true)
+      expect(s1.body.link).toContain(`u=${encodeURIComponent(`https://${TUNNEL}`)}`)
+      where = {}
+      const s2 = await call('POST', '/api/pair/start', { token: ownerToken })
+      expect(s2.body.reachable).toBe(false)
+    } finally {
+      where = BOTH
+    }
+  })
+
+  it('a code guessed through the public link dies after five wrong tries', async () => {
+    const start = await call('POST', '/api/pair/start', { token: ownerToken })
+    for (let i = 0; i < 5; i++) {
+      await call('POST', '/api/pair/complete', { json: { code: 'BBBBBBBBBB', name: 'x', publicKey: phone().spki, nonce: randomBytes(18).toString('base64url') }, hostHeader: TUNNEL })
+    }
+    const late = await call('POST', '/api/pair/complete', { json: { code: start.body.code, name: 'x', publicKey: phone().spki, nonce: randomBytes(18).toString('base64url') }, hostHeader: TUNNEL })
+    expect(late.status).not.toBe(200)
+  })
+
+  it('starting a pairing from a phone or from the tunnel, or with an unsupported key: refused', async () => {
+    const p = phone()
     const id = await pairPhone(p, 'Phone')
     const s = await signIn(p, id)
     expect((await call('POST', '/api/pair/start', { token: s.body.token })).status).toBe(403)
