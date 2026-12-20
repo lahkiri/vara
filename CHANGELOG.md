@@ -7,6 +7,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased (on dev)
+- **A guest's agent no longer sees your memory.** With memory turned on, a guest's own session used to get your notes (about you and about the project) in its prompt and could read them with the `memory` tool. Now a guest's session gets neither; your own sessions are unchanged.
 - **Skills by `/` in the phone app.** In a computer or Linux session, typing `/` in the message box lists the skills there; a tap puts `/name ` in the box, and sending `/name what about` asks the agent to use that skill (the web page already did this). Only known skill names are expanded; any other `/text` goes as typed.
 - **Gateways and connectors can be changed and removed.** A gateway card now has **Remove setup**: it switches the platform off, deletes its tokens from the vault and forgets the paired chat (after a confirm). A connected connector that uses a key has **Replace key**, so changing a token no longer means removing and adding it again.
 - **MCP servers: tidy rows, and Edit.** Each server is one short line (state, name, local or remote, tools count, on/off); tap it for where it runs, its tools, and Edit, Replace key, Sign out, Reconnect and Remove. A server that needs a key or sign-in still says so without a tap. *Edit* changes the command or URL and keeps the name; a URL moved to another host drops the key and sign-in instead of sending them there, and the dialog says so before you save.
