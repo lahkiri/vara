@@ -17,6 +17,7 @@ import { Panel } from './Panel'
 import type { Route } from './Sidebar'
 import { downloadText, useToast } from './toast'
 import { Badge, Button, Icon, Menu, MenuItem, PermissionSelect, StateBadge } from './ui'
+import { modelDisplay, modelOptions, Picker } from './Picker'
 import { useWorkbench } from './Workbench'
 
 /** One session: header, conversation and composer. Its side panel and dock render into the workbench slots while it is focused. */
@@ -432,34 +433,36 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
               controls={
                 simple ? null : <>
                   {view.can.setMode ? (
-                    <select value={view.customMode ?? view.mode} onChange={(e) => void run(() => post('/mode', { mode: e.target.value }))} aria-label={t('mode')}>
-                      {view.modeChoices.map((m) => (
-                        <option key={m} value={m}>
-                          {m === 'plan' ? t('mode_plan') : m === 'build' ? t('mode_build') : m}
-                        </option>
-                      ))}
-                    </select>
+                    <Picker
+                      value={view.customMode ?? view.mode}
+                      options={view.modeChoices.map((m) => ({ value: m, label: m === 'plan' ? t('mode_s_plan') : m === 'build' ? t('mode_build') : m, ...(m === 'plan' ? { hint: t('mode_h_plan') } : m === 'build' ? { hint: t('mode_h_build') } : {}) }))}
+                      onChange={(m) => void run(() => post('/mode', { mode: m }))}
+                      label={t('mode')}
+                    />
                   ) : null}
                   {view.can.setPermissions && view.permissions ? (
                     <PermissionSelect value={view.permissions} onChange={(m) => void run(() => post('/permissions', { permissions: m }), m === 'bypass' ? t('perm_bypassWarn') : t('saved'))} />
                   ) : null}
                   {view.can.setModel && modelList.length > 1 ? (
-                    <select value={view.model ?? ''} onChange={(e) => void run(() => post('/model', { model: e.target.value }))} aria-label={t('model')}>
-                      {modelList.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
+                    <Picker
+                      className="model-picker"
+                      value={view.model ?? ''}
+                      options={modelOptions(modelList, models?.provider)}
+                      onChange={(m) => void run(() => post('/model', { model: m }))}
+                      label={t('model')}
+                      display={modelDisplay(view.model ?? '')}
+                      search={modelList.length > 6}
+                    />
                   ) : null}
                   {view.can.manage && thinkRow?.thinking ? (
-                    <select value={thinkRow.thinking.level} onChange={(e) => setThink(e.target.value as ThinkLevel)} aria-label={t('p_thinking')} title={thinkRow.thinking.note}>
-                      {thinkRow.thinking.levels.map((l) => (
-                        <option key={l} value={l}>
-                          {t('p_thinking')}: {t(`think_${l}` as 'think_off')}
-                        </option>
-                      ))}
-                    </select>
+                    <Picker
+                      value={thinkRow.thinking.level}
+                      options={thinkRow.thinking.levels.map((l) => ({ value: l, label: t(`think_${l}` as 'think_off') }))}
+                      onChange={(l) => setThink(l as ThinkLevel)}
+                      label={t('p_thinking')}
+                      display={`${t('p_thinking')}: ${t(`think_${thinkRow.thinking.level}` as 'think_off')}`}
+                      title={thinkRow.thinking.note}
+                    />
                   ) : null}
                   {!view.can.send ? (
                     <span className="muted watching">

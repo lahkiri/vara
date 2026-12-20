@@ -5,6 +5,7 @@ import { relativeTime, formatTokens } from '../transcript'
 import type { ModelRow, PresetRow, ProviderRow, ProvidersState, ThinkLevel } from '../types'
 import { useAct, useToast } from './toast'
 import { Badge, Button, Dialog, Field, Icon, Switch } from './ui'
+import { Picker } from './Picker'
 
 const BASE = '/api/manage/providers'
 
@@ -112,10 +113,7 @@ function AddProviderDialog({ state, onClose, onAdded }: { state: ProvidersState;
               <input value={name} onChange={(e) => setName(e.target.value)} dir="ltr" maxLength={32} />
             </Field>
             <Field label={t('p_protocol')}>
-              <select value={type} onChange={(e) => setType(e.target.value as typeof type)}>
-                <option value="openai">OpenAI-compatible</option>
-                <option value="anthropic">Anthropic</option>
-              </select>
+              <Picker value={type} options={[{ value: 'openai', label: 'OpenAI-compatible' }, { value: 'anthropic', label: 'Anthropic' }]} onChange={(v) => setType(v as typeof type)} label={t('p_protocol')} search={false} />
             </Field>
           </div>
           <Field label={t('p_baseUrl')}>
@@ -159,13 +157,7 @@ function ModelLine({ m, busy, onUse, onTest, onThink, onContext, onRemove }: { m
         <span className="ctx-o">{t(`p_origin_${m.contextOrigin}` as 'p_origin_api')}</span>
       </button>
       {m.thinking ? (
-        <select className="think-sel" value={m.thinking.level} onChange={(e) => onThink(e.target.value as ThinkLevel)} aria-label={t('p_thinking')} title={m.thinking.note}>
-          {m.thinking.levels.map((l) => (
-            <option key={l} value={l}>
-              {t(`think_${l}` as 'think_off')}
-            </option>
-          ))}
-        </select>
+        <Picker className="think-sel" value={m.thinking.level} options={m.thinking.levels.map((l) => ({ value: l, label: t(`think_${l}` as 'think_off') }))} onChange={(v) => onThink(v as ThinkLevel)} label={t('p_thinking')} title={m.thinking.note} search={false} />
       ) : (
         <span className="muted think-none" title={t('p_noThinking')}>—</span>
       )}

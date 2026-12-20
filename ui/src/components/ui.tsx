@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useT, type Key } from '../i18n'
+import { Picker, type PickerOption } from './Picker'
+import { PERMISSION_MODES } from '../types'
 
 /** Tiny inline icon set (stroke icons, 24x24). */
 const PATHS: Record<string, string> = {
@@ -238,16 +240,29 @@ export function MenuItem({ icon, children, onClick, danger, disabled }: { icon?:
  * How freely the agent acts in a session. The host enforces the choice where commands run; this is only the
  * control. `allowDefault` adds an empty choice meaning "whatever the host is set to" (used before a session exists).
  */
+/** The choices, in the host's order; `allowDefault` adds "" = whatever the host is set to (sends nothing). */
+export function permissionOptions(t: (k: Key) => string, allowDefault?: boolean): PickerOption[] {
+  return [
+    ...(allowDefault ? [{ value: '', label: t('perm_default') }] : []),
+    ...PERMISSION_MODES.map((m) => ({ value: m, label: t(`perm_${m}` as Key), ...(m === 'bypass' ? { hint: t('perm_bypassWarn'), tone: 'warn' as const } : {}) })),
+  ]
+}
+
 export function PermissionSelect({ value, onChange, allowDefault }: { value: string; onChange: (mode: string) => void; allowDefault?: boolean }) {
   const t = useT()
+  const opts = permissionOptions(t, allowDefault)
+  const short = t(`perm_s_${value || 'default'}` as 'perm_s_ask')
   return (
-    <select className={`perm-select perm-${value || 'default'}`} value={value} onChange={(e) => onChange(e.target.value)} aria-label={t('perm_label')} title={value === 'bypass' ? t('perm_bypassWarn') : t('perm_label')}>
-      {allowDefault ? <option value="">{t('perm_default')}</option> : null}
-      {(['ask', 'risky', 'auto', 'bypass'] as const).map((m) => (
-        <option key={m} value={m}>
-          {t(`perm_${m}`)}
-        </option>
-      ))}
-    </select>
+    <Picker
+      className={`perm-select perm-${value || 'default'}`}
+      value={value}
+      options={opts}
+      onChange={onChange}
+      label={t('perm_label')}
+      icon={<Icon name="shield" size={14} />}
+      display={short}
+      title={value === 'bypass' ? t('perm_bypassWarn') : `${t('perm_label')}: ${opts.find((o) => o.value === value)?.label ?? ''}`}
+      search={false}
+    />
   )
 }
