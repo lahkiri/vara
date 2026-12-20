@@ -434,7 +434,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
 /** A session on the computer: its view, the live stream on top, and an offline copy saved after each change. */
 class RemoteChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("h:$id") {
     private val app = act.app
-    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id)
+    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, checkLabel = { if (it != null) act.getString(R.string.checked_by, it) else act.getString(R.string.not_checked) })
     private var stream: EventStream? = null
     private var unsent: Pair<String, String>? = null
     @Volatile private var closed = false
@@ -595,7 +595,7 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
 class LinuxChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("l:$id") {
     private val app = act.app
     private val link = app.linuxLink
-    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, Place.PHONE)
+    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, Place.PHONE, checkLabel = { if (it != null) act.getString(R.string.checked_by, it) else act.getString(R.string.not_checked) })
     private var stream: EventStream? = null
     private var unsent: Pair<String, String>? = null
     @Volatile private var closed = false

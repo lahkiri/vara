@@ -82,6 +82,8 @@ class RemoteTranscript(
     private val resolvedLabel: (approved: Boolean, by: String) -> String,
     val id: String,
     private val place: Place = Place.COMPUTER,
+    /** The line under a finished session: the command that checked the work, or null when nothing checked it. */
+    private val checkLabel: (checkedBy: String?) -> String = { if (it != null) "Checked by $it" else "Done, not checked automatically" },
 ) {
     private val items = ArrayList<ChatItem>()
     private val tools = HashMap<String, Int>()
@@ -133,6 +135,17 @@ class RemoteTranscript(
         val pa = view.optJSONArray("pendingApprovals") ?: JSONArray()
         for (i in 0 until pa.length()) approval(pa.getJSONObject(i))
         view.optJSONObject("pendingQuestion")?.let { question = Question(it.optString("id"), it.optString("text")) }
+        if (state == "completed") checked(view)
+    }
+
+    /**
+     * Done and checked by a command, or done on the model's own word: never shown as the same thing.
+     * A host too old to say (no checkedBy field) gets no line rather than a guess.
+     */
+    private fun checked(o: JSONObject) {
+        if (!o.has("checkedBy")) return
+        val by = if (o.isNull("checkedBy")) null else o.optString("checkedBy").ifBlank { null }
+        items += ChatItem.Notice(k("v"), checkLabel(by), if (by != null) "good" else "warn")
     }
 
     fun usage(view: JSONObject) {
@@ -197,7 +210,7 @@ class RemoteTranscript(
             }
             "question" -> e.optJSONObject("question")?.let { question = Question(it.optString("id"), it.optString("text")) }
             "question_answered" -> question = null
-            "completed" -> { endLive(); items += ChatItem.Assistant(k("a"), e.optString("summary")) }
+            "completed" -> { endLive(); items += ChatItem.Assistant(k("a"), e.optString("summary")); checked(e) }
             "error" -> items += ChatItem.Notice(k("e"), e.optString("message"), "bad")
             "resync" -> return true
         }

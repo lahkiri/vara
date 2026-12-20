@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { GUEST_PRIVATE, hiddenName, hiddenPath } from '../security/secret-files.js'
 import { readFile, writeFile, mkdir, readdir, stat, rm } from 'node:fs/promises'
 import { dirname, join, relative, resolve, extname } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
@@ -12,12 +13,13 @@ const MAX_READ_BYTES = 200_000
 export const OUTLINE_OVER_LINES = 1_000
 export const OUTLINE_MARK = '[outline mode:'
 
-/** Resolves a path and refuses anything outside the session working directory. */
-function resolveInside(cwd: string, p: string): { path: string } | { error: string } {
+/** Resolves a path and refuses anything outside the session working directory (and, for a guest, the owner's private files). */
+function resolveInside(cwd: string, p: string, guest?: boolean): { path: string } | { error: string } {
   const abs = resolve(cwd, p)
   if (!staysInside(cwd, abs)) {
     return { error: `Path escapes the working directory: ${p}` }
   }
+  if (guest && hiddenPath(relative(cwd, abs))) return { error: GUEST_PRIVATE(p) }
   return { path: abs }
 }
 
@@ -34,7 +36,7 @@ export const readFileTool: Tool<{ path: string; offset?: number; limit?: number 
     })
     .describe('Read a text file'),
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path)
+    const target = resolveInside(ctx.cwd, args.path, ctx.guest)
     if ('error' in target) return { ok: false, output: target.error }
     try {
       const info = await stat(target.path)
@@ -99,7 +101,7 @@ export const listDirTool: Tool<{ path?: string; depth?: number }> = {
     })
     .describe('List a directory'),
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path ?? '.')
+    const target = resolveInside(ctx.cwd, args.path ?? '.', ctx.guest)
     if ('error' in target) return { ok: false, output: target.error }
     const maxDepth = args.depth ?? 2
     const lines: string[] = []
@@ -109,6 +111,7 @@ export const listDirTool: Tool<{ path?: string; depth?: number }> = {
       const entries = await readdir(dir, { withFileTypes: true })
       for (const entry of entries) {
         if (IGNORED_NAMES.has(entry.name)) continue
+        if (ctx.guest && hiddenName(entry.name)) continue
         const full = join(dir, entry.name)
         const rel = relative(ctx.cwd, full) || '.'
         if (entry.isDirectory()) {
@@ -202,7 +205,7 @@ export const writeFileTool: Tool<{ path: string; content: string }> = {
     })
     .describe('Write a file'),
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path)
+    const target = resolveInside(ctx.cwd, args.path, ctx.guest)
     if ('error' in target) return { ok: false, output: target.error }
     try {
       const before = await readFile(target.path, 'utf8').catch(() => null)
@@ -259,7 +262,7 @@ export const editFileTool: Tool<{ path: string; oldString: string; newString: st
     })
     .describe('Edit a file by exact match'),
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path)
+    const target = resolveInside(ctx.cwd, args.path, ctx.guest)
     if ('error' in target) return { ok: false, output: target.error }
     try {
       const content = await readFile(target.path, 'utf8')
@@ -340,7 +343,7 @@ export const deleteFileTool: Tool<{ path: string }> = {
     return null
   },
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path)
+    const target = resolveInside(ctx.cwd, args.path, ctx.guest)
     if ('error' in target) return { ok: false, output: target.error }
     try {
       const before = await readFile(target.path, 'utf8').catch(() => null)
