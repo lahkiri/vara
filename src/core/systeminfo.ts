@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises'
+import { AGENT_COLORS, validAgentName, type AgentDef } from './agents.js'
 import { surfaceFacts, whereIs, type ClientInfo } from './surfaces.js'
 import { featureMap } from './feature-map.js'
 import { dirname, resolve, sep } from 'node:path'
@@ -87,6 +88,9 @@ export interface SystemPort {
   deleteSkill(name: string): Promise<string>
   putMode(name: string, def: Partial<ModeDef>): Promise<string>
   deleteMode(name: string): Promise<string>
+  /** The user's own agents (core/agents.ts): `kept` in the config, or `chat` for this session only. */
+  putAgent(name: string, def: AgentDef, scope: 'kept' | 'chat'): Promise<string>
+  deleteAgent(name: string, scope: 'kept' | 'chat'): Promise<string>
   setSetting(key: string, value: unknown): Promise<string>
   connector(action: 'add' | 'remove', id: string): Promise<string>
   /** Other chats the owner lets this chat reach (agent.otherChats): list them or read one. */
@@ -574,6 +578,45 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       const { [name]: _gone, ...rest } = c.modes
       await deps.apply({ ...c, modes: rest })
       return `Deleted mode "${name}". Sessions still in it become read-only until a mode is chosen.`
+    },
+
+    async putAgent(name, def, scope) {
+      if (!validAgentName(name)) throw new Error('Agent name: a letter, then letters, digits, "-" or "_" (max 24); not researcher/reviewer/implementer/tester.')
+      if (!def.instructions.trim()) throw new Error('An agent needs a role: what it does and how.')
+      if (def.instructions.length > 1000) throw new Error('A role is at most 1000 characters.')
+      if (def.description.length > 200) throw new Error('A description is at most 200 characters.')
+      if (!(AGENT_COLORS as readonly string[]).includes(def.color)) throw new Error(`Colour: one of ${AGENT_COLORS.join(', ')}.`)
+      if (scrubSystem(def.instructions) !== def.instructions || scrubSystem(def.description) !== def.description) throw new Error('That looks like a secret. Agents never hold keys or passwords.')
+      const c = deps.config()
+      const kept = Object.keys(c.swarm.roles).find((n) => n.toLowerCase() === name.toLowerCase())
+      if (scope === 'chat') {
+        if (kept) throw new Error(`"${kept}" is already a kept agent. Pick another name for this chat's agent.`)
+        const mine = session.config.agents ?? {}
+        const existed = Object.keys(mine).find((n) => n.toLowerCase() === name.toLowerCase())
+        const { [existed ?? name]: _old, ...rest } = mine
+        session.config.agents = { ...rest, [name]: def }
+        return `${existed ? 'Updated' : 'Created'} @${name} for this chat only (${def.color}, ${def.kind === 'work' ? 'may change files' : 'reads only'}).`
+      }
+      const { [kept ?? name]: _old, ...rest } = c.swarm.roles
+      await deps.apply({ ...c, swarm: { ...c.swarm, roles: { ...rest, [name]: def } } })
+      return `${kept ? 'Updated' : 'Created'} @${name}, kept for every chat (${def.color}, ${def.kind === 'work' ? 'may change files' : 'reads only'}).`
+    },
+
+    async deleteAgent(name, scope) {
+      if (scope === 'chat') {
+        const mine = session.config.agents ?? {}
+        const n = Object.keys(mine).find((x) => x.toLowerCase() === name.toLowerCase())
+        if (!n) throw new Error(`This chat has no agent named "${name}".`)
+        const { [n]: _gone, ...rest } = mine
+        session.config.agents = rest
+        return `Removed @${n} from this chat.`
+      }
+      const c = deps.config()
+      const n = Object.keys(c.swarm.roles).find((x) => x.toLowerCase() === name.toLowerCase())
+      if (!n) throw new Error(`No kept agent named "${name}".`)
+      const { [n]: _gone, ...rest } = c.swarm.roles
+      await deps.apply({ ...c, swarm: { ...c.swarm, roles: rest } })
+      return `Deleted @${n}.`
     },
 
     async setSetting(key, value) {

@@ -7,6 +7,10 @@ import { configRef, CONFIG_REF_EXPECTATION } from './refs.js'
 import type { Budget } from '../core/types.js'
 import { ensureProviders } from './providers.js'
 
+/** The colours a custom agent's tag can have (named, so every screen draws them from its own palette). */
+export const AGENT_COLORS = ['blue', 'green', 'purple', 'orange', 'red', 'teal', 'pink', 'yellow', 'gray'] as const
+export type AgentColor = (typeof AGENT_COLORS)[number]
+
 /** Exported for tests: the provider block's validation (incl. NAME-only refs). */
 /** Per-model settings and last-known health. Every field is optional/explicit. */
 export const ModelEntrySchema = z.object({
@@ -275,8 +279,8 @@ const ConfigSchema = z.object({
       maxModelCalls: z.number().int().min(1).default(120),
       /** Stop starting sub-agents once the KNOWN cost reaches this. null = no cost cap. */
       maxCostUsd: z.number().positive().nullable().default(null),
-      /** Your own roles: { name: { kind: 'explore' | 'work', instructions } }. */
-      roles: z.record(z.object({ kind: z.enum(['explore', 'work']), instructions: z.string().max(1000) })).default({}),
+      /** Your own agents: { name: { kind: 'explore' | 'work', instructions, color, description } } (core/agents.ts). */
+      roles: z.record(z.object({ kind: z.enum(['explore', 'work']), instructions: z.string().max(1000), color: z.enum(AGENT_COLORS).default('purple'), description: z.string().max(200).default('') })).default({}),
     })
     .default({}),
   /** Custom modes beyond plan / build, by name. */
