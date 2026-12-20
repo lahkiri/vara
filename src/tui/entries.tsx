@@ -23,6 +23,8 @@ export type Entry =
       requirements: Array<{ id: string; text: string; verified: boolean }>
       evidence: string[]
       stats: string
+      /** Completed: the command that checked it, or null = done on the model's own report. */
+      checkedBy?: string | null
     }
 
 export function truncate(text: string, max: number): string {
@@ -118,8 +120,13 @@ export function EntryView({ entry, compact = false }: { entry: Entry; compact?: 
   if (entry.kind === 'summary') {
     // The heading must never contradict the actual session state.
     const completed = entry.state === 'completed'
-    const color = completed ? theme.ok : theme.warn
-    const title = completed ? 'SESSION COMPLETE' : `SESSION REPORT — ${entry.state.replace('_', ' ').toUpperCase()}`
+    const color = completed && entry.checkedBy ? theme.ok : theme.warn
+    // "Complete" alone would read as proven: say whether a command checked it.
+    const title = completed
+      ? entry.checkedBy
+        ? `SESSION COMPLETE — CHECKED BY ${truncate(entry.checkedBy, 60)}`
+        : 'SESSION COMPLETE — NOT CHECKED AUTOMATICALLY (no verify command; rests on the model\'s report)'
+      : `SESSION REPORT — ${entry.state.replace('_', ' ').toUpperCase()}`
     return (
       <Box flexDirection="column" borderStyle="round" borderColor={color} paddingX={1} marginY={1}>
         <Text bold color={color}>

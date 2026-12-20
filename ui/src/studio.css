@@ -213,3 +213,9 @@ body { font-size: 14.5px; line-height: 1.55; letter-spacing: 0; font-feature-set
 }
 /* Open chats on a phone: each tab keeps a readable title and the strip scrolls ("U…", "Tr…" before). */
 .wb[data-mode="narrow"] .tab { flex: 0 0 auto; min-inline-size: 120px; max-inline-size: 62vw; }
+/* ---------- done: checked by a command, or on the agent's word ---------- */
+.verify-note { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 14px; padding: 8px 10px; border-radius: var(--radius-sm); font-size: 13px; line-height: 1.5; }
+.verify-note svg { flex: none; margin-block-start: 3px; }
+.verify-note.is-ok { background: color-mix(in srgb, var(--ok) 10%, transparent); color: var(--ok); }
+.verify-note.is-warn { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); }
+.verify-note code { color: var(--text); overflow-wrap: anywhere; }
