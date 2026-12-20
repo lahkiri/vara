@@ -1,4 +1,5 @@
 import type { VaraConfig } from '../config/config.js'
+import { diff, recordChange } from './self-changes.js'
 import type { Session } from './types.js'
 import { resolveModeChoice } from './modes.js'
 import { discoverAllSkills, validSkillName, writeSkill } from './skills.js'
@@ -29,7 +30,15 @@ const MCP_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,30}$/
  * front end only supplies how a new config is applied and saved.
  */
 export function makeAdminPort(deps: { session: Session; config: () => VaraConfig; apply: (next: VaraConfig) => Promise<VaraConfig | void>; system?: Omit<SystemDeps, 'session' | 'config' | 'apply'> }): AdminPort {
-  const { session, config, apply } = deps
+  const { session, config } = deps
+  // Every change the agent makes to the config is recorded with what it was, so the owner (or the agent, with
+  // approval) can put it back. An undo itself is not recorded.
+  const apply = async (next: VaraConfig, opts?: { quiet?: boolean }): Promise<VaraConfig | void> => {
+    const before = config()
+    const saved = await deps.apply(next)
+    if (!opts?.quiet) recordChange(session.id, 'config', diff(before, saved ?? next))
+    return saved
+  }
   return {
     ...(deps.system ? { system: makeSystemPort({ session, config, apply, ...deps.system }) } : {}),
     async writeSkill(name, description, body, scope) {

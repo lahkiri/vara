@@ -36,6 +36,7 @@ import { validModeName, type ModeDef } from '../core/modes.js'
 import { THINK_ORDER, type ThinkLevel } from '../llm/capabilities.js'
 import { scrubAll, scrubSystem } from '../security/redact.js'
 import { agentProblem, asAgent, type AgentDef } from '../core/agents.js'
+import { listChanges, markUndone, reverted, undoProblem } from '../core/self-changes.js'
 import { applyCostPatch, costBoard } from './cost-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
 
@@ -677,6 +678,42 @@ export class Manager {
     return r.ok ? good(this.agents()) : r
   }
 
+  /* ---------------- changes the agent made to itself ---------------- */
+
+  /** Newest first, each saying whether it can be undone from here and, if not, why. */
+  changes(): unknown {
+    const cfg = this.d.config()
+    return listChanges()
+      .slice()
+      .reverse()
+      .map((c) => {
+        const why = c.undoneAt ? null : c.scope === 'chat' ? 'It changed one chat\'s own agents: ask the agent in that chat to undo it.' : undoProblem(c, cfg)
+        // What changed, for the screen to word in the person's language: the key, and short values for plain settings.
+        const items = c.ops.slice(0, 5).map((o) => {
+          const v = (x: unknown): string | undefined => (x === undefined || (typeof x === 'object' && x !== null) ? undefined : scrubSystem(String(JSON.stringify(x))).slice(0, 80))
+          return { path: o.path, verb: !o.wasSet ? 'added' : !o.isSet ? 'removed' : 'changed', ...(v(o.before) !== undefined ? { before: v(o.before) } : {}), ...(v(o.after) !== undefined ? { after: v(o.after) } : {}) }
+        })
+        return { id: c.id, at: c.at, sessionId: c.sessionId, scope: c.scope, title: scrubSystem(c.title), items, more: Math.max(0, c.ops.length - 5), ...(c.undoneAt ? { undoneAt: c.undoneAt } : {}), canUndo: !c.undoneAt && !why, ...(why ? { why } : {}) }
+      })
+  }
+
+  async undoChange(id: string): Promise<MResult<unknown>> {
+    const entry = listChanges().find((c) => c.id === id)
+    if (!entry) return bad('No such change.', 404)
+    if (entry.scope === 'chat') return bad('It changed one chat\'s own agents: ask the agent in that chat to undo it.', 409)
+    let refused: string | null = null
+    const r = await this.guard(() =>
+      this.update((c) => {
+        refused = undoProblem(entry, c)
+        return refused ? c : reverted(entry, c)
+      }),
+    )
+    if (!r.ok) return r
+    if (refused) return bad(refused, 409)
+    markUndone(entry.id)
+    return good(this.changes())
+  }
+
   /* ---------------- connectors ---------------- */
 
   async connectors(): Promise<unknown> {
@@ -1061,6 +1098,10 @@ export class Manager {
       if (!b && method === 'GET') return good(this.agents())
       if (b && !c && method === 'PUT') return this.putAgent(dec(b), body)
       if (b && !c && method === 'DELETE') return this.deleteAgent(dec(b))
+    }
+    if (a === 'changes') {
+      if (!b && method === 'GET') return good(this.changes())
+      if (b && c === 'undo' && !d && method === 'POST') return this.undoChange(dec(b))
     }
     if (a === 'gateways') {
       if (!b && method === 'GET') return good(await this.gateways())

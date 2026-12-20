@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { listChanges } from '../core/self-changes.js'
 import { AGENT_COLORS, type AgentColor } from '../config/config.js'
 import type { Tool, ToolContext, ToolResult } from './types.js'
 import { AGENT_SETTINGS, describeModeDef, SYSTEM_TOPICS, type SystemPort, type SystemTopic } from '../core/systeminfo.js'
@@ -34,7 +35,7 @@ async function attempt(run: () => Promise<string>): Promise<ToolResult> {
 export const varaSystemTool: Tool<{ topic: SystemTopic; name?: string; id?: string; section?: 'summary' | 'transcript' | 'usage' | 'evidence'; folder?: string; all?: boolean; limit?: number }> = {
   name: 'vara_system',
   description:
-    "Look at VARA's own environment (read-only). topic: overview | features (what VARA can do, what is on here, where to change it) | surface | settings | providers | skills | skill (needs name) | mcp | connectors | modes | sessions | session (needs id; section summary|transcript|usage|evidence) | usage | update | host. " +
+    "Look at VARA's own environment (read-only). topic: overview | features (what VARA can do, what is on here, where to change it) | surface | settings | providers | skills | skill (needs name) | mcp | connectors | modes | sessions | session (needs id; section summary|transcript|usage|evidence) | usage | update | host | changes (what you changed about VARA itself, to undo one with undo_change). " +
     '`sessions`, `session` and `usage` can look at another working folder (`folder`) or every folder (`all`). ' +
     'Use it BEFORE changing anything and whenever the user asks what is set up, what a past session did, what something cost, or why something does not work. ' +
     'Secrets are never shown: for keys, tokens and env values you only learn that they exist, by name. Do not try to read ~/.vara files yourself. ' +
@@ -141,6 +142,22 @@ export const agentManageTool: Tool<{ action: 'create' | 'edit' | 'delete'; name:
   },
 }
 
+export const undoChangeTool: Tool<{ id: string }> = {
+  name: 'undo_change',
+  description:
+    'Put back one change you made to VARA itself (a setting, a mode, an agent, a connector, skills switched on or off). ' +
+    'vara_system topic "changes" lists them with their ids. It works only while nothing changed that key again since, and a change to a chat\'s own agents only in that chat. The user must approve.',
+  readonly: false,
+  schema: z.object({ id: z.string().min(1).max(40).describe('the change id from vara_system topic "changes"') }).describe('Undo a change you made to yourself (needs approval)'),
+  async execute(args, ctx) {
+    const p = port(ctx)
+    if (!p) return NOT_HERE
+    const entry = listChanges().find((c) => c.id === args.id.trim())
+    const no = await ask(ctx, 'undo_change', `Undo: ${entry ? entry.title : args.id}`, entry ? `Made ${entry.at}. Only the keys it changed are put back.` : 'No such change; it will be refused.')
+    return no ?? attempt(() => p.undoChange(args.id))
+  },
+}
+
 export const settingChangeTool: Tool<{ key: string; value: string }> = {
   name: 'setting_change',
   description:
@@ -223,5 +240,5 @@ export const chatShareTool: Tool<{ id: string; note: string }> = {
   },
 }
 
-export const SYSTEM_WRITE_TOOL_NAMES = ['skill_delete', 'mode_manage', 'agent_manage', 'setting_change', 'connector_manage'] as const
+export const SYSTEM_WRITE_TOOL_NAMES = ['skill_delete', 'mode_manage', 'agent_manage', 'setting_change', 'connector_manage', 'undo_change'] as const
 export const SYSTEM_READ_TOOL_NAME = 'vara_system'
