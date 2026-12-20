@@ -143,6 +143,11 @@ export interface SessionView {
   disabledMcp: string[]
   /** The owner's kept agents and this chat's own, for @ completion and coloured tags (names and colours only). */
   agents: AgentChip[]
+  /** What outside text this chat has read (a web page, an MCP reply, a guest): guarded steps now ask a person. */
+  outside?: string
+  /** Where it came from, for clients to name in the person's language, and its host, server or guest name. */
+  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest'
+  outsideDetail?: string
   /** Changes the agent asked to make to itself, waiting for the owner's yes or no. */
   pendingApprovals: Array<{ id: string; action: string; title: string; detail: string; at?: string; expiresAt?: string }>
   /** The agent's `ask_user` question waiting for the next message. */
@@ -605,6 +610,7 @@ export class VaraHost {
       ...(s.config.customMode ? { customMode: s.config.customMode } : {}),
       modeChoices: this.modeChoices(p, s),
       permissions: s.config.permissions ?? ({ all: 'ask', risky: 'risky', off: 'auto' } as const)[this.opts.config().agent.shellApproval],
+      ...(s.taint ? { outside: scrubAll(s.taint.by), outsideKind: s.taint.kind ?? 'web', ...(s.taint.detail ? { outsideDetail: scrubAll(s.taint.detail) } : {}) } : {}),
       ...(s.config.model ? { model: s.config.model } : {}),
       ...(s.intent ? { intent: s.intent } : {}),
       shared: s.shared === true,
@@ -869,8 +875,18 @@ export class VaraHost {
     this.refresh(live)
 
     if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
+    const inOwnersShared = p.kind === 'guest' && ref.shared && !ref.participantId
+    if (inOwnersShared) {
+      // A guest's words in the owner's chat: the run works at the guest's level until the owner writes again, and
+      // the chat counts as having read outside text (security/untrusted.ts).
+      const g = this.opts.access.getGuest(p.id)?.grant ?? p.grant
+      live.session.guestTurn = { id: p.id, name: p.name, mode: g.mode === 'plan' ? 'plan' : 'build' }
+      live.session.taint ??= { by: `a message from ${p.name} (a guest)`, kind: 'guest', detail: p.name, at: new Date().toISOString() }
+    } else if (p.kind === 'owner' && live.session.guestTurn) {
+      delete live.session.guestTurn
+    }
     // Others in a shared session must be able to tell who said what — the model too.
-    const delivered = p.kind === 'guest' && ref.shared && !ref.participantId ? `[from ${p.name}] ${message}` : message
+    const delivered = inOwnersShared ? `[from ${p.name}] ${message}` : message
     this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(clientMsgId ? { clientMsgId } : {}) })
     const wasRunning = live.runner.isRunning
     live.runner.send(delivered)

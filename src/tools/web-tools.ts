@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Tool, ToolContext, ToolResult } from './types.js'
 import { wrapUntrusted } from '../browser/policy.js'
+import { urlCarriesData } from '../security/untrusted.js'
 import type { WebSearchSettings } from '../config/config.js'
 import { getSecretsForScope } from '../security/vault.js'
 import { scrubAll } from '../security/redact.js'
@@ -165,10 +166,17 @@ export function makeWebTools(deps: WebDeps): { search: Tool<SearchArgs>; fetch: 
         max_chars: z.number().int().min(500).max(40000).optional().describe('Most characters to return (default from settings)'),
       })
       .describe('Read a web page'),
-    async execute(args, _ctx): Promise<ToolResult> {
+    async execute(args, ctx): Promise<ToolResult> {
       const s = deps.settings()
       if (!s.fetch) return { ok: false, output: 'reading web pages is turned off in settings (agent.webSearch.fetch)' }
       const url = /^[a-z][a-z0-9+.-]*:/i.test(args.url) ? args.url : `https://${args.url}`
+      // After outside text, an address that carries a lot of data could be the agent sending something away.
+      const by = ctx.outsideBy?.()
+      if (by && urlCarriesData(url)) {
+        if (!ctx.approvePrivate) return { ok: false, output: `Refused: this address carries a lot of data in it, and this chat has read ${by}; nobody is here to allow it.` }
+        const a = await ctx.approvePrivate({ action: 'send_out', title: `Open an address that carries data — this chat read ${by}`.slice(0, 300), detail: url })
+        if (!a.approved) return { ok: false, output: 'The user did not allow opening this address. Do not try another way to send it.' }
+      }
       const max = Math.min(args.max_chars ?? s.maxPageChars, 40000)
       try {
         const ck = `${url}|${args.start ?? 0}|${max}`

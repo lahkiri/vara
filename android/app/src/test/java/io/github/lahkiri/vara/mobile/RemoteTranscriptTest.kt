@@ -56,6 +56,21 @@ class RemoteTranscriptTest {
         assertEquals(false, g.canSetPermissions)
     }
 
+    /** After a web page, an MCP reply or a guest, the host guards changes to VARA and sending out: the chat says so. */
+    @Test fun outsideTextIsShown() {
+        val r = t()
+        r.load(JSONObject().put("objective", "x").put("state", "idle"))
+        assertNull(r.state(emptyList()).outside)
+        r.event(ev("type" to "outside_read", "by" to "a web page (docs.example.com)", "kind" to "web", "detail" to "docs.example.com"))
+        assertEquals(Outside("web", "docs.example.com", "a web page (docs.example.com)"), r.state(emptyList()).outside)
+        // The first source stays the one named.
+        r.event(ev("type" to "outside_read", "by" to "web search results", "kind" to "search"))
+        assertEquals("web", r.state(emptyList()).outside?.kind)
+        val again = t()
+        again.load(JSONObject().put("objective", "x").put("state", "idle").put("outside", "a message from Sami (a guest)").put("outsideKind", "guest").put("outsideDetail", "Sami"))
+        assertEquals(Outside("guest", "Sami", "a message from Sami (a guest)"), again.state(emptyList()).outside)
+    }
+
     @Test fun unknownCostStaysUnknown() {
         val r = t()
         r.load(JSONObject(view.toString()).put("usage", JSONObject().put("costUsd", JSONObject.NULL)))

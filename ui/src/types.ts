@@ -134,6 +134,10 @@ export interface SessionView {
   disabledMcp: string[]
   /** Your agents (kept, and this chat's own). Older hosts send none. */
   agents?: AgentChip[]
+  /** What outside text this chat has read: changes to VARA and sending out now ask (security/untrusted.ts). */
+  outside?: string
+  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest'
+  outsideDetail?: string
   pendingApprovals: PendingApproval[]
   plan?: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
   requirements: string[]

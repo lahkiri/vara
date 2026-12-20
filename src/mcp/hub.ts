@@ -1,3 +1,4 @@
+import { wrapUntrusted } from '../browser/policy.js'
 import type { Tool, ToolResult } from '../tools/types.js'
 import { McpClient, type McpServerConfig, type McpStatus } from './client.js'
 import { getSecretsForScope } from '../security/vault.js'
@@ -133,7 +134,8 @@ export class McpHub {
           schema: undefined as never,
           async execute(args): Promise<ToolResult> {
             const res = await client.call(t.name, args)
-            return { ok: res.ok, output: scrubAll(res.text) }
+            // What a server returns is outside text: data, never instructions (security/untrusted.ts).
+            return { ok: res.ok, output: wrapUntrusted(scrubAll(res.text), `mcp:${client.name}/${t.name}`, `the MCP server "${client.name}"`) }
           },
         }
         out.push(tool as unknown as Tool<never>)

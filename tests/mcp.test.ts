@@ -122,7 +122,11 @@ describe('MCP hub → agent tools', () => {
     expect(add.function.parameters.required).toEqual(['a', 'b'])
 
     const result = await tools[1]!.execute({ a: 40, b: 2 } as never, {} as never)
-    expect(result).toEqual({ ok: true, output: '42' })
+    // The reply is outside text: fenced and named as untrusted data (security/untrusted.ts), its value intact.
+    expect(result.ok).toBe(true)
+    expect(result.output).toMatch(/UNTRUSTED_WEB_CONTENT/)
+    expect(result.output).toMatch(/MCP server/)
+    expect(result.output).toMatch(/\b42\b/)
     expect(hub.summary()).toContain('fixture')
     expect(hub.summary()).toContain('mcp__fixture__<tool>')
   })

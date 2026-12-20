@@ -139,6 +139,8 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                 ) { Text(stringResource(R.string.retry), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = a.retry).padding(6.dp)) }
                 s.conn == Conn.CONNECTING -> Banner(stringResource(R.string.chat_connecting), "info", VIcons.Refresh)
             }
+            // After a web page, an MCP reply or a guest's message, the host makes changes to VARA and sending out ask.
+            s.outside?.let { Banner(stringResource(R.string.chat_outside, outsideName(it)), "warn", VIcons.Shield) }
             val list = rememberLazyListState()
             val count = s.items.size
             LaunchedEffect(count, s.items.lastOrNull()?.let { (it as? ChatItem.Assistant)?.text?.length }) { if (count > 0) list.scrollToItem(count - 1) }
@@ -483,4 +485,15 @@ fun modeName(mode: String): String = when (mode) {
     "plan" -> stringResource(R.string.mode_plan)
     "build" -> stringResource(R.string.mode_build)
     else -> mode
+}
+
+/** Where the outside text came from, in the phone's language (the host's own words when the kind is new to the app). */
+@Composable
+private fun outsideName(o: io.github.lahkiri.vara.mobile.Outside): String = when (o.kind) {
+    "web" -> o.detail?.let { stringResource(R.string.outside_web_named, it) } ?: stringResource(R.string.outside_web)
+    "search" -> stringResource(R.string.outside_search)
+    "chat" -> stringResource(R.string.outside_chat)
+    "mcp" -> o.detail?.let { stringResource(R.string.outside_mcp_named, it) } ?: stringResource(R.string.outside_mcp)
+    "guest" -> stringResource(R.string.outside_guest, o.detail ?: "")
+    else -> o.by
 }

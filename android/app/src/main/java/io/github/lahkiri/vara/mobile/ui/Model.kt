@@ -75,6 +75,8 @@ data class ChatState(
     val skills: List<io.github.lahkiri.vara.mobile.SkillHint> = emptyList(),
     /** Your agents there: typing "@" lists them, and "@Name" shows in the agent's colour. */
     val agents: List<io.github.lahkiri.vara.mobile.AgentHint> = emptyList(),
+    /** The chat read outside text (security/untrusted.ts on the host): changes to VARA and sending out ask first. */
+    val outside: io.github.lahkiri.vara.mobile.Outside? = null,
 )
 
 /** One thing waiting for the user, from any session on any engine. */
