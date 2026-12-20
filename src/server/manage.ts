@@ -692,6 +692,22 @@ export class Manager {
     return r.ok ? good(await this.connectors()) : r
   }
 
+  /** Replace the key(s) of a connected connector (only the ones given; values go to the vault and never come back). */
+  async connectorSecrets(id: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
+    const c = findConnector(id)
+    if (!c) return bad('Unknown connector.', 404)
+    if (!this.d.config().mcp.servers[c.id]) return bad(`"${c.name}" is not connected.`, 404)
+    if (c.oauth || !c.secrets.length) return bad(`"${c.name}" has no key to change.`)
+    const given = (body['secrets'] ?? {}) as Record<string, unknown>
+    const values = c.secrets.map((s) => [s.name, typeof given[s.name] === 'string' ? text(String(given[s.name]), 2_000).trim() : ''] as const).filter(([, v]) => v)
+    if (!values.length) return bad('Type the new key.')
+    if (values.some(([, v]) => /[\r\n]/.test(v))) return bad('A key is one line.')
+    for (const [n, v] of values) await this.d.saveKey(n, v)
+    // Same config, new vault value: the hub would not restart it on its own.
+    await this.d.hub.reconnect(c.id).catch(() => {})
+    return good(await this.connectors())
+  }
+
   /* ---------------- messaging gateways ---------------- */
 
   private gw(): GatewayControl | null {
@@ -734,6 +750,18 @@ export class Manager {
     const gw = this.gw()
     if (!gw) return bad('Messaging gateways are not available here.', 404)
     return this.guard(async () => ({ ...(await gw.pair(id)), status: await gw.status() }))
+  }
+
+  /** Remove a platform's setup: switched off, its tokens deleted from the vault, its paired chat forgotten. */
+  async gatewayForget(id: string): Promise<MResult<unknown>> {
+    const gw = this.gw()
+    if (!gw) return bad('Messaging gateways are not available here.', 404)
+    return this.guard(async () => {
+      await this.setEnabled(id, false)
+      await gw.forget(id)
+      await gw.reconcile()
+      return gw.status()
+    })
   }
 
   async gatewayUnpair(id: string): Promise<MResult<unknown>> {
@@ -978,10 +1006,12 @@ export class Manager {
       if (b && c === 'secrets' && method === 'POST') return this.gatewaySecrets(dec(b), body)
       if (b && c === 'enable' && method === 'POST') return this.gatewayEnable(dec(b), body)
       if (b && c === 'pair' && method === 'POST') return this.gatewayPair(dec(b))
+      if (b && !c && method === 'DELETE') return this.gatewayForget(dec(b))
       if (b && c === 'unpair' && method === 'POST') return this.gatewayUnpair(dec(b))
     }
     if (a === 'connectors') {
       if (!b && method === 'GET') return good(await this.connectors())
+      if (b && c === 'secrets' && !d && method === 'PUT') return this.connectorSecrets(dec(b), body)
       if (!b && method === 'POST') return this.addConnector(body)
       if (b && c === 'login' && !d) {
         if (method === 'POST') return this.startLogin(dec(b), body)
