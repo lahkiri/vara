@@ -21,6 +21,12 @@ export const VARA_OWN_NAMES: readonly string[] = [
 /** VARA's own settings variables that carry a credential (`VARA_PLAN_KEY`, `VARA_..._TOKEN`). */
 const VARA_CREDENTIAL = /^VARA_.*(TOKEN|KEY|SECRET|PASSWORD)$/i
 
+/**
+ * Vault entries VARA writes for its own connections, by name shape: MCP sign-in tokens (access + refresh) and the
+ * OAuth app credentials stored for them (`src/mcp/oauth.ts`). Never the project's, so never passed through.
+ */
+const VARA_OAUTH = /^OAUTH_(TOKENS|CLIENT_ID|CLIENT_SECRET)_/
+
 /** What a guest's commands get from the host's environment: enough to run, nothing of the owner's. */
 const GUEST_BASE = /^(PATH|HOME|USER|LOGNAME|SHELL|TERM|LANG|LANGUAGE|LC_[A-Z]+|TZ|TMPDIR|TMP|TEMP|PWD|SYSTEMROOT|SYSTEMDRIVE|COMSPEC|PATHEXT|WINDIR|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES)$/i
 
@@ -40,10 +46,12 @@ export function internalSecretNames(config: VaraConfig, env: NodeJS.ProcessEnv =
   for (const s of Object.values(config.mcp?.servers ?? {})) {
     for (const n of s.secretEnv ?? []) add(n)
     add(s.bearerSecret)
+    // A key sent in another header is referenced as ${NAME} (Settings → MCP → Key, e.g. X-API-Key).
+    for (const v of Object.values(s.headers ?? {})) for (const m of String(v).matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) add(m[1])
   }
   for (const n of Object.values(config.agent?.webSearch?.keyNames ?? {})) add(n)
   add(env['VARA_PLAN_KEY_ENV'])
-  for (const n of config.agent?.shellPassthrough ?? []) if (!VARA_CREDENTIAL.test(n) && n !== 'VARA_OWNER_TOKEN') names.delete(n)
+  for (const n of config.agent?.shellPassthrough ?? []) if (!VARA_CREDENTIAL.test(n) && !VARA_OAUTH.test(n) && n !== 'VARA_OWNER_TOKEN') names.delete(n)
   return [...names]
 }
 
@@ -56,7 +64,7 @@ export interface ShellEnv {
 /** `internal`: names to keep out (from `internalSecretNames`; without a config, the built-in list). */
 export function buildShellEnv(base: NodeJS.ProcessEnv, vault: Record<string, string>, opts: { internal: Iterable<string>; guest: boolean }): ShellEnv {
   const internal = new Set([...opts.internal, 'VARA_OWNER_TOKEN'])
-  const hidden = (name: string): boolean => internal.has(name) || VARA_CREDENTIAL.test(name)
+  const hidden = (name: string): boolean => internal.has(name) || VARA_CREDENTIAL.test(name) || VARA_OAUTH.test(name)
   const env: Record<string, string> = {}
   const values: ShellEnv['values'] = []
   for (const [name, value] of Object.entries(base)) {

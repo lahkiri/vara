@@ -53,6 +53,27 @@ describe('the shell environment', () => {
     expect(values.map((v) => v.name)).toEqual(expect.arrayContaining(['ANTHROPIC_API_KEY', 'VARA_OWNER_TOKEN', 'TELEGRAM_BOT_TOKEN', 'GITHUB_TOKEN']))
   })
 
+  it('MCP sign-in tokens, OAuth app credentials and keys sent in an MCP header never reach the shell', () => {
+    const c = {
+      ...config,
+      mcp: { servers: { ...config.mcp.servers, linear: { url: 'https://mcp.linear.app/mcp', args: [], env: {}, secretEnv: [], headers: { 'X-API-Key': '${MCP_LINEAR_KEY}' }, enabled: true } } },
+      agent: { ...config.agent, shellPassthrough: ['OAUTH_TOKENS_GITHUB'] },
+    } as unknown as VaraConfig
+    const internal = internalSecretNames(c, {})
+    expect(internal).toContain('MCP_LINEAR_KEY')
+    const vault = {
+      OAUTH_TOKENS_GITHUB: '{"accessToken":"gho_access1","refreshToken":"ghr_refresh1"}',
+      OAUTH_CLIENT_ID_NOTION: 'client-1',
+      OAUTH_CLIENT_SECRET_NOTION: 'client-secret-1',
+      MCP_LINEAR_KEY: 'lin_api_key_1',
+      GITHUB_TOKEN: 'ghp_projecttoken1',
+    }
+    const { env, values } = buildShellEnv({ PATH: '/bin' }, vault, { internal, guest: false })
+    expect(env).toEqual({ PATH: '/bin', GITHUB_TOKEN: 'ghp_projecttoken1' })
+    // Hidden, not forgotten: still scrubbed from anything a command prints.
+    expect(values.map((v) => v.name)).toEqual(expect.arrayContaining(['OAUTH_TOKENS_GITHUB', 'OAUTH_CLIENT_SECRET_NOTION', 'MCP_LINEAR_KEY']))
+  })
+
   it("a guest's session gets no vault secrets and only the basic variables", () => {
     const { env } = buildShellEnv({ PATH: '/bin', HOME: '/h', LANG: 'C.UTF-8', AWS_SECRET_ACCESS_KEY: 'owner-aws', DATABASE_URL: 'postgres://owner' }, { GITHUB_TOKEN: 'ghp_projecttoken1' }, { internal: [], guest: true })
     expect(env).toEqual({ PATH: '/bin', HOME: '/h', LANG: 'C.UTF-8' })
