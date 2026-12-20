@@ -3,7 +3,7 @@ import type { Tool, ToolResult } from './types.js'
 import { listSessions, loadSession } from '../core/store.js'
 import { scrubAll } from '../security/redact.js'
 import { loadConfig } from '../config/config.js'
-import { OTHER_CHATS_OFF, otherChatAccess } from '../core/systeminfo.js'
+import { otherChatAccess, otherChatsOff } from '../core/systeminfo.js'
 
 type Args = { query: string; limit?: number; allFolders?: boolean }
 
@@ -38,7 +38,7 @@ export const sessionSearchTool: Tool<Args> = {
     const caller = await loadSession(ctx.sessionId)
     if (caller?.participant) return { ok: false, output: "Searching other chats is not available in a guest's chat." }
     const setting = ctx.admin?.system?.otherChats() ?? (await loadConfig()).agent.otherChats
-    if (setting === 'off') return { ok: false, output: OTHER_CHATS_OFF }
+    if (setting === 'off') return { ok: false, output: otherChatsOff(caller?.config.client) }
     const me = caller ?? { id: ctx.sessionId }
     const here = ctx.cwd.toLowerCase()
     const recent = (await listSessions())

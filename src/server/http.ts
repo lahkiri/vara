@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { parseClientHeader } from '../core/surfaces.js'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
 import type { AddressInfo } from 'node:net'
@@ -456,13 +457,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const body = await readBody(req)
         const kind = body['kind'] === 'task' || body['kind'] === 'goal' || body['kind'] === 'auto' ? body['kind'] : undefined
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
-        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}) }))
+        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}), ...clientOf(req) }))
       }
       if (b === 'import' && !c && method === 'POST') return reply(await host.importSession(p, await readBody(req)))
       if (b && !c && method === 'GET') return reply(await host.get(p, b))
       if (b && c === 'messages' && method === 'POST') {
         const body = await readBody(req)
-        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId))
+        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId, clientOf(req).client))
       }
       if (b && c === 'attachments' && parts[4] && method === 'GET') {
         const r = await host.attachment(p, b, parts[4])
@@ -753,4 +754,10 @@ const PLACEHOLDER_PAGE = `<!doctype html><html><head><meta charset="utf-8"><titl
 export function parseFrameAncestors(raw: string | undefined): string[] {
   const ok = /^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*(:\d{1,5})?$/
   return [...new Set(String(raw ?? '').split(/[\s,]+/).map((x) => x.trim().toLowerCase().replace(/\/$/, '')).filter((x) => ok.test(x)))]
+}
+
+/** `x-vara-client` (core/surfaces.ts): which client the person uses. Wording only; it grants nothing. */
+function clientOf(req: { headers: Record<string, string | string[] | undefined> }): { client?: NonNullable<ReturnType<typeof parseClientHeader>> } {
+  const c = parseClientHeader(req.headers['x-vara-client'])
+  return c ? { client: c } : {}
 }

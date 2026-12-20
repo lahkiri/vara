@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises'
+import { surfaceFacts, whereIs, type ClientInfo } from './surfaces.js'
 import { dirname, resolve, sep } from 'node:path'
 import type { McpServerConfig } from '../mcp/client.js'
 import type { McpHub } from '../mcp/hub.js'
@@ -32,9 +33,9 @@ import { addSharedNote, sharedNotesBlock, takeSharedNotes, type SharedNote } fro
  *     other folders are readable by the owner's agent only.
  */
 
-export type SystemTopic = 'overview' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host'
+export type SystemTopic = 'overview' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host'
 
-export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host']
+export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host']
 
 export interface SystemQuery {
   topic: SystemTopic
@@ -97,18 +98,21 @@ export interface SystemPort {
 
 export type OtherChats = 'off' | 'workspace' | 'all'
 
-export const OTHER_CHATS_OFF =
-  "Reading other chats is off. Reading another chat's messages costs tokens, so the owner decides: Settings → Agent → Other chats (or `vara settings`). Tell the user that if they want it."
+/** Reading other chats is off: what the agent is told, with the place that is real for the person's client. */
+export function otherChatsOff(client?: ClientInfo): string {
+  return `Reading other chats is off. Reading another chat's messages costs tokens, so the owner decides. Where they change it, for this person: ${whereIs('otherChats', client)}. Tell the user that, in those words, if they want it.`
+}
+export const OTHER_CHATS_OFF = otherChatsOff()
 
 /**
  * Whether chat `caller` may read, or leave a note for, chat `target` under the owner's `agent.otherChats`. Null means
  * yes; otherwise the reason the agent is told. Its own chat is always readable. A guest's chat reaches nothing, and
  * nothing is ever shared into a guest's chat or a chat guests can see.
  */
-export function otherChatAccess(setting: OtherChats, caller: Pick<Session, 'id' | 'participant' | 'workspaceId'>, target: { id: string; workspaceId?: string | undefined; participant?: unknown; shared?: boolean | undefined }, action: 'read' | 'share'): string | null {
+export function otherChatAccess(setting: OtherChats, caller: Pick<Session, 'id' | 'participant' | 'workspaceId'> & { config?: { client?: ClientInfo } }, target: { id: string; workspaceId?: string | undefined; participant?: unknown; shared?: boolean | undefined }, action: 'read' | 'share'): string | null {
   if (caller.participant) return "A guest's chat cannot reach other chats."
   if (target.id === caller.id) return action === 'share' ? 'That is this chat.' : null
-  if (setting === 'off') return OTHER_CHATS_OFF
+  if (setting === 'off') return otherChatsOff(caller.config?.client)
   if (setting === 'workspace') {
     if (!caller.workspaceId) return 'This chat is in no workspace, and the owner lets chats reach only chats in their own workspace.'
     if (target.workspaceId !== caller.workspaceId) return 'That chat is not in this workspace, and the owner lets chats reach only chats in their own workspace.'
@@ -270,10 +274,10 @@ export const OWNER_ONLY_SETTINGS: Record<string, string> = {
   'agent.webSearch': 'it decides which sites the agent sends your searches to',
   'agent.desktop': 'it gives the agent your screen, mouse and keyboard',
   'agent.shellApproval': 'it decides which commands need your yes before they run',
-  'agent.otherChats': 'it decides whether chats can read each other (Settings → Agent → Other chats)',
+  'agent.otherChats': 'it decides whether chats can read each other',
   'agent.shellPassthrough': "it lets VARA's own keys into the shell",
   defaultVerifyCommand: 'it is a command VARA runs',
-  providers: 'providers and API keys are managed by the owner only (/providers, Settings → Models)',
+  providers: 'providers and API keys are managed by the owner only',
   provider: 'providers and API keys are managed by the owner only',
   mcp: 'use the mcp_manage / connector_manage tools',
   modes: 'use the mode_manage tool',
@@ -371,6 +375,8 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
   const inspect = async (q: SystemQuery): Promise<string> => {
     const cfg = deps.config()
     switch (q.topic) {
+      case 'surface':
+        return json(surfaceFacts(session.config.client))
       case 'overview': {
         const skills = await discoverAllSkills(session.config.cwd, cfg.skills.disabled)
         const here = await folderSessions({ topic: 'sessions' })
@@ -485,7 +491,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
   const chats = async (q: { action: 'list' | 'read' | 'notes'; id?: string; limit?: number }): Promise<string> => {
     const setting = deps.config().agent.otherChats
     if (session.participant) throw new Error("A guest's chat cannot reach other chats.")
-    if (setting === 'off') throw new Error(OTHER_CHATS_OFF)
+    if (setting === 'off') throw new Error(otherChatsOff(session.config.client))
     if (q.action === 'notes') {
       if (session.shared) throw new Error('This chat is shared with guests, so notes from other chats stay unread until it is not.')
       const notes = takeSharedNotes(session.id)
@@ -567,7 +573,8 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     async setSetting(key, value) {
       if (OWNER_ONLY_SETTINGS[key] || OWNER_ONLY_SETTINGS[key.split('.')[0] ?? ''] !== undefined) {
         const why = OWNER_ONLY_SETTINGS[key] ?? OWNER_ONLY_SETTINGS[key.split('.')[0] ?? '']
-        throw new Error(`"${key}" can only be changed by the owner by hand: ${why}.`)
+        const place = key === 'agent.otherChats' ? 'otherChats' : key === 'providers' || key === 'provider' ? 'models' : key === 'agent.shellApproval' ? 'permissions' : key === 'mcp' ? 'mcp' : null
+        throw new Error(`"${key}" can only be changed by the owner by hand: ${why}.${place ? ` For this person that is: ${whereIs(place, session.config.client)}.` : ''}`)
       }
       const def = AGENT_SETTINGS[key]
       if (!def) throw new Error(`"${key}" is not a setting you may change. Changeable: ${Object.keys(AGENT_SETTINGS).join(', ')}.`)

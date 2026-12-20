@@ -313,6 +313,7 @@ async function headlessRun(args: string[]): Promise<void> {
   if (permissions === null) fail(`--permissions must be one of: ${PERMISSION_MODES.join(', ')}`)
   const session = createSession(parsed, config)
   if (permissions) session.config.permissions = permissions
+  session.config.client = { surface: 'headless' }
   await saveSession(session)
 
   await runHeadless(session, config)
