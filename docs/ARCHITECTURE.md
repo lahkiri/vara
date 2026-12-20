@@ -381,6 +381,8 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 
 ---
 
+**The file browser (`src/server/file-tree.ts`, `GET /api/sessions/:id/tree`, `/tree-file`, `/tree-file/raw`; owner only).** It shows a chat's working folder, never the machine: a folder that is the disk's root, a home folder or a system folder (`tooWide`) is refused with a reason; inside any folder `hiddenName` keeps out dot-entries (except project files such as `.github`, `.gitignore`, `.vscode`), `.env*` and key or credential files (`id_*`, `*.pem`, `*.key`, `credentials.json`, …) from listing, search, reading and download, also when typed as a path; links are never followed and downloads are sent as `application/octet-stream` attachments. The app's `FileTree.kt` applies the same rule to phone and Linux sessions and drops such rows from a computer's answer. This limits the browser only; the agent's tools keep their own rules.
+
 ## 9. Terminal UI
 
 - **Ink** (React for the terminal). State lives in `App.tsx`; rendering is in small components (`home`, `palette`, `sessions`, `entries`, `markdown`, `sidebar`, `tabs`, `settings`, `providers`, `mcp`, `format`). **Theme** `theme.ts`: a live palette swapped in place (`applyTheme`).
