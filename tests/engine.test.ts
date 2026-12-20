@@ -68,6 +68,26 @@ describe('engine', () => {
     expect(await readFile(join(workdir, 'a.txt'), 'utf8')).toBe('hello')
   })
 
+  it('a completion says whether a command checked it: "checked by" vs "done on the model\'s report"', async () => {
+    const claim = { id: 'c', name: 'complete', arguments: JSON.stringify({ summary: 'Built it', verificationPlan: 'looked at it', verifiedRequirements: ['1'] }) }
+    const checked = makeSession({ verifyCommand: 'node -e "process.exit(0)"' })
+    const seen: unknown[] = []
+    await new Engine({ session: checked, provider: new FakeProvider([{ content: '', toolCalls: [claim] }]), onEvent: (e) => seen.push(e) }).run()
+    expect(checked.state).toBe('completed')
+    expect(checked.completionClaim?.checkedBy).toBe('node -e "process.exit(0)"')
+    expect(seen).toContainEqual(expect.objectContaining({ type: 'completed', checkedBy: 'node -e "process.exit(0)"' }))
+    expect(seen).toContainEqual(expect.objectContaining({ type: 'session_summary', checkedBy: 'node -e "process.exit(0)"' }))
+
+    const unchecked = makeSession({ verifyCommand: undefined })
+    const seen2: unknown[] = []
+    await new Engine({ session: unchecked, provider: new FakeProvider([{ content: '', toolCalls: [claim] }]), onEvent: (e) => seen2.push(e) }).run()
+    expect(unchecked.state).toBe('completed')
+    // Accepted on the model's report, but never recorded or shown as checked.
+    expect(unchecked.completionClaim?.checkedBy).toBeNull()
+    expect(seen2).toContainEqual(expect.objectContaining({ type: 'completed', checkedBy: null }))
+    expect(seen2).toContainEqual(expect.objectContaining({ type: 'session_summary', checkedBy: null }))
+  })
+
   it('forwards provider thinking to the UI, scrubs it, and keeps it out of the audit log', async () => {
     const session = makeSession({ verifyCommand: 'node -e "process.exit(0)"' })
     // An sk- shaped secret: scrubAll's pattern layer catches this regardless of
