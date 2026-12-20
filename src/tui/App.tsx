@@ -621,6 +621,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         })
         const created = createSession(parsed, configRef.current)
         if (draftPermissionsRef.current) created.config.permissions = draftPermissionsRef.current
+        created.config.client = { surface: 'tui' }
         // Images wait in staging until the session exists; they must be in its folder before the first turn reads them.
         void adoptStaged(created.id, objective)
           .then(() => saveSession(created))

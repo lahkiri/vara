@@ -189,6 +189,8 @@ export interface SessionConfig {
    * publishing is allowed and every other approval is answered yes. See tools/permissions.ts.
    */
   permissions?: PermissionMode
+  /** The client the person sees this session in (core/surfaces.ts): what screens they have, in which language. A hint for wording, never a permission. */
+  client?: import('./surfaces.js').ClientInfo
   /** The workspace this session belongs to, as it was when the current run started (core/workspaces.ts). */
   workspace?: { id: string; name: string; instructions: string }
   /**

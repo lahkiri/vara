@@ -26,6 +26,7 @@ export async function runJob(job: Job, config: VaraConfig, provider: Provider, n
       config,
     )
     session.config.allowPublish = false
+    session.config.client = { surface: 'headless' }
     session.config.budget = { ...budgetFor('task', config), maxDurationMs: config.schedule.maxRunMinutes * 60_000 }
     await saveSession(session)
     let text = ''

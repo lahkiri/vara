@@ -1,3 +1,4 @@
+import { currentLang } from './i18n'
 import type { HostEvent } from './types'
 
 /**
@@ -79,6 +80,8 @@ export async function api<T>(method: string, path: string, body?: unknown, opts:
     headers: {
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       ...(token && !opts.anonymous ? { authorization: `Bearer ${token}` } : {}),
+      // Which client this is (src/core/surfaces.ts): the agent names this interface's own pages, in its language.
+      'x-vara-client': `pc-web; lang=${currentLang()}`,
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),

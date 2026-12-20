@@ -34,7 +34,7 @@ export function hostAgentPort(host: VaraHost): AgentPort {
   }
   return {
     async create(message) {
-      return must(await host.create(OWNER, { message, kind: 'auto' })).id
+      return must(await host.create(OWNER, { message, kind: 'auto', client: { surface: 'gateway' } })).id
     },
     async send(id, text) {
       must(await host.send(OWNER, id, text))

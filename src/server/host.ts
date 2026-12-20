@@ -1,4 +1,5 @@
 import { disabledFeatures } from './features.js'
+import { sameClient, type ClientInfo } from '../core/surfaces.js'
 import type { EngineEvent, PermissionMode, Session } from '../core/types.js'
 import { PERMISSION_MODES } from '../core/types.js'
 import type { Provider } from '../llm/provider.js'
@@ -622,11 +623,11 @@ export class VaraHost {
     })
   }
 
-  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string }): Promise<Result<SessionView>> {
+  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo }): Promise<Result<SessionView>> {
     return this.idempotent(p, 'create', input.clientMsgId, () => this.createOnce(p, input))
   }
 
-  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string }): Promise<Result<SessionView>> {
+  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo }): Promise<Result<SessionView>> {
     const typed = neutralize(input.message.trim())
     if (!typed) return fail(400, 'write a message first')
     if (input.permissions !== undefined) {
@@ -667,6 +668,7 @@ export class VaraHost {
     const session = createSession(parsed, cfg)
     if (wanted.customMode) session.config.customMode = wanted.customMode
     if (input.permissions && p.kind === 'owner') session.config.permissions = input.permissions as PermissionMode
+    if (input.client) session.config.client = input.client
     if (p.kind === 'guest') session.participant = { id: p.id, name: p.name }
     if (ws) session.workspaceId = ws.id
     await adoptStaged(session.id, text)
@@ -779,11 +781,11 @@ export class VaraHost {
     return u ? { usage: u } : {}
   }
 
-  async send(p: Principal, id: string, text: string, attachments?: string[], clientMsgId?: string): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
-    return this.idempotent(p, `send:${id}`, clientMsgId, () => this.sendOnce(p, id, text, attachments, clientMsgId))
+  async send(p: Principal, id: string, text: string, attachments?: string[], clientMsgId?: string, client?: ClientInfo): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
+    return this.idempotent(p, `send:${id}`, clientMsgId, () => this.sendOnce(p, id, text, attachments, clientMsgId, client))
   }
 
-  private async sendOnce(p: Principal, id: string, text: string, attachments: string[] | undefined, clientMsgId: string | undefined): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
+  private async sendOnce(p: Principal, id: string, text: string, attachments: string[] | undefined, clientMsgId: string | undefined, client?: ClientInfo): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     const ref = refOf(live.session)
@@ -792,6 +794,8 @@ export class VaraHost {
     if (!typed && !attachments?.length) return fail(400, 'write a message first')
     const d = authorize(p, 'session.send', ref, await this.usageOf(p))
     if (!d.ok) return fail(403, d.reason)
+    // The person may have moved (phone → browser): later turns name the screens of the client they write from.
+    if (client && !sameClient(live.session.config.client, client)) live.session.config.client = client
     // Already delivered before a host restart (the in-memory record is gone, the log still has it): not again.
     if (clientMsgId && sessionLog(id).recent().some((r) => r.event.type === 'message' && r.event.clientMsgId === clientMsgId && (r.event.author as { id?: string } | undefined)?.id === authorOf(p).id)) return { ok: true, value: { queued: false, duplicate: true } }
     const mentioned = p.kind === 'owner' ? (await expandMentions(typed, this.folder, { dropped: false })).text : typed
