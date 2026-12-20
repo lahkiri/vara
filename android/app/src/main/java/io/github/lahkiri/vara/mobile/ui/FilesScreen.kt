@@ -62,6 +62,8 @@ data class FilesState(
     val results: List<FileEntry>? = null,
     val open: FileEntry? = null,
     val preview: FilePreview? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
 )
 
 class FilesActions(
@@ -109,9 +111,12 @@ fun FilesScreen(s: FilesState, a: FilesActions) {
             SearchBox(s.query, a.search)
             if (s.results == null) PathBar(s.title, s.dir, a.openDir)
             HorizontalDivider(color = Vara.colors.line)
+            if (s.error != null) Text(s.error, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
             val rows = s.results ?: s.entries
             LazyColumn(Modifier.fillMaxSize()) {
-                if (rows.isEmpty()) item {
+                if (rows.isEmpty() && s.loading && s.results == null) item {
+                    Text(stringResource(R.string.files_loading), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(20.dp))
+                } else if (rows.isEmpty()) item {
                     if (s.results != null) EmptyState(VIcons.Search, stringResource(R.string.files_no_match), s.query)
                     else if (s.dir.isEmpty()) EmptyState(VIcons.Folder, stringResource(R.string.files_none), stringResource(R.string.files_none_body))
                     else EmptyState(VIcons.Folder, stringResource(R.string.files_empty_dir), s.dir)

@@ -112,6 +112,10 @@ class MainActivity : ComponentActivity(), Nav {
     private var filePreview by mutableStateOf<FilePreview?>(null)
     private var filesDir by mutableStateOf("")
     private var filesQuery by mutableStateOf("")
+    private var filesEntries by mutableStateOf<List<FileEntry>?>(null)
+    private var filesResults by mutableStateOf<List<FileEntry>?>(null)
+    private var filesError by mutableStateOf<String?>(null)
+    private var filesSeq = 0
     /** The file waiting for the person to choose where to save it (the system's own save dialog). */
     private var pendingSave: java.io.File? = null
     private val saveTo = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")) { uri ->
@@ -257,7 +261,11 @@ class MainActivity : ComponentActivity(), Nav {
         chat = null
     }
 
-    override fun openFiles(sessionId: String) = push(Screen.Files(sessionId))
+    override fun openFiles(sessionId: String) {
+        closeFiles()
+        push(Screen.Files(sessionId))
+        loadFiles(sessionId)
+    }
 
     override fun openProvider() {
         providerError = null
@@ -574,51 +582,79 @@ class MainActivity : ComponentActivity(), Nav {
     // ---- files (a real browser: folders, search, preview, share, save) ----
 
     private fun closeFiles() {
-        openFile = null; filePreview = null; filesDir = ""; filesQuery = ""
+        openFile = null; filePreview = null; filesDir = ""; filesQuery = ""; filesEntries = null; filesResults = null; filesError = null
+    }
+
+    /** Load the folder shown (or the search) off the main thread; a later request wins over an earlier one. */
+    private fun loadFiles(id: String) {
+        val src = model.fileSource(id)
+        val dir = filesDir
+        val q = filesQuery.trim()
+        val seq = ++filesSeq
+        if (src == null) { filesEntries = emptyList(); return }
+        work({ if (q.isEmpty()) src.list(dir) to null else null to src.search(q) }, { (list, found) ->
+            if (seq != filesSeq) return@work
+            filesError = null
+            if (list != null) { filesEntries = list; filesResults = null } else filesResults = found
+        }, { err -> if (seq == filesSeq) { filesError = err; if (filesEntries == null) filesEntries = emptyList() } })
     }
 
     private fun filesState(id: String): FilesState {
-        val tree = model.fileTree(id)
-        val title = if (id.startsWith("l:")) model.sessions.firstOrNull { it.key == id }?.title ?: getString(R.string.files_title) else app.local.store.meta(id)?.title ?: getString(R.string.files_title)
-        val where = getString(if (id.startsWith("l:")) R.string.files_where_linux else R.string.files_where)
+        val title = when {
+            id.startsWith("l:") || id.startsWith("h:") -> model.sessions.firstOrNull { it.key == id }?.title
+            else -> app.local.store.meta(id)?.title
+        } ?: getString(R.string.files_title)
+        val where = getString(when {
+            id.startsWith("l:") -> R.string.files_where_linux
+            id.startsWith("h:") -> R.string.files_where_computer
+            else -> R.string.files_where
+        })
         return FilesState(
             title, where, filesDir,
-            tree?.list(filesDir) ?: emptyList(),
+            filesEntries ?: emptyList(),
             filesQuery,
-            if (filesQuery.isBlank()) null else tree?.search(filesQuery) ?: emptyList(),
+            if (filesQuery.isBlank()) null else filesResults ?: emptyList(),
             openFile, filePreview,
+            loading = filesEntries == null,
+            error = filesError,
         )
     }
 
     private fun filesActions(id: String) = FilesActions(
         back = ::back,
-        openDir = { d -> filesQuery = ""; filesDir = d; openFile = null; filePreview = null },
+        openDir = { d -> filesQuery = ""; filesResults = null; filesDir = d; openFile = null; filePreview = null; filesEntries = null; loadFiles(id) },
         openFile = { f -> openFile = f; filePreview = null; loadPreview(id, f) },
         closeFile = { openFile = null; filePreview = null },
-        search = { q -> filesQuery = q },
+        search = { q ->
+            filesQuery = q
+            // Wait for a pause in typing before asking (the computer is over the network).
+            val at = ++filesSeq
+            App.main.postDelayed({ if (at == filesSeq && !isDestroyed) loadFiles(id) }, if (q.isBlank()) 0L else 250L)
+        },
         share = { f -> sendFile(id, f, Intent.ACTION_SEND) },
         openWith = { f -> sendFile(id, f, Intent.ACTION_VIEW) },
         save = { f ->
-            model.fileTree(id)?.at(f.path)?.takeIf { it.isFile }?.let { file ->
+            val src = model.fileSource(id)
+            if (src != null) work({ src.file(f.path, java.io.File(cacheDir, "save")) ?: throw java.io.IOException(getString(R.string.err_generic)) }, { file ->
                 pendingSave = file
-                saveTo.launch(file.name)
-            }
+                saveTo.launch(f.name)
+            })
         },
     )
 
     /** Text and pictures open inside the app; a picture is read at a size the screen needs, never in full. */
     private fun loadPreview(id: String, f: FileEntry) {
-        val tree = model.fileTree(id) ?: return
+        val src = model.fileSource(id) ?: return
         work({
             when (FileTree.kind(f.name)) {
-                "image" -> tree.at(f.path)?.let { file ->
+                "image" -> src.file(f.path, java.io.File(cacheDir, "preview"))?.let { file ->
                     val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     android.graphics.BitmapFactory.decodeFile(file.path, o)
                     var sample = 1
                     while (maxOf(o.outWidth, o.outHeight) / sample > 2048) sample *= 2
                     android.graphics.BitmapFactory.decodeFile(file.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
                 }?.let { FilePreview.Picture(it.asImageBitmap()) } ?: FilePreview.None("image")
-                "text" -> tree.text(f.path)?.let { FilePreview.Text(it.text, it.truncated) } ?: FilePreview.None("binary")
+                "text" -> src.text(f.path)?.let { FilePreview.Text(it.text, it.truncated) } ?: FilePreview.None("binary")
                 else -> FilePreview.None(FileTree.kind(f.name))
             }
         }, { p -> if (openFile?.path == f.path) filePreview = p }, { filePreview = FilePreview.None("binary") })
@@ -629,11 +665,12 @@ class MainActivity : ComponentActivity(), Nav {
      * offered, read-only, to the app the person picks: the session folder itself is never exposed.
      */
     private fun sendFile(id: String, f: FileEntry, action: String) {
-        val file = model.fileTree(id)?.at(f.path)?.takeIf { it.isFile } ?: return
-        if (file.length() > 200L * 1024 * 1024) return toast(getString(R.string.files_too_big))
+        val src = model.fileSource(id) ?: return
+        if (f.size > RemoteFiles.MAX_BYTES) return toast(getString(R.string.files_too_big))
         work({
+            val file = src.file(f.path, java.io.File(cacheDir, "fetch")) ?: throw java.io.IOException(getString(R.string.err_generic))
             val dir = java.io.File(cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
-            val copy = java.io.File(dir, file.name)
+            val copy = java.io.File(dir, f.name.replace('/', '_').replace('\\', '_'))
             file.copyTo(copy, overwrite = true)
             copy
         }, { copy ->
