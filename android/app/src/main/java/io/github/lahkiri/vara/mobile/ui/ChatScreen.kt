@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.lahkiri.vara.mobile.R
 
 class ChatActions(
@@ -87,10 +90,11 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                 s.title.ifBlank { stringResource(R.string.untitled) },
                 onBack = a.back,
                 subtitle = {
+                    // Where it runs and its state. ("Shared" is not repeated here: the place already says "My computer",
+                    // and a third label was squeezed into one letter per line on a narrow phone.)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 2.dp)) {
                         PlaceChip(s.place)
                         StateLabel(if (s.movedTo != null) "moved" else s.state)
-                        if (s.shared) Pill(stringResource(R.string.shared_short), Vara.colors.muted)
                     }
                 },
                 actions = {
@@ -157,7 +161,7 @@ private fun UserBubble(m: ChatItem.User, place: Place) {
                 .background(Vara.colors.userBubble.copy(alpha = if (m.queued) 0.5f else 1f), RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            SelectionContainer { Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)) }
+            SelectionContainer { Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp, textDirection = TextDirection.Content)) }
         }
         if (m.queued) Row(Modifier.padding(top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(VIcons.History, null, tint = Vara.colors.muted, modifier = Modifier.size(12.dp))
@@ -279,18 +283,23 @@ private fun QuestionCard(q: Question) {
  * What the session runs with (mode, model, cost and limit, each tappable when it can be changed), then the box.
  * While the agent works the send button becomes a stop button, so stopping is where the eye already is.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Composer(s: ChatState, a: ChatActions, initial: String) {
     var draft by rememberSaveable { mutableStateOf(initial) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
-            Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Wraps onto a second line rather than cutting the model to one letter ("d…").
+            FlowRow(
+                Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 if (s.mode != null) InfoChip(modeName(s.mode), null)
                 if (s.permissions != null) InfoChip(permName(s.permissions), a.setPermissions)
-                if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.weight(1f, fill = false))
-                Spacer(Modifier.weight(1f))
+                if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.widthIn(max = 220.dp))
                 val limit = limitLabel(s.budgetUsd)
-                InfoChip(costLabel(s.costUsd, s.costPartial) + (limit?.let { " / $it" } ?: ""), a.setLimit)
+                InfoChip(costShort(s.costUsd, s.costPartial, s.tokens) + (limit?.let { " / $it" } ?: ""), a.setLimit)
             }
             Row(verticalAlignment = Alignment.Bottom) {
                 TextField(

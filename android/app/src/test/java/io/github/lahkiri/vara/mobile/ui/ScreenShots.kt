@@ -114,6 +114,14 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         )
     }
 
+    /** Field test (Redmi A5): a long gateway model was cut to "d…", "cost unknown" took its room, and "Shared" broke one letter per line. */
+    @Test fun computerChatLongModel() = shot {
+        ChatScreen(
+            Fixtures.phoneChat(ar).copy(place = Place.COMPUTER, mode = "build", permissions = "risky", model = "deepseek/deepseek-v4.1-flash-1214-free", costUsd = null, tokens = 12_340, running = true, approvals = emptyList(), canMoveToComputer = false, canContinueHere = true, shared = true, budgetUsd = null),
+            ChatActions({}, {}, { _, _ -> }, {}, {}, setPermissions = {}, pickModel = {}),
+        )
+    }
+
     @Test fun permissionsDialog() = shot {
         VaraDialog(DialogSpec.Choice(if (ar) "ما الذي يفعله الوكيل دون أن يسأل؟" else "What may the agent do without asking?",
             if (ar) listOf("اسأل: قبل كل أمر", "الخطرة فقط: يسأل قبل الأوامر التي تغيّر أو تحذف (الافتراضي)", "تلقائي: الأوامر تُنفَّذ دون سؤال", "تجاوز: لا شيء يسأل؛ النشر مسموح وكل موافقة تُجاب بنعم")

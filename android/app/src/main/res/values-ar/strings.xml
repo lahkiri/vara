@@ -98,6 +98,8 @@
     <string name="cost_unknown">التكلفة غير معروفة</string>
     <string name="cost_at_least">على الأقل $%1$s</string>
     <string name="cost_is">$%1$s</string>
+    <string name="cost_tokens">%1$s رمز</string>
+    <string name="cost_none_short">$ —</string>
     <string name="outbox_waiting">بانتظار الإرسال حين يصبح الحاسوب قابلًا للوصول (%1$d):</string>
     <string name="outbox_refused">لم تُرسل، رفضها الحاسوب:</string>
     <!-- v0.7: التطبيق الكامل -->
@@ -277,7 +279,6 @@
     <string name="nt_refusal">رفض النموذج هذا الطلب.</string>
     <string name="nt_max_tokens">قُطع الجواب عند حد الإخراج.</string>
     <string name="shared_copy">مشتركة · نسخة على هذا الهاتف</string>
-    <string name="shared_short">مشتركة</string>
     <string name="cancel">إلغاء</string>
     <string name="no_limit">بلا حد</string>
     <string name="amount_help">بالدولار، مثل 3 أو 0.75</string>

@@ -127,6 +127,24 @@ fun costLabel(costUsd: Double?, partial: Boolean): String = when {
     else -> stringResource(R.string.cost_is, money(costUsd))
 }
 
+/**
+ * The composer's short cost: the price when known; otherwise the tokens used (the provider gave no price, so a
+ * long "cost unknown" took the model's room); "$ —" when neither is known.
+ */
+@Composable
+fun costShort(costUsd: Double?, partial: Boolean, tokens: Long?): String = when {
+    costUsd != null -> costLabel(costUsd, partial)
+    tokens != null -> stringResource(R.string.cost_tokens, tokenCount(tokens))
+    else -> stringResource(R.string.cost_none_short)
+}
+
+/** 950 → "950", 12_340 → "12.3k", 2_500_000 → "2.5M". */
+fun tokenCount(n: Long): String = when {
+    n < 1_000 -> n.toString()
+    n < 1_000_000 -> String.format(Locale.US, if (n < 10_000) "%.1fk" else "%.0fk", n / 1_000.0)
+    else -> String.format(Locale.US, "%.1fM", n / 1_000_000.0)
+}
+
 fun money(v: Double): String = if (v != 0.0 && v < 0.01) String.format(Locale.US, "%.4f", v) else String.format(Locale.US, "%.2f", v)
 
 @Composable
@@ -243,6 +261,9 @@ fun Pill(text: String, color: Color, modifier: Modifier = Modifier) {
         text,
         style = MaterialTheme.typography.labelSmall,
         color = color,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier.border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }

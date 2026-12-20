@@ -99,6 +99,7 @@ class RemoteTranscript(
     var canSetPermissions = false
     var cost: Double? = null
     var partial = false
+    var tokens: Long? = null
     var conn = Conn.CONNECTING
     var copyFrom: String? = null
 
@@ -138,6 +139,7 @@ class RemoteTranscript(
         val u = view.optJSONObject("usage") ?: return
         cost = if (u.isNull("costUsd")) null else u.optDouble("costUsd")
         partial = u.optBoolean("costPartial")
+        tokens = usageTokens(u)
     }
 
     private fun approval(r: JSONObject) {
@@ -218,7 +220,7 @@ class RemoteTranscript(
         for (q in queued) if (shown.none { it.key == "cm:${q.clientMsgId}" }) shown += ChatItem.User("cm:${q.clientMsgId}", q.text, queued = true)
         return ChatState(
             title = title, place = place, state = state, stateReason = reason, mode = mode, model = model, permissions = permissions,
-            costUsd = cost, costPartial = partial, conn = conn, copyFrom = copyFrom,
+            costUsd = cost, costPartial = partial, tokens = tokens, conn = conn, copyFrom = copyFrom,
             items = shown, approvals = approvals.values.toList(), question = question,
             canContinueHere = place == Place.COMPUTER, running = state == "running", shared = place == Place.COMPUTER,
         )
@@ -232,4 +234,11 @@ class RemoteTranscript(
             else -> null
         }
     }
+}
+
+/** Input + output tokens from a host's usage block; null when it reports neither (never shown as zero). */
+fun usageTokens(u: JSONObject): Long? {
+    val i = if (u.has("inputTokens") && !u.isNull("inputTokens")) u.optLong("inputTokens") else null
+    val o = if (u.has("outputTokens") && !u.isNull("outputTokens")) u.optLong("outputTokens") else null
+    return if (i == null && o == null) null else (i ?: 0L) + (o ?: 0L)
 }
