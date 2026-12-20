@@ -77,6 +77,8 @@ export interface FollowUp {
   appliedAtTurn?: number
   /** Arrived and saved, not yet shown to the model: a run that restarts after a crash delivers it. */
   queued?: boolean
+  /** A guest wrote it in the owner's shared chat: from its delivery the run works at that guest's level. */
+  guest?: { id: string; name: string; mode: Mode }
 }
 
 /** Limits of one run of work. 0 in any field = no limit for it (core/budget.ts). */
@@ -248,6 +250,23 @@ export interface Session {
   }
   /** Approvals the agent is waiting on right now (cleared when the run ends). */
   pendingApprovals?: ApprovalRequest[]
+  /**
+   * This chat has read outside text (a web page, search results, an MCP server, another chat, a guest's message).
+   * From then on changes to VARA itself, publishing and sending data out need a person's yes (security/untrusted.ts).
+   */
+  taint?: { by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string; at: string }
+  /**
+   * A guest wrote the latest message in the owner's shared chat: the run works at that guest's level (their mode,
+   * no private files, no vault secrets, no publishing) until the owner writes again.
+   */
+  guestTurn?: { id: string; name: string; mode: Mode }
+  /**
+   * This run does not use the folder's own instructions, skills and memory: the owner has not trusted the folder as
+   * it is now (security/project-trust.ts). Set at the start of every run.
+   */
+  projectOff?: boolean
+  /** The fingerprint of the folder's files the owner said no to in this chat: not asked again until they change. */
+  projectDeclined?: string
   /** The `ask_user` question still waiting for an answer (cleared by the next message). */
   pendingQuestion?: PendingQuestion
   /** The intent of the latest turn (set by the router; absent on old sessions). */
@@ -373,6 +392,10 @@ export type EngineEvent =
   | { type: 'route'; tier: 'strong' | 'standard' | 'cheap'; model: string; phase: string; reason: string }
   | { type: 'usage_limit'; percent: number; level: 'warn' | 'high' | 'critical'; message: string; eco: boolean }
   | { type: 'approval_request'; request: ApprovalRequest }
+  /** The chat read outside text: from now on changes to VARA and sending out ask a person (security/untrusted.ts). */
+  | { type: 'outside_read'; by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string }
+  /** This run goes on without the folder's own instructions, skills and memory (not trusted as it is now). */
+  | { type: 'project_untrusted'; files: string[]; reason: 'guest' | 'declined' | 'nobody' }
   /** `by`: who decided (a person, a device, or `timeout` when nobody answered in time). */
   | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean }
   /** The agent asked the user something (`ask_user`); every client shows it, gateways included. */

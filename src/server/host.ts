@@ -35,6 +35,8 @@ import { VERSION } from '../version.js'
 import { modeNames, resolveModeChoice } from '../core/modes.js'
 import { discoverAllSkills } from '../core/skills.js'
 import { AccessStore, authorize, type Action, type Principal, type SessionRef, type Usage } from './access.js'
+import { projectInputs, trustProject } from '../security/project-trust.js'
+import { readProjectInstructions } from '../core/project.js'
 
 /** What clients receive: engine events plus what only the host knows. */
 export type HostEvent =
@@ -143,6 +145,13 @@ export interface SessionView {
   disabledMcp: string[]
   /** The owner's kept agents and this chat's own, for @ completion and coloured tags (names and colours only). */
   agents: AgentChip[]
+  /** What outside text this chat has read (a web page, an MCP reply, a guest): guarded steps now ask a person. */
+  outside?: string
+  /** Where it came from, for clients to name in the person's language, and its host, server or guest name. */
+  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest'
+  outsideDetail?: string
+  /** This chat runs without the folder's own files (not trusted as they are now): which ones (owner only). */
+  projectOff?: string[]
   /** Changes the agent asked to make to itself, waiting for the owner's yes or no. */
   pendingApprovals: Array<{ id: string; action: string; title: string; detail: string; at?: string; expiresAt?: string }>
   /** The agent's `ask_user` question waiting for the next message. */
@@ -605,6 +614,8 @@ export class VaraHost {
       ...(s.config.customMode ? { customMode: s.config.customMode } : {}),
       modeChoices: this.modeChoices(p, s),
       permissions: s.config.permissions ?? ({ all: 'ask', risky: 'risky', off: 'auto' } as const)[this.opts.config().agent.shellApproval],
+      ...(p.kind === 'owner' && s.projectOff ? { projectOff: projectInputs(s.config.cwd).map((i) => i.file) } : {}),
+      ...(s.taint ? { outside: scrubAll(s.taint.by), outsideKind: s.taint.kind ?? 'web', ...(s.taint.detail ? { outsideDetail: scrubAll(s.taint.detail) } : {}) } : {}),
       ...(s.config.model ? { model: s.config.model } : {}),
       ...(s.intent ? { intent: s.intent } : {}),
       shared: s.shared === true,
@@ -869,11 +880,20 @@ export class VaraHost {
     this.refresh(live)
 
     if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
+    const inOwnersShared = p.kind === 'guest' && ref.shared && !ref.participantId
+    if (inOwnersShared) {
+      // A guest's words in the owner's chat: the run works at the guest's level until the owner writes again, and
+      // the chat counts as having read outside text (security/untrusted.ts).
+      // The level changes when the engine delivers the message (Engine.injectFollowUps), the mark at once.
+      live.session.taint ??= { by: `a message from ${p.name} (a guest)`, kind: 'guest', detail: p.name, at: new Date().toISOString() }
+    }
+    const g = inOwnersShared && p.kind === 'guest' ? this.opts.access.getGuest(p.id)?.grant ?? p.grant : null
+    const guestTurn = g && p.kind === 'guest' ? { id: p.id, name: p.name, mode: g.mode === 'plan' ? ('plan' as const) : ('build' as const) } : undefined
     // Others in a shared session must be able to tell who said what — the model too.
-    const delivered = p.kind === 'guest' && ref.shared && !ref.participantId ? `[from ${p.name}] ${message}` : message
+    const delivered = inOwnersShared ? `[from ${p.name}] ${message}` : message
     this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(clientMsgId ? { clientMsgId } : {}) })
     const wasRunning = live.runner.isRunning
-    live.runner.send(delivered)
+    live.runner.send(delivered, guestTurn)
     if (!wasRunning) void this.run(live)
     return { ok: true, value: { queued: wasRunning } }
   }
@@ -912,6 +932,26 @@ export class VaraHost {
     } catch (err) {
       this.publish(live, { type: 'error', message: scrubAll((err as Error).message) })
     }
+  }
+
+  /** The owner trusts this chat's folder as it is now (after a no): its next run uses the folder's own files. */
+  async trustFolder(p: Principal, id: string): Promise<Result<{ trusted: true }>> {
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    if (p.kind !== 'owner') return fail(403, 'only the owner can trust a folder')
+    trustProject(live.session.config.cwd)
+    delete live.session.projectDeclined
+    // The next run checks again and finds the folder trusted. Between runs the notice goes away now (and the kept
+    // instructions become the file as trusted); during a run it stays until that run ends.
+    if (!live.runner.isRunning) {
+      delete live.session.projectOff
+      const now = readProjectInstructions(live.session.config.cwd)
+      if (now) live.session.config.instructions = now
+      else delete live.session.config.instructions
+      await saveSession(live.session)
+    }
+    this.refresh(live)
+    return { ok: true, value: { trusted: true } }
   }
 
   async pause(p: Principal, id: string): Promise<Result<true>> {

@@ -49,3 +49,33 @@ describe('stopping a run does not strand the session', () => {
     expect(provider.seen.join('')).toContain('one more thing')
   }, 20_000)
 })
+
+/** Answers in plain text (the run ends waiting for the person); remembers every request. */
+class Answers implements Provider {
+  id = 'openai' as const
+  seen: string[] = []
+  async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
+    this.seen.push(JSON.stringify(req.messages))
+    yield { type: 'done', result: { content: 'Here you go.', toolCalls: [{ id: `q${this.seen.length}`, name: 'ask_user', arguments: JSON.stringify({ question: 'anything else?' }) }] } }
+  }
+}
+
+describe('a message sent as the run ends is not left waiting', () => {
+  it('the run that was ending picks it up at once (it used to sit there until the next message)', async () => {
+    const session = createSession(CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'do a thing', acceptance: ['x'], cwd: work, auto: false }), DEFAULT_CONFIG)
+    const provider = new Answers()
+    let sent = false
+    const runner: SessionRunner = new SessionRunner(session, provider, undefined, (e) => {
+      // The engine has decided to wait for the person, the runner still counts as running: the message is queued
+      // into an engine that will not look at it again.
+      if (e.type === 'state' && e.state === 'waiting_user' && !sent) {
+        sent = true
+        runner.send('one last thing: the late message')
+      }
+    })
+    await runner.start()
+    expect(sent).toBe(true)
+    expect(provider.seen.join('')).toContain('the late message')
+    expect(runner.isRunning).toBe(false)
+  }, 20_000)
+})

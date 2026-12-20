@@ -415,4 +415,15 @@
     <string name="files_loading">جارٍ التحميل…</string>
     <string name="steps_count">الخطوات: %1$d</string>
     <string name="steps_failed">فشل: %1$d</string>
+    <string name="chat_outside">قرأت هذه المحادثة نصًا من الخارج: %1$s. نص كهذا قد يحمل أوامر مخفية، لذلك صار تغيير VARA نفسه وإرسال أي شيء للخارج ينتظر موافقتك، حتى في وضع التجاوز.</string>
+    <string name="outside_web">صفحة ويب</string>
+    <string name="outside_web_named">صفحة ويب (⁨%1$s⁩)</string>
+    <string name="outside_search">نتائج بحث في الويب</string>
+    <string name="outside_chat">محادثة أخرى</string>
+    <string name="outside_mcp">رد خادم MCP</string>
+    <string name="outside_mcp_named">رد خادم MCP (⁨%1$s⁩)</string>
+    <string name="outside_guest">رسالة من ⁨%1$s⁩ (ضيف)</string>
+    <string name="chat_project_off">هذه المحادثة لا تستعمل تعليمات هذا المجلد ومهاراته وذاكرته (عدد الملفات: %1$d — ⁨%2$s⁩): لم تثق بها كما هي الآن.</string>
+    <string name="chat_trust_folder">ثق به</string>
+    <string name="chat_trusted">تم: الرسالة التالية تستعملها</string>
 </resources>

@@ -125,6 +125,14 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); outline
 .cmd { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; margin: 0; font-family: var(--mono); }
 .inline-error { background: color-mix(in srgb, var(--err) 12%, transparent); border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border)); color: var(--err); padding: 8px 12px; border-radius: var(--radius-sm); margin-block: 8px; font-size: 14px; }
 .warn-box { display: flex; gap: 10px; align-items: flex-start; background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); color: var(--warn); padding: 10px 12px; border-radius: var(--radius-sm); margin-block: 8px; font-size: 14px; }
+.outside-box { display: block; margin-inline: 12px; }
+.outside-box summary { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; list-style: none; }
+.outside-box summary::-webkit-details-marker { display: none; }
+.outside-box summary svg { flex: none; margin-top: 3px; }
+.outside-box p { margin: 6px 0 0; padding-inline-start: 23px; color: var(--text); opacity: .85; }
+.scan-box { display: block; }
+.scan-box ul { margin: 6px 0; padding-inline-start: 20px; color: var(--text); }
+.scan-box p { margin: 0; }
 .warn-text { color: var(--warn); font-size: 13px; margin-top: 10px; }
 .notice { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin-block: 8px; font-size: 14px; }
 ul.plain { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }

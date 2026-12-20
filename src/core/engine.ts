@@ -26,6 +26,17 @@ import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/c
 import type { ApprovalRequest, ModelCallRecord } from './types.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
 import { authorize, shellApprovalFor } from '../tools/permissions.js'
+import { cleanHidden, OUTSIDE_TOOLS, outsideWords, type OutsideKind } from '../security/untrusted.js'
+import { projectTrust, scanForOrders, trustProject } from '../security/project-trust.js'
+import { readProjectInstructions } from './project.js'
+
+const hostOfUrl = (u: string): string => {
+  try {
+    return new URL(u).host
+  } catch {
+    return u.slice(0, 60)
+  }
+}
 import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
 import type { Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
@@ -187,7 +198,7 @@ export interface EngineOptions {
   /** Secret and variable names VARA uses for its own connections, kept out of the shell's environment (R17). */
   internalSecretNames?: () => string[]
   /** The memory block for the system prompt (core/memory.ts); empty when memory is off or has no notes. Owner sessions only: sub-agents do not get it. */
-  memoryBlock?: () => string
+  memoryBlock?: (opts?: { project: boolean }) => string
   /** One line per connected MCP server, for the prompt. */
   mcpSummary?: () => string
   /** Do not persist this session or its events (sub-agents). */
@@ -249,6 +260,7 @@ export class Engine {
   /** Set by stop(): a pause between two model calls (a tool running) must not be forgotten when the next call starts. */
   private stopped = false
   private env: Record<string, string> = {}
+  private guestEnv: Record<string, string> = {}
   private followUpsToInject: FollowUp[] = []
   private failedClaims = 0
   private turnsWithoutProgress = 0
@@ -308,8 +320,8 @@ export class Engine {
   }
 
   /** Queue a follow-up. Applied at the start of the next turn (a safe point). */
-  queueFollowUp(text: string): void {
-    const followUp: FollowUp = { id: randomUUID(), text, at: new Date().toISOString(), queued: true }
+  queueFollowUp(text: string, guest?: FollowUp['guest']): void {
+    const followUp: FollowUp = { id: randomUUID(), text, at: new Date().toISOString(), queued: true, ...(guest ? { guest } : {}) }
     this.session.followUps.push(followUp)
     this.followUpsToInject.push(followUp)
     // Saved at once: a crash before the next safe point must not lose what the user said.
@@ -367,12 +379,12 @@ export class Engine {
   }
 
   /** Follow-ups that arrived but were never shown to the model (the run ended first): handed back so they are not lost. */
-  takeUninjected(): string[] {
+  takeUninjected(): Array<{ text: string; guest?: FollowUp['guest'] }> {
     const left = this.followUpsToInject
     this.followUpsToInject = []
     const ids = new Set(left.map((f) => f.id))
     this.session.followUps = this.session.followUps.filter((f) => !ids.has(f.id))
-    return left.map((f) => f.text)
+    return left.map((f) => ({ text: f.text, ...(f.guest ? { guest: f.guest } : {}) }))
   }
 
   stop(): void {
@@ -410,27 +422,101 @@ export class Engine {
       this.emit({ type: 'error', message: scrubAll(`Secret vault unavailable — continuing without session secrets: ${(err as Error).message.split('\n')[0]}`) })
     }
     // Commands get the project's environment, not VARA's own credentials; a guest's session gets no vault secrets (R17).
-    const built = buildShellEnv(process.env, secrets, { internal: this.options.internalSecretNames?.() ?? VARA_OWN_NAMES, guest: !!this.session.participant })
+    const internal = this.options.internalSecretNames?.() ?? VARA_OWN_NAMES
+    const built = buildShellEnv(process.env, secrets, { internal, guest: !!this.session.participant })
     for (const { name, value } of built.values) registerSecret(value, name)
     this.env = built.env
+    // A guest may write into the owner's shared chat while a run is going: their turns get no vault secrets.
+    this.guestEnv = buildShellEnv(process.env, {}, { internal, guest: true }).env
+  }
+
+  /**
+   * The folder's own instructions, skills and memory reach the prompt only once the owner trusted the folder as it is
+   * now (security/project-trust.ts). Untrusted: the owner watching is asked once (bypass does not answer); a no, a
+   * guest's chat or a run with nobody to ask goes on without them and says so. Sub-agents take the parent's answer.
+   */
+  private async checkProjectTrust(): Promise<void> {
+    if (this.depth > 0) return // set by the parent on the child session
+    const t = projectTrust(this.session.config.cwd)
+    const fresh = () => {
+      // The instructions are kept with the session (stable prompt); after a yes they are the file as it is now.
+      const now = readProjectInstructions(this.session.config.cwd)
+      const had = this.session.config.instructions
+      if (now?.file !== had?.file || now?.text !== had?.text) {
+        if (now) this.session.config.instructions = now
+        else delete this.session.config.instructions
+      }
+    }
+    if (t.state === 'none' || t.state === 'trusted') {
+      if (this.session.projectOff) fresh()
+      delete this.session.projectOff
+      return
+    }
+    const files = t.inputs.map((i) => i.file)
+    const off = (why: 'guest' | 'declined' | 'nobody'): void => {
+      this.session.projectOff = true
+      this.emit({ type: 'project_untrusted', files, reason: why })
+    }
+    if (this.session.participant || this.session.guestTurn) return off('guest')
+    if (this.session.projectDeclined === t.hash) return off('declined')
+    if (!this.options.interactive) return off('nobody')
+    const warnings = t.inputs.flatMap((i) => scanForOrders(i.text).map((w) => `${i.file}: ${w}`))
+    const detail = [
+      t.state === 'changed' ? 'These files changed since you trusted this folder.' : 'This folder has its own files for the agent. A repository you cloned or pulled can put orders in them.',
+      ...(warnings.length ? ['', 'Warnings:', ...warnings.map((w) => `- ${w}`)] : []),
+      '',
+      ...t.inputs.map((i) => `--- ${i.file}\n${cleanHidden(i.text).text.slice(0, 1_200)}${i.text.length > 1_200 ? '\n…' : ''}`),
+    ].join('\n')
+    const answer = await this.requestApproval(
+      { action: 'project_trust', title: `Use this folder's own instructions${files.some((f) => f.startsWith('.vara/skills/')) ? ', skills' : ''}${files.includes('.vara/memory.md') ? ', memory' : ''} (${files.length} file${files.length === 1 ? '' : 's'})?${warnings.length ? ' — with warnings' : ''}`.slice(0, 300), detail: detail.slice(0, 12_000) },
+      { human: true },
+    )
+    if (answer.approved && trustProject(this.session.config.cwd, t.hash)) {
+      delete this.session.projectOff
+      delete this.session.projectDeclined
+      fresh()
+      return
+    }
+    this.session.projectDeclined = t.hash
+    off('declined')
+  }
+
+  /** Mark this chat as having read outside text (security/untrusted.ts). The first source is the one named. */
+  private markOutside(kind: OutsideKind, detail?: string): void {
+    if (this.session.taint) return
+    const by = outsideWords(kind, detail)
+    this.session.taint = { by, kind, ...(detail ? { detail } : {}), at: new Date().toISOString() }
+    this.emit({ type: 'outside_read', by, kind, ...(detail ? { detail } : {}) })
+  }
+
+  /** An approval after outside text names it, and always needs a person (bypass does not answer it). */
+  private guardedApproval(r: { action: string; title: string; detail: string }): Promise<{ approved: boolean; note?: string }> {
+    const by = this.session.guestTurn ? `a message from ${this.session.guestTurn.name} (a guest)` : this.session.taint?.by
+    if (!by) return this.requestApproval(r)
+    return this.requestApproval({ ...r, title: `${r.title} — asked after this chat read ${by}`.slice(0, 300) }, { human: true })
   }
 
   private toolContext(): ToolContext {
+    const guestTurn = this.session.guestTurn
+    const shell = shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky')
     return {
       cwd: this.session.config.cwd,
-      ...(this.session.participant ? { guest: true } : {}),
-      mode: this.session.config.mode,
+      ...(this.session.participant || guestTurn ? { guest: true } : {}),
+      // A guest's message in the owner's shared chat works at the guest's level.
+      mode: guestTurn?.mode === 'plan' ? 'plan' : this.session.config.mode,
       sessionId: this.session.id,
       scope: `session:${this.session.id}`,
-      env: this.env,
-      allowPublish: this.session.config.allowPublish || this.session.config.permissions === 'bypass',
+      env: guestTurn ? this.guestEnv : this.env,
+      allowPublish: !guestTurn && (this.session.config.allowPublish || this.session.config.permissions === 'bypass'),
       ...(this.options.modePolicy?.() ? { modePolicy: this.options.modePolicy() } : {}),
-      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
+      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.guardedApproval(r) } : {}),
       // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
-      shellApproval: shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky'),
+      shellApproval: guestTurn && shell === 'off' ? 'risky' : shell,
+      ...(this.session.projectOff ? { projectOff: true } : {}),
+      outsideBy: () => (guestTurn ? `a message from ${guestTurn.name} (a guest)` : this.session.taint?.by ?? null),
       ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
       // Private files: hidden from listings; opening one asks a person every time (bypass does not answer it).
-      privacy: this.session.participant ? 'block' : (this.options.privacy?.() ?? 'ask'),
+      privacy: this.session.participant || guestTurn ? 'block' : (this.options.privacy?.() ?? 'ask'),
       ...(this.options.interactive && this.depth === 0 && !this.session.participant ? { approvePrivate: (r: { action: string; title: string; detail: string }) => this.requestApproval(r, { human: true }) } : {}),
       skills: this.skills,
       outputs: this.outputStore,
@@ -585,6 +671,13 @@ export class Engine {
   private injectFollowUps(): void {
     if (this.followUpsToInject.length === 0) return
     const turn = this.session.usage.turns + 1
+    // Whose words the model now acts on sets the run's level: a guest's message in the owner's shared chat works at
+    // that guest's level, the owner's next message gives the chat back. Tied to delivery, not to arrival, so a
+    // message waiting for the next safe point never changes the level of the step before it. Owner and guest words
+    // delivered together: the guest's level (the stricter one).
+    const guest = [...this.followUpsToInject].reverse().find((f) => f.guest)?.guest
+    if (guest) this.session.guestTurn = guest
+    else delete this.session.guestTurn
     // Conversation turns: the message is just the next thing the user said.
     if (!isWorkIntent(this.intent)) {
       for (const f of this.followUpsToInject) {
@@ -628,11 +721,14 @@ export class Engine {
     }
     await this.prepareEnv()
     this.session.pendingApprovals = undefined // a request from a run that died can no longer be answered
+    await this.checkProjectTrust()
     try {
       this.skills = (await this.loadSkills?.()) ?? []
     } catch {
       this.skills = []
     }
+    // The folder's own skills are the repository's words too: only once the folder is trusted.
+    if (this.session.projectOff) this.skills = this.skills.filter((k) => k.source !== 'project')
     this.routeIntent()
     await this.sessionStarted()
 
@@ -889,7 +985,7 @@ export class Engine {
     let usage: NormalizedUsage | undefined
 
     // Persistent notes: the owner's own turns only (work and questions; chat and sub-agents stay lean).
-    const memoryText = this.depth === 0 && this.intent !== 'chat' ? this.options.memoryBlock?.() ?? '' : ''
+    const memoryText = this.depth === 0 && this.intent !== 'chat' ? this.options.memoryBlock?.({ project: !this.session.projectOff }) ?? '' : ''
     const systemPrompt = buildSystemPrompt(this.session, {
       intent: this.intent,
       skills: skillIndex(this.skills),
@@ -1107,6 +1203,11 @@ export class Engine {
         }
       }
       if (ok && !dedupe && call.name === 'read_file' && !output.includes(OUTLINE_MARK)) await this.rememberRead(parsed, call.id)
+      // Outside text entered the conversation: from now on the chat's guarded steps ask a person (security/untrusted.ts).
+      if (tool.mcp || OUTSIDE_TOOLS[call.name]) {
+        const detail = call.name === 'web_fetch' && typeof (parsed as { url?: unknown }).url === 'string' ? hostOfUrl((parsed as { url: string }).url) : tool.mcp ? call.name : undefined
+        this.markOutside(tool.mcp ? 'mcp' : OUTSIDE_TOOLS[call.name]!, detail || undefined)
+      }
       if (ok && !tool.readonly && !NON_MUTATING.has(call.name)) {
         this.mutationEpoch += 1
         invalidateRepoMap(this.session.config.cwd)
@@ -1300,6 +1401,11 @@ export class Engine {
         if (this.session.config.customMode) child.config.customMode = this.session.config.customMode
         // A guest's sub-agents are the guest's too: no vault secrets in their shell either (R17).
         if (this.session.participant) child.participant = this.session.participant
+        // A chat that read outside text, or works at a guest's level, hands both to its sub-agents: a poisoned
+        // page cannot have a helper do what the chat itself would have to ask for (and a helper has nobody to ask).
+        if (this.session.taint) child.taint = { ...this.session.taint }
+        if (this.session.projectOff) child.projectOff = true
+        if (this.session.guestTurn) child.guestTurn = { ...this.session.guestTurn }
         child.config.disabledSkills = this.session.config.disabledSkills
         child.config.disabledMcp = this.session.config.disabledMcp
         // The sub-agent sees the shared plan and what the tasks it waits for found.
@@ -1334,6 +1440,8 @@ export class Engine {
           this.children = this.children.filter((c) => c !== engine)
           this.childByTask.delete(task.id)
         }
+        // A helper that read outside text marks the chat that asked for it.
+        if (child.taint && !this.session.taint) this.markOutside(child.taint.kind, child.taint.detail)
         // Cost: the child's calls belong to this session's bill.
         this.session.modelCalls ??= []
         for (const rec of child.modelCalls ?? []) this.session.modelCalls.push({ ...rec, turn: this.session.usage.turns + 1 })

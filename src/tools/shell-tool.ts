@@ -5,7 +5,7 @@ import type { Tool, ToolResult } from './types.js'
 import { maliciousPackages } from './package-check.js'
 import { startBackground } from './process-registry.js'
 import { checkCommandAllowed, commandApproval } from './permissions.js'
-import { shellReachGate } from '../security/shell-reach.js'
+import { sendOutGate, shellReachGate } from '../security/shell-reach.js'
 import { staysInside } from './real-path.js'
 import { scrubAll } from '../security/redact.js'
 
@@ -91,6 +91,9 @@ export const shellTool: Tool<{ command: string; cwd?: string; timeoutMs?: number
     // Outside the chat's folder or at a private file: a person says yes first (also in auto and bypass mode).
     const reach = await shellReachGate(args.command, args.cwd ? resolve(ctx.cwd, args.cwd) : ctx.cwd, ctx)
     if (reach) return { ok: false, output: reach }
+    // After outside text (a page, an MCP reply, a guest): sending anything to another machine waits for a person.
+    const out = await sendOutGate(args.command, ctx)
+    if (out) return { ok: false, output: out }
 
     // A package that OSV lists as malware is never installed from here (offline or slow: the command just runs).
     const bad = await maliciousPackages(args.command)

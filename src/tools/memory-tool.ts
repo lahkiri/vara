@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Tool, ToolContext, ToolResult } from './types.js'
 import type { MemorySettings } from '../config/config.js'
+import { keepTrust } from '../security/project-trust.js'
 import { addNote, MAX_NOTE_CHARS, readNotes, removeNote, replaceNote, type MemoryScope } from '../core/memory.js'
 
 type Args = { action: 'view' | 'add' | 'replace' | 'remove'; scope?: MemoryScope; text?: string; index?: number }
@@ -30,8 +31,10 @@ export function makeMemoryTool(settings: () => MemorySettings): Tool<Args> {
       .describe('Persistent notes'),
     async execute(args, ctx: ToolContext): Promise<ToolResult> {
       const cfg = settings()
+      // The project's notes are a file in the repository: not read or written until the owner trusts the folder.
+      if (ctx.projectOff && args.scope === 'project') return { ok: false, output: "This folder is not trusted as it is now, so its notes (.vara/memory.md) are not used. The owner can trust it when VARA asks at the start of a run." }
       if (args.action === 'view') {
-        const scopes: MemoryScope[] = args.scope ? [args.scope] : ['session', 'project', 'user']
+        const scopes: MemoryScope[] = args.scope ? [args.scope] : ctx.projectOff ? ['session', 'user'] : ['session', 'project', 'user']
         const out = scopes.map((s) => {
           const notes = readNotes(s, ctx.cwd, ctx.sessionId)
           return `${s}: ${notes.length ? '\n' + notes.map((n, i) => `${i + 1}. ${n}`).join('\n') : '(none)'}`
@@ -43,7 +46,8 @@ export function makeMemoryTool(settings: () => MemorySettings): Tool<Args> {
       const text = (args.text ?? '').replace(/\s+/g, ' ').trim()
       if (args.action !== 'remove' && !text) return { ok: false, output: 'text is required.' }
       if (args.action !== 'add' && !args.index) return { ok: false, output: 'index is required (see view).' }
-      if (cfg.agentWrites === 'ask') {
+      // After outside text (a page, an MCP reply, a guest) a note could carry its orders into every later chat: ask.
+      if (cfg.agentWrites === 'ask' || ctx.outsideBy?.()) {
         if (!ctx.approve) return { ok: false, output: 'This run has nobody to approve a memory change, so it was not saved.' }
         const what = args.action === 'remove' ? `forget note ${args.index}` : args.action === 'replace' ? `change note ${args.index} to: ${text}` : `remember: ${text}`
         const where = scope === 'session' ? 'this chat' : scope
@@ -51,15 +55,17 @@ export function makeMemoryTool(settings: () => MemorySettings): Tool<Args> {
         if (!a.approved) return { ok: false, output: `The user declined the memory change.${a.note ? ` Note: ${a.note}` : ''} Do not retry.` }
       }
       try {
+        // A note VARA writes after the owner's yes keeps the folder trusted (unless the chat read outside text).
+        const keep = scope === 'project' && !ctx.outsideBy?.()
         if (args.action === 'add') {
-          const r = addNote(scope, ctx.cwd, text, ctx.sessionId)
+          const r = keepTrust(ctx.cwd, keep, () => addNote(scope, ctx.cwd, text, ctx.sessionId))
           return { ok: true, output: r.added ? `Saved (${scope}, ${r.total} notes).` : 'Already noted.' }
         }
         if (args.action === 'replace') {
-          replaceNote(scope, ctx.cwd, args.index!, text, ctx.sessionId)
+          keepTrust(ctx.cwd, keep, () => replaceNote(scope, ctx.cwd, args.index!, text, ctx.sessionId))
           return { ok: true, output: `Note ${args.index} changed.` }
         }
-        return { ok: true, output: `Removed: ${removeNote(scope, ctx.cwd, args.index!, ctx.sessionId)}` }
+        return { ok: true, output: `Removed: ${keepTrust(ctx.cwd, keep, () => removeNote(scope, ctx.cwd, args.index!, ctx.sessionId))}` }
       } catch (err) {
         return { ok: false, output: (err as Error).message }
       }

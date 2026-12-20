@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { hiddenPath } from './secret-files.js'
 import { privacyOf, type PrivacyContext } from './private-access.js'
+import { sendsOut } from './untrusted.js'
 
 /**
  * What a shell command reaches beyond the chat's folder: the home folder (~, $HOME), a path outside the folder that
@@ -75,4 +76,19 @@ export async function shellReachGate(command: string, cwd: string, ctx: PrivacyC
   const answer = await ctx.approvePrivate({ action: 'shell_reach', title: `Run a command that ${why}`, detail: command })
   if (answer.approved) return null
   return `The user did not allow this command${answer.note ? ` (${answer.note})` : ''}. Do not try another way to reach it.`
+}
+
+/**
+ * After the chat read outside text (security/untrusted.ts), a command that sends data to another machine needs a
+ * person's yes — bypass mode does not give it, a headless run is refused. Null when the command may run.
+ */
+export async function sendOutGate(command: string, ctx: PrivacyContext & { outsideBy?: () => string | null }): Promise<string | null> {
+  const by = ctx.outsideBy?.()
+  if (!by) return null
+  const why = sendsOut(command)
+  if (!why) return null
+  if (!ctx.approvePrivate) return `Refused: this command ${why}, and this chat has read ${by}; nobody is here to allow it. Outside text can try to make the agent send your files or keys away. Ask the user.`
+  const answer = await ctx.approvePrivate({ action: 'send_out', title: `Run a command that ${why} — this chat read ${by}`.slice(0, 300), detail: command })
+  if (answer.approved) return null
+  return `The user did not allow this command${answer.note ? ` (${answer.note})` : ''}. Do not try another way to send it.`
 }

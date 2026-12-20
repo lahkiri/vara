@@ -475,6 +475,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         return void res.end(r.value.bytes)
       }
       if (b && c === 'pause' && method === 'POST') return reply(await host.pause(p, b))
+      if (b && c === 'trust-folder' && method === 'POST') return reply(await host.trustFolder(p, b))
       if (b && c === 'mode' && method === 'POST') {
         const mode = (await readBody(req))['mode']
         if (typeof mode !== 'string' || !MODE_NAME.test(mode)) return json(res, 400, { error: 'mode must be plan, build or the name of a custom mode' })

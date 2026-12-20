@@ -420,6 +420,24 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
             </button>
           ) : null}
           {error ? <div className="inline-error" role="alert">{error}</div> : null}
+          {isOwner && view.projectOff?.length ? (
+            <div className="warn-box" role="status">
+              <Icon name="shield" size={15} />
+              <span>
+                {t('po_note', { n: view.projectOff.length })} <bdi className="mono">{view.projectOff.slice(0, 3).join(', ')}</bdi>
+                {view.projectOff.length > 3 ? '…' : ''}{' '}
+                <button className="link-btn" onClick={() => void run(() => post('/trust-folder'), t('po_trusted'))}>
+                  {t('po_trust')}
+                </button>
+              </span>
+            </div>
+          ) : null}
+          {isOwner && view.outside ? (
+            <details className="warn-box outside-box" role="status">
+              <summary><Icon name="shield" size={15} /> <span>{t('outside_title', { what: outsideName(view, t) })} {t('outside_rule')}</span></summary>
+              <p>{t('outside_why')}</p>
+            </details>
+          ) : null}
           {isOwner ? <Approvals items={view.pendingApprovals} onAnswer={(aid, approved) => void run(() => post(`/approvals/${encodeURIComponent(aid)}`, { approved }))} /> : null}
           <div className="composer-wrap">
             <Composer
@@ -484,4 +502,17 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
       {dock}
     </main>
   )
+}
+
+/** The outside source in the person's language: a web page (host), search results, an MCP server, a guest. */
+function outsideName(view: SessionView, t: ReturnType<typeof useT>): string {
+  const d = view.outsideDetail
+  switch (view.outsideKind) {
+    case 'search': return t('outside_search')
+    case 'chat': return t('outside_chat')
+    case 'mcp': return d ? t('outside_mcpNamed', { name: d }) : t('outside_mcp')
+    case 'guest': return t('outside_guest', { name: d ?? '' })
+    case 'web': return d ? t('outside_webNamed', { host: d }) : t('outside_web')
+    default: return view.outside ?? ''
+  }
 }

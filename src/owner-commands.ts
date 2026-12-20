@@ -1,5 +1,6 @@
 import { addNote, memoryFile, readNotes, removeNote, replaceNote, type MemoryScope } from './core/memory.js'
 import { approveProposal, getProposal, listProposals, rejectProposal } from './core/proposals.js'
+import { warningBlock } from './security/project-trust.js'
 
 export const MEMORY_USAGE = `vara memory — notes that persist between sessions (turn on with config.memory.enabled)
 
@@ -54,13 +55,13 @@ export async function skillsCommand(args: string[]): Promise<void> {
   if (sub === 'proposals' || sub === 'list') {
     const all = await listProposals()
     if (!all.length) return console.log('No proposals waiting.')
-    for (const p of all) console.log(`${p.id}  ${p.name}  [${p.scope}${p.replaces !== 'none' ? `, replaces ${p.replaces}` : ''}]  ${p.description}\n           ${p.cwd}  ·  ${p.reason}`)
+    for (const p of all) console.log(`${p.id}  ${p.name}  [${p.scope}${p.replaces !== 'none' ? `, replaces ${p.replaces}` : ''}]${warningBlock(`${p.description}\n${p.body}`) ? '  [warnings]' : ''}  ${p.description}\n           ${p.cwd}  ·  ${p.reason}`)
     return
   }
   if (sub === 'show') {
     const p = id ? await getProposal(id) : null
     if (!p) throw new Error('No such proposal. See: vara skills proposals')
-    console.log(`${p.name} [${p.scope}${p.replaces !== 'none' ? `, replaces the ${p.replaces} skill` : ''}]\nwhen: ${p.description}\nwhy: ${p.reason}\nfolder: ${p.cwd}\n\n${p.body}`)
+    console.log(`${warningBlock(`${p.description}\n${p.body}`)}${p.name} [${p.scope}${p.replaces !== 'none' ? `, replaces the ${p.replaces} skill` : ''}]\nwhen: ${p.description}\nwhy: ${p.reason}\nfolder: ${p.cwd}\n\n${p.body}`)
     return
   }
   if (sub === 'approve') {

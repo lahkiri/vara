@@ -39,6 +39,7 @@ import { agentProblem, asAgent, type AgentDef } from '../core/agents.js'
 import { listChanges, markUndone, reverted, undoProblem } from '../core/self-changes.js'
 import { applyCostPatch, costBoard } from './cost-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
+import { forgetProject, scanFindings, trustedProjects } from '../security/project-trust.js'
 
 export type MResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 409 | 502; error: string }
 const bad = (error: string, status: 400 | 404 | 409 | 502 = 400): { ok: false; status: 400 | 404 | 409 | 502; error: string } => ({ ok: false, status, error })
@@ -397,7 +398,7 @@ export class Manager {
 
   async skills(): Promise<unknown> {
     const all = await discoverAllSkills(this.d.cwd, this.d.config().skills.disabled)
-    return all.map((s) => ({ name: s.name, description: s.description, source: s.source, enabled: s.enabled, body: s.body, editable: s.source !== 'builtin' }))
+    return all.map((s) => ({ name: s.name, description: s.description, source: s.source, enabled: s.enabled, body: s.body, editable: s.source !== 'builtin', warnings: s.source === 'builtin' ? [] : scanFindings(`${s.description}\n${s.body}`) }))
   }
 
   async createSkill(body: Record<string, unknown>): Promise<MResult<unknown>> {
@@ -1022,7 +1023,7 @@ export class Manager {
   }
 
   async proposals(): Promise<unknown> {
-    return (await listProposals()).map((p) => ({ id: p.id, name: p.name, scope: p.scope, description: p.description, reason: p.reason, body: p.body, replaces: p.replaces, cwd: p.cwd, createdAt: p.createdAt }))
+    return (await listProposals()).map((p) => ({ id: p.id, name: p.name, scope: p.scope, description: p.description, reason: p.reason, body: p.body, replaces: p.replaces, cwd: p.cwd, createdAt: p.createdAt, warnings: scanFindings(`${p.description}\n${p.body}`) }))
   }
 
   async decideProposal(id: string, approve: boolean): Promise<MResult<unknown>> {
@@ -1098,6 +1099,14 @@ export class Manager {
       if (!b && method === 'GET') return good(this.agents())
       if (b && !c && method === 'PUT') return this.putAgent(dec(b), body)
       if (b && !c && method === 'DELETE') return this.deleteAgent(dec(b))
+    }
+    // Folders whose own instructions, skills and memory the owner trusted (security/project-trust.ts).
+    if (a === 'trusted-folders') {
+      if (!b && method === 'GET') return good({ folders: trustedProjects() })
+      if (b === 'forget' && !c && method === 'POST') {
+        const path = typeof body['path'] === 'string' ? body['path'] : ''
+        return forgetProject(path) ? good({ folders: trustedProjects() }) : { ok: false, status: 404, error: 'that folder is not in the list' }
+      }
     }
     if (a === 'changes') {
       if (!b && method === 'GET') return good(this.changes())

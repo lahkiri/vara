@@ -119,7 +119,7 @@ export function eventLine(e: HostEvent): string {
 }
 
 /** Events that mean the saved transcript changed: refetch it (debounced). */
-const REFRESH_ON = new Set(['resync', 'state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved', 'reopened'])
+const REFRESH_ON = new Set(['resync', 'state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved', 'reopened', 'outside_read', 'project_untrusted'])
 
 /**
  * One session, kept fresh: a snapshot from the host, plus its live event stream. The text the
