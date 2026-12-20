@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { GUEST_PRIVATE, hiddenName, hiddenPath } from '../security/secret-files.js'
+import { hidesPrivate, isPrivateName, privateGate, PRIVATE_NOTE } from '../security/private-access.js'
 import { readFile, writeFile, mkdir, readdir, stat, rm } from 'node:fs/promises'
 import { dirname, join, relative, resolve, extname } from 'node:path'
-import type { Tool, ToolResult } from './types.js'
+import type { Tool, ToolContext, ToolResult } from './types.js'
 import { outlineOf } from '../core/repomap.js'
 import { checkpoint, noteSeen, staleReason } from './file-guard.js'
 import { fuzzyReplace } from './fuzzy-edit.js'
@@ -13,13 +13,17 @@ const MAX_READ_BYTES = 200_000
 export const OUTLINE_OVER_LINES = 1_000
 export const OUTLINE_MARK = '[outline mode:'
 
-/** Resolves a path and refuses anything outside the session working directory (and, for a guest, the owner's private files). */
-function resolveInside(cwd: string, p: string, guest?: boolean): { path: string } | { error: string } {
-  const abs = resolve(cwd, p)
-  if (!staysInside(cwd, abs)) {
+/**
+ * Resolves a path and refuses anything outside the session working directory. A private file (dot-folder, .env,
+ * key) needs the person's yes, or is refused (security/private-access.ts).
+ */
+async function resolveInside(ctx: ToolContext, p: string, verb: 'read' | 'change' | 'delete'): Promise<{ path: string } | { error: string }> {
+  const abs = resolve(ctx.cwd, p)
+  if (!staysInside(ctx.cwd, abs)) {
     return { error: `Path escapes the working directory: ${p}` }
   }
-  if (guest && hiddenPath(relative(cwd, abs))) return { error: GUEST_PRIVATE(p) }
+  const refused = await privateGate(relative(ctx.cwd, abs), ctx, verb)
+  if (refused) return { error: refused }
   return { path: abs }
 }
 
@@ -36,7 +40,7 @@ export const readFileTool: Tool<{ path: string; offset?: number; limit?: number 
     })
     .describe('Read a text file'),
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path, ctx.guest)
+    const target = await resolveInside(ctx, args.path, 'read')
     if ('error' in target) return { ok: false, output: target.error }
     try {
       const info = await stat(target.path)
@@ -101,17 +105,21 @@ export const listDirTool: Tool<{ path?: string; depth?: number }> = {
     })
     .describe('List a directory'),
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path ?? '.', ctx.guest)
+    const target = await resolveInside(ctx, args.path ?? '.', 'read')
     if ('error' in target) return { ok: false, output: target.error }
     const maxDepth = args.depth ?? 2
     const lines: string[] = []
+    let hiddenCount = 0
 
     async function walk(dir: string, depth: number): Promise<void> {
       if (depth > maxDepth || lines.length > 500) return
       const entries = await readdir(dir, { withFileTypes: true })
       for (const entry of entries) {
         if (IGNORED_NAMES.has(entry.name)) continue
-        if (ctx.guest && hiddenName(entry.name)) continue
+        if (hidesPrivate(ctx) && isPrivateName(entry.name)) {
+          hiddenCount++
+          continue
+        }
         const full = join(dir, entry.name)
         const rel = relative(ctx.cwd, full) || '.'
         if (entry.isDirectory()) {
@@ -125,7 +133,7 @@ export const listDirTool: Tool<{ path?: string; depth?: number }> = {
 
     try {
       await walk(target.path, 1)
-      return { ok: true, output: lines.join('\n') || '(empty directory)' }
+      return { ok: true, output: (lines.join('\n') || '(empty directory)') + PRIVATE_NOTE(hiddenCount) }
     } catch (err) {
       return { ok: false, output: `list_dir failed: ${(err as Error).message}` }
     }
@@ -205,7 +213,7 @@ export const writeFileTool: Tool<{ path: string; content: string }> = {
     })
     .describe('Write a file'),
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path, ctx.guest)
+    const target = await resolveInside(ctx, args.path, 'change')
     if ('error' in target) return { ok: false, output: target.error }
     try {
       const before = await readFile(target.path, 'utf8').catch(() => null)
@@ -262,7 +270,7 @@ export const editFileTool: Tool<{ path: string; oldString: string; newString: st
     })
     .describe('Edit a file by exact match'),
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path, ctx.guest)
+    const target = await resolveInside(ctx, args.path, 'change')
     if ('error' in target) return { ok: false, output: target.error }
     try {
       const content = await readFile(target.path, 'utf8')
@@ -343,7 +351,7 @@ export const deleteFileTool: Tool<{ path: string }> = {
     return null
   },
   async execute(args, ctx): Promise<ToolResult> {
-    const target = resolveInside(ctx.cwd, args.path, ctx.guest)
+    const target = await resolveInside(ctx, args.path, 'delete')
     if ('error' in target) return { ok: false, output: target.error }
     try {
       const before = await readFile(target.path, 'utf8').catch(() => null)

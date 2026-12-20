@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Mode, Session, SessionKind } from './types.js'
 import { budgetFor, type VaraConfig } from '../config/config.js'
 import { detectVerifyCommand, readProjectInstructions } from './project.js'
+import { chatFolder, tooWide } from '../security/wide-folders.js'
 
 export const CreateSessionInput = z.object({
   kind: z.enum(['task', 'goal']).default('task'),
@@ -40,12 +41,16 @@ export function createSession(input: CreateSessionInput, config: VaraConfig): Se
   // A session must NEVER start with an empty requirement list: an empty list
   // would let `complete` pass with zero coverage (0/0 "verified"). If the user
   // gave no acceptance conditions, the objective itself becomes requirement #1.
-  const instructions = readProjectInstructions(input.cwd)
+  const identity = newSessionIdentity()
+  // Never a home, root or system folder: the whole machine would be in reach. Such a chat gets a folder of its own.
+  const wide = tooWide(input.cwd)
+  const cwd = wide ? chatFolder(identity.id) : input.cwd
+  const instructions = readProjectInstructions(cwd)
   const requirements = input.acceptance.length
     ? [...input.acceptance]
     : [`The stated objective is achieved and verified: ${input.objective}`]
   return {
-    ...newSessionIdentity(),
+    ...identity,
     createdAt: now,
     updatedAt: now,
     state: 'idle',
@@ -56,9 +61,10 @@ export function createSession(input: CreateSessionInput, config: VaraConfig): Se
       acceptance: input.acceptance,
       budget: budgetFor(input.kind, config),
       // An explicit command wins, then the configured default, then what the project itself says (npm test, cargo test…).
-      verifyCommand: input.verifyCommand || config.defaultVerifyCommand || detectVerifyCommand(input.cwd) || undefined,
+      verifyCommand: input.verifyCommand || config.defaultVerifyCommand || detectVerifyCommand(cwd) || undefined,
       ...(instructions ? { instructions } : {}),
-      cwd: input.cwd,
+      cwd,
+      ...(wide ? { startedIn: input.cwd } : {}),
       model: input.model || config.provider.model,
       allowPublish: input.allowPublish ?? config.allowPublish,
       ...(input.auto ? { auto: true } : {}),

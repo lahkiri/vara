@@ -1,6 +1,7 @@
 import type { Mode, PermissionMode } from '../core/types.js'
 import type { Tool, ToolContext } from './types.js'
 import { commandPolicyDenial, toolPolicyDenial } from '../core/modes.js'
+import { DISK_TOOLS, tooWide, WIDE_FOLDER_REFUSAL } from '../security/wide-folders.js'
 
 /**
  * Permission enforcement.
@@ -161,6 +162,8 @@ export interface Decision {
 
 /** Single gate every tool execution passes through. */
 export function authorize(tool: Tool<never>, args: unknown, ctx: ToolContext): Decision {
+  // An older chat that still points at a home, root or system folder: nothing touches the disk until it moves.
+  if (DISK_TOOLS.has(tool.name) && tooWide(ctx.cwd)) return { allowed: false, reason: WIDE_FOLDER_REFUSAL(ctx.cwd) }
   const modeCheck = checkToolAllowed(tool, ctx.mode)
   if (modeCheck.denied) return { allowed: false, reason: modeCheck.reason }
 

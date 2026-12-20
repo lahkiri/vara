@@ -36,7 +36,7 @@ afterAll(async () => {
 })
 
 describe("a guest's agent cannot reach the owner's private files", () => {
-  it('read_file refuses .env, keys and credentials for a guest; the owner still reads them', async () => {
+  it('read_file refuses .env, keys and credentials for a guest; the owner reads them only after a yes', async () => {
     for (const p of ['.env', 'server.key', 'config/credentials.json', './config/../.env']) {
       const r = await readFileTool.execute({ path: p }, guest)
       expect(r.ok, p).toBe(false)
@@ -45,7 +45,9 @@ describe("a guest's agent cannot reach the owner's private files", () => {
     }
     expect((await readFileTool.execute({ path: 'src/app.ts' }, guest)).ok).toBe(true)
     expect((await readFileTool.execute({ path: '.github/workflows/ci.yml' }, guest)).ok).toBe(true)
-    expect((await readFileTool.execute({ path: '.env' }, owner)).output).toContain('OWNER-SECRET-1')
+    // The owner's agent opens one only with the person's yes (security/private-access.ts).
+    expect((await readFileTool.execute({ path: '.env' }, owner)).output).not.toContain('OWNER-SECRET-1')
+    expect((await readFileTool.execute({ path: '.env' }, { ...owner, approvePrivate: async () => ({ approved: true }) })).output).toContain('OWNER-SECRET-1')
   })
 
   it('a guest cannot overwrite them either', async () => {
@@ -70,8 +72,9 @@ describe("a guest's agent cannot reach the owner's private files", () => {
       const direct = await makeGrepTool(e).execute({ pattern: 'OWNER', path: 'server.key' }, guest)
       expect(direct.ok, e).toBe(false)
     }
-    // The owner's search is unchanged.
-    expect((await makeGrepTool('node').execute({ pattern: 'OWNER-SECRET-2' }, owner)).output).toContain('server.key')
+    // The owner's own search leaves them out too, unless the owner opened private files (agent.privacy: open).
+    expect((await makeGrepTool('node').execute({ pattern: 'OWNER-SECRET-2' }, owner)).output).not.toContain('server.key')
+    expect((await makeGrepTool('node').execute({ pattern: 'OWNER-SECRET-2' }, { ...owner, privacy: 'open' })).output).toContain('server.key')
   })
 
   it("the engine marks a guest's session, so its tools refuse (end to end)", async () => {

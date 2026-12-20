@@ -1,5 +1,6 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join, relative } from 'node:path'
+import { hiddenName } from '../security/secret-files.js'
 
 /**
  * Repo map: a ranked outline of the project's symbols, so the model can find
@@ -144,6 +145,8 @@ async function walk(root: string, dir: string, out: string[]): Promise<boolean> 
       if (IGNORED.has(e.name) || e.isDirectory()) continue
     }
     if (IGNORED.has(e.name)) continue
+    // Keys and credential files never go into the map (security/secret-files.ts).
+    if (hiddenName(e.name)) continue
     const p = join(dir, e.name)
     if (e.isDirectory()) {
       if (await walk(root, p, out)) return true

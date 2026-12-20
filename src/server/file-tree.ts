@@ -1,7 +1,7 @@
 import { lstat, open, readdir, realpath, stat } from 'node:fs/promises'
 import { hiddenName } from '../security/secret-files.js'
-import { homedir } from 'node:os'
-import { join, relative, resolve, sep } from 'node:path'
+import { tooWide } from '../security/wide-folders.js'
+import { join, relative, sep } from 'node:path'
 
 /**
  * Browsing a session's working folder one level at a time (the Files view in the browser and the phone). Every
@@ -20,23 +20,8 @@ export interface TreeEntry {
 /** Never shown, listed, searched, read or downloaded, whatever folder a chat works in (`security/secret-files.ts`). */
 export { hiddenName }
 
-/**
- * A folder too wide to browse: the disk's root, a home folder, or a system folder. A chat working there would show
- * the whole machine (another project's keys, other users' files), so the browser refuses it and says why.
- */
-export function tooWide(root: string): boolean {
-  const r = (/^[a-z]:/i.test(root) ? root : resolve(root)).replace(/[\\/]+$/, '') || sep
-  const home = resolve(homedir()).replace(/[\\/]+$/, '')
-  const all = r.split(/[\\/]/).filter(Boolean)
-  // A drive letter ("C:") is the disk's root; what follows is judged like any other path.
-  const parts = /^[a-z]:$/i.test(all[0] ?? '') ? all.slice(1) : all
-  if (parts.length === 0 || r === home) return true
-  const top = (parts[0] ?? '').toLowerCase()
-  if (parts.length === 1 && ['root', 'home', 'users', 'etc', 'usr', 'var', 'bin', 'sbin', 'lib', 'lib64', 'proc', 'sys', 'dev', 'boot', 'run', 'tmp', 'mnt', 'media', 'srv', 'opt', 'snap', 'private', 'system', 'library', 'applications', 'volumes', 'data', 'sdcard', 'storage', 'windows', 'program files', 'program files (x86)', 'programdata'].includes(top)) return true
-  // /home/<user>, /Users/<user>, C:\Users\<user>, /storage/emulated
-  if (parts.length === 2 && ['home', 'users', 'storage', 'sdcard'].includes(top)) return true
-  return false
-}
+/** A home, root or system folder (see security/wide-folders.ts): the browser refuses it. */
+export { tooWide }
 
 const HEAVY = new Set(['node_modules', '.git', 'dist', 'build', '.gradle', '__pycache__', 'venv', '.venv', 'target', 'coverage'])
 

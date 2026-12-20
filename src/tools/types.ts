@@ -14,6 +14,10 @@ export interface ToolContext {
   allowPublish: boolean
   /** A guest's session: the owner's private files (dot-files, .env, keys) are out of reach of the file tools. */
   guest?: boolean
+  /** What the agent may do with private files (security/private-access.ts). Absent = ask. */
+  privacy?: 'block' | 'ask' | 'open'
+  /** Ask the person to allow one private file. Never answered by bypass mode; absent = refused. */
+  approvePrivate?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
   /** Restrictions of the session's custom mode (only ever narrows plan/build). */
   modePolicy?: ModePolicy
   /** Changes to the agent's own setup. Absent = the agent may not manage itself here. */

@@ -177,6 +177,11 @@ export const AgentSchema = z.object({
   defaultMode: z.enum(['plan', 'build']).default('build'),
   /** Ask the owner before shell commands: risky = only those that can lose work or change the machine; all = every one; off = never. */
   shellApproval: z.enum(['risky', 'all', 'off']).default('risky'),
+  /**
+   * Private files (dot-folders, .env, keys, credentials) and the agent: ask = hidden from listings and searches, and
+   * opening one needs your yes every time (also in auto and bypass mode); block = never; open = like any file.
+   */
+  privacy: z.enum(['ask', 'block', 'open']).default('ask'),
   /** Minutes an approval waits for an answer before it is declined on its own (0 = wait as long as the run lives). */
   approvalTimeoutMin: z.number().int().min(0).max(24 * 60).default(15),
   /** Offer the `browser` tool (an isolated browser the agent can drive). Off until the owner turns it on. */

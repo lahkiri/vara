@@ -176,6 +176,8 @@ export interface EngineOptions {
   admin?: AdminPort
   /** Which shell commands wait for the owner's yes (config agent.shellApproval). Absent = risky. */
   shellApproval?: () => 'risky' | 'all' | 'off'
+  /** Private files and the agent's tools (config agent.privacy, security/private-access.ts). Absent = ask. */
+  privacy?: () => 'ask' | 'block' | 'open'
   /** How long an approval waits before it is declined on its own (config agent.approvalTimeoutMin; 0 = as long as the run lives). Absent = 15 min. */
   approvalTimeoutMs?: () => number
   /** A person is watching and can answer approval requests (false for headless runs). */
@@ -318,9 +320,10 @@ export class Engine {
    * Ask the user to approve a change to the agent's own setup. The run waits
    * (state `waiting_user`) until someone answers; stopping the run declines it.
    */
-  private requestApproval(req: { action: string; title: string; detail: string }): Promise<{ approved: boolean; note?: string }> {
-    // bypass: the owner chose that nothing asks. The step is still in the transcript as the tool call it is.
-    if (this.session.config.permissions === 'bypass') return Promise.resolve({ approved: true, note: 'bypass mode' })
+  private requestApproval(req: { action: string; title: string; detail: string }, opts: { human?: boolean } = {}): Promise<{ approved: boolean; note?: string }> {
+    // bypass: the owner chose that nothing asks — except what must always come from a person (`human`: private files).
+    // The step is still in the transcript as the tool call it is.
+    if (this.session.config.permissions === 'bypass' && !opts.human) return Promise.resolve({ approved: true, note: 'bypass mode' })
     if (!this.options.interactive || this.depth > 0) return Promise.resolve({ approved: false, note: 'nobody is here to approve' })
     // Nobody answering is a "no", after a while: the agent never waits forever (0 = wait as long as the run lives).
     const timeoutMs = Math.max(0, this.options.approvalTimeoutMs?.() ?? 15 * 60_000)
@@ -426,6 +429,9 @@ export class Engine {
       // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
       shellApproval: shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky'),
       ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
+      // Private files: hidden from listings; opening one asks a person every time (bypass does not answer it).
+      privacy: this.session.participant ? 'block' : (this.options.privacy?.() ?? 'ask'),
+      ...(this.options.interactive && this.depth === 0 && !this.session.participant ? { approvePrivate: (r: { action: string; title: string; detail: string }) => this.requestApproval(r, { human: true }) } : {}),
       skills: this.skills,
       outputs: this.outputStore,
       smartRead: this.options.costSettings?.().smartRead ?? false,

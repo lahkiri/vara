@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG } from '../src/config/config.js'
 import { hiddenName, inside, listDir, rawFile, readText, searchTree, tooWide } from '../src/server/file-tree.js'
+import { createSession, CreateSessionInput } from '../src/core/session.js'
+import { saveSession } from '../src/core/store.js'
 
 async function folder(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'vara-tree-'))
@@ -122,7 +124,16 @@ describe('the Files routes', () => {
     const get = (path: string) => fetch(`http://127.0.0.1:${srv.port}${path}`, { headers: { authorization: `Bearer ${token}` } })
     try {
       const r = await fetch(`http://127.0.0.1:${srv.port}/api/sessions`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'hello' }) })
-      const id = ((await r.json()) as { id: string }).id
+      const fresh = ((await r.json()) as { id: string }).id
+      // A new chat started there gets a folder of its own (security/wide-folders.ts): its tree opens, home's does not leak.
+      const own = await get(`/api/sessions/${fresh}/tree`)
+      expect(own.status).toBe(200)
+      expect(JSON.stringify(await own.json())).not.toMatch(/notes\.txt|\.aws/)
+      // An older chat that still points at the home folder is refused, with the reason.
+      const old = createSession(CreateSessionInput.parse({ objective: 'old', cwd: dir }), DEFAULT_CONFIG)
+      old.config.cwd = fakeHome
+      await saveSession(old)
+      const id = old.id
       for (const path of [`/api/sessions/${id}/tree`, `/api/sessions/${id}/tree?q=aws`, `/api/sessions/${id}/tree-file?path=notes.txt`, `/api/sessions/${id}/tree-file/raw?path=notes.txt`]) {
         const res = await get(path)
         expect([path, res.status]).toEqual([path, 403])
