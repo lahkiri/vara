@@ -72,6 +72,33 @@ const int = (v: unknown, min: number, max: number): number | undefined => {
 }
 const text = (v: unknown, max = 500): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
+/** The vault name of a custom MCP server's key — always derived, never chosen by the caller. */
+export const mcpKeySecret = (server: string): string => `MCP_${server.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_KEY`
+/** Headers a key may not go in (they are the transport's own, or would change where the request goes). */
+const RESERVED_HEADERS = new Set(['host', 'content-length', 'content-type', 'accept', 'connection', 'transfer-encoding', 'mcp-session-id', 'cookie', 'te', 'upgrade', 'proxy-authorization'])
+
+/** A key the owner typed for a remote MCP server: where it goes, validated; the value only ever reaches the vault. */
+function parseKeyAuth(body: unknown): { header: string; key: string } | string {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+  const key = typeof b['key'] === 'string' ? b['key'].trim() : ''
+  if (!key) return 'Paste the key or token.'
+  if (key.length > 4_000) return 'That key is too long (4000 characters at most).'
+  if (/[\r\n\0]/.test(key)) return 'The key cannot contain line breaks.'
+  const header = typeof b['header'] === 'string' && b['header'].trim() ? b['header'].trim() : 'Authorization'
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/.test(header)) return 'Header name: letters, digits and - only (e.g. Authorization or X-API-Key).'
+  if (RESERVED_HEADERS.has(header.toLowerCase())) return `The key cannot go in the ${header} header.`
+  return { header, key }
+}
+
+/** How a configured server signs in, as the settings screen shows it (names only, never values). */
+function authOf(name: string, cfg: McpServerConfig): { auth: 'none' | 'key' | 'oauth'; keyHeader?: string } {
+  if (cfg.oauth) return { auth: 'oauth' }
+  if (cfg.bearerSecret) return { auth: 'key', keyHeader: 'Authorization' }
+  const ref = `\${${mcpKeySecret(name)}}`
+  const h = Object.entries(cfg.headers ?? {}).find(([, v]) => v.includes(ref) || /\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(v))
+  return h ? { auth: 'key', keyHeader: h[0] } : { auth: 'none' }
+}
+
 /**
  * Owner-only management of providers, models, settings, skills and MCP servers — what the
  * terminal has in /providers, /settings, /skills and /mcp. Every change goes through one
@@ -420,6 +447,8 @@ export class Manager {
         status: v.status,
         tools: v.tools,
         error: scrubAll(v.error),
+        needsAuth: v.needsAuth,
+        ...authOf(v.name, v.config),
         enabled: v.config.enabled !== false,
         kind: v.config.url ? 'remote' : 'local',
         target: v.config.url ?? [v.config.command, ...(v.config.args ?? [])].join(' '),
@@ -443,13 +472,64 @@ export class Manager {
     }
     if (typeof server === 'string') return bad(server)
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,30}$/.test(name)) return bad('Name: letters, digits, "-" or "_" (max 31).')
+    if (this.d.config().mcp.servers[name]) return bad(`"${name}" already exists.`)
+    const auth = (body['auth'] && typeof body['auth'] === 'object' ? body['auth'] : { type: 'none' }) as Record<string, unknown>
+    let secret: string | null = null
+    if (auth['type'] === 'key') {
+      if (!server.url) return bad('A key is only for a server reached by URL; a local command gets its keys as environment variables.')
+      const k = parseKeyAuth(auth)
+      if (typeof k === 'string') return bad(k)
+      const taken = this.secretTaken(mcpKeySecret(name), name)
+      if (taken) return bad(taken, 409)
+      secret = mcpKeySecret(name)
+      server = withKey(server, k.header, secret)
+      await this.d.saveKey(secret, k.key)
+    } else if (auth['type'] !== undefined && auth['type'] !== 'none') {
+      return bad('Unknown sign-in type.')
+    }
+    const entry = server
     const r = await this.guard(() =>
       this.update((c) => {
         if (c.mcp.servers[name]) throw new Error(`"${name}" already exists.`)
-        return { ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: { args: [], env: {}, secretEnv: [], headers: {}, ...server, enabled: true } as never } } }
+        return { ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: { args: [], env: {}, secretEnv: [], headers: {}, ...entry, enabled: true } as never } } }
       }),
     )
+    if (!r.ok && secret) await this.d.deleteKey(secret).catch(() => false)
     return r.ok ? good(this.mcp()) : r
+  }
+
+  /** Another server, provider or connector already uses this vault name: never overwrite its key. */
+  private secretTaken(secret: string, server: string): string | null {
+    const cfg = this.d.config()
+    for (const [n, e] of Object.entries(cfg.providers)) if (e.apiKeySecret === secret) return `The vault name ${secret} belongs to provider "${n}". Choose another server name.`
+    for (const [n, e] of Object.entries(cfg.mcp.servers)) {
+      if (n === server) continue
+      if (e.bearerSecret === secret || e.secretEnv.includes(secret) || Object.values(e.headers).some((v) => v.includes(`\${${secret}}`))) return `The vault name ${secret} belongs to MCP server "${n}". Choose another server name.`
+    }
+    for (const c of CONNECTORS) if (c.secrets.some((x) => x.name === secret)) return `The vault name ${secret} belongs to the ${c.name} connector. Choose another server name.`
+    return null
+  }
+
+  /** Enter or replace the key of a remote server (the "Enter key" answer to a 401). The value goes only to the vault. */
+  async putMcpKey(name: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
+    const cur = this.d.config().mcp.servers[name] as McpServerConfig | undefined
+    if (!cur) return bad('No such server.', 404)
+    if (!cur.url) return bad('A key is only for a server reached by URL.')
+    if (findConnector(name)) return bad('This server comes from a connector: set its key under Connectors.')
+    const k = parseKeyAuth(body)
+    if (typeof k === 'string') return bad(k)
+    const secret = mcpKeySecret(name)
+    const taken = this.secretTaken(secret, name)
+    if (taken) return bad(taken, 409)
+    await this.d.saveKey(secret, k.key)
+    const next = withKey({ ...cur, oauth: undefined }, k.header, secret)
+    const same = JSON.stringify(next) === JSON.stringify(cur)
+    const r = await this.guard(() => this.update((c) => ({ ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: next as never } } })))
+    if (!r.ok) return r
+    if (cur.oauth) await oauthLogout(name).catch(() => {})
+    // Same config (only the vault value changed): the hub would not restart it on its own.
+    if (same) await this.d.hub.reconnect(name).catch(() => {})
+    return good(this.mcp())
   }
 
   async patchMcp(name: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
@@ -464,14 +544,18 @@ export class Manager {
   }
 
   async removeMcp(name: string): Promise<MResult<unknown>> {
-    if (!this.d.config().mcp.servers[name]) return bad('No such server.', 404)
+    const was = this.d.config().mcp.servers[name] as McpServerConfig | undefined
+    if (!was) return bad('No such server.', 404)
     const r = await this.guard(() =>
       this.update((c) => {
         const { [name]: _gone, ...rest } = c.mcp.servers
         return { ...c, mcp: { ...c.mcp, servers: rest } }
       }),
     )
-    if (r.ok && findConnector(name)?.oauth) await oauthLogout(name).catch(() => {})
+    if (r.ok && (findConnector(name)?.oauth || was.oauth)) await oauthLogout(name).catch(() => {})
+    // Its own key goes with it (only the derived name, and only when nothing else uses it).
+    const secret = mcpKeySecret(name)
+    if (r.ok && !findConnector(name) && (was.bearerSecret === secret || Object.values(was.headers ?? {}).some((v) => v.includes(`\${${secret}}`))) && !this.secretTaken(secret, name)) await this.d.deleteKey(secret).catch(() => false)
     return r.ok ? good(this.mcp()) : r
   }
 
@@ -830,9 +914,17 @@ export class Manager {
       if (!b && method === 'POST') return this.addMcp(body)
       if (b && !c && method === 'PATCH') return this.patchMcp(dec(b), body)
       if (b && !c && method === 'DELETE') return this.removeMcp(dec(b))
+      if (b && c === 'key' && method === 'PUT') return this.putMcpKey(dec(b), body)
     }
     return bad('not found', 404)
   }
+}
+
+/** The server config with its key referenced by vault name: Authorization → bearer; any other header → `${NAME}`. */
+function withKey(server: McpServerConfig, header: string, secret: string): McpServerConfig {
+  const headers = Object.fromEntries(Object.entries(server.headers ?? {}).filter(([h, v]) => h.toLowerCase() !== header.toLowerCase() && !v.includes(`\${${secret}}`)))
+  const { bearerSecret: _old, oauth: _oauth, ...rest } = server
+  return header.toLowerCase() === 'authorization' ? { ...rest, headers, bearerSecret: secret } : { ...rest, headers: { ...headers, [header]: `\${${secret}}` } }
 }
 
 export { validProviderName }
