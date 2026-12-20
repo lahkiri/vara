@@ -36,6 +36,8 @@ export interface ServerView {
   status: McpStatus
   tools: number
   error: string
+  /** Refused for want of a sign-in or a key (HTTP 401/403, or the key is not in the vault). */
+  needsAuth: boolean
   config: McpServerConfig
 }
 
@@ -104,6 +106,7 @@ export class McpHub {
         status: config.enabled === false ? 'disabled' : (c?.status ?? 'connecting'),
         tools: c?.status === 'ready' ? c.tools.length : 0,
         error: c?.error ?? '',
+        needsAuth: c?.needsAuth ?? false,
       }
     })
   }

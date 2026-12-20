@@ -279,6 +279,10 @@ export interface McpServerRow {
   status: 'disabled' | 'connecting' | 'ready' | 'error'
   tools: number
   error: string
+  /** Refused for want of a key or a sign-in (HTTP 401/403, or the key is not in the vault). */
+  needsAuth?: boolean
+  auth?: 'none' | 'key' | 'oauth'
+  keyHeader?: string
   enabled: boolean
   kind: 'remote' | 'local'
   target: string
