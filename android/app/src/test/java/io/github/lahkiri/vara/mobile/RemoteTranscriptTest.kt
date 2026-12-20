@@ -173,4 +173,24 @@ class RemoteTranscriptTest {
         assertEquals("12 passing", steps[0].output)
         assertEquals("not a git repository", steps[1].output)
     }
+
+    /** "Done" checked by a command and "done" on the agent's own word must never look the same (audit item 2). */
+    @Test fun finishedWorkSaysWhetherAnythingCheckedIt() {
+        val notices = { r: RemoteTranscript -> r.state(emptyList()).items.filterIsInstance<ChatItem.Notice>() }
+        val live = t(); live.load(JSONObject().put("objective", "x").put("state", "running"))
+        live.event(ev("type" to "completed", "summary" to "Fixed.", "checkedBy" to JSONObject.NULL))
+        assertEquals("warn", notices(live).single().tone)
+        assertEquals("Done, not checked automatically", notices(live).single().text)
+        val ok = t(); ok.load(JSONObject().put("objective", "x").put("state", "running"))
+        ok.event(ev("type" to "completed", "summary" to "Fixed.", "checkedBy" to "npm test"))
+        assertEquals("good", notices(ok).single().tone)
+        assertEquals("Checked by npm test", notices(ok).single().text)
+        // Opening a finished session later shows the same line, from the host's view.
+        val later = t(); later.load(JSONObject().put("objective", "x").put("state", "completed").put("checkedBy", JSONObject.NULL))
+        assertEquals("warn", notices(later).single().tone)
+        // An older host that does not say gets no line rather than a guess.
+        val old = t(); old.load(JSONObject().put("objective", "x").put("state", "completed"))
+        old.event(ev("type" to "completed", "summary" to "Fixed."))
+        assertTrue(notices(old).isEmpty())
+    }
 }
