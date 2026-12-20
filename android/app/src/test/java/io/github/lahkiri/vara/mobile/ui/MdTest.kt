@@ -32,3 +32,31 @@ class MdTest {
         assertEquals(MdBlock.Para("after"), b[1])
     }
 }
+
+class BidiTest {
+    private val L = Md.LRI
+    private val P = Md.PDI
+
+    @Test fun `paths, links and amounts in Arabic each read as one left-to-right unit, punctuation outside`() {
+        assertEquals("عدّل ${L}src/app.ts$P ثم README.md.", Md.isolate("عدّل src/app.ts ثم README.md."))
+        assertEquals("الرابط ${L}https://example.com/a?b=1$P، والتكلفة ${L}\$0.02$P", Md.isolate("الرابط https://example.com/a?b=1، والتكلفة \$0.02"))
+        assertEquals("الإصدار ${L}0.8.1$P جاهز", Md.isolate("الإصدار 0.8.1 جاهز"))
+    }
+
+    @Test fun `English text is never touched, so a copied command carries no invisible characters`() {
+        val s = "Run `npm test` in src/app then open https://x.dev for \$0.02"
+        assertEquals(s, Md.isolate(s))
+        assertEquals(s.replace("`", ""), Md.inline(s, androidx.compose.ui.graphics.Color.Black, rtlLayout = true).text)
+    }
+
+    @Test fun `plain Arabic words and parentheses are left alone, code spans are not isolated twice`() {
+        assertEquals("مرحبا (عالم)", Md.isolate("مرحبا (عالم)"))
+        assertEquals("شغّل `npm run build` الآن", Md.isolate("شغّل `npm run build` الآن"))
+        assertEquals("شغّل ${L}npm run build$P الآن", Md.inline("شغّل `npm run build` الآن", androidx.compose.ui.graphics.Color.Black).text)
+    }
+
+    @Test fun `a lone amount drawn right to left is isolated, but not in a left-to-right layout`() {
+        assertEquals("${L}\$0.02$P", Md.inline("\$0.02", androidx.compose.ui.graphics.Color.Black, rtlLayout = true).text)
+        assertEquals("\$0.02", Md.inline("\$0.02", androidx.compose.ui.graphics.Color.Black).text)
+    }
+}
