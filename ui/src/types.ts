@@ -328,6 +328,8 @@ export interface MemoryState {
   maxTokens: number
   user: MemoryFile
   project: MemoryFile
+  /** Only from /api/manage/memory/<chat id>: that chat's own notes. */
+  session?: MemoryFile
 }
 
 export interface ProposalRow {

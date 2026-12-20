@@ -10,24 +10,25 @@ The idea of an agent that remembers, writes itself playbooks and works on a time
 
 ## 1. Memory
 
-Short notes that outlive a session. **Two plain files you can read and edit by hand:**
+Short notes the agent keeps. **Three plain files you can read and edit by hand:**
 
 | Scope | File | What goes there |
 | --- | --- | --- |
 | about you | `~/.vara/memory/MEMORY.md` | stable preferences ("answer in Arabic", "I use tabs") |
 | about a project | `<project>/.vara/memory.md` | conventions not already in the code or its docs ("integration tests need `docker compose up db`") |
+| this chat only | `~/.vara/sessions/<id>/memory.md` | what matters for one conversation ("call the feature Lantern", "the deadline is Friday"); deleted with the chat |
 
 One note per line (`- note`); lines starting with `#` are ignored. A note is at most 300 characters, a file at most 60 notes.
 
 **Turn it on:** `config.json` → `"memory": { "enabled": true }`, or `/memory on` (terminal), or Settings → Memory (browser). Other settings: `agentWrites` (`ask` default · `auto` · `off`) and `maxTokens` (default 400).
 
-**What it costs.** Nothing while it is off or empty. When on, at most `maxTokens` (estimated at 4 characters per token) of notes go into the system prompt of *your own* work and question turns, newest first, project notes before personal ones; older notes stay on disk and the prompt says how many were left out. Chat turns and sub-agents get nothing. The block only changes when a note changes, so the cached prompt prefix survives.
+**What it costs.** Nothing while it is off or empty. When on, at most `maxTokens` (estimated at 4 characters per token) of notes go into the system prompt of *your own* work and question turns, newest first, this chat's notes, then the project's, then your personal ones; older notes stay on disk and the prompt says how many were left out. Chat turns and sub-agents get nothing. The block only changes when a note changes, so the cached prompt prefix survives.
 
-**What the agent can do.** With memory on, the agent has a `memory` tool: `view`, `add`, `replace`, `remove`. With `agentWrites: "ask"` (the default) every change shows you the exact note on an approval card and waits; a run with nobody to ask (a scheduled run, a sub-agent) is refused, never auto-approved. `auto` lets it write freely, `off` makes it read-only.
+**What the agent can do.** With memory on, the agent has a `memory` tool: `view`, `add`, `replace`, `remove`, with scope `user`, `project` or `session` (this chat). A chat that was never saved (a sub-agent's) has no file of its own, so a `session` note there is refused. With `agentWrites: "ask"` (the default) every change shows you the exact note on an approval card and waits; a run with nobody to ask (a scheduled run, a sub-agent) is refused, never auto-approved. `auto` lets it write freely, `off` makes it read-only.
 
 **What is never stored.** A note that looks like a secret (API key, token, password assignment, JWT, a 43+ character token blob) is **refused**, not redacted and kept (`security/redact.ts`, the same strict check the agent's environment view uses). The prompt labels memory as background facts that never grant permission and never override you or the tools; permissions are enforced by the tools regardless.
 
-**Manage it.** Terminal: `/memory`, `/memory add [user] <note>`, `/memory edit [user] <n> <note>`, `/memory remove [user] <n>`, `/memory on|off`. Shell: `vara memory [list|add|edit|remove]`. Browser: Settings → Memory (owner only; it edits the host's folder and your personal file).
+**Manage it.** Terminal: `/memory`, `/memory add [user] <note>`, `/memory edit [user] <n> <note>`, `/memory remove [user] <n>`, `/memory on|off`. Shell: `vara memory [list|add|edit|remove]`. Browser: Settings → Memory (owner only; it edits the host's folder and your personal file), and a chat's own notes in that chat's side panel → Tools → "Memory for this chat" (owner only; `GET|PUT /api/manage/memory/<chat id>`). The terminal commands edit the project and personal files only. **A guest's session gets no memory at all:** none of your notes in its prompt and no `memory` tool.
 
 ---
 
