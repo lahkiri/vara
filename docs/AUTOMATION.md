@@ -16,7 +16,7 @@ Short notes the agent keeps. **Three plain files you can read and edit by hand:*
 | --- | --- | --- |
 | about you | `~/.vara/memory/MEMORY.md` | stable preferences ("answer in Arabic", "I use tabs") |
 | about a project | `<project>/.vara/memory.md` | conventions not already in the code or its docs ("integration tests need `docker compose up db`") |
-| this chat only | `~/.vara/sessions/<id>/memory.md` | what matters for one conversation ("call the feature Lantern", "the deadline is Friday"); deleted with the chat |
+| this chat only | `~/.vara/sessions/<id>/memory.md` | what matters for one conversation ("call the feature Lantern", "the deadline is Friday"); kept in the chat's own folder, not carried when a chat moves between the phone and the computer |
 
 One note per line (`- note`); lines starting with `#` are ignored. A note is at most 300 characters, a file at most 60 notes.
 
@@ -28,7 +28,7 @@ One note per line (`- note`); lines starting with `#` are ignored. A note is at 
 
 **What is never stored.** A note that looks like a secret (API key, token, password assignment, JWT, a 43+ character token blob) is **refused**, not redacted and kept (`security/redact.ts`, the same strict check the agent's environment view uses). The prompt labels memory as background facts that never grant permission and never override you or the tools; permissions are enforced by the tools regardless.
 
-**Manage it.** Terminal: `/memory`, `/memory add [user] <note>`, `/memory edit [user] <n> <note>`, `/memory remove [user] <n>`, `/memory on|off`. Shell: `vara memory [list|add|edit|remove]`. Browser: Settings → Memory (owner only; it edits the host's folder and your personal file), and a chat's own notes in that chat's side panel → Tools → "Memory for this chat" (owner only; `GET|PUT /api/manage/memory/<chat id>`). The terminal commands edit the project and personal files only. **A guest's session gets no memory at all:** none of your notes in its prompt and no `memory` tool.
+**Manage it.** Terminal: `/memory`, `/memory add [user] <note>`, `/memory edit [user] <n> <note>`, `/memory remove [user] <n>`, `/memory on|off`. Shell: `vara memory [list|add|edit|remove]`. Browser: Settings → Memory (owner only; it edits the host's folder and your personal file), and a chat's own notes in that chat's side panel → Tools → "Memory for this chat" (owner only; `GET|PUT /api/manage/memory/<chat id>`). The terminal commands edit the project and personal files only. **A guest's session, and any shared session, gets no memory at all:** none of your notes in its prompt and no `memory` tool.
 
 ---
 
