@@ -181,7 +181,7 @@ object LocalViews {
                 "text" -> items += ChatItem.Assistant("a$seq", e.optString("text"))
                 "tool_start" -> {
                     tools[e.optString("id")] = items.size
-                    items += ChatItem.Tool("t" + e.optString("id"), e.optString("name"), e.optString("summary"), "running")
+                    items += ChatItem.Tool("t" + e.optString("id"), e.optString("name"), io.github.lahkiri.vara.mobile.ui.ToolRows.detail(e.optString("name"), e.optString("summary")), "running")
                 }
                 "tool_end" -> tools[e.optString("id")]?.let { i ->
                     val t = items[i] as ChatItem.Tool

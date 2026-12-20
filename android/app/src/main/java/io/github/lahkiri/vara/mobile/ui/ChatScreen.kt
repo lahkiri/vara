@@ -1,5 +1,7 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
@@ -140,12 +142,15 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                     EmptyState(placeIcon(s.place), stringResource(R.string.chat_empty_title), stringResource(R.string.chat_empty_body))
                 }
             } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(s.items, key = { it.key }) { item ->
-                    when (item) {
-                        is ChatItem.User -> UserBubble(item, s.place)
-                        is ChatItem.Assistant -> AssistantText(item)
-                        is ChatItem.Tool -> ToolStep(item)
-                        is ChatItem.Notice -> NoticeLine(item)
+                items(ToolRows.group(s.items), key = { it.key }) { shown ->
+                    when (shown) {
+                        is ToolRows.Shown.Steps -> StepsGroup(shown)
+                        is ToolRows.Shown.One -> when (val item = shown.item) {
+                            is ChatItem.User -> UserBubble(item, s.place)
+                            is ChatItem.Assistant -> AssistantText(item)
+                            is ChatItem.Tool -> ToolStep(item)
+                            is ChatItem.Notice -> NoticeLine(item)
+                        }
                     }
                 }
                 if (thinking) item(key = "thinking") { ThinkingDots(stringResource(R.string.thinking)) }
@@ -183,7 +188,35 @@ private fun AssistantText(m: ChatItem.Assistant) {
     }
 }
 
-/** A step the agent took: one line, its outcome, and the output behind a tap. */
+/**
+ * Two or more steps in a row: one line ("4 steps", running or done), the steps behind a tap. A step that failed
+ * or was refused is shown under the line without a tap, so an error never hides in a fold.
+ */
+@Composable
+private fun StepsGroup(g: ToolRows.Shown.Steps) {
+    var open by rememberSaveable(g.key) { mutableStateOf(false) }
+    val failed = g.failed
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+                .clickable { open = !open }
+                .semantics { stateDescription = if (open) "open" else "closed" }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(VIcons.Tool, null, tint = Vara.colors.muted, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.steps_count, g.tools.size), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            if (failed.isNotEmpty()) Text(stringResource(R.string.steps_failed, failed.size), color = Vara.colors.failed, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 8.dp))
+            Text(if (g.running) "…" else if (failed.isEmpty()) "✓" else "", color = if (g.running) MaterialTheme.colorScheme.primary else Vara.colors.done, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 6.dp))
+            Icon(if (open) VIcons.Collapse else VIcons.Expand, null, tint = Vara.colors.muted, modifier = Modifier.size(18.dp))
+        }
+        if (open) for (t in g.tools) ToolStep(t) else for (t in failed) ToolStep(t)
+    }
+}
+
+/** A step the agent took: one line with a human title and one detail, its outcome, and the output behind a tap. */
 @Composable
 private fun ToolStep(t: ChatItem.Tool) {
     var open by rememberSaveable(t.key) { mutableStateOf(false) }
@@ -203,7 +236,7 @@ private fun ToolStep(t: ChatItem.Tool) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(VIcons.Tool, null, tint = Vara.colors.muted, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(8.dp))
-            Text(t.name, style = MaterialTheme.typography.labelLarge, fontFamily = FontFamily.Monospace)
+            Text(ToolRows.title(t.name, LocalLayoutDirection.current == LayoutDirection.Rtl), style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.width(8.dp))
             Text(
                 t.summary,
