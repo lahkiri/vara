@@ -7,6 +7,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.lahkiri.vara.mobile.SkillHint
 import io.github.lahkiri.vara.mobile.Slash
+import io.github.lahkiri.vara.mobile.AgentHint
+import io.github.lahkiri.vara.mobile.Mentions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,6 +61,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
@@ -146,7 +153,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                     when (shown) {
                         is ToolRows.Shown.Steps -> StepsGroup(shown)
                         is ToolRows.Shown.One -> when (val item = shown.item) {
-                            is ChatItem.User -> UserBubble(item, s.place)
+                            is ChatItem.User -> UserBubble(item, s.place, s.agents)
                             is ChatItem.Assistant -> AssistantText(item)
                             is ChatItem.Tool -> ToolStep(item)
                             is ChatItem.Notice -> NoticeLine(item)
@@ -163,7 +170,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
 }
 
 @Composable
-private fun UserBubble(m: ChatItem.User, place: Place) {
+private fun UserBubble(m: ChatItem.User, place: Place, agents: List<AgentHint> = emptyList()) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         if (m.author != null) Text(m.author, style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 2.dp, end = 6.dp))
         Box(
@@ -171,7 +178,7 @@ private fun UserBubble(m: ChatItem.User, place: Place) {
                 .background(Vara.colors.userBubble.copy(alpha = if (m.queued) 0.5f else 1f), RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            SelectionContainer { Text(Md.isolate(m.text), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp, textDirection = TextDirection.Content)) }
+            SelectionContainer { Text(withAgentTags(Md.isolate(m.text), agents), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp, textDirection = TextDirection.Content)) }
         }
         if (m.queued) Row(Modifier.padding(top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(VIcons.History, null, tint = Vara.colors.muted, modifier = Modifier.size(12.dp))
@@ -342,6 +349,9 @@ private fun Composer(s: ChatState, a: ChatActions, initial: String) {
             // "/" lists the skills; a tap puts "/name " in the box, and sending asks the agent to use it.
             val hints = Slash.suggestions(draft, s.skills)
             if (hints.isNotEmpty()) SkillHints(hints) { draft = "/${it.name} " }
+            // "@" lists your agents; a tap puts "@Name " in the box (the host hands the request to that agent).
+            val called = Mentions.suggestions(draft, s.agents)
+            if (called.isNotEmpty()) AgentHints(called) { draft = Mentions.pick(draft, it) }
             Row(verticalAlignment = Alignment.Bottom) {
                 TextField(
                     value = draft,
@@ -372,6 +382,53 @@ private fun Composer(s: ChatState, a: ChatActions, initial: String) {
                         modifier = Modifier.size(48.dp).background(if (ready) c else c.copy(alpha = 0.25f), CircleShape),
                     ) { Icon(VIcons.Send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.surface) }
                 }
+            }
+        }
+    }
+}
+
+/** The text with each known "@Name" in its agent's colour (bold, on a faint wash of the same colour). */
+@Composable
+fun withAgentTags(text: String, agents: List<AgentHint>): AnnotatedString {
+    val spans = Mentions.spans(text, agents)
+    if (spans.isEmpty()) return AnnotatedString(text)
+    val ink = MaterialTheme.colorScheme.onSurface
+    return buildAnnotatedString {
+        append(text)
+        for ((range, a) in spans) {
+            val hue = Color(Mentions.argb(a.color))
+            addStyle(SpanStyle(color = lerp(hue, ink, 0.25f), background = hue.copy(alpha = 0.16f), fontWeight = FontWeight.SemiBold), range.first, range.last + 1)
+        }
+    }
+}
+
+/** A tag for one agent: "@Name" in its colour (always left to right). */
+@Composable
+fun AgentTag(a: AgentHint) {
+    val hue = Color(Mentions.argb(a.color))
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Text(
+            "@${a.name}",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = lerp(hue, MaterialTheme.colorScheme.onSurface, 0.25f),
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(hue.copy(alpha = 0.16f)).border(1.dp, hue.copy(alpha = 0.4f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+    }
+}
+
+/** Your agents that match what follows "@": the tag, and what it is for. */
+@Composable
+private fun AgentHints(hints: List<AgentHint>, pick: (AgentHint) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+    ) {
+        Text(stringResource(R.string.agents_hint), style = MaterialTheme.typography.labelMedium, color = Vara.colors.muted, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
+        for (h in hints) {
+            Row(Modifier.fillMaxWidth().clickable { pick(h) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                AgentTag(h)
+                val about = listOfNotNull(h.description.ifEmpty { null }, if (h.chatOnly) stringResource(R.string.agent_chat_only) else null).joinToString(" · ")
+                if (about.isNotEmpty()) Text(about, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).weight(1f))
             }
         }
     }

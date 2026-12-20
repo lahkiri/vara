@@ -106,6 +106,8 @@ class RemoteTranscript(
     var copyFrom: String? = null
     /** The host's enabled skills ("/" in the box); empty when the host does not list them. */
     var skills: List<SkillHint> = emptyList()
+    /** Your agents, from the session view ("@" in the box, coloured tags); empty on older hosts. */
+    var agents: List<AgentHint> = emptyList()
 
     private fun k(p: String) = p + (n++)
 
@@ -118,6 +120,7 @@ class RemoteTranscript(
         model = view.optJSONObject("config")?.optString("model")?.ifEmpty { null } ?: view.optString("model").ifEmpty { null }
         permissions = view.optString("permissions").ifEmpty { null }
         canSetPermissions = view.optJSONObject("can")?.optBoolean("setPermissions") ?: false
+        agents = Mentions.parse(view.optJSONArray("agents"))
         usage(view)
         val t = view.optJSONArray("transcript") ?: JSONArray()
         for (i in 0 until t.length()) {
@@ -233,6 +236,7 @@ class RemoteTranscript(
             items = shown, approvals = approvals.values.toList(), question = question,
             canContinueHere = place == Place.COMPUTER, running = state == "running", shared = place == Place.COMPUTER,
             skills = skills,
+            agents = agents,
         )
     }
 
