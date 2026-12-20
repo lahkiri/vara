@@ -7,6 +7,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased (on dev)
+- **The agent knows what VARA can do.** Ask "can you remember things?" or "how do I talk to you from Telegram?" and the agent now checks a live map of VARA's features (`vara_system` topic `features`): what each one is for, whether it is on in your setup, which of its own tools it uses, and where you turn it on on the screen you are using, instead of guessing.
 - **A guest's agent no longer sees your memory.** With memory turned on, a guest's own session used to get your notes (about you and about the project) in its prompt and could read them with the `memory` tool. Now a guest's session gets neither; your own sessions are unchanged.
 - **Skills by `/` in the phone app.** In a computer or Linux session, typing `/` in the message box lists the skills there; a tap puts `/name ` in the box, and sending `/name what about` asks the agent to use that skill (the web page already did this). Only known skill names are expanded; any other `/text` goes as typed.
 - **Gateways and connectors can be changed and removed.** A gateway card now has **Remove setup**: it switches the platform off, deletes its tokens from the vault and forgets the paired chat (after a confirm). A connected connector that uses a key has **Replace key**, so changing a token no longer means removing and adding it again.
