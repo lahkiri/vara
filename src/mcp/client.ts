@@ -212,7 +212,7 @@ class HttpTransport implements Transport {
     const auth: Record<string, string> = {}
     if (this.tokens) {
       const t = await this.tokens(force)
-      if (!t) throw new Error('not signed in — run: vara connectors login <name>')
+      if (!t) throw new McpAuthError(0, 'not signed in: press Sign in under Settings → MCP (or Connectors)')
       auth['authorization'] = `Bearer ${t}`
     }
     return fetch(this.url, {
@@ -243,6 +243,7 @@ class HttpTransport implements Transport {
       res = await this.post({ jsonrpc: '2.0', id, method, params }, timeoutMs)
     } catch (err) {
       this.lastError = (err as Error).message
+      if (err instanceof McpAuthError) throw new McpAuthError(err.httpStatus, `${method}: ${err.message}`)
       throw new Error(`${method}: ${(err as Error).name === 'TimeoutError' ? `no answer after ${Math.round(timeoutMs / 1000)}s` : this.lastError}`)
     }
     const sid = res.headers.get('mcp-session-id')

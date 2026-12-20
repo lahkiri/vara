@@ -5,7 +5,7 @@ import type { McpServerConfig } from '../mcp/client.js'
 import { MCP_PRESETS, type McpHub } from '../mcp/hub.js'
 import { serverFromInput } from '../mcp/input.js'
 import { CONNECTORS, connectorServer, findConnector, type Connector } from '../mcp/connectors.js'
-import { beginLogin, oauthLogout, oauthStatus, type LoginHandle } from '../mcp/oauth.js'
+import { beginLogin, oauthLogout, oauthSecretName, oauthStatus, type LoginHandle } from '../mcp/oauth.js'
 import type { VaraConfig, ProviderEntry } from '../config/config.js'
 import {
   activate,
@@ -484,6 +484,11 @@ export class Manager {
       secret = mcpKeySecret(name)
       server = withKey(server, k.header, secret)
       await this.d.saveKey(secret, k.key)
+    } else if (auth['type'] === 'oauth') {
+      if (!server.url) return bad('A browser sign-in is only for a server reached by URL.')
+      const clash = this.oauthClash(name)
+      if (clash) return bad(clash, 409)
+      server = { ...server, oauth: true }
     } else if (auth['type'] !== undefined && auth['type'] !== 'none') {
       return bad('Unknown sign-in type.')
     }
@@ -700,40 +705,59 @@ export class Manager {
 
   /* ---------------- OAuth sign-in ---------------- */
 
-  private oauthConnector(id: string): { c: Connector } | { err: MResult<never> } {
+  /**
+   * What a browser sign-in is for: a connector that uses OAuth, or a configured remote server the owner added by URL.
+   * Tokens live in the vault under a name derived from the id, so two ids that map to the same name are refused.
+   */
+  private oauthTarget(id: string): { t: OAuthTarget } | { err: MResult<never> } {
     const c = findConnector(id)
-    if (!c) return { err: bad('Unknown connector.', 404) }
-    if (!c.oauth) return { err: bad(`"${c.name}" does not use a browser sign-in.`) }
-    return { c }
+    if (c) {
+      if (!c.oauth) return { err: bad(`"${c.name}" does not use a browser sign-in.`) }
+      return { t: { id: c.id, url: c.config.url!, ...(c.oauth.scope ? { scope: c.oauth.scope } : {}), connector: c } }
+    }
+    const servers = this.d.config().mcp.servers as Record<string, McpServerConfig>
+    const cur = servers[id]
+    if (!cur) return { err: bad('Unknown connector or server.', 404) }
+    if (!cur.url) return { err: bad('A browser sign-in is only for a server reached by URL.') }
+    const clash = this.oauthClash(id)
+    if (clash) return { err: bad(clash, 409) }
+    return { t: { id, url: cur.url } }
+  }
+
+  /** Sign-in tokens are stored under a name derived from the id: refuse an id whose name another server or connector maps to. */
+  private oauthClash(id: string): string | null {
+    const vault = oauthSecretName(id)
+    const other = [...Object.keys(this.d.config().mcp.servers), ...CONNECTORS.map((x) => x.id)].find((n) => n !== id && oauthSecretName(n) === vault)
+    return other ? `"${id}" and "${other}" would share one sign-in in the vault (${vault}). Use another server name.` : null
   }
 
   /** Start a sign-in. The reply holds the address to open in a browser — no token ever. Poll `loginStatus`. */
   async startLogin(id: string, body: Record<string, unknown> = {}): Promise<MResult<unknown>> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    const { c } = r
-    this.logins.get(c.id)?.handle.cancel()
+    const { t } = r
+    this.logins.get(t.id)?.handle.cancel()
     const port = int(body['port'], 1024, 65535)
     let handle: LoginHandle
     try {
-      handle = await beginLogin({ id: c.id, resourceUrl: c.config.url!, ...(c.oauth!.scope ? { scope: c.oauth!.scope } : {}), ...(port ? { port } : {}), clientName: 'VARA' })
+      handle = await beginLogin({ id: t.id, resourceUrl: t.url, ...(t.scope ? { scope: t.scope } : {}), ...(port ? { port } : {}), clientName: 'VARA' })
     } catch (err) {
       return bad(scrubAll((err as Error).message), 502)
     }
     const entry = { handle, state: 'pending' as 'pending' | 'done' | 'error', error: '', authUrl: handle.authUrl, redirectUri: handle.redirectUri }
-    this.logins.set(c.id, entry)
+    this.logins.set(t.id, entry)
     handle.done.then(
       async () => {
         try {
-          await this.afterLogin(c)
-          if (this.logins.get(c.id) === entry) entry.state = 'done'
+          await this.afterLogin(t)
+          if (this.logins.get(t.id) === entry) entry.state = 'done'
         } catch (err) {
           entry.state = 'error'
           entry.error = scrubAll((err as Error).message)
         }
       },
       (err: Error) => {
-        if (this.logins.get(c.id) === entry) {
+        if (this.logins.get(t.id) === entry) {
           entry.state = 'error'
           entry.error = scrubAll(err.message)
         }
@@ -742,28 +766,45 @@ export class Manager {
     return good({ authUrl: entry.authUrl, redirectUri: entry.redirectUri })
   }
 
-  /** Signed in: make sure the server entry exists (with `oauth`) and that it reconnects with the new token. */
-  private async afterLogin(c: Connector): Promise<void> {
-    if (this.d.config().mcp.servers[c.id]) {
-      await this.d.hub.reconnect(c.id).catch(() => {})
+  /**
+   * Signed in: a connector gets its server entry (with `oauth`); a custom server switches to `oauth` and drops the key
+   * it used before (its own derived vault name only). Either way it reconnects with the new token.
+   */
+  private async afterLogin(t: OAuthTarget): Promise<void> {
+    const cur = this.d.config().mcp.servers[t.id] as McpServerConfig | undefined
+    if (t.connector && !cur) {
+      const c = t.connector
+      const r = await this.guard(() => this.update((cfg) => ({ ...cfg, mcp: { ...cfg.mcp, servers: { ...cfg.mcp.servers, [c.id]: connectorServer(c) as never } } })))
+      if (!r.ok) throw new Error(r.error)
       return
     }
-    const r = await this.guard(() => this.update((cfg) => ({ ...cfg, mcp: { ...cfg.mcp, servers: { ...cfg.mcp.servers, [c.id]: connectorServer(c) as never } } })))
+    if (!cur) throw new Error('The server was removed while signing in.')
+    if (t.connector || cur.oauth) {
+      await this.d.hub.reconnect(t.id).catch(() => {})
+      return
+    }
+    const secret = mcpKeySecret(t.id)
+    const usedKey = cur.bearerSecret === secret || Object.values(cur.headers ?? {}).some((v) => v.includes(`\${${secret}}`))
+    const headers = Object.fromEntries(Object.entries(cur.headers ?? {}).filter(([, v]) => !v.includes(`\${${secret}}`)))
+    const { bearerSecret: _drop, ...rest } = cur
+    const next: McpServerConfig = { ...rest, ...(cur.bearerSecret && cur.bearerSecret !== secret ? { bearerSecret: cur.bearerSecret } : {}), headers, oauth: true }
+    const r = await this.guard(() => this.update((cfg) => ({ ...cfg, mcp: { ...cfg.mcp, servers: { ...cfg.mcp.servers, [t.id]: next as never } } })))
     if (!r.ok) throw new Error(r.error)
+    if (usedKey && !this.secretTaken(secret, t.id)) await this.d.deleteKey(secret).catch(() => false)
   }
 
   loginStatus(id: string): MResult<unknown> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    const l = this.logins.get(r.c.id)
+    const l = this.logins.get(r.t.id)
     return good(l ? { state: l.state, error: l.error, redirectUri: l.redirectUri } : { state: 'none', error: '' })
   }
 
   /** Headless fallback: the owner pastes the address their browser ended up on. */
   async loginCode(id: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    const l = this.logins.get(r.c.id)
+    const l = this.logins.get(r.t.id)
     if (!l || l.state !== 'pending') return bad('No sign-in is waiting. Press Connect again.', 409)
     const pasted = text(body['pasted'], 4_000)
     if (!pasted) return bad('Paste the address from your browser after approving.')
@@ -776,22 +817,24 @@ export class Manager {
   }
 
   cancelLogin(id: string): MResult<unknown> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    this.logins.get(r.c.id)?.handle.cancel()
-    this.logins.delete(r.c.id)
+    this.logins.get(r.t.id)?.handle.cancel()
+    this.logins.delete(r.t.id)
     return good({ state: 'none', error: '' })
   }
 
   /** Sign out: revoke at the service when it supports that, delete the stored tokens, drop the connection. */
   async logout(id: string): Promise<MResult<unknown>> {
-    const r = this.oauthConnector(id)
+    const r = this.oauthTarget(id)
     if ('err' in r) return r.err
-    this.logins.get(r.c.id)?.handle.cancel()
-    this.logins.delete(r.c.id)
-    const out = await oauthLogout(r.c.id)
-    if (this.d.config().mcp.servers[r.c.id]) await this.d.hub.reconnect(r.c.id).catch(() => {})
-    return good({ revoked: out.revoked, wasSignedIn: out.was, connectors: await this.connectors() })
+    const { t } = r
+    if (!t.connector && !(this.d.config().mcp.servers[t.id] as McpServerConfig).oauth) return bad('This server does not use a browser sign-in.')
+    this.logins.get(t.id)?.handle.cancel()
+    this.logins.delete(t.id)
+    const out = await oauthLogout(t.id)
+    if (this.d.config().mcp.servers[t.id]) await this.d.hub.reconnect(t.id).catch(() => {})
+    return good({ revoked: out.revoked, wasSignedIn: out.was, ...(t.connector ? { connectors: await this.connectors() } : this.mcp() as object) })
   }
 
   /* ---------------- memory and skill proposals ---------------- */
@@ -915,6 +958,14 @@ export class Manager {
       if (b && !c && method === 'PATCH') return this.patchMcp(dec(b), body)
       if (b && !c && method === 'DELETE') return this.removeMcp(dec(b))
       if (b && c === 'key' && method === 'PUT') return this.putMcpKey(dec(b), body)
+      // Browser sign-in for a server added by URL (the same flow as a connector's).
+      if (b && c === 'login' && !d) {
+        if (method === 'POST') return this.startLogin(dec(b), body)
+        if (method === 'GET') return this.loginStatus(dec(b))
+        if (method === 'DELETE') return this.cancelLogin(dec(b))
+      }
+      if (b && c === 'login' && d === 'code' && method === 'POST') return this.loginCode(dec(b), body)
+      if (b && c === 'logout' && method === 'POST') return this.logout(dec(b))
     }
     return bad('not found', 404)
   }
@@ -928,3 +979,11 @@ function withKey(server: McpServerConfig, header: string, secret: string): McpSe
 }
 
 export { validProviderName }
+
+/** What a browser sign-in is for: a connector, or a remote server the owner added. */
+interface OAuthTarget {
+  id: string
+  url: string
+  scope?: string
+  connector?: Connector
+}

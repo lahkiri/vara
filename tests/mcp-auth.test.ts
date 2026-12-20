@@ -208,4 +208,14 @@ describe('HTTP — the key route is the owner\'s alone', () => {
     expect(o.status).toBe(200)
     expect(await o.text()).not.toContain('http-SECRET-4')
   })
+
+  it('a guest cannot start, read, finish or end a sign-in for a server', async () => {
+    const guest = host.access.redeem(host.access.createInvite({ ...PRESETS.collaborator }, { label: 't', ttlMs: 60_000, maxUses: 1 }).token, 'Ana') as { accessToken: string }
+    const call = (method: string, path: string, token: string | null) =>
+      fetch(`${base}/api/manage/mcp/docs/${path}`, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: method === 'GET' ? undefined : '{}' })
+    for (const [method, path] of [['POST', 'login'], ['GET', 'login'], ['POST', 'login/code'], ['DELETE', 'login'], ['POST', 'logout']] as const) {
+      expect((await call(method, path, null)).status).toBe(401)
+      expect([401, 403]).toContain((await call(method, path, guest.accessToken)).status)
+    }
+  })
 })

@@ -49,8 +49,11 @@ function ConnectDialog({ c, onClose, onDone }: { c: ConnectorRow; onClose: () =>
   )
 }
 
-/** Browser sign-in (OAuth): open the service's page, wait for the answer, or paste the address when the browser is on another machine. */
-function SignInDialog({ c, onClose, onDone }: { c: ConnectorRow; onClose: () => void; onDone: (rows: ConnectorRow[]) => void }) {
+/**
+ * Browser sign-in (OAuth): open the service's page, wait for the answer, or paste the address when the browser is on
+ * another machine. `base` is the login route (a connector's or a custom MCP server's); no token ever reaches the page.
+ */
+export function SignInDialog({ title, lede, note, footnote, base, onClose, onFinish }: { title: string; lede?: string; note?: string; footnote?: string; base: string; onClose: () => void; onFinish: () => Promise<void> }) {
   const t = useT()
   const [authUrl, setAuthUrl] = useState('')
   const [redirect, setRedirect] = useState('')
@@ -59,14 +62,10 @@ function SignInDialog({ c, onClose, onDone }: { c: ConnectorRow; onClose: () => 
   const [pasted, setPasted] = useState('')
   const alive = useRef(true)
   const finished = useRef(false)
-  const base = `${BASE}/${encodeURIComponent(c.id)}/login`
   const finish = (): void => {
     if (finished.current) return
     finished.current = true
-    void api<ConnectorRow[]>('GET', BASE).then((rows) => {
-      onDone(rows)
-      onClose()
-    })
+    void onFinish().finally(onClose)
   }
   useEffect(() => {
     alive.current = true
@@ -116,9 +115,9 @@ function SignInDialog({ c, onClose, onDone }: { c: ConnectorRow; onClose: () => 
     }
   }
   return (
-    <Dialog title={t('cn_signin_title', { n: c.name })} onClose={onClose}>
-      <p className="muted">{c.description}</p>
-      {c.oauth?.client === 'registered' ? <p className="muted small">{t('cn_oauth_registered')}</p> : null}
+    <Dialog title={title} onClose={onClose}>
+      {lede ? <p className="muted">{lede}</p> : null}
+      {note ? <p className="muted small">{note}</p> : null}
       {!authUrl ? (
         <Button kind="primary" disabled={starting} onClick={() => void start()}>
           {t('cn_signin_open')}
@@ -144,7 +143,7 @@ function SignInDialog({ c, onClose, onDone }: { c: ConnectorRow; onClose: () => 
           {error}
         </p>
       ) : null}
-      <p className="muted small">{c.checked}</p>
+      {footnote ? <p className="muted small">{footnote}</p> : null}
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>
           {t('cancel')}
@@ -208,7 +207,17 @@ export function ConnectorsPanel({ rows, set }: { rows: ConnectorRow[] | null; se
         ))}
       </ul>
       <p className="muted small">{t('cn_note')}</p>
-      {signIn ? <SignInDialog c={signIn} onClose={() => setSignIn(null)} onDone={set} /> : null}
+      {signIn ? (
+        <SignInDialog
+          title={t('cn_signin_title', { n: signIn.name })}
+          lede={signIn.description}
+          {...(signIn.oauth?.client === 'registered' ? { note: t('cn_oauth_registered') } : {})}
+          footnote={signIn.checked}
+          base={`${BASE}/${encodeURIComponent(signIn.id)}/login`}
+          onClose={() => setSignIn(null)}
+          onFinish={reload}
+        />
+      ) : null}
       {pick ? <ConnectDialog c={pick} onClose={() => setPick(null)} onDone={set} /> : null}
     </div>
   )
