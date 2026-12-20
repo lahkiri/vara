@@ -42,3 +42,9 @@ export function budgetSpent(s: Session, elapsedMs: number): string | null {
 
 /** "7/60", or "7" when there is no limit. */
 export const ofLimit = (used: number, max: number): string => (limitOf(max) === Infinity ? String(used) : `${used}/${max}`)
+
+/** Only the model-call limit (a conversation's reply has no turn or time limit, but never unbounded calls). */
+export function callsSpent(s: Session): string | null {
+  const b = s.config.budget
+  return runUsage(s).modelCalls >= limitOf(b.maxModelCalls) ? `Budget exhausted: reached ${b.maxModelCalls} model calls.` : null
+}
