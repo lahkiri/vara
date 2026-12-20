@@ -408,4 +408,6 @@
     <string name="files_where_linux">/root/work in the Linux on this phone: where its sessions work. Shared with every Linux session.</string>
     <string name="files_too_big">This file is over 200 MB: too big to share from here.</string>
     <string name="files_no_app">No app on this phone can open this file.</string>
+    <string name="files_where_computer">The working folder of this session on the computer. Files open and download through the host.</string>
+    <string name="files_loading">Loading…</string>
 </resources>

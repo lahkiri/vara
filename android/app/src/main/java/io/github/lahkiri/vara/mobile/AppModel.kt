@@ -288,6 +288,10 @@ class AppModel(private val act: MainActivity) {
     } catch (_: Exception) { null }
 
     fun fileTree(id: String): io.github.lahkiri.vara.mobile.engine.FileTree? = filesRoot(id)?.let { io.github.lahkiri.vara.mobile.engine.FileTree(it) }
+
+    /** Where the Files screen reads: "h:<id>" is a computer session (through the host), anything else is local. */
+    fun fileSource(id: String): FileSource? =
+        if (id.startsWith("h:")) RemoteFiles(app.client, id.removePrefix("h:")) else fileTree(id)?.let { LocalFiles(it) }
 }
 
 /** One open conversation, on either engine. */
@@ -524,6 +528,8 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
         continueHere = { continueHere(nav) },
         retry = { load() },
         setPermissions = if (rc.canSetPermissions) ::pickPermissions else null,
+        // The computer's working folder for this session (owner devices; the host refuses anyone else).
+        files = { nav.openFiles("h:$id") },
     )
 
     /** The four modes, said plainly. Enforced by the computer's engine; only the owner's devices may change it. */
