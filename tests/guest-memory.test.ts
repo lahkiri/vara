@@ -77,6 +77,23 @@ describe("a guest's session never sees the owner's memory", () => {
     expect(r.tools).toContain('"memory"')
   })
 
+  it('a shared session gets no memory either, from the turn after it is shared (guests write and watch there)', async () => {
+    const s = await api('/api/sessions', ownerToken, { message: 'Fix the typo in a.txt (owner-before-share)' })
+    const id = s.body.id as string
+    const end = Date.now() + 15_000
+    const seen = (tag: string) => provider.seen.find((r) => r.messages.includes(tag))
+    while (!seen('owner-before-share') && Date.now() < end) await new Promise((r) => setTimeout(r, 25))
+    expect(seen('owner-before-share')!.system).toContain(OWNER_NOTE)
+    while (Date.now() < end && (await api(`/api/sessions/${id}`, ownerToken)).body.state === 'running') await new Promise((r) => setTimeout(r, 25))
+    expect((await api(`/api/sessions/${id}/share`, ownerToken, { shared: true })).status).toBe(200)
+    expect((await api(`/api/sessions/${id}/messages`, ownerToken, { text: 'And the next one (owner-after-share)' })).status).toBe(200)
+    while (!seen('owner-after-share') && Date.now() < end) await new Promise((r) => setTimeout(r, 25))
+    const after = seen('owner-after-share')!
+    expect(after.system).not.toContain(OWNER_NOTE)
+    expect(after.system).not.toContain(PROJECT_NOTE)
+    expect(after.tools).not.toContain('"memory"')
+  })
+
   it("a guest's prompt carries no memory notes and the guest gets no memory tool", async () => {
     const inv = await api('/api/admin/invites', ownerToken, { preset: 'collaborator' })
     expect(inv.status).toBe(200)

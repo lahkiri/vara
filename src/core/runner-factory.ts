@@ -57,6 +57,7 @@ export function makeSessionRunner(opts: {
   const { session: s, config, hub } = opts
   const model = () => s.config.model ?? config().provider.model
   const memoryTool = makeMemoryTool(() => config().memory)
+  const ownNotes = (): boolean => !s.participant && s.shared !== true
   const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => config().agent.browser })
   const runner = new SessionRunner(
     s,
@@ -97,10 +98,11 @@ export function makeSessionRunner(opts: {
                 ...(opts.onShared ? { onShared: opts.onShared } : {}),
               },
             }) as AdminPort, interactive: true } : {}),
-      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && !s.participant ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
+      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
       internalSecretNames: () => internalSecretNames(config()),
-      // A guest's session gets none of the owner's notes: not in the prompt, not through the tool.
-      memoryBlock: () => (config().memory.enabled && !s.participant ? memoryBlock(s.config.cwd, config().memory.maxTokens, s.id) : ''),
+      // Only the owner's private sessions get the owner's notes (prompt and tool): never a guest's own session, and
+      // never a shared one, where guests write and watch. Checked every turn, so sharing a chat takes effect at once.
+      memoryBlock: () => (config().memory.enabled && ownNotes() ? memoryBlock(s.config.cwd, config().memory.maxTokens, s.id) : ''),
       mcpSummary: () => hub.summary(new Set(s.config.disabledMcp ?? [])),
     },
   )

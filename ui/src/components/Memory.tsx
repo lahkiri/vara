@@ -41,7 +41,7 @@ function Notes({ scope, file, set, url = BASE, heading = 'h3' }: { scope: 'user'
 
 /**
  * The chat's side panel (Tools): this chat's own notes, which the agent reads at the start of every turn here and
- * nowhere else. Owner only (the host refuses anyone else). Says so plainly when memory is off.
+ * nowhere else, and not while it is shared. Owner only (the host refuses anyone else). Says so plainly when memory is off.
  */
 export function ChatMemory({ sessionId }: { sessionId: string }) {
   const url = `${BASE}/${encodeURIComponent(sessionId)}`
