@@ -7,6 +7,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased (on dev)
+- **Paths and amounts read correctly in Arabic in the app.** Inside an Arabic sentence a path, link, version, amount or inline code used to come out jumbled ("0.02$", "app.ts/src"). Each now reads as one left-to-right unit, in the agent's answers, your own messages, notices and questions. English text is not touched, so copying a command from an English answer carries no invisible characters.
 - **Tables in the app's chat.** A table in the agent's answer used to show as raw `| a | b |` lines on the phone. It is now a real table that follows the reading direction (the first column on the right in Arabic); a table wider than three columns becomes one card per row, so nothing is squeezed.
 - **A shared chat no longer carries your memory.** Guests write and watch in a shared chat, so from the turn after you share one the agent there gets none of your notes and no `memory` tool (a guest could otherwise ask it to list them). Your private chats are unchanged.
 - **The agent knows what VARA can do.** Ask "can you remember things?" or "how do I talk to you from Telegram?" and the agent now checks a live map of VARA's features (`vara_system` topic `features`): what each one is for, whether it is on in your setup, which of its own tools it uses, and where you turn it on on the screen you are using, instead of guessing.

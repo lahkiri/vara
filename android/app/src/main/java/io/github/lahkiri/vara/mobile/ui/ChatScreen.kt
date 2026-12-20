@@ -166,7 +166,7 @@ private fun UserBubble(m: ChatItem.User, place: Place) {
                 .background(Vara.colors.userBubble.copy(alpha = if (m.queued) 0.5f else 1f), RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            SelectionContainer { Text(m.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp, textDirection = TextDirection.Content)) }
+            SelectionContainer { Text(Md.isolate(m.text), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp, textDirection = TextDirection.Content)) }
         }
         if (m.queued) Row(Modifier.padding(top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(VIcons.History, null, tint = Vara.colors.muted, modifier = Modifier.size(12.dp))
@@ -232,7 +232,7 @@ private fun NoticeLine(n: ChatItem.Notice) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         Dot(c, 6.dp)
         Spacer(Modifier.width(8.dp))
-        Text(n.text, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = c)
+        Text(Md.isolate(n.text), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = c)
     }
 }
 
@@ -278,7 +278,7 @@ private fun QuestionCard(q: Question) {
     ) {
         Column(Modifier.padding(14.dp)) {
             Text(stringResource(R.string.question_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(q.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), modifier = Modifier.padding(top = 6.dp))
+            Text(Md.isolate(q.text), style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), modifier = Modifier.padding(top = 6.dp))
             Text(stringResource(R.string.question_how), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f), modifier = Modifier.padding(top = 6.dp))
         }
     }
