@@ -35,6 +35,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import io.github.lahkiri.vara.mobile.HostAgentSettings
+import io.github.lahkiri.vara.mobile.HostBudget
 import io.github.lahkiri.vara.mobile.HostModel
 import io.github.lahkiri.vara.mobile.HostPreset
 import io.github.lahkiri.vara.mobile.HostProvider
@@ -59,7 +61,7 @@ private fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
 
 data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: String? = null)
 
-class HostHubActions(val back: () -> Unit, val models: () -> Unit, val retry: () -> Unit)
+class HostHubActions(val back: () -> Unit, val models: () -> Unit, val agent: () -> Unit, val retry: () -> Unit)
 
 /**
  * Settings of the computer (or of the phone's Linux), drawn natively. The same settings as that VARA's browser
@@ -79,6 +81,11 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
                         stringResource(R.string.hs_models),
                         subtitle = s.defaultModel?.let { stringResource(R.string.hs_models_sub, "\u2068$it\u2069") },
                         icon = VIcons.Key, onClick = a.models,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_agent_settings),
+                        subtitle = stringResource(R.string.hs_agent_sub),
+                        icon = VIcons.Tune, onClick = a.agent,
                     )
                 }
             }
@@ -313,6 +320,197 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
                     },
                     modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
                 ) { Text(stringResource(R.string.pr_add_go)) }
+            }
+        }
+    }
+}
+
+
+/* ---------------- agent settings (B2) ---------------- */
+
+data class HostAgentState(val host: HostView, val data: HostAgentSettings?, val busy: Boolean = false, val error: String? = null)
+
+class HostAgentActions(val back: () -> Unit, val patch: (org.json.JSONObject) -> Unit, val retry: () -> Unit)
+
+private fun agentPatch(key: String, value: Any): org.json.JSONObject =
+    org.json.JSONObject().put("agent", org.json.JSONObject().put(key, value))
+
+@Composable
+private fun SettingRow(title: String, help: String, control: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(help, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+        control()
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(help, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChoiceRow(title: String, help: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean, onPick: (String) -> Unit) {
+    SettingRow(title, help) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((value, label) in options) FilterChip(selected = selected == value, onClick = { if (value != selected) onPick(value) }, enabled = enabled, label = { Text(label) })
+        }
+    }
+}
+
+/** A text or number value with its own Save, shown only once it differs — the phone's commit-on-blur. */
+@Composable
+private fun CommitRow(title: String, help: String, value: String, placeholder: String, number: Boolean, enabled: Boolean, onSave: (String) -> Unit) {
+    var text by rememberSaveable(value) { mutableStateOf(value) }
+    SettingRow(title, help) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                text, { text = it.take(500) }, singleLine = true, enabled = enabled,
+                placeholder = { Text(placeholder) },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (number) androidx.compose.ui.text.input.KeyboardType.Number else androidx.compose.ui.text.input.KeyboardType.Text),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                modifier = Modifier.weight(1f),
+            )
+            if (text != value) Button(enabled = enabled, onClick = { onSave(text.trim()) }) { Text(stringResource(R.string.save)) }
+        }
+    }
+}
+
+@Composable
+private fun BudgetRows(kind: String, b: HostBudget, fallback: HostBudget, enabled: Boolean, patch: (org.json.JSONObject) -> Unit) {
+    fun set(field: String, n: Int) = patch(org.json.JSONObject().put("budgets", org.json.JSONObject().put(kind, org.json.JSONObject().put(field, n))))
+    @Composable
+    fun limit(title: String, help: String, field: String, v: Int, fb: Int) {
+        SettingRow(title, help) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Switch(checked = v > 0, onCheckedChange = { on -> set(field, if (on) fb else 0) }, enabled = enabled)
+                Text(stringResource(R.string.ag_limit), style = MaterialTheme.typography.bodyMedium)
+                if (v > 0) {
+                    var text by rememberSaveable(v) { mutableStateOf(v.toString()) }
+                    OutlinedTextField(
+                        text, { text = it.filter { c -> c.isDigit() }.take(9) }, singleLine = true, enabled = enabled,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (text != v.toString()) Button(enabled = enabled && text.isNotEmpty(), onClick = { text.toIntOrNull()?.let { set(field, it) } }) { Text(stringResource(R.string.save)) }
+                } else Text(stringResource(R.string.ag_no_limit), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
+            }
+        }
+    }
+    limit(stringResource(R.string.ag_turns), stringResource(R.string.ag_turns_help), "maxTurns", b.maxTurns, fallback.maxTurns)
+    limit(stringResource(R.string.ag_minutes), stringResource(R.string.ag_minutes_help), "maxMinutes", b.maxMinutes, fallback.maxMinutes)
+    limit(stringResource(R.string.ag_calls), stringResource(R.string.ag_calls_help), "maxModelCalls", b.maxModelCalls, fallback.maxModelCalls)
+    if (b.maxTurns <= 0 && b.maxMinutes <= 0 && b.maxModelCalls <= 0) {
+        Banner(stringResource(R.string.ag_no_limit_warn), "warn", VIcons.Warning, Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+    }
+}
+
+/**
+ * Settings -> Agent of the computer (or phone Linux), drawn natively: behaviour, swarm, updates, work
+ * budgets and context — every row the browser panel has, changed through the same PATCH route.
+ */
+@Composable
+fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
+    val d = s.data
+    val en = !s.busy
+    Scaffold(topBar = { VaraTopBar(stringResource(R.string.hs_agent_settings), onBack = a.back, subtitle = { Text(hostName(s.host), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted) }) }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { HostStatus(s.busy, s.error, a.retry) }
+            if (d == null) return@LazyColumn
+            item { Text(stringResource(R.string.ag_intro, hostName(s.host)), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
+
+            item { SectionLabel(stringResource(R.string.ag_behaviour)) }
+            item {
+                Group {
+                    SwitchRow(stringResource(R.string.ag_auto), stringResource(R.string.ag_auto_help), d.autoIntent, en) { a.patch(agentPatch("autoIntent", it)) }
+                    ChoiceRow(stringResource(R.string.ag_mode), stringResource(R.string.ag_mode_help),
+                        listOf("plan" to stringResource(R.string.ag_mode_plan), "build" to stringResource(R.string.ag_mode_build)), d.defaultMode, en) { a.patch(agentPatch("defaultMode", it)) }
+                    ChoiceRow(stringResource(R.string.ag_ask), stringResource(R.string.ag_ask_help),
+                        listOf("risky" to stringResource(R.string.ag_ask_risky), "all" to stringResource(R.string.ag_ask_all), "off" to stringResource(R.string.ag_ask_off)), d.shellApproval, en) { a.patch(agentPatch("shellApproval", it)) }
+                    ChoiceRow(stringResource(R.string.ag_privacy), stringResource(R.string.ag_privacy_help),
+                        listOf("ask" to stringResource(R.string.ag_privacy_ask), "block" to stringResource(R.string.ag_privacy_block), "open" to stringResource(R.string.ag_privacy_open)), d.privacy, en) { a.patch(agentPatch("privacy", it)) }
+                    ChoiceRow(stringResource(R.string.ag_wait), stringResource(R.string.ag_wait_help),
+                        listOf("5" to stringResource(R.string.ag_wait_5), "15" to stringResource(R.string.ag_wait_15), "60" to stringResource(R.string.ag_wait_60), "0" to stringResource(R.string.ag_wait_off)),
+                        d.approvalTimeoutMin.toString(), en) { a.patch(agentPatch("approvalTimeoutMin", it.toInt())) }
+                    ChoiceRow(stringResource(R.string.ag_chats), stringResource(R.string.ag_chats_help),
+                        listOf("off" to stringResource(R.string.ag_chats_off), "workspace" to stringResource(R.string.ag_chats_workspace), "all" to stringResource(R.string.ag_chats_all)), d.otherChats, en) { a.patch(agentPatch("otherChats", it)) }
+                    CommitRow(stringResource(R.string.ag_verify), stringResource(R.string.ag_verify_help), d.verifyCommand, "npm test", false, en) {
+                        a.patch(org.json.JSONObject().put("defaultVerifyCommand", it))
+                    }
+                    CommitRow(stringResource(R.string.ag_cheap), stringResource(R.string.ag_cheap_help), d.cheapModel, stringResource(R.string.ag_none_ph), false, en) {
+                        a.patch(agentPatch("cheapModel", it))
+                    }
+                    SwitchRow(stringResource(R.string.ag_browser), stringResource(R.string.ag_browser_help), d.browser, en) { a.patch(agentPatch("browser", it)) }
+                    SwitchRow(stringResource(R.string.ag_web), stringResource(R.string.ag_web_help), d.webSearch, en) {
+                        a.patch(org.json.JSONObject().put("agent", org.json.JSONObject().put("webSearch", org.json.JSONObject().put("enabled", it))))
+                    }
+                    SwitchRow(stringResource(R.string.ag_web_fetch), stringResource(R.string.ag_web_fetch_help), d.webFetch, en) {
+                        a.patch(org.json.JSONObject().put("agent", org.json.JSONObject().put("webSearch", org.json.JSONObject().put("fetch", it))))
+                    }
+                    SwitchRow(stringResource(R.string.ag_desktop), stringResource(R.string.ag_desktop_help), d.desktop, en) { a.patch(agentPatch("desktop", it)) }
+                    SwitchRow(stringResource(R.string.ag_publish), stringResource(R.string.ag_publish_help), d.allowPublish, en) {
+                        a.patch(org.json.JSONObject().put("allowPublish", it))
+                    }
+                }
+            }
+
+            item { SectionLabel(stringResource(R.string.ag_swarm)) }
+            item {
+                Group {
+                    CommitRow(stringResource(R.string.ag_swarm_tasks), stringResource(R.string.ag_swarm_tasks_help), d.swarmTasks.toString(), "1-4", true, en) { v ->
+                        v.toIntOrNull()?.let { a.patch(org.json.JSONObject().put("swarm", org.json.JSONObject().put("maxTasks", it))) }
+                    }
+                    CommitRow(stringResource(R.string.ag_swarm_parallel), stringResource(R.string.ag_swarm_parallel_help), d.swarmParallel.toString(), "1-3", true, en) { v ->
+                        v.toIntOrNull()?.let { a.patch(org.json.JSONObject().put("swarm", org.json.JSONObject().put("maxParallel", it))) }
+                    }
+                    CommitRow(stringResource(R.string.ag_swarm_calls), stringResource(R.string.ag_swarm_calls_help), d.swarmCalls.toString(), "", true, en) { v ->
+                        v.toIntOrNull()?.let { a.patch(org.json.JSONObject().put("swarm", org.json.JSONObject().put("maxModelCalls", it))) }
+                    }
+                    CommitRow(stringResource(R.string.ag_swarm_cost), stringResource(R.string.ag_swarm_cost_help), d.swarmCostUsd?.toString().orEmpty(), stringResource(R.string.ag_none_ph), true, en) { v ->
+                        val n = v.toDoubleOrNull()
+                        a.patch(org.json.JSONObject().put("swarm", org.json.JSONObject().put("maxCostUsd", if (v.isEmpty() || n == null) org.json.JSONObject.NULL else n)))
+                    }
+                }
+            }
+
+            item { SectionLabel(stringResource(R.string.ag_updates)) }
+            item {
+                Group {
+                    SwitchRow(stringResource(R.string.ag_updates), stringResource(R.string.ag_updates_help), d.updatesCheck, en) {
+                        a.patch(org.json.JSONObject().put("updates", org.json.JSONObject().put("check", it)))
+                    }
+                    ChoiceRow(stringResource(R.string.ag_channel), stringResource(R.string.ag_channel_help),
+                        listOf("stable" to stringResource(R.string.ag_channel_stable), "beta" to stringResource(R.string.ag_channel_beta)), d.updatesChannel, en) {
+                        a.patch(org.json.JSONObject().put("updates", org.json.JSONObject().put("channel", it)))
+                    }
+                }
+            }
+
+            item { SectionLabel(stringResource(R.string.ag_task_limits)) }
+            item { Group { BudgetRows("task", d.task, HostBudget(60, 60, 300), en, a.patch) } }
+            item { SectionLabel(stringResource(R.string.ag_goal_limits)) }
+            item { Group { BudgetRows("goal", d.goal, HostBudget(400, 240, 1500), en, a.patch) } }
+
+            item { SectionLabel(stringResource(R.string.ag_context)) }
+            item {
+                Group {
+                    CommitRow(stringResource(R.string.ag_window), stringResource(R.string.ag_window_help), d.contextWindow?.toString().orEmpty(), stringResource(R.string.ag_auto_ph), true, en) { v ->
+                        val n = v.replace(",", "").replace("_", "").toLongOrNull()
+                        a.patch(org.json.JSONObject().put("context", org.json.JSONObject().put("windowTokens", if (v.isEmpty() || n == null) org.json.JSONObject.NULL else n)))
+                    }
+                    CommitRow(stringResource(R.string.ag_reserve), stringResource(R.string.ag_reserve_help), d.contextReserve.toString(), "", true, en) { v ->
+                        v.replace(",", "").replace("_", "").toLongOrNull()?.let { a.patch(org.json.JSONObject().put("context", org.json.JSONObject().put("maxOutputTokens", it))) }
+                    }
+                }
             }
         }
     }

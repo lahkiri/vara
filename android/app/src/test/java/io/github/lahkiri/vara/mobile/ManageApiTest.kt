@@ -107,6 +107,26 @@ class ManageApiTest {
         assertEquals("", JSONObject(r.calls[1].third!!).getJSONObject("agent").getString("cheapModel"))
     }
 
+    @Test fun agentSettingsAreReadAndPatchedThroughSettings() {
+        val r = Rec()
+        r.answer = """{"agent":{"autoIntent":true,"defaultMode":"plan","shellApproval":"all","privacy":"block","approvalTimeoutMin":60,"otherChats":"workspace","cheapModel":"claude-haiku-5-5","browser":true,"desktop":false,"webSearch":{"enabled":true,"fetch":false,"providers":[]}},"defaultVerifyCommand":"npm test","allowPublish":false,"swarm":{"maxTasks":3,"maxParallel":2,"maxModelCalls":90,"maxCostUsd":1.5},"updates":{"check":true,"channel":"beta"},"budgets":{"task":{"maxTurns":60,"maxMinutes":0,"maxModelCalls":300},"goal":{"maxTurns":400,"maxMinutes":240,"maxModelCalls":1500}},"context":{"windowTokens":null,"maxOutputTokens":8192}}"""
+        val api = ManageApi(HostTarget.COMPUTER, r)
+        val d = api.agentSettings()
+        assertEquals("GET /api/manage/settings", "${r.calls[0].first} ${r.calls[0].second}")
+        assertTrue(d.autoIntent); assertEquals("plan", d.defaultMode); assertEquals("all", d.shellApproval)
+        assertEquals("block", d.privacy); assertEquals(60, d.approvalTimeoutMin); assertEquals("workspace", d.otherChats)
+        assertTrue(d.browser); assertFalse(d.desktop); assertTrue(d.webSearch); assertFalse(d.webFetch)
+        assertEquals("npm test", d.verifyCommand); assertEquals(3, d.swarmTasks); assertEquals(1.5, d.swarmCostUsd!!, 0.0)
+        assertEquals("beta", d.updatesChannel); assertEquals(0, d.task.maxMinutes); assertEquals(1500, d.goal.maxModelCalls)
+        assertNull(d.contextWindow); assertEquals(8192L, d.contextReserve)
+        api.patchAgentSettings(JSONObject().put("agent", JSONObject().put("shellApproval", "risky")))
+        assertEquals("PATCH /api/manage/settings", "${r.calls[1].first} ${r.calls[1].second}")
+        assertEquals("risky", JSONObject(r.calls[1].third!!).getJSONObject("agent").getString("shellApproval"))
+        // An older host that omits fields never crashes the screen: defaults match the browser panel.
+        val old = ManageParse.agentSettings(JSONObject("{}"))
+        assertEquals("build", old.defaultMode); assertEquals("ask", old.privacy); assertEquals(15, old.approvalTimeoutMin)
+    }
+
     @Test fun refusalsAreToldApart() {
         assertEquals(ManageProblem.OFF, manageFailure(HttpError(403, "That feature is turned off on this host.")).problem)
         assertEquals(ManageProblem.DENIED, manageFailure(HttpError(403, "only the owner can do that")).problem)

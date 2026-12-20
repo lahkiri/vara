@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import io.github.lahkiri.vara.mobile.ui.DialogSpec
 import io.github.lahkiri.vara.mobile.ui.Field
 import io.github.lahkiri.vara.mobile.ui.HostAddActions
+import io.github.lahkiri.vara.mobile.ui.HostAgentActions
+import io.github.lahkiri.vara.mobile.ui.HostAgentState
 import io.github.lahkiri.vara.mobile.ui.HostHubActions
 import io.github.lahkiri.vara.mobile.ui.HostHubState
 import io.github.lahkiri.vara.mobile.ui.HostProviderActions
@@ -19,6 +21,7 @@ sealed interface HostPage {
     data object Providers : HostPage
     data class Provider(val name: String) : HostPage
     data object AddProvider : HostPage
+    data object Agent : HostPage
 }
 
 /**
@@ -30,6 +33,8 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     var providers by mutableStateOf<HostProviders?>(null)
         private set
     var cheap by mutableStateOf("")
+        private set
+    var agent by mutableStateOf<HostAgentSettings?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -68,15 +73,33 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         toast?.invoke(p)?.let(act::toast)
     }
 
-    fun load() = run({ api.providers() to runCatching { api.cheapModel() }.getOrDefault("") }) { (p, c) ->
+    fun load() = run({ Triple(api.providers(), runCatching { api.agentSettings() }.getOrNull(), runCatching { api.cheapModel() }.getOrDefault("")) }) { (p, a, c) ->
         providers = p
-        cheap = c
+        if (a != null) agent = a
+        cheap = a?.cheapModel ?: c
+    }
+
+    /** The agent screen alone, so opening it never waits for the provider list. */
+    fun loadAgent() = run({ api.agentSettings() }) { a ->
+        agent = a
+        cheap = a.cheapModel
+    }
+
+    /** One settings change: the host answers the whole new state, or refuses with its own message. */
+    fun patchAgent(body: org.json.JSONObject) = run({ api.patchAgentSettings(body) }) { a ->
+        agent = a
+        cheap = a.cheapModel
+        act.toast(act.getString(R.string.saved))
     }
 
     fun hubState() = HostHubState(view, providers?.activeModel?.ifBlank { null }, busy, error)
     fun providersState() = HostProvidersState(view, providers, cheap, busy, error)
 
-    fun hubActions(nav: (HostPage?) -> Unit) = HostHubActions({ nav(null) }, { nav(HostPage.Providers) }, ::load)
+    fun hubActions(nav: (HostPage?) -> Unit) = HostHubActions({ nav(null) }, { nav(HostPage.Providers) }, { loadAgent(); nav(HostPage.Agent) }, ::load)
+
+    fun agentState() = HostAgentState(view, agent, busy, error)
+
+    fun agentActions(nav: (HostPage?) -> Unit) = HostAgentActions({ nav(null) }, ::patchAgent, ::loadAgent)
 
     fun providersActions(nav: (HostPage?) -> Unit) = HostProvidersActions({ nav(null) }, { nav(HostPage.Provider(it)) }, { error = null; nav(HostPage.AddProvider) }, ::load)
 
