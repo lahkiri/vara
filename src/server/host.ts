@@ -95,6 +95,8 @@ interface Live {
   pv: number
   /** A guest's own session: model calls left under their grant, set before each run (absent = no cap). */
   callsLeft?: number
+  /** A guest's session: its total cost may not reach this (what is left of their spending limit). */
+  costCeiling?: number
 }
 
 export interface HostOptions {
@@ -405,6 +407,7 @@ export class VaraHost {
       onEvent: () => {},
       // A guest's call cap bounds each run, not only the next message (the engine resets the budget at run start).
       callCap: () => live.callsLeft,
+      costCeiling: () => live.costCeiling,
       // Only the owner's own sessions may change the host's setup — never a guest's agent.
       ...(this.opts.applyConfig && !live.session.participant
         ? { applyConfig: this.opts.applyConfig, onShared: (target: string, note: SharedNote) => this.noteShared(target, note), ...(this.opts.update ? { update: () => (this.opts.config().updates.check ? this.opts.update?.() : undefined) } : {}), ...(this.opts.hostStatus ? { host: this.opts.hostStatus } : {}) }
@@ -884,6 +887,10 @@ export class VaraHost {
       // A run already going takes the message without restarting: cap it now.
       if (live.runner.isRunning) s.config.budget = { ...s.config.budget, maxModelCalls: Math.min(limitOf(s.config.budget.maxModelCalls), live.callsLeft) }
     }
+    // The spending limit, checked before every model call of the run (not only between messages). `usage` already
+    // holds this session's cost, so the ceiling is this session's cost plus what is left. Unknown cost: no room.
+    if (g.maxCostUsd === undefined || !usage) live.costCeiling = undefined
+    else live.costCeiling = usage.costUsd === null ? 0 : (s.usage.costUsd ?? 0) + Math.max(0, g.maxCostUsd - usage.costUsd)
     if (g.mode === 'plan' && s.config.mode === 'build') s.config.mode = 'plan'
     if (g.modelPolicy === 'list' && s.config.model && !g.allowedModels.includes(s.config.model)) {
       s.config.model = g.allowedModels[0]
