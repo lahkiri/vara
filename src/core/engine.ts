@@ -13,7 +13,7 @@ import type {
   TranscriptMessage,
 } from './types.js'
 import { classifyIntent, isWorkIntent } from './intent.js'
-import { budgetShare, budgetSpent } from './budget.js'
+import { budgetShare, budgetSpent, callsSpent } from './budget.js'
 import { skillIndex, type Skill } from './skills.js'
 import { describePolicy, type ModePolicy } from './modes.js'
 import { resolveImages } from './attachments.js'
@@ -633,7 +633,9 @@ export class Engine {
       // Budgets bound WORK. A long conversation must not "exhaust" a session.
       if (isWorkIntent(this.intent)) this.warnBudget()
 
-      const budgetReason = isWorkIntent(this.intent) ? this.checkBudget() : null
+      // A conversation has no turn or time limit, but one reply never runs past the model-call cap
+      // (a guest's grant sets it; otherwise it is the configured per-run budget).
+      const budgetReason = isWorkIntent(this.intent) ? this.checkBudget() : callsSpent(this.session)
       if (budgetReason) {
         this.setState('paused', budgetReason)
         this.emit({ type: 'budget_exhausted', reason: budgetReason })

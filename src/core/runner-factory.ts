@@ -2,6 +2,7 @@ import type { EngineEvent, Session } from './types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
 import { budgetFor } from '../config/config.js'
+import { limitOf } from './budget.js'
 import { contextSettingsFor, thinkingFor, visionFor } from '../config/providers.js'
 import { previewTool } from '../tools/preview-tool.js'
 import { browserTool } from '../tools/browser-tool.js'
@@ -48,6 +49,8 @@ export function makeSessionRunner(opts: {
   host?: () => HostStatus | undefined
   /** A note this chat's agent left for another chat (the web host shows it there). */
   onShared?: (targetId: string, note: SharedNote) => void
+  /** At most this many model calls per run (a guest's grant), on top of the configured budget. */
+  callCap?: () => number | undefined
 }): SessionRunner {
   const { session: s, config, hub } = opts
   const model = () => s.config.model ?? config().provider.model
@@ -61,7 +64,11 @@ export function makeSessionRunner(opts: {
     () => contextSettingsFor(config(), model()),
     {
       loadSkills: () => discoverSkills(s.config.cwd, [...config().skills.disabled, ...(s.config.disabledSkills ?? [])]),
-      budgetFor: (k) => budgetFor(k, config()),
+      budgetFor: (k) => {
+        const b = budgetFor(k, config())
+        const cap = opts.callCap?.()
+        return cap === undefined ? b : { ...b, maxModelCalls: Math.min(limitOf(b.maxModelCalls), cap) }
+      },
       routeModel: () => config().agent.cheapModel || undefined,
       ...costExtras(config),
       thinkingLevel: (m) => thinkingFor(config(), m).level,
