@@ -71,6 +71,8 @@ data class ChatState(
     val running: Boolean = false,
     /** A computer session with a copy kept on this phone (spec §4.1 "shared"): the computer owns it. */
     val shared: Boolean = false,
+    /** Skills the agent there can use: typing "/" in the box lists them. */
+    val skills: List<io.github.lahkiri.vara.mobile.SkillHint> = emptyList(),
 )
 
 /** One thing waiting for the user, from any session on any engine. */

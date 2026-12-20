@@ -52,6 +52,7 @@
     <string name="decline">Decline</string>
     <string name="approved_by">Approved by %1$s</string>
     <string name="declined_by">Declined by %1$s</string>
+    <string name="skills_hint">Skills: tap one to use it</string>
     <string name="checked_by">Checked by %1$s</string>
     <string name="not_checked">Done, but not checked automatically: no check command is set, so this rests on the agent\'s own report. Review the changes before you rely on them.</string>
     <string name="question_title">The agent asks you</string>

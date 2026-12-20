@@ -1,5 +1,10 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.lahkiri.vara.mobile.SkillHint
+import io.github.lahkiri.vara.mobile.Slash
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -301,6 +306,9 @@ private fun Composer(s: ChatState, a: ChatActions, initial: String) {
                 val limit = limitLabel(s.budgetUsd)
                 InfoChip(costShort(s.costUsd, s.costPartial, s.tokens) + (limit?.let { " / $it" } ?: ""), a.setLimit)
             }
+            // "/" lists the skills; a tap puts "/name " in the box, and sending asks the agent to use it.
+            val hints = Slash.suggestions(draft, s.skills)
+            if (hints.isNotEmpty()) SkillHints(hints) { draft = "/${it.name} " }
             Row(verticalAlignment = Alignment.Bottom) {
                 TextField(
                     value = draft,
@@ -326,11 +334,30 @@ private fun Composer(s: ChatState, a: ChatActions, initial: String) {
                         modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).border(1.5.dp, c, CircleShape),
                     ) { Box(Modifier.size(14.dp).background(c, RoundedCornerShape(3.dp))) }
                     else -> IconButton(
-                        onClick = { if (ready) { a.send(draft.trim()); draft = "" } },
+                        onClick = { if (ready) { a.send(Slash.expand(draft.trim(), s.skills)); draft = "" } },
                         enabled = ready,
                         modifier = Modifier.size(48.dp).background(if (ready) c else c.copy(alpha = 0.25f), CircleShape),
                     ) { Icon(VIcons.Send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.surface) }
                 }
+            }
+        }
+    }
+}
+
+/** The skills that match what follows "/": name (left to right, as typed) and what it is for. */
+@Composable
+private fun SkillHints(hints: List<SkillHint>, pick: (SkillHint) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+    ) {
+        Text(stringResource(R.string.skills_hint), style = MaterialTheme.typography.labelMedium, color = Vara.colors.muted, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp))
+        for (h in hints) {
+            Column(Modifier.fillMaxWidth().clickable { pick(h) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text("/${h.name}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
+                }
+                if (h.description.isNotEmpty()) Text(h.description, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }

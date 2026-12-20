@@ -151,6 +151,15 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun chatComputer() = shot { ChatScreen(Fixtures.chat(ar), ChatActions({}, {}, { _, _ -> }, {}, {})) }
 
+    /** "/" in the box lists the host's skills (names stay left to right in Arabic). */
+    @Test fun chatSkillsBySlash() = shot {
+        val skills = listOf(
+            io.github.lahkiri.vara.mobile.SkillHint("review", if (ar) "راجع التغييرات قبل الدمج" else "Review the changes before merging"),
+            io.github.lahkiri.vara.mobile.SkillHint("release-notes", if (ar) "اكتب ملاحظات الإصدار من السجل" else "Write release notes from the log"),
+        )
+        ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), skills = skills), ChatActions({}, {}, { _, _ -> }, {}, {}), initialDraft = "/")
+    }
+
     @Test fun chatPhone() = shot { ChatScreen(Fixtures.phoneChat(ar), ChatActions({}, {}, { _, _ -> }, {}, {}, files = {})) }
 
     @Test fun chatOffline() = shot { ChatScreen(Fixtures.chat(ar).copy(conn = Conn.OFFLINE, copyFrom = "2026-12-19T13:40:00Z", approvals = emptyList(), items = Fixtures.chat(ar).items + ChatItem.User("q", if (ar) "شغّل الاختبارات كلها" else "Run all the tests", queued = true)), ChatActions({}, {}, { _, _ -> }, {}, {})) }
