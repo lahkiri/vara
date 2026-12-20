@@ -1,4 +1,5 @@
 import { disabledFeatures } from './features.js'
+import { listDir, rawFile, readText, searchTree, type TreeEntry } from './file-tree.js'
 import { sameClient, type ClientInfo } from '../core/surfaces.js'
 import type { EngineEvent, PermissionMode, Session } from '../core/types.js'
 import { PERMISSION_MODES } from '../core/types.js'
@@ -286,6 +287,48 @@ export class VaraHost {
       delete s.config.workspace
       if (s.workspaceId && !s.participant) delete s.workspaceId
     }
+  }
+
+  /**
+   * Owner: the working folder of a session, to browse it (the Files view). Guests never browse: the folder can
+   * hold anything on the machine the session works in.
+   */
+  private async treeRoot(p: Principal, id: string): Promise<Result<string>> {
+    const d = authorize(p, 'admin')
+    if (!d.ok) return fail(403, d.reason)
+    const live = await this.load(id)
+    if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
+    const cwd = live.session.config.cwd
+    if (!this.withinRoot(cwd)) return fail(403, 'that folder is outside the area this host allows')
+    return { ok: true, value: cwd }
+  }
+
+  async treeList(p: Principal, id: string, path: string): Promise<Result<{ root: string; path: string; entries: TreeEntry[] }>> {
+    const r = await this.treeRoot(p, id)
+    if (!r.ok) return r
+    const entries = await listDir(r.value, path).catch(() => null)
+    if (!entries) return fail(404, 'no such folder in this session')
+    return { ok: true, value: { root: r.value, path: path.replace(/^\/+|\/+$/g, ''), entries } }
+  }
+
+  async treeSearch(p: Principal, id: string, q: string): Promise<Result<{ entries: TreeEntry[] }>> {
+    const r = await this.treeRoot(p, id)
+    if (!r.ok) return r
+    return { ok: true, value: { entries: await searchTree(r.value, q) } }
+  }
+
+  async treeRead(p: Principal, id: string, path: string): Promise<Result<{ text: string; truncated: boolean; size: number } | { binary: true; size: number }>> {
+    const r = await this.treeRoot(p, id)
+    if (!r.ok) return r
+    const t = await readText(r.value, path).catch(() => null)
+    return t ? { ok: true, value: t } : fail(404, 'no such file in this session')
+  }
+
+  async treeRaw(p: Principal, id: string, path: string): Promise<Result<{ path: string; name: string; size: number }>> {
+    const r = await this.treeRoot(p, id)
+    if (!r.ok) return r
+    const f = await rawFile(r.value, path).catch(() => null)
+    return f ? { ok: true, value: f } : fail(404, 'no such file in this session')
   }
 
   /** Owner: list sub-folders of a folder, so the interface can offer a folder picker. */

@@ -1,3 +1,4 @@
+import { FileBrowser } from './FileBrowser'
 import { useContext } from 'react'
 import { PlanUsage, simpleFlag } from './Simple'
 import { LangContext, useT, type Key } from '../i18n'
@@ -207,10 +208,10 @@ function Cost({ view, insights }: { view: SessionView; insights: Insights | null
   )
 }
 
-function Files({ view }: { view: SessionView }) {
+function Files({ view, browse }: { view: SessionView; browse: boolean }) {
   const t = useT()
   const files = changedFiles(view)
-  return files.length ? (
+  const changed = files.length ? (
     <section>
       <h3>
         {t('files')} <span className="count">{files.length}</span>
@@ -224,9 +225,19 @@ function Files({ view }: { view: SessionView }) {
         ))}
       </ul>
     </section>
-  ) : (
-    <p className="muted">{t('files_none')}</p>
-  )
+  ) : null
+  // The owner browses the whole working folder (changed files are marked in it); others see what changed.
+  if (browse)
+    return (
+      <>
+        <section>
+          <h3>{t('fb_title')}</h3>
+          <FileBrowser sessionId={view.id} changed={new Set(files.map((f) => f.path))} />
+        </section>
+        {changed}
+      </>
+    )
+  return changed ?? <p className="muted">{t('files_none')}</p>
 }
 
 export interface PanelProps {
@@ -295,7 +306,7 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
         {cur === 'proof' ? <Proof view={view} insights={insights} /> : null}
         {cur === 'cost' ? simple ? <PlanUsage view={view} /> : <Cost view={view} insights={insights} /> : null}
         {cur === 'agents' ? <AgentsPanel runs={swarm} limits={swarmLimits ?? null} canControl={view.can.pause} busy={busy} onPause={onPause} onStop={onStop} onCancel={onCancelAgents} /> : null}
-        {cur === 'files' ? <Files view={view} /> : null}
+        {cur === 'files' ? <Files view={view} browse={!!owner && !view.participant} /> : null}
         {cur === 'tools' && tools ? <SessionTools view={view} skills={tools.skills} servers={tools.servers} onToggle={tools.onToggle} /> : null}
       </div>
     </div>
