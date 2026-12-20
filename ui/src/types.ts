@@ -278,7 +278,7 @@ export interface ModeRow {
 }
 
 export interface SettingsState {
-  agent: { autoIntent: boolean; defaultMode: 'plan' | 'build'; shellApproval: 'risky' | 'all' | 'off'; approvalTimeoutMin?: number; otherChats?: 'off' | 'workspace' | 'all'; cheapModel: string; browser: boolean; desktop: boolean; webSearch: { enabled: boolean; fetch: boolean; providers: string[] } }
+  agent: { autoIntent: boolean; defaultMode: 'plan' | 'build'; shellApproval: 'risky' | 'all' | 'off'; approvalTimeoutMin?: number; otherChats?: 'off' | 'workspace' | 'all'; cheapModel: string; instructions?: string; browser: boolean; desktop: boolean; webSearch: { enabled: boolean; fetch: boolean; providers: string[] } }
   defaultVerifyCommand: string
   allowPublish: boolean
   swarm: { maxTasks: number; maxParallel: number; maxModelCalls: number; maxCostUsd: number | null }

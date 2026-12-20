@@ -3,7 +3,7 @@ import { api } from '../api'
 import { useT } from '../i18n'
 import type { SettingsState } from '../types'
 import { useAct } from './toast'
-import { Switch } from './ui'
+import { Button, Switch } from './ui'
 
 export function Row({ label, help, children }: { label: ReactNode; help?: ReactNode; children: ReactNode }) {
   return (
@@ -18,6 +18,21 @@ export function Row({ label, help, children }: { label: ReactNode; help?: ReactN
 }
 
 /** A number or text box that saves when you leave it (or press Enter) and says what is wrong in plain words. */
+/** The owner's standing instructions about the agent: a text box saved with one button. */
+function Standing({ value, onSave }: { value: string; onSave: (v: string) => Promise<boolean> }) {
+  const t = useT()
+  const [v, setV] = useState(value)
+  useEffect(() => setV(value), [value])
+  return (
+    <span className="standing">
+      <textarea rows={4} maxLength={2000} value={v} dir="auto" placeholder={t('a_standingPh')} aria-label={t('a_standing')} onChange={(e) => setV(e.target.value)} />
+      <Button kind="ghost" disabled={v === value} onClick={() => void onSave(v)}>
+        {t('save')}
+      </Button>
+    </span>
+  )
+}
+
 function Commit({ value, onCommit, kind = 'text', unit, list, placeholder }: { value: string; onCommit: (v: string) => Promise<boolean>; kind?: 'text' | 'number'; unit?: string; list?: string; placeholder?: string }) {
   const [v, setV] = useState(value)
   const [bad, setBad] = useState(false)
@@ -141,6 +156,9 @@ export function AgentPanel({ state, set, models }: { state: SettingsState | null
       </Row>
       <Row label={t('a_verify')} help={t('a_verifyHelp')}>
         <Commit value={state.defaultVerifyCommand} placeholder="npm test" onCommit={(v) => patch({ defaultVerifyCommand: v })} />
+      </Row>
+      <Row label={t('a_standing')} help={t('a_standingHelp')}>
+        <Standing value={state.agent.instructions ?? ''} onSave={(v) => patch({ agent: { instructions: v } })} />
       </Row>
       <Row label={t('a_cheap')} help={t('a_cheapHelp')}>
         <Commit value={state.agent.cheapModel} list="model-ids" placeholder={t('a_cheapNone')} onCommit={(v) => patch({ agent: { cheapModel: v } })} />

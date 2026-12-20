@@ -186,6 +186,8 @@ export interface EngineOptions {
   internalSecretNames?: () => string[]
   /** The memory block for the system prompt (core/memory.ts); empty when memory is off or has no notes. Owner sessions only: sub-agents do not get it. */
   memoryBlock?: () => string
+  /** The owner's standing instructions about the agent (agent.instructions); empty outside the owner's own chats. */
+  standingBlock?: () => string
   /** One line per connected MCP server, for the prompt. */
   mcpSummary?: () => string
   /** Do not persist this session or its events (sub-agents). */
@@ -889,6 +891,7 @@ export class Engine {
       skills: skillIndex(this.skills),
       mcp: this.mcpSummary?.() || undefined,
       ...(memoryText ? { memory: memoryText } : {}),
+      ...(this.depth === 0 && this.options.standingBlock?.() ? { standing: this.options.standingBlock() } : {}),
       ...(extra.some((t) => t.name === 'web_search' || t.name === 'web_fetch') && this.intent !== 'chat' ? { web: true } : {}),
       subagent: this.depth > 0,
       ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}),

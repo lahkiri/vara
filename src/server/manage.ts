@@ -312,7 +312,7 @@ export class Manager {
     const c = this.d.config()
     const b = (k: 'task' | 'goal') => ({ maxTurns: c.budgets[k].maxTurns, maxMinutes: Math.round(c.budgets[k].maxDurationMs / MIN), maxModelCalls: c.budgets[k].maxModelCalls })
     return {
-      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, approvalTimeoutMin: c.agent.approvalTimeoutMin, otherChats: c.agent.otherChats, cheapModel: c.agent.cheapModel, browser: c.agent.browser, desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
+      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, approvalTimeoutMin: c.agent.approvalTimeoutMin, otherChats: c.agent.otherChats, cheapModel: c.agent.cheapModel, instructions: c.agent.instructions, browser: c.agent.browser, desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
       defaultVerifyCommand: c.defaultVerifyCommand,
       allowPublish: c.allowPublish,
       swarm: { maxTasks: c.swarm.maxTasks, maxParallel: c.swarm.maxParallel, maxModelCalls: c.swarm.maxModelCalls, maxCostUsd: c.swarm.maxCostUsd },
@@ -343,6 +343,7 @@ export class Manager {
           if (typeof agent['approvalTimeoutMin'] === 'number' && Number.isInteger(agent['approvalTimeoutMin']) && agent['approvalTimeoutMin'] >= 0 && agent['approvalTimeoutMin'] <= 1440) n.agent.approvalTimeoutMin = agent['approvalTimeoutMin']
           if (agent['otherChats'] === 'off' || agent['otherChats'] === 'workspace' || agent['otherChats'] === 'all') n.agent.otherChats = agent['otherChats']
           if (typeof agent['cheapModel'] === 'string') n.agent.cheapModel = text(agent['cheapModel'], 200)
+          if (typeof agent['instructions'] === 'string') n.agent.instructions = agent['instructions'].trim().slice(0, 2000)
         }
         if (typeof body['defaultVerifyCommand'] === 'string') n = { ...n, defaultVerifyCommand: text(body['defaultVerifyCommand'], 500) }
         if (typeof body['allowPublish'] === 'boolean') n = { ...n, allowPublish: body['allowPublish'] }

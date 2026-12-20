@@ -244,6 +244,20 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
       set: (c: VaraConfig, v: string) => ({ ...c, agent: { ...c.agent, cheapModel: v } }),
     },
   ],
+  [
+    'agent.instructions',
+    {
+      help: 'standing instructions about yourself for every owner chat: name, tone, language, habits (max 2000 characters; "" = none). They never widen permissions',
+      parse: (v: unknown) => {
+        if (typeof v !== 'string' || v.length > 2000) throw new Error('text of at most 2000 characters')
+        const clean = v.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim()
+        if (scrubSystem(clean) !== clean) throw new Error('text without keys, tokens or passwords')
+        return clean
+      },
+      get: (c: VaraConfig) => c.agent.instructions,
+      set: (c: VaraConfig, v: string) => ({ ...c, agent: { ...c.agent, instructions: v } }),
+    },
+  ],
   ['ui.showThinking', { help: 'show the model reasoning stream (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.showThinking, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, showThinking: v } }) }],
   ['ui.toolDetails', { help: 'show tool-call details (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.toolDetails, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, toolDetails: v } }) }],
   ['ui.sidebar', { help: 'show the side panel (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.sidebar, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, sidebar: v } }) }],
