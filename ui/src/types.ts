@@ -289,6 +289,8 @@ export interface McpServerRow {
   kind: 'remote' | 'local'
   target: string
   toolList: Array<{ name: string; description: string; readOnly: boolean }>
+  /** Added by a connector: changed under Connectors, not here. */
+  connector?: boolean
 }
 
 export interface McpState {

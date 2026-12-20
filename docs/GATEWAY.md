@@ -12,6 +12,8 @@ The agent runs on your computer or server; a messaging app is just a remote cont
 
 Pairing: send `pair <code>` to your bot **in a direct message** (Telegram also accepts `/pair <code>`). The code works once and expires in ten minutes.
 
+**Changing or removing it.** Paste a new token in the card to replace the old one (it is checked first, and only that platform restarts). **Remove setup** switches the platform off, deletes its tokens from the vault and forgets the paired chat (`DELETE /api/manage/gateways/:id`, owner only); a token set as an environment variable is not the vault's and stays. A connected connector's key changes the same way: **Replace key** under Settings → Connectors (`PUT /api/manage/connectors/:id/secrets`).
+
 | Platform | You need | Notes |
 | --- | --- | --- |
 | Telegram | A bot token from @BotFather | Polling; nothing opened. |

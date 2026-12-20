@@ -22,13 +22,18 @@ export interface ConnectorRow {
 
 const BASE = '/api/manage/connectors'
 
-function ConnectDialog({ c, onClose, onDone }: { c: ConnectorRow; onClose: () => void; onDone: (rows: ConnectorRow[]) => void }) {
+/** Connect a service, or (`change`) replace the key of one already connected: only the fields typed are changed. */
+function ConnectDialog({ c, onClose, onDone, change }: { c: ConnectorRow; onClose: () => void; onDone: (rows: ConnectorRow[]) => void; change?: boolean }) {
   const t = useT()
   const { busy, act } = useAct()
   const [values, setValues] = useState<Record<string, string>>({})
-  const missing = c.secrets.filter((s) => !s.stored && !values[s.name]?.trim())
+  const missing = change ? (Object.values(values).some((v) => v.trim()) ? [] : c.secrets) : c.secrets.filter((s) => !s.stored && !values[s.name]?.trim())
+  const save = (): Promise<ConnectorRow[] | undefined> =>
+    change
+      ? act('key', () => api<ConnectorRow[]>('PUT', `${BASE}/${encodeURIComponent(c.id)}/secrets`, { secrets: values }), t('mk_saved'))
+      : act('add', () => api<ConnectorRow[]>('POST', BASE, { id: c.id, secrets: values }), t('m_added'))
   return (
-    <Dialog title={t('cn_connect_title', { n: c.name })} onClose={onClose}>
+    <Dialog title={change ? t('cn_change_title', { n: c.name }) : t('cn_connect_title', { n: c.name })} onClose={onClose}>
       <p className="muted">{c.description}</p>
       {c.secrets.length === 0 ? <p>{t('cn_nosecret')}</p> : null}
       {c.secrets.map((s) => (
@@ -41,8 +46,8 @@ function ConnectDialog({ c, onClose, onDone }: { c: ConnectorRow; onClose: () =>
         <Button kind="ghost" onClick={onClose}>
           {t('cancel')}
         </Button>
-        <Button kind="primary" disabled={missing.length > 0 || !!busy} onClick={() => void act('add', () => api<ConnectorRow[]>('POST', BASE, { id: c.id, secrets: values }), t('m_added')).then((r) => r && (onDone(r), onClose()))}>
-          {t('m_connect')}
+        <Button kind="primary" disabled={missing.length > 0 || !!busy} onClick={() => void save().then((r) => r && (onDone(r), onClose()))}>
+          {change ? t('save') : t('m_connect')}
         </Button>
       </div>
     </Dialog>
@@ -158,6 +163,7 @@ export function ConnectorsPanel({ rows, set }: { rows: ConnectorRow[] | null; se
   const t = useT()
   const { act } = useAct()
   const [pick, setPick] = useState<ConnectorRow | null>(null)
+  const [changing, setChanging] = useState<ConnectorRow | null>(null)
   const [signIn, setSignIn] = useState<ConnectorRow | null>(null)
   if (!rows) return <p className="muted pad">{t('loading')}</p>
   const reload = (): Promise<void> => api<ConnectorRow[]>('GET', BASE).then(set)
@@ -187,6 +193,10 @@ export function ConnectorsPanel({ rows, set }: { rows: ConnectorRow[] | null; se
                 ) : c.oauth ? (
                   <Button small onClick={() => setSignIn(c)}>
                     {t('cn_signin')}
+                  </Button>
+                ) : c.secrets.length ? (
+                  <Button small kind="ghost" onClick={() => setChanging(c)}>
+                    {t('mk_replaceKey')}
                   </Button>
                 ) : null}
                 <button className="icon-btn" aria-label={t('remove')} title={t('remove')} onClick={() => void act('rm', () => api('DELETE', `/api/manage/mcp/${encodeURIComponent(c.id)}`)).then(reload)}>
@@ -219,6 +229,7 @@ export function ConnectorsPanel({ rows, set }: { rows: ConnectorRow[] | null; se
         />
       ) : null}
       {pick ? <ConnectDialog c={pick} onClose={() => setPick(null)} onDone={set} /> : null}
+      {changing ? <ConnectDialog c={changing} change onClose={() => setChanging(null)} onDone={set} /> : null}
     </div>
   )
 }

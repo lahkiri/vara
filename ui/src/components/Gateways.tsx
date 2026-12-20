@@ -32,6 +32,8 @@ function Card({ g, now, onState }: { g: GatewayRow; now: number; onState: (s: Ga
   const { lang } = useContext(LangContext)
   const { busy, act } = useAct()
   const [values, setValues] = useState<Record<string, string>>({})
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const setUp = g.fields.some((f) => f.stored) || g.paired
   const left = g.pairing ? Math.max(0, Math.round((g.pairing.expiresAt - now) / 1000)) : 0
   const ready = g.fields.every((f) => f.stored || values[f.name]?.trim())
   const hasSecrets = g.fields.every((f) => f.stored)
@@ -99,8 +101,25 @@ function Card({ g, now, onState }: { g: GatewayRow; now: number; onState: (s: Ga
         )}
       </div>
 
-      <div style={{ marginTop: 14 }}>
+      <div className="gw-foot">
         <Switch checked={g.enabled} disabled={!hasSecrets || busy !== null} label={t('gw_enable', { n: g.name })} onChange={(v) => void act('enable', () => api<GatewayState>('POST', `${BASE}/${g.id}/enable`, { enabled: v })).then((s) => s && onState(s))} />
+        {setUp ? (
+          confirmRemove ? (
+            <span className="gw-remove" role="group" aria-label={t('gw_remove')}>
+              <span className="muted small">{t('gw_removeAsk', { n: g.name })}</span>
+              <Button small kind="danger" disabled={busy !== null} onClick={() => void act('forget', () => api<GatewayState>('DELETE', `${BASE}/${g.id}`), t('gw_removed')).then((s) => (setConfirmRemove(false), s && onState(s)))}>
+                {t('gw_removeYes')}
+              </Button>
+              <Button small kind="ghost" onClick={() => setConfirmRemove(false)}>
+                {t('cancel')}
+              </Button>
+            </span>
+          ) : (
+            <Button small kind="ghost" icon="trash" onClick={() => setConfirmRemove(true)}>
+              {t('gw_remove')}
+            </Button>
+          )
+        ) : null}
       </div>
     </section>
   )

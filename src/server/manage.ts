@@ -453,6 +453,7 @@ export class Manager {
         kind: v.config.url ? 'remote' : 'local',
         target: v.config.url ?? [v.config.command, ...(v.config.args ?? [])].join(' '),
         toolList: v.status === 'ready' ? this.d.hub.toolsOf(v.name) : [],
+        ...(findConnector(v.name) ? { connector: true } : {}),
       })),
       presets: MCP_PRESETS.map((p) => ({ name: p.name, label: p.label, note: p.note, added: !!servers[p.name] })),
     }
@@ -543,9 +544,47 @@ export class Manager {
       await this.d.hub.reconnect(name).catch(() => {})
       return good(this.mcp())
     }
+    if (typeof body['input'] === 'string') return this.editMcp(name, body['input'])
     if (typeof body['enabled'] !== 'boolean') return bad('Nothing to change.')
     const r = await this.guard(() => this.update((c) => ({ ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: { ...c.mcp.servers[name]!, enabled: body['enabled'] === true } } } })))
     return r.ok ? good(this.mcp()) : r
+  }
+
+  /**
+   * Change what a server runs (its command) or where it is (its URL); the name stays, since its key and sign-in are
+   * stored under it. A URL that moves to another host loses the key and the sign-in instead of sending them there:
+   * the owner enters a key or signs in again. A command cannot become a URL or the other way round (remove and add).
+   */
+  async editMcp(name: string, input: string): Promise<MResult<unknown>> {
+    const cur = this.d.config().mcp.servers[name] as McpServerConfig | undefined
+    if (!cur) return bad('No such server.', 404)
+    if (findConnector(name)) return bad('This server comes from a connector: change it under Connectors.')
+    const next = serverFromInput(text(input, 2_000))
+    if (typeof next === 'string') return bad(next)
+    if (!!next.url !== !!cur.url) return bad('A command cannot become a URL or the other way round: remove the server and add it again.')
+    let entry: McpServerConfig
+    let dropKey = false
+    let signOut = false
+    if (next.url) {
+      const moved = originOf(next.url) !== originOf(cur.url!)
+      // A sign-in is for one address: any change asks for it again. A key stays only on the same host.
+      signOut = !!cur.oauth && next.url !== cur.url
+      if (moved) {
+        const { bearerSecret: _b, headers: _h, ...rest } = cur
+        entry = { ...rest, headers: {}, url: next.url }
+        dropKey = true
+      } else entry = { ...cur, url: next.url }
+    } else {
+      entry = { ...cur, command: next.command, args: next.args ?? [] }
+    }
+    if (JSON.stringify(entry) === JSON.stringify(cur)) return good(this.mcp())
+    const r = await this.guard(() => this.update((c) => ({ ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: entry as never } } })))
+    if (!r.ok) return r
+    if (signOut) await oauthLogout(name).catch(() => {})
+    // Its own key goes with the old host (only the derived name, and only when nothing else uses it).
+    const secret = mcpKeySecret(name)
+    if (dropKey && (cur.bearerSecret === secret || Object.values(cur.headers ?? {}).some((v) => v.includes(`\${${secret}}`))) && !this.secretTaken(secret, name)) await this.d.deleteKey(secret).catch(() => false)
+    return good(this.mcp())
   }
 
   async removeMcp(name: string): Promise<MResult<unknown>> {
@@ -653,6 +692,22 @@ export class Manager {
     return r.ok ? good(await this.connectors()) : r
   }
 
+  /** Replace the key(s) of a connected connector (only the ones given; values go to the vault and never come back). */
+  async connectorSecrets(id: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
+    const c = findConnector(id)
+    if (!c) return bad('Unknown connector.', 404)
+    if (!this.d.config().mcp.servers[c.id]) return bad(`"${c.name}" is not connected.`, 404)
+    if (c.oauth || !c.secrets.length) return bad(`"${c.name}" has no key to change.`)
+    const given = (body['secrets'] ?? {}) as Record<string, unknown>
+    const values = c.secrets.map((s) => [s.name, typeof given[s.name] === 'string' ? text(String(given[s.name]), 2_000).trim() : ''] as const).filter(([, v]) => v)
+    if (!values.length) return bad('Type the new key.')
+    if (values.some(([, v]) => /[\r\n]/.test(v))) return bad('A key is one line.')
+    for (const [n, v] of values) await this.d.saveKey(n, v)
+    // Same config, new vault value: the hub would not restart it on its own.
+    await this.d.hub.reconnect(c.id).catch(() => {})
+    return good(await this.connectors())
+  }
+
   /* ---------------- messaging gateways ---------------- */
 
   private gw(): GatewayControl | null {
@@ -695,6 +750,18 @@ export class Manager {
     const gw = this.gw()
     if (!gw) return bad('Messaging gateways are not available here.', 404)
     return this.guard(async () => ({ ...(await gw.pair(id)), status: await gw.status() }))
+  }
+
+  /** Remove a platform's setup: switched off, its tokens deleted from the vault, its paired chat forgotten. */
+  async gatewayForget(id: string): Promise<MResult<unknown>> {
+    const gw = this.gw()
+    if (!gw) return bad('Messaging gateways are not available here.', 404)
+    return this.guard(async () => {
+      await this.setEnabled(id, false)
+      await gw.forget(id)
+      await gw.reconcile()
+      return gw.status()
+    })
   }
 
   async gatewayUnpair(id: string): Promise<MResult<unknown>> {
@@ -939,10 +1006,12 @@ export class Manager {
       if (b && c === 'secrets' && method === 'POST') return this.gatewaySecrets(dec(b), body)
       if (b && c === 'enable' && method === 'POST') return this.gatewayEnable(dec(b), body)
       if (b && c === 'pair' && method === 'POST') return this.gatewayPair(dec(b))
+      if (b && !c && method === 'DELETE') return this.gatewayForget(dec(b))
       if (b && c === 'unpair' && method === 'POST') return this.gatewayUnpair(dec(b))
     }
     if (a === 'connectors') {
       if (!b && method === 'GET') return good(await this.connectors())
+      if (b && c === 'secrets' && !d && method === 'PUT') return this.connectorSecrets(dec(b), body)
       if (!b && method === 'POST') return this.addConnector(body)
       if (b && c === 'login' && !d) {
         if (method === 'POST') return this.startLogin(dec(b), body)
@@ -968,6 +1037,15 @@ export class Manager {
       if (b && c === 'logout' && method === 'POST') return this.logout(dec(b))
     }
     return bad('not found', 404)
+  }
+}
+
+/** scheme://host:port of a URL ("" when it does not parse): a key or sign-in belongs to one origin. */
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin.toLowerCase()
+  } catch {
+    return ''
   }
 }
 
