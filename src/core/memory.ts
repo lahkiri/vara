@@ -8,7 +8,7 @@ import { scrubSystem } from '../security/redact.js'
  *
  * Three plain markdown files the owner can read and edit by hand: `~/.vara/memory/MEMORY.md` (about the person,
  * everywhere), `<project>/.vara/memory.md` (about this project) and `~/.vara/sessions/<id>/memory.md` (this chat
- * only; it goes when the chat is deleted). One note per line, `- text`. Lines starting
+ * only; kept in that chat's folder). One note per line, `- text`. Lines starting
  * with `#` are ignored. Nothing here is hidden: `/memory` in the terminal and Settings → Memory in the browser
  * show and edit exactly these files.
  *

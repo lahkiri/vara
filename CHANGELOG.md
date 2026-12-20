@@ -7,6 +7,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased (on dev)
+- **A shared chat no longer carries your memory.** Guests write and watch in a shared chat, so from the turn after you share one the agent there gets none of your notes and no `memory` tool (a guest could otherwise ask it to list them). Your private chats are unchanged.
 - **Memory for one chat.** Besides your personal notes and the project's notes, each chat can now keep its own (`~/.vara/sessions/<id>/memory.md`): the agent saves them with the `memory` tool's new `session` scope (asking first, as before), reads them at the start of every turn in that chat and nowhere else, and they go when the chat is deleted. You can see and edit them in the chat's side panel → Tools → "Memory for this chat".
 - **A guest's agent no longer sees your memory.** With memory turned on, a guest's own session used to get your notes (about you and about the project) in its prompt and could read them with the `memory` tool. Now a guest's session gets neither; your own sessions are unchanged.
 - **Skills by `/` in the phone app.** In a computer or Linux session, typing `/` in the message box lists the skills there; a tap puts `/name ` in the box, and sending `/name what about` asks the agent to use that skill (the web page already did this). Only known skill names are expanded; any other `/text` goes as typed.
