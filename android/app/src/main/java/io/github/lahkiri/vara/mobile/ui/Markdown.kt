@@ -132,7 +132,7 @@ object Md {
 fun Markdown(text: String, modifier: Modifier = Modifier) {
     val blocks = remember(text) { Md.blocks(text) }
     val codeBg = Vara.colors.code
-    val body = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)
+    val body = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp, textDirection = TextDirection.Content)
     SelectionContainer {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (b in blocks) when (b) {

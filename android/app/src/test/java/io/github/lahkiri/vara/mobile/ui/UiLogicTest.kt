@@ -5,6 +5,21 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UiLogicTest {
+    @Test fun `token counts are short and never rounded to zero`() {
+        assertEquals("950", tokenCount(950))
+        assertEquals("1.0k", tokenCount(1_000))
+        assertEquals("9.9k", tokenCount(9_940))
+        assertEquals("12k", tokenCount(12_340))
+        assertEquals("2.5M", tokenCount(2_500_000))
+    }
+
+    @Test fun `a host's usage gives tokens only when it reports them`() {
+        assertEquals(1_500L, io.github.lahkiri.vara.mobile.usageTokens(org.json.JSONObject("""{"inputTokens":1200,"outputTokens":300,"costUsd":null}""")))
+        assertEquals(40L, io.github.lahkiri.vara.mobile.usageTokens(org.json.JSONObject("""{"inputTokens":null,"outputTokens":40}""")))
+        assertNull(io.github.lahkiri.vara.mobile.usageTokens(org.json.JSONObject("""{"inputTokens":null,"outputTokens":null,"costUsd":null}""")))
+        assertNull(io.github.lahkiri.vara.mobile.usageTokens(org.json.JSONObject("""{"costUsd":0.2}""")))
+    }
+
     @Test fun `typed amounts are read as dollars, nonsense is refused`() {
         assertEquals(3.0, parseAmount("3")!!, 0.0)
         assertEquals(0.75, parseAmount(" 0,75 ")!!, 0.0)

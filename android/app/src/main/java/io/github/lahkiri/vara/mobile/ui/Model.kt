@@ -54,6 +54,8 @@ data class ChatState(
     val permissions: String? = null,
     val costUsd: Double? = null,
     val costPartial: Boolean = false,
+    /** Tokens used so far (input + output), when the host reports them: shown when no price is known. */
+    val tokens: Long? = null,
     val budgetUsd: Double? = null,
     val conn: Conn = Conn.LIVE,
     /** When an offline copy is shown: the time it was saved. */
