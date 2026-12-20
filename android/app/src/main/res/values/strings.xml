@@ -418,4 +418,12 @@
     <string name="files_loading">Loading…</string>
     <string name="steps_count">%1$d steps</string>
     <string name="steps_failed">%1$d failed</string>
+    <string name="chat_outside">This chat read text from outside: %1$s. Text like that can carry hidden orders, so changes to VARA itself and sending anything out now wait for your yes, also in bypass mode.</string>
+    <string name="outside_web">a web page</string>
+    <string name="outside_web_named">a web page (%1$s)</string>
+    <string name="outside_search">web search results</string>
+    <string name="outside_chat">another chat</string>
+    <string name="outside_mcp">an MCP server\'s reply</string>
+    <string name="outside_mcp_named">an MCP server\'s reply (%1$s)</string>
+    <string name="outside_guest">a message from %1$s (a guest)</string>
 </resources>

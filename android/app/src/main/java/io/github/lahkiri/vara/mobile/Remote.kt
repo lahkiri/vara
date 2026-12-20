@@ -108,6 +108,8 @@ class RemoteTranscript(
     var skills: List<SkillHint> = emptyList()
     /** Your agents, from the session view ("@" in the box, coloured tags); empty on older hosts. */
     var agents: List<AgentHint> = emptyList()
+    /** What outside text the chat has read (a web page, an MCP reply, a guest): VARA changes and sending out now ask. */
+    var outside: Outside? = null
 
     private fun k(p: String) = p + (n++)
 
@@ -121,6 +123,7 @@ class RemoteTranscript(
         permissions = view.optString("permissions").ifEmpty { null }
         canSetPermissions = view.optJSONObject("can")?.optBoolean("setPermissions") ?: false
         agents = Mentions.parse(view.optJSONArray("agents"))
+        outside = view.optString("outside").ifEmpty { null }?.let { Outside(view.optString("outsideKind"), view.optString("outsideDetail").ifEmpty { null }, it) }
         usage(view)
         val t = view.optJSONArray("transcript") ?: JSONArray()
         for (i in 0 until t.length()) {
@@ -168,6 +171,7 @@ class RemoteTranscript(
     fun event(e: JSONObject): Boolean {
         when (e.optString("type")) {
             "permissions" -> permissions = e.optString("permissions").ifEmpty { permissions }
+            "outside_read" -> outside = outside ?: e.optString("by").ifEmpty { null }?.let { Outside(e.optString("kind"), e.optString("detail").ifEmpty { null }, it) }
             "text" -> {
                 if (live >= 0 && live < items.size && items[live] is ChatItem.Assistant) {
                     val a = items[live] as ChatItem.Assistant
@@ -237,6 +241,7 @@ class RemoteTranscript(
             canContinueHere = place == Place.COMPUTER, running = state == "running", shared = place == Place.COMPUTER,
             skills = skills,
             agents = agents,
+            outside = outside,
         )
     }
 
@@ -256,3 +261,9 @@ fun usageTokens(u: JSONObject): Long? {
     val o = if (u.has("outputTokens") && !u.isNull("outputTokens")) u.optLong("outputTokens") else null
     return if (i == null && o == null) null else (i ?: 0L) + (o ?: 0L)
 }
+
+/**
+ * Outside text the chat has read (security/untrusted.ts on the host). [kind] is web, search, chat, mcp or guest, named
+ * in the phone's language; [detail] the site, MCP tool or guest name; [by] the host's English words, for older hosts.
+ */
+data class Outside(val kind: String, val detail: String?, val by: String)

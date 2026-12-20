@@ -97,6 +97,7 @@ export class SessionRunner {
   async start(): Promise<Session> {
     if (this.running) return this.session
     this.running = true
+    let lateRetried = false
     try {
       do {
         this.restart = false
@@ -115,9 +116,17 @@ export class SessionRunner {
           await this.engine.run()
         } finally {
           // What the stopped run never got to show the model waits for the next start.
-          this.pendingFollowUps.unshift(...this.engine.takeUninjected())
+          const late = this.engine.takeUninjected()
+          this.pendingFollowUps.unshift(...late)
           this.engine = null
           await saveSession(this.session)
+          // A message that came in as the run was ending (it had stopped looking) runs now, not at the person's
+          // next message. Not after a pause (the person stopped it), and once only, so a run that cannot take it
+          // (a spent budget) does not loop.
+          if (late.length && !this.stopping && !lateRetried) {
+            this.restart = true
+            lateRetried = true
+          } else if (!late.length) lateRetried = false
         }
         // A message sent while the run was stopping starts the session again (it used to be dropped).
       } while (this.restart)

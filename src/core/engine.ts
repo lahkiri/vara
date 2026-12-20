@@ -26,6 +26,15 @@ import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/c
 import type { ApprovalRequest, ModelCallRecord } from './types.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
 import { authorize, shellApprovalFor } from '../tools/permissions.js'
+import { OUTSIDE_TOOLS, outsideWords, type OutsideKind } from '../security/untrusted.js'
+
+const hostOfUrl = (u: string): string => {
+  try {
+    return new URL(u).host
+  } catch {
+    return u.slice(0, 60)
+  }
+}
 import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
 import type { Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
@@ -249,6 +258,7 @@ export class Engine {
   /** Set by stop(): a pause between two model calls (a tool running) must not be forgotten when the next call starts. */
   private stopped = false
   private env: Record<string, string> = {}
+  private guestEnv: Record<string, string> = {}
   private followUpsToInject: FollowUp[] = []
   private failedClaims = 0
   private turnsWithoutProgress = 0
@@ -410,27 +420,49 @@ export class Engine {
       this.emit({ type: 'error', message: scrubAll(`Secret vault unavailable — continuing without session secrets: ${(err as Error).message.split('\n')[0]}`) })
     }
     // Commands get the project's environment, not VARA's own credentials; a guest's session gets no vault secrets (R17).
-    const built = buildShellEnv(process.env, secrets, { internal: this.options.internalSecretNames?.() ?? VARA_OWN_NAMES, guest: !!this.session.participant })
+    const internal = this.options.internalSecretNames?.() ?? VARA_OWN_NAMES
+    const built = buildShellEnv(process.env, secrets, { internal, guest: !!this.session.participant })
     for (const { name, value } of built.values) registerSecret(value, name)
     this.env = built.env
+    // A guest may write into the owner's shared chat while a run is going: their turns get no vault secrets.
+    this.guestEnv = buildShellEnv(process.env, {}, { internal, guest: true }).env
+  }
+
+  /** Mark this chat as having read outside text (security/untrusted.ts). The first source is the one named. */
+  private markOutside(kind: OutsideKind, detail?: string): void {
+    if (this.session.taint) return
+    const by = outsideWords(kind, detail)
+    this.session.taint = { by, kind, ...(detail ? { detail } : {}), at: new Date().toISOString() }
+    this.emit({ type: 'outside_read', by, kind, ...(detail ? { detail } : {}) })
+  }
+
+  /** An approval after outside text names it, and always needs a person (bypass does not answer it). */
+  private guardedApproval(r: { action: string; title: string; detail: string }): Promise<{ approved: boolean; note?: string }> {
+    const by = this.session.guestTurn ? `a message from ${this.session.guestTurn.name} (a guest)` : this.session.taint?.by
+    if (!by) return this.requestApproval(r)
+    return this.requestApproval({ ...r, title: `${r.title} — asked after this chat read ${by}`.slice(0, 300) }, { human: true })
   }
 
   private toolContext(): ToolContext {
+    const guestTurn = this.session.guestTurn
+    const shell = shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky')
     return {
       cwd: this.session.config.cwd,
-      ...(this.session.participant ? { guest: true } : {}),
-      mode: this.session.config.mode,
+      ...(this.session.participant || guestTurn ? { guest: true } : {}),
+      // A guest's message in the owner's shared chat works at the guest's level.
+      mode: guestTurn?.mode === 'plan' ? 'plan' : this.session.config.mode,
       sessionId: this.session.id,
       scope: `session:${this.session.id}`,
-      env: this.env,
-      allowPublish: this.session.config.allowPublish || this.session.config.permissions === 'bypass',
+      env: guestTurn ? this.guestEnv : this.env,
+      allowPublish: !guestTurn && (this.session.config.allowPublish || this.session.config.permissions === 'bypass'),
       ...(this.options.modePolicy?.() ? { modePolicy: this.options.modePolicy() } : {}),
-      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
+      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.guardedApproval(r) } : {}),
       // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
-      shellApproval: shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky'),
+      shellApproval: guestTurn && shell === 'off' ? 'risky' : shell,
+      outsideBy: () => (guestTurn ? `a message from ${guestTurn.name} (a guest)` : this.session.taint?.by ?? null),
       ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
       // Private files: hidden from listings; opening one asks a person every time (bypass does not answer it).
-      privacy: this.session.participant ? 'block' : (this.options.privacy?.() ?? 'ask'),
+      privacy: this.session.participant || guestTurn ? 'block' : (this.options.privacy?.() ?? 'ask'),
       ...(this.options.interactive && this.depth === 0 && !this.session.participant ? { approvePrivate: (r: { action: string; title: string; detail: string }) => this.requestApproval(r, { human: true }) } : {}),
       skills: this.skills,
       outputs: this.outputStore,
@@ -1107,6 +1139,11 @@ export class Engine {
         }
       }
       if (ok && !dedupe && call.name === 'read_file' && !output.includes(OUTLINE_MARK)) await this.rememberRead(parsed, call.id)
+      // Outside text entered the conversation: from now on the chat's guarded steps ask a person (security/untrusted.ts).
+      if (tool.mcp || OUTSIDE_TOOLS[call.name]) {
+        const detail = call.name === 'web_fetch' && typeof (parsed as { url?: unknown }).url === 'string' ? hostOfUrl((parsed as { url: string }).url) : tool.mcp ? call.name : undefined
+        this.markOutside(tool.mcp ? 'mcp' : OUTSIDE_TOOLS[call.name]!, detail || undefined)
+      }
       if (ok && !tool.readonly && !NON_MUTATING.has(call.name)) {
         this.mutationEpoch += 1
         invalidateRepoMap(this.session.config.cwd)

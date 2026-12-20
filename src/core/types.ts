@@ -248,6 +248,16 @@ export interface Session {
   }
   /** Approvals the agent is waiting on right now (cleared when the run ends). */
   pendingApprovals?: ApprovalRequest[]
+  /**
+   * This chat has read outside text (a web page, search results, an MCP server, another chat, a guest's message).
+   * From then on changes to VARA itself, publishing and sending data out need a person's yes (security/untrusted.ts).
+   */
+  taint?: { by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string; at: string }
+  /**
+   * A guest wrote the latest message in the owner's shared chat: the run works at that guest's level (their mode,
+   * no private files, no vault secrets, no publishing) until the owner writes again.
+   */
+  guestTurn?: { id: string; name: string; mode: Mode }
   /** The `ask_user` question still waiting for an answer (cleared by the next message). */
   pendingQuestion?: PendingQuestion
   /** The intent of the latest turn (set by the router; absent on old sessions). */
@@ -373,6 +383,8 @@ export type EngineEvent =
   | { type: 'route'; tier: 'strong' | 'standard' | 'cheap'; model: string; phase: string; reason: string }
   | { type: 'usage_limit'; percent: number; level: 'warn' | 'high' | 'critical'; message: string; eco: boolean }
   | { type: 'approval_request'; request: ApprovalRequest }
+  /** The chat read outside text: from now on changes to VARA and sending out ask a person (security/untrusted.ts). */
+  | { type: 'outside_read'; by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string }
   /** `by`: who decided (a person, a device, or `timeout` when nobody answered in time). */
   | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean }
   /** The agent asked the user something (`ask_user`); every client shows it, gateways included. */

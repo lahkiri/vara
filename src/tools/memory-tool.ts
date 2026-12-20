@@ -43,7 +43,8 @@ export function makeMemoryTool(settings: () => MemorySettings): Tool<Args> {
       const text = (args.text ?? '').replace(/\s+/g, ' ').trim()
       if (args.action !== 'remove' && !text) return { ok: false, output: 'text is required.' }
       if (args.action !== 'add' && !args.index) return { ok: false, output: 'index is required (see view).' }
-      if (cfg.agentWrites === 'ask') {
+      // After outside text (a page, an MCP reply, a guest) a note could carry its orders into every later chat: ask.
+      if (cfg.agentWrites === 'ask' || ctx.outsideBy?.()) {
         if (!ctx.approve) return { ok: false, output: 'This run has nobody to approve a memory change, so it was not saved.' }
         const what = args.action === 'remove' ? `forget note ${args.index}` : args.action === 'replace' ? `change note ${args.index} to: ${text}` : `remember: ${text}`
         const where = scope === 'session' ? 'this chat' : scope
