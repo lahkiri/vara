@@ -162,6 +162,16 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), skills = skills), ChatActions({}, {}, { _, _ -> }, {}, {}), initialDraft = "/")
     }
 
+    /** "@" lists your agents in their colours; "@Name" in a message shows as its coloured tag. */
+    @Test fun chatAgentsByAt() = shot {
+        val agents = listOf(
+            io.github.lahkiri.vara.mobile.AgentHint("Audit", "blue", if (ar) "يسجّل كل تغيير بالملف والسطر" else "Logs every change, with file and line"),
+            io.github.lahkiri.vara.mobile.AgentHint("Scribe", "pink", if (ar) "يكتب ملاحظات الإصدار" else "Writes the release notes", chatOnly = true),
+        )
+        val asked = ChatItem.User("ag", if (ar) "@Audit ماذا تغيّر في src/cart.js؟" else "@Audit what changed in src/cart.js?")
+        ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), agents = agents, items = Fixtures.chat(ar).items + asked), ChatActions({}, {}, { _, _ -> }, {}, {}), initialDraft = "@")
+    }
+
     /** A model's tables: a real grid up to three columns, one card per row when wider; never raw pipes. */
     @Test fun markdownTables() = shot {
         val md = if (ar) "النتيجة:\n\n| الملف | الحالة |\n| --- | --- |\n| `src/cart.js` | أُصلح |\n| README.md | بقي |\n\nوالتكلفة:\n\n| النموذج | الاستدعاءات | الرموز | التكلفة |\n|---|---|---|---|\n| claude-haiku-5-5 | 12 | 48k | $0.02 |\n| claude-opus-5-5 | 3 | 20k | $0.11 |"
