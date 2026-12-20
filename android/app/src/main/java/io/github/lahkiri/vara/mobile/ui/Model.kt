@@ -73,6 +73,8 @@ data class ChatState(
     val shared: Boolean = false,
     /** Skills the agent there can use: typing "/" in the box lists them. */
     val skills: List<io.github.lahkiri.vara.mobile.SkillHint> = emptyList(),
+    /** Your agents there: typing "@" lists them, and "@Name" shows in the agent's colour. */
+    val agents: List<io.github.lahkiri.vara.mobile.AgentHint> = emptyList(),
 )
 
 /** One thing waiting for the user, from any session on any engine. */
