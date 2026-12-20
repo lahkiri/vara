@@ -170,6 +170,8 @@ export interface SessionConfig {
   disabledSkills?: string[]
   /** MCP servers switched off for THIS session only (names). */
   disabledMcp?: string[]
+  /** Agents made for THIS chat only (core/agents.ts); kept ones are in config.swarm.roles. */
+  agents?: Record<string, { kind: 'explore' | 'work'; instructions: string; color: import('../config/config.js').AgentColor; description: string }>
   objective: string
   /** Acceptance conditions. Free text; the engine forces evidence per condition. */
   acceptance: string[]

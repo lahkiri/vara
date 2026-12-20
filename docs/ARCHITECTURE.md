@@ -58,7 +58,7 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.8.
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
 | `src/core/` | 32 | 7,635 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
-| `src/tools/` | 26 | 3,421 | 32 built-in tools, `authorize()`, the file guard and checkpoints |
+| `src/tools/` | 26 | 3,421 | 33 built-in tools, `authorize()`, the file guard and checkpoints |
 | `src/tui/` | 27 | 6,160 | the full-screen Ink app (44 commands, keymap, themes, side panel) |
 | `src/server/` | 17 | 5,952 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
 | `src/llm/` | 12 | 1,862 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
@@ -255,7 +255,8 @@ Counters live in `session.savings`, shown by `/cost`, the terminal side panel an
 
 `delegate` calls `Engine.spawnSubagents`, which validates a plan (`planSwarm` in `core/swarm.ts`) and runs it (`runSwarm`). A plan is up to 4 tasks; each may have an `id`, a **role** and `dependsOn`.
 
-- **Roles:** `researcher` and `reviewer` are read-only, `implementer` and `tester` may edit files; a role adds its instructions to the sub-agent's prompt. Your own roles go in `config.json` → `swarm.roles`. An explicit `kind` beats the role; in PLAN mode every task is read-only.
+- **Roles:** `researcher` and `reviewer` are read-only, `implementer` and `tester` may edit files; a role adds its instructions to the sub-agent's prompt. An explicit `kind` beats the role; in PLAN mode every task is read-only.
+- **Your own agents (`core/agents.ts`, tested in `tests/custom-agents.test.ts`):** a name, a role (its instructions), a colour (`blue`, `green`, `purple`, `orange`, `red`, `teal`, `pink`, `yellow`, `gray`), a one-line description, and whether it may change files. Kept agents are in `config.json` → `swarm.roles` (older entries without a colour get purple); an agent for one chat only is in that session's `config.agents` and never shadows a kept one. The main agent's prompt lists them (`# Your agents`). Writing `@Name` hands the request to that agent through `delegate` (role `Name`); a short message that names an agent is treated as a question, not small talk, so its sub-agent reads only unless the message asks for a change. `agent_manage` lets the agent create, edit or delete them (scope `chat` or `kept`), always with approval, only in the owner's sessions; names are a letter then letters, digits, `-` or `_` (max 24), never a built-in role, and a role that looks like a secret is refused.
 - **Shared task list:** every sub-agent is shown the whole plan (who does what) and, for a task that depends on others, the reports of those tasks. A task starts only when its dependencies are done; if one fails, what depends on it is skipped and the rest still runs. A plan with an unknown id, a duplicate or a cycle is refused with a reason the model can act on.
 - **Limits** (`config.json` → `swarm`, also Settings → Agent): `maxTasks` ≤ 4 and `maxParallel` ≤ 3 can only be *lowered*; `maxModelCalls` (default 120) is spent by the whole swarm and no new sub-agent starts after it; `maxCostUsd` stops new sub-agents once the **known** cost reaches it. Unknown cost is never counted as zero, so the call cap is the guard that always works.
 - **One merged report:** a header (done / failed / skipped, calls, cost) and every report in plan order; if a file-editing agent ran, the parent is told to verify before claiming anything.

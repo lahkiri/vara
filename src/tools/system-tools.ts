@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AGENT_COLORS, type AgentColor } from '../config/config.js'
 import type { Tool, ToolContext, ToolResult } from './types.js'
 import { AGENT_SETTINGS, describeModeDef, SYSTEM_TOPICS, type SystemPort, type SystemTopic } from '../core/systeminfo.js'
 import { findConnector } from '../mcp/connectors.js'
@@ -105,6 +106,41 @@ export const modeManageTool: Tool<{ action: 'create' | 'edit' | 'delete'; name: 
   },
 }
 
+export const agentManageTool: Tool<{ action: 'create' | 'edit' | 'delete'; name: string; scope?: 'chat' | 'kept'; role?: string; description?: string; color?: AgentColor; canChangeFiles?: boolean }> = {
+  name: 'agent_manage',
+  description:
+    'Create, edit or delete one of the user\'s own agents (a named sub-agent with a role and a colour, called with @Name and run through `delegate` role "Name"). ' +
+    'scope "chat" = for this chat only (it goes with this chat); "kept" = for every chat. Make one when the user asks for an agent, or offer one when the same kind of help keeps coming up. ' +
+    'edit replaces the whole definition: pass every field you want to keep. The user is shown the agent and must approve.',
+  readonly: false,
+  schema: z
+    .object({
+      action: z.enum(['create', 'edit', 'delete']),
+      name: z.string().min(1).describe('e.g. Audit: a letter, then letters, digits, - or _ (max 24); not researcher/reviewer/implementer/tester'),
+      scope: z.enum(['chat', 'kept']).optional().describe('chat = this chat only (default); kept = every chat'),
+      role: z.string().max(1000).optional().describe('what the agent does and how it reports (its instructions); needed for create/edit'),
+      description: z.string().max(200).optional().describe('one line the user sees'),
+      color: z.enum(AGENT_COLORS).optional().describe('its tag colour (default purple)'),
+      canChangeFiles: z.boolean().optional().describe('true = may change files; false = reads only (default)'),
+    })
+    .describe("Manage the user's agents (needs approval)"),
+  async execute(args, ctx) {
+    const p = port(ctx)
+    if (!p) return NOT_HERE
+    const name = args.name.trim().replace(/^@/, '')
+    const scope = args.scope ?? 'chat'
+    const where = scope === 'chat' ? 'for this chat only' : 'kept for every chat'
+    if (args.action === 'delete') {
+      const no = await ask(ctx, 'agent_delete', `Delete agent @${name} (${where})`, 'It can no longer be called with @.')
+      return no ?? attempt(() => p.deleteAgent(name, scope))
+    }
+    const def = { kind: args.canChangeFiles ? ('work' as const) : ('explore' as const), instructions: (args.role ?? '').trim(), color: args.color ?? ('purple' as const), description: (args.description ?? '').replace(/\s+/g, ' ').trim() }
+    const detail = `@${name} · ${def.color} · ${def.kind === 'work' ? 'may change files' : 'reads only'} · ${where}\n${def.description ? def.description + '\n' : ''}Role: ${def.instructions}`
+    const no = await ask(ctx, `agent_${args.action}`, `${args.action === 'create' ? 'Create' : 'Replace'} agent @${name} (${where})`, detail)
+    return no ?? attempt(() => p.putAgent(name, def, scope))
+  },
+}
+
 export const settingChangeTool: Tool<{ key: string; value: string }> = {
   name: 'setting_change',
   description:
@@ -187,5 +223,5 @@ export const chatShareTool: Tool<{ id: string; note: string }> = {
   },
 }
 
-export const SYSTEM_WRITE_TOOL_NAMES = ['skill_delete', 'mode_manage', 'setting_change', 'connector_manage'] as const
+export const SYSTEM_WRITE_TOOL_NAMES = ['skill_delete', 'mode_manage', 'agent_manage', 'setting_change', 'connector_manage'] as const
 export const SYSTEM_READ_TOOL_NAME = 'vara_system'

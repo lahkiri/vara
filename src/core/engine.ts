@@ -1,4 +1,5 @@
 import { mentionHint } from './capability-mentions.js'
+import { agentsBlock, allAgents, mentioned } from './agents.js'
 import { disabledFeatures } from '../server/features.js'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -708,6 +709,12 @@ export class Engine {
       const guess = classifyIntent(text)
       next = guess.intent
       reason = guess.reason
+      // "@Audit what changed?" is never small talk: the named agent is meant to look (a question delegates read-only).
+      const called = next === 'chat' ? mentioned(text, Object.keys(this.agents())) : []
+      if (called.length) {
+        next = 'question'
+        reason = `addressed @${called.join(', @')}`
+      }
     }
 
     const startsNewWork = isWorkIntent(next) && (!prev || !isWorkIntent(prev) || s.state === 'completed' || s.state === 'ready')
@@ -886,6 +893,7 @@ export class Engine {
       subagent: this.depth > 0,
       ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}),
       ...(this.options.admin?.system && this.depth === 0 ? { selfManage: true } : {}),
+      ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { agents: agentsBlock(this.agents()) || undefined } : {}),
       ...(policy ? { modeNote: describePolicy(policy) } : {}),
     })
     const toolDefs = toolDefinitions(this.session.config.mode, this.intent, toolSet)
@@ -1247,8 +1255,15 @@ export class Engine {
    * AND custom-mode policy, the cheaper routed model, and no right to delegate.
    * Their model calls are merged into the parent's ledger so cost stays true.
    */
+  /** The user's agents this session can call: kept ones and this chat's own (core/agents.ts). */
+  private agents(): ReturnType<typeof allAgents> {
+    return allAgents(this.options.swarm?.()?.roles ?? {}, this.session.config.agents)
+  }
+
   private async spawnSubagents(inputs: SwarmTaskInput[]): Promise<string> {
-    const limits = clampLimits(this.options.swarm?.())
+    const base = clampLimits(this.options.swarm?.())
+    // The chat's own agents run like kept ones (they never shadow a kept agent or a built-in role).
+    const limits = { ...base, roles: { ...base.roles, ...Object.fromEntries(Object.entries(this.agents()).filter(([, a]) => a.scope === 'chat')) } }
     // A question never changes anything, even in a build session: its sub-agents only read, like plan mode's (R16).
     const readOnly = this.session.config.mode === 'plan' || this.intent === 'question'
     const parentMode = readOnly ? 'plan' : this.session.config.mode

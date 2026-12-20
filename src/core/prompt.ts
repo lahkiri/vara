@@ -26,6 +26,8 @@ export interface PromptOptions {
   modeNote?: string
   /** The owner's own session: the agent may look at and manage VARA's environment (with approval). */
   selfManage?: boolean
+  /** The user's own agents and how @Name calls them (core/agents.ts: agentsBlock). */
+  agents?: string | undefined
   /** `web_search` / `web_fetch` are offered this turn. */
   web?: boolean
 }
@@ -284,7 +286,7 @@ If the user asks you to DO something — create, change, fix, build, run, instal
 - Be direct. No filler, no emojis unless the user uses them.
 ${surfaceBlock(session.config.client)}${hostBlock()}${workspaceBlock(session)}${intent === 'question' ? projectBlock(session) : ''}${intent === 'question' && opts.memory ? `
 ${opts.memory}
-` : ''}${opts.web ? WEB_NOTE : ''}${skills ? `\n# Skills\nLoad one with the \`skill\` tool when it clearly matches:\n${skills}\n` : ''}${opts.mcp ? `\n# MCP servers (external tools you can call)\n${opts.mcp}\n` : ''}${opts.selfManage && intent === 'question' ? `\n${SELF_MANAGE_NOTE}\n` : ''}${opts.subagent ? SUBAGENT_NOTE : ''}`
+` : ''}${opts.web ? WEB_NOTE : ''}${skills ? `\n# Skills\nLoad one with the \`skill\` tool when it clearly matches:\n${skills}\n` : ''}${opts.mcp ? `\n# MCP servers (external tools you can call)\n${opts.mcp}\n` : ''}${opts.agents && intent === 'question' && !opts.noDelegate ? `\n${opts.agents}\n` : ''}${opts.selfManage && intent === 'question' ? `\n${SELF_MANAGE_NOTE}\n` : ''}${opts.subagent ? SUBAGENT_NOTE : ''}`
 }
 
 const SUBAGENT_NOTE = `
@@ -322,6 +324,7 @@ function capabilityBlock(opts: PromptOptions): string {
   if (opts.mcp) parts.push(`# MCP servers (external tools you can call)\n${opts.mcp}`)
   if (!opts.subagent) {
     if (!opts.noDelegate) parts.push(DELEGATION_NOTE)
+    if (!opts.noDelegate && opts.agents) parts.push(opts.agents)
     if (opts.selfManage) parts.push(SELF_MANAGE_NOTE)
   } else parts.push(SUBAGENT_NOTE.trim())
   return parts.join('\n\n')
