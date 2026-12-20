@@ -192,7 +192,7 @@ export function FileBrowser({ sessionId, changed }: { sessionId: string; changed
           })}
         </nav>
       ) : null}
-      {error ? <div className="inline-error">{error}</div> : null}
+      {error ? <div className="inline-error">{/home or system folder/.test(error) ? t('fb_tooWide') : error}</div> : null}
       {rows === null ? (
         <p className="muted small">{t('loading')}</p>
       ) : rows.length === 0 ? (

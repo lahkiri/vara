@@ -1,5 +1,5 @@
 import { disabledFeatures } from './features.js'
-import { listDir, rawFile, readText, searchTree, type TreeEntry } from './file-tree.js'
+import { tooWide, listDir, rawFile, readText, searchTree, type TreeEntry } from './file-tree.js'
 import { sameClient, type ClientInfo } from '../core/surfaces.js'
 import type { EngineEvent, PermissionMode, Session } from '../core/types.js'
 import { PERMISSION_MODES } from '../core/types.js'
@@ -300,6 +300,7 @@ export class VaraHost {
     if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
     const cwd = live.session.config.cwd
     if (!this.withinRoot(cwd)) return fail(403, 'that folder is outside the area this host allows')
+    if (tooWide(cwd)) return fail(403, 'this chat works in a home or system folder: the file browser only opens a project folder. Start the chat in a project folder (Settings → folder) to browse its files.')
     return { ok: true, value: cwd }
   }
 
