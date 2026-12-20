@@ -128,6 +128,40 @@ class HostContractTest {
         assertTrue(JSONArray(client.call("GET", "/api/sessions")).length() >= 1)
 
         // Revoked: refused at once, and the app learns it was signed out.
+        // The native settings screens: the same /api/manage routes, read with the app's own parsers, on a real host.
+        val api = ManageApi(HostTarget.COMPUTER) { m, p, b -> client.call(m, p, b) }
+        val before = api.providers()
+        assertTrue("the host lists presets", before.presets.isNotEmpty())
+        var after = api.addCustom("contract-lab", "openai", "http://127.0.0.1:9/v1", true, null)
+        val lab = after.providers.first { it.name == "contract-lab" }
+        assertTrue(lab.keyless)
+        after = api.addModel("contract-lab", "lab-model-1")
+        assertTrue(after.providers.first { it.name == "contract-lab" }.models.any { it.id == "lab-model-1" })
+        after = api.context("contract-lab", "lab-model-1", 32000, 4000)
+        val m1 = after.providers.first { it.name == "contract-lab" }.models.first { it.id == "lab-model-1" }
+        assertEquals(32000L, m1.contextTokens)
+        assertEquals("manual", m1.contextOrigin)
+        assertEquals(4000L, m1.maxOutputTokens)
+        assertEquals("lab-model-1", api.setCheapModel("lab-model-1"))
+        assertEquals("lab-model-1", api.cheapModel())
+        assertEquals("", api.setCheapModel(""))
+        try {
+            api.addModel("contract-lab", "bad;id`rm`")
+            throw AssertionError("a wrong model id was accepted")
+        } catch (e: HttpError) {
+            assertEquals(ManageProblem.REFUSED, manageFailure(e).problem)
+        }
+        // A route this host does not have reads as "an older VARA", not as a crash.
+        try {
+            client.call("GET", "/api/manage/no-such-screen")
+            throw AssertionError("an unknown route answered")
+        } catch (e: HttpError) {
+            assertEquals(ManageProblem.OLD_HOST, manageFailure(e).problem)
+        }
+        after = api.removeModel("contract-lab", "lab-model-1")
+        after = api.removeProvider("contract-lab")
+        assertTrue(after.providers.none { it.name == "contract-lab" })
+
         ownerCall(client, "DELETE", "/api/devices/${cfg.deviceId}")
         try {
             client.forgetToken()

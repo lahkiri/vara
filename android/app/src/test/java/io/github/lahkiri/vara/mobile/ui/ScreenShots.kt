@@ -176,6 +176,37 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     @Test fun chatOutsideText() = shot { ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), outside = io.github.lahkiri.vara.mobile.Outside("web", "docs.example.com", "a web page (docs.example.com)")), ChatActions({}, {}, { _, _ -> }, {}, {})) }
     @Test fun chatUntrustedFolder() = shot { ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), projectOff = listOf("AGENTS.md", ".vara/skills/deploy/SKILL.md")), ChatActions({}, {}, { _, _ -> }, {}, {}, trustFolder = {})) }
 
+    /* ---- the computer's own settings, native (B1: models and providers) ---- */
+
+    private val hostProviders = io.github.lahkiri.vara.mobile.HostProviders(
+        "anthropic", "claude-opus-5-5",
+        listOf(
+            io.github.lahkiri.vara.mobile.HostProvider("anthropic", "Anthropic", "anthropic", "https://api.anthropic.com", false, "vault", true, listOf(
+                io.github.lahkiri.vara.mobile.HostModel("claude-opus-5-5", "ok", null, true, 1_000_000, "known", 128_000, listOf("low", "medium", "high", "xhigh", "max"), "medium"),
+                io.github.lahkiri.vara.mobile.HostModel("claude-haiku-5-5", "ok", null, false, 1_000_000, "known", null, listOf("low", "medium", "high"), "low"),
+                io.github.lahkiri.vara.mobile.HostModel("claude-sonnet-5-5", "unknown", null, false, 1_000_000, "known", null, emptyList(), null),
+            )),
+            io.github.lahkiri.vara.mobile.HostProvider("openrouter", "OpenRouter", "openai", "https://openrouter.ai/api/v1", false, "none", false, listOf(
+                io.github.lahkiri.vara.mobile.HostModel("deepseek/deepseek-chat", "failed", "401: no key", false, 64_000, "assumed", null, emptyList(), null),
+            )),
+            io.github.lahkiri.vara.mobile.HostProvider("ollama", "Ollama", "openai", "http://192.168.1.20:11434/v1", true, "none", false, emptyList()),
+        ),
+        listOf(
+            io.github.lahkiri.vara.mobile.HostPreset("anthropic", "Anthropic", "anthropic", "https://api.anthropic.com", false, "console.anthropic.com/settings/keys", true),
+            io.github.lahkiri.vara.mobile.HostPreset("openai", "OpenAI", "openai", "https://api.openai.com/v1", false, "platform.openai.com/api-keys", false),
+            io.github.lahkiri.vara.mobile.HostPreset("groq", "Groq", "openai", "https://api.groq.com/openai/v1", false, "console.groq.com/keys", false),
+        ),
+        null,
+    )
+    private val pc = HostView(io.github.lahkiri.vara.mobile.HostTarget.COMPUTER, "Wissem-PC")
+    private val provState get() = HostProvidersState(pc, hostProviders, "claude-haiku-5-5")
+
+    @Test fun hostHub() = shot { HostHubScreen(HostHubState(pc, "claude-opus-5-5"), HostHubActions({}, {}, {})) }
+    @Test fun hostProviders() = shot { HostProvidersScreen(provState, HostProvidersActions({}, {}, {}, {})) }
+    @Test fun hostProvider() = shot { HostProviderScreen(provState, "anthropic", HostProviderActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }
+    @Test fun hostProviderNoKey() = shot { HostProviderScreen(provState.copy(error = if (ar) "يشغّل Wissem-PC نسخة أقدم من VARA بلا هذه الشاشة. حدّث VARA هناك ثم حاول مرة أخرى." else "Wissem-PC runs an older VARA without this screen. Update VARA there, then try again."), "openrouter", HostProviderActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }
+    @Test fun hostAddProvider() = shot { HostAddProviderScreen(provState, HostAddActions({}, { _, _ -> }, { _, _, _, _, _ -> })) }
+
     /** A model's tables: a real grid up to three columns, one card per row when wider; never raw pipes. */
     @Test fun markdownTables() = shot {
         val md = if (ar) "النتيجة:\n\n| الملف | الحالة |\n| --- | --- |\n| `src/cart.js` | أُصلح |\n| README.md | بقي |\n\nوالتكلفة:\n\n| النموذج | الاستدعاءات | الرموز | التكلفة |\n|---|---|---|---|\n| claude-haiku-5-5 | 12 | 48k | $0.02 |\n| claude-opus-5-5 | 3 | 20k | $0.11 |"
@@ -195,7 +226,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun devicesUnpaired() = shot { AppShell(Tab.DEVICES, 0, {}) { DevicesScreen(DevicesState(null, null), DevicesActions({}, {}, {}, {}, {}, {})) } }
 
-    @Test fun settings() = shot { AppShell(Tab.SETTINGS, 0, {}) { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {})) } }
+    @Test fun settings() = shot { AppShell(Tab.SETTINGS, 0, {}) { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1, linux = if (ar) "يعمل (Alpine)" else "Running (Alpine)", computerName = "Wissem-PC"), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, computer = {}, linuxSettings = {})) } }
 
     @Test fun provider() = shot { ProviderScreen(Fixtures.provider, Fixtures.choices, ProviderActions({}, { _, _, _, _ -> }, {})) }
 

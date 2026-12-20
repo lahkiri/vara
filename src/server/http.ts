@@ -288,7 +288,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (!hostAllowed(req.headers.host, lan, extraHosts)) return json(res, 421, { error: 'unexpected host' })
 
     const url = new URL(req.url ?? '/', origin(req))
-    const method = req.method ?? 'GET'
+    // Android's HttpURLConnection cannot send PATCH: the app sends POST with `x-http-method-override: PATCH`.
+    // Only that one pair is accepted; the request is still a JSON body with a bearer token, so no form or page can
+    // send it from another site.
+    const override = String(req.headers['x-http-method-override'] ?? '').toUpperCase()
+    const method = req.method === 'POST' && override === 'PATCH' ? 'PATCH' : (req.method ?? 'GET')
     const hostName = hostnameOf(req.headers.host)
     const viaTunnel = (opts.publicHosts ?? []).some((h) => h.toLowerCase() === hostName)
     // Through a tunnel every client reaches us from 127.0.0.1: use the forwarded address, in its own
