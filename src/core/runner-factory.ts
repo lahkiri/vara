@@ -51,6 +51,8 @@ export function makeSessionRunner(opts: {
   onShared?: (targetId: string, note: SharedNote) => void
   /** At most this many model calls per run (a guest's grant), on top of the configured budget. */
   callCap?: () => number | undefined
+  /** The session's total cost may not reach this (what is left of a guest's spending limit). */
+  costCeiling?: () => number | undefined
 }): SessionRunner {
   const { session: s, config, hub } = opts
   const model = () => s.config.model ?? config().provider.model
@@ -69,6 +71,7 @@ export function makeSessionRunner(opts: {
         const cap = opts.callCap?.()
         return cap === undefined ? b : { ...b, maxModelCalls: Math.min(limitOf(b.maxModelCalls), cap) }
       },
+      ...(opts.costCeiling ? { costCeiling: opts.costCeiling } : {}),
       routeModel: () => config().agent.cheapModel || undefined,
       ...costExtras(config),
       thinkingLevel: (m) => thinkingFor(config(), m).level,
