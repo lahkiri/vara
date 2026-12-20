@@ -1,4 +1,24 @@
-import type { Mode } from './types.js'
+import type { Mode, PermissionMode } from './types.js'
+import { PERMISSION_MODES } from './types.js'
+
+/** What each permission mode means, in the words the terminal shows. The engine enforces them (src/core/engine.ts). */
+export const PERMISSION_HELP: Record<PermissionMode, string> = {
+  ask: 'every command asks first',
+  risky: 'only risky commands ask (recursive deletes, git reset --hard, sudo…)',
+  auto: 'no command asks',
+  bypass: 'nothing asks: publishing is allowed and every approval is answered yes (commands aimed at the whole machine stay refused)',
+}
+
+/** A permission mode typed by a person, or null when it is not one. */
+export function parsePermissionMode(value: unknown): PermissionMode | null {
+  const v = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return (PERMISSION_MODES as readonly string[]).includes(v) ? (v as PermissionMode) : null
+}
+
+/** The mode a session runs in when none was chosen for it: the owner's agent.shellApproval setting. */
+export function permissionsFromSetting(shellApproval: 'all' | 'risky' | 'off'): PermissionMode {
+  return ({ all: 'ask', risky: 'risky', off: 'auto' } as const)[shellApproval]
+}
 
 /**
  * User-defined modes.

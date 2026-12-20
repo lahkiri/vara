@@ -49,6 +49,9 @@ class AppModel(private val act: MainActivity) {
         private set
     var loading by mutableStateOf(false)
         private set
+    /** Whether the Linux VARA on this phone has a usable model (its own, or one shared from this phone). */
+    var linuxHasModel by mutableStateOf(false)
+        private set
     var filter by mutableStateOf(Filter.ALL)
     /** Bumped when a setting changes, so screens reading [prefs] recompose. */
     var version by mutableStateOf(0)
@@ -82,7 +85,7 @@ class AppModel(private val act: MainActivity) {
             val items = metas.map { LocalViews.item(it) }
             val waiting = ArrayList<InboxItem>()
             for (m in metas) if (m.state == "waiting_user") {
-                val chat = LocalViews.chat(rt, m.id, null, act) ?: continue
+                val chat = LocalViews.chat(rt, m.id, null, act, rt.linuxRunning()) ?: continue
                 for (ap in chat.approvals) waiting += InboxItem("p:" + m.id, Place.PHONE, m.title, approval = ap)
                 chat.question?.let { waiting += InboxItem("p:" + m.id, Place.PHONE, m.title, question = it) }
             }
@@ -166,17 +169,18 @@ class AppModel(private val act: MainActivity) {
     /** Sessions of the VARA in this phone's Linux, when it runs: in the list and in "Needs you" (keys "l:<id>"). */
     fun refreshLinux() {
         if (!app.linux.running) {
-            if (linuxSessions.isNotEmpty() || linuxInbox.isNotEmpty()) { linuxSessions = emptyList(); linuxInbox = emptyList(); combine() }
+            if (linuxSessions.isNotEmpty() || linuxInbox.isNotEmpty() || linuxHasModel) { linuxSessions = emptyList(); linuxInbox = emptyList(); linuxHasModel = false; combine() }
             return
         }
         val link = app.linuxLink
         App.io.execute {
-            val r = runCatching { link.approvals() to link.sessions() }
+            val r = runCatching { Triple(link.approvals(), link.sessions(), runCatching { link.hasModel() }.getOrDefault(false)) }
             App.main.post {
-                r.onSuccess { (pending, list) ->
+                r.onSuccess { (pending, list, model) ->
                     val (items, waiting) = LinuxViews.read(pending, list, mirror)
                     linuxSessions = items
                     linuxInbox = waiting
+                    linuxHasModel = model
                     combine()
                 }
             }
@@ -278,18 +282,50 @@ class AppModel(private val act: MainActivity) {
     }
 
     fun files(id: String): List<FileEntry> {
+        if (id.startsWith("l:")) return linuxFiles()
         val ws = rt.store.workspace(id)
         return ws.list().map { FileEntry(ws.rel(it), if (it.isFile) it.length() else 0, Instant.ofEpochMilli(it.lastModified()).toString(), it.isDirectory) }
     }
 
-    fun fileText(id: String, path: String): String = try {
-        val f = rt.store.workspace(id).resolve(path)
-        if (f.length() <= 200_000) f.readText() else f.inputStream().use { input ->
-            // Only the start of a big file: enough to read, never the whole thing in memory.
+    /** Files in /root/work of the Linux system on this phone (what its sessions work in). */
+    private fun linuxFiles(): List<FileEntry> {
+        val d = app.linux.installed()?.first ?: return emptyList()
+        val work = java.io.File(app.linux.rootfs(d), "root/work")
+        if (!work.isDirectory) return emptyList()
+        val out = ArrayList<FileEntry>()
+        work.walkTopDown().maxDepth(6).forEach { f ->
+            if (f == work || !f.isFile || out.size >= 500) return@forEach
+            out += FileEntry(f.relativeTo(work).path, f.length(), Instant.ofEpochMilli(f.lastModified()).toString(), false)
+        }
+        return out.sortedBy { it.path }
+    }
+
+    /** Read a file under /root/work of the Linux system on this phone, never outside that folder. */
+    private fun linuxFileText(path: String): String {
+        val d = app.linux.installed()?.first ?: return ""
+        val work = java.io.File(app.linux.rootfs(d), "root/work").canonicalFile
+        val f = java.io.File(work, path).canonicalFile
+        if (!f.path.startsWith(work.path + java.io.File.separator) || !f.isFile) return ""
+        if (f.length() <= 200_000) return f.readText()
+        return f.inputStream().use { input ->
             val buf = ByteArray(200_000)
             var n = 0
             while (n < buf.size) { val r = input.read(buf, n, buf.size - n); if (r < 0) break; n += r }
             String(buf, 0, n) + "\n…"
+        }
+    }
+
+    fun fileText(id: String, path: String): String = try {
+        if (id.startsWith("l:")) linuxFileText(path)
+        else {
+            val f = rt.store.workspace(id).resolve(path)
+            if (f.length() <= 200_000) f.readText() else f.inputStream().use { input ->
+            // Only the start of a big file: enough to read, never the whole thing in memory.
+            val buf = ByteArray(200_000)
+            var n = 0
+                while (n < buf.size) { val r = input.read(buf, n, buf.size - n); if (r < 0) break; n += r }
+                String(buf, 0, n) + "\n…"
+            }
         }
     } catch (e: Exception) { e.message ?: "" }
 }
@@ -341,7 +377,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
 
     private fun reload() {
         App.io.execute {
-            val s = LocalViews.chat(rt, id, null, act)
+            val s = LocalViews.chat(rt, id, null, act, rt.linuxRunning())
             App.main.post {
                 base = s
                 show()
@@ -373,6 +409,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
         pause = { rt.stop(id) },
         stop = { rt.stop(id) },
         moveToComputer = { moveToComputer(nav) },
+        continueOnLinux = { continueOnLinux(nav) },
         files = { nav.openFiles(id) },
         openMoved = { rt.store.meta(id)?.remoteId?.let { nav.openChat("h:$it") } },
         retry = { reload() },
@@ -390,6 +427,22 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             return
         }
         if (!rt.send(id, text, Protocol.clientMsgId())) act.toast(act.getString(R.string.still_working)) else expect(text)
+    }
+
+    /** One tap: the words so far become a session in the Linux VARA on this phone (127.0.0.1 only). */
+    private fun continueOnLinux(nav: Nav) {
+        val app = act.app
+        if (!app.linux.running) {
+            act.toast(act.getString(R.string.lx_start_first))
+            return
+        }
+        act.work({
+            val link = app.linuxLink
+            if (!link.hasModel() && !app.shareModelWithLinux()) null
+            else JSONObject(link.call("POST", "/api/sessions/import", rt.engine.exportBundle(id))).getString("id")
+        }, { linuxId ->
+            if (linuxId == null) act.toast(act.getString(R.string.lx_need_model)) else nav.openChat("l:$linuxId")
+        })
     }
 
     /** Spec §4.3: the bundle goes up and is checked by the computer; only then does this copy stop being the owner. */
@@ -565,5 +618,120 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
         val title = rc.title
         val history = rc.history()
         act.work({ app.local.createFrom(title, history) }, { m -> nav.openChat("p:" + m.id) })
+    }
+}
+
+/**
+ * A session in the VARA inside this phone's Linux, shown in the native chat: the same stream, messages, approvals,
+ * stop and files as a computer session, over 127.0.0.1 with the Linux owner token. Shell, npm and git calls arrive
+ * as tool steps and open to their output. Keyed "l:<id>".
+ */
+class LinuxChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("l:$id") {
+    private val app = act.app
+    private val link = app.linuxLink
+    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, Place.PHONE)
+    private var stream: EventStream? = null
+    private var unsent: Pair<String, String>? = null
+    @Volatile private var closed = false
+
+    override fun start() = load()
+
+    override fun close() {
+        closed = true
+        stream?.stop()
+        stream = null
+    }
+
+    private fun publish() { state = rc.state(emptyList()) }
+
+    private fun load() {
+        stream?.stop()
+        App.io.execute {
+            val r = runCatching {
+                val lastSeq = JSONObject(link.call("GET", "/api/sessions/$id/log?since=0&limit=1")).optLong("lastSeq", 0)
+                lastSeq to JSONObject(link.call("GET", "/api/sessions/$id"))
+            }
+            App.main.post {
+                if (closed) return@post
+                r.onSuccess { (lastSeq, view) ->
+                    rc.load(view)
+                    rc.conn = Conn.CONNECTING
+                    publish()
+                    openStream(lastSeq)
+                }
+                r.onFailure { e ->
+                    rc.conn = Conn.OFFLINE
+                    act.toast(friendly(act, e))
+                    publish()
+                }
+            }
+        }
+    }
+
+    private fun openStream(lastSeq: Long) {
+        stream = EventStream(link, "/api/sessions/$id/events", lastSeq.toString(), { _, _, data ->
+            App.main.post {
+                if (closed) return@post
+                val e = try { JSONObject(data) } catch (_: Exception) { return@post }
+                if (e.optString("type") == "resync") return@post load()
+                if (rc.event(e)) refreshView()
+                publish()
+            }
+        }, { ok, _ ->
+            App.main.post {
+                if (closed) return@post
+                rc.conn = if (ok) Conn.LIVE else Conn.OFFLINE
+                publish()
+            }
+        }).start()
+    }
+
+    private fun refreshView() {
+        App.io.execute {
+            val r = runCatching { JSONObject(link.call("GET", "/api/sessions/$id")) }
+            App.main.post { r.onSuccess { if (!closed) { rc.usage(it); publish(); model.refreshLinux() } } }
+        }
+    }
+
+    override fun actions(nav: Nav) = ChatActions(
+        back = nav::back,
+        send = ::send,
+        decide = { aid, ok ->
+            act.work({ link.call("POST", "/api/sessions/$id/approvals/$aid", JSONObject().put("approved", ok)) }, { model.refreshLinux() })
+        },
+        pause = { act.work({ link.call("POST", "/api/sessions/$id/pause") }, { act.toast(act.getString(R.string.paused_done)) }) },
+        stop = { act.work({ link.call("POST", "/api/sessions/$id/stop") }, { act.toast(act.getString(R.string.stopped_done)) }) },
+        files = { nav.openFiles("l:$id") },
+        retry = { load() },
+        setPermissions = if (rc.canSetPermissions) ::pickPermissions else null,
+    )
+
+    /** The four modes, enforced by the Linux VARA; only the owner's device may change it. */
+    private fun pickPermissions() {
+        val modes = listOf("ask", "risky", "auto", "bypass")
+        val labels = listOf(R.string.perm_ask_long, R.string.perm_risky_long, R.string.perm_auto_long, R.string.perm_bypass_long).map(act::getString)
+        act.showDialog(io.github.lahkiri.vara.mobile.ui.DialogSpec.Choice(act.getString(R.string.perm_title), labels, modes.indexOf(rc.permissions ?: "risky").coerceAtLeast(0), { i ->
+            val mode = modes[i]
+            act.work({ link.call("POST", "/api/sessions/$id/permissions", JSONObject().put("permissions", mode)) }, { rc.permissions = mode; publish() })
+        }, act.getString(R.string.perm_body)))
+    }
+
+    private fun send(msg: String) {
+        val clientMsgId = unsent?.takeIf { it.first == msg }?.second ?: Protocol.clientMsgId()
+        unsent = msg to clientMsgId
+        rc.addOwn(msg, clientMsgId, queued = true)
+        publish()
+        App.io.execute {
+            val failure: String? = try {
+                link.call("POST", "/api/sessions/$id/messages", JSONObject().put("text", msg).put("clientMsgId", clientMsgId))
+                null
+            } catch (e: Exception) {
+                friendly(act, e)
+            }
+            App.main.post {
+                if (failure == null) { unsent = null; rc.addOwn(msg, clientMsgId, queued = false) } else act.toast(failure)
+                publish()
+            }
+        }
     }
 }

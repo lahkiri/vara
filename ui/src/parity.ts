@@ -25,6 +25,7 @@ export const COMMAND_PARITY: CommandParity[] = [
   { tui: '/sessions', slash: 'sessions', status: 'same', web: 'Sidebar filter and the "this folder / all folders" switch; /sessions --all' },
   { tui: '/resume', slash: 'resume', status: 'same', web: 'Open by the start of an id, or click a session in the sidebar' },
   { tui: '/mode', slash: 'mode', status: 'same', web: 'Mode menu in the message box; Alt M flips plan/build' },
+  { tui: '/permissions', slash: 'permissions', status: 'same', web: 'Permissions menu in the message box (owner); /permissions in the palette' },
   { tui: '/kind', slash: 'kind', status: 'adapted', web: 'In a session: task or goal; Auto is chosen on the start screen' },
   { tui: '/providers', slash: 'providers', status: 'same', web: 'Settings → Models & providers' },
   { tui: '/provider', slash: 'provider', status: 'same', web: 'Makes another provider (and optionally a model) the default' },

@@ -64,6 +64,8 @@ class ChatActions(
     val pause: () -> Unit,
     val stop: () -> Unit,
     val moveToComputer: () -> Unit = {},
+    /** Phone session (light engine) → the Linux VARA on this phone, one tap. */
+    val continueOnLinux: () -> Unit = {},
     val continueHere: () -> Unit = {},
     val files: (() -> Unit)? = null,
     val openMoved: () -> Unit = {},
@@ -97,6 +99,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (s.running) DropdownMenuItem(text = { Text(stringResource(R.string.pause)) }, leadingIcon = { Icon(VIcons.Pause, null) }, onClick = { menu = false; a.pause() })
                             a.files?.let { f -> DropdownMenuItem(text = { Text(stringResource(R.string.files)) }, leadingIcon = { Icon(VIcons.Folder, null) }, onClick = { menu = false; f() }) }
+                            if (s.canContinueOnLinux) DropdownMenuItem(text = { Text(stringResource(R.string.continue_on_linux)) }, leadingIcon = { Icon(VIcons.Server, null) }, onClick = { menu = false; a.continueOnLinux() })
                             if (s.canMoveToComputer) DropdownMenuItem(text = { Text(stringResource(R.string.move_to_computer)) }, leadingIcon = { Icon(VIcons.Move, null) }, onClick = { menu = false; a.moveToComputer() })
                             if (s.canContinueHere) DropdownMenuItem(text = { Text(stringResource(R.string.continue_here)) }, leadingIcon = { Icon(VIcons.Phone, null) }, onClick = { menu = false; a.continueHere() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.end_session)) }, leadingIcon = { Icon(VIcons.Close, null) }, onClick = { menu = false; a.stop() })

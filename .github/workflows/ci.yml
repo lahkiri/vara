@@ -29,6 +29,9 @@ jobs:
           fi
       - run: npm ci
       - run: npm run check
+        env:
+          # Ubuntu runners ship Chrome and Node 22 has WebSocket: there the font test must find a browser and run.
+          VARA_FONT_TEST: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 22 && 'require' || 'auto' }}
 
   android:
     name: android app (build, lint, unit + contract tests)

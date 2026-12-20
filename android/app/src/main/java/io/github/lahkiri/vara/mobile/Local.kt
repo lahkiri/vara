@@ -67,11 +67,14 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs) {
         }
     }
 
-    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { listOfNotNull(try { prefs.sealedKey?.let { SecretBox.open(it) } } catch (_: Exception) { null }) }, listener = { id, e ->
+    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { listOfNotNull(try { prefs.sealedKey?.let { SecretBox.open(it) } } catch (_: Exception) { null }) }, linuxAvailable = { linuxRunning() }, listener = { id, e ->
         for (l in listeners) l(id, e)
         if (e.optString("type") == "approval_request") Notify.message(ctx, "la:" + e.optString("id"), ctx.getString(R.string.n_approval), (store.meta(id)?.title ?: "").take(60) + " — " + e.optString("title"), "p:$id")
         if (e.optString("type") == "approval_resolved") Notify.cancel(ctx, "la:" + e.optString("id"))
     })
+
+    /** True while the Linux VARA on this phone is running (the light agent must not deny it or say "computer"). */
+    fun linuxRunning(): Boolean = (ctx.applicationContext as? App)?.linux?.status?.phase == io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.RUNNING
 
     fun listen(l: (String, JSONObject) -> Unit): () -> Unit {
         listeners += l
@@ -166,7 +169,7 @@ object LocalViews {
         movedTo = if (m.movedTo != null) Place.COMPUTER else null,
     )
 
-    fun chat(rt: LocalRuntime, id: String, streaming: String?, c: Context): ChatState? {
+    fun chat(rt: LocalRuntime, id: String, streaming: String?, c: Context, linuxRunning: Boolean = false): ChatState? {
         val m = rt.store.meta(id) ?: return null
         val items = ArrayList<ChatItem>()
         val tools = HashMap<String, Int>()
@@ -205,6 +208,7 @@ object LocalViews {
             approvals = if (running) requested.values.toList() else emptyList(),
             question = m.pendingQuestion?.let { Question("q", it) },
             canMoveToComputer = m.movedTo == null && !running,
+            canContinueOnLinux = m.movedTo == null && !running && linuxRunning,
             movedTo = if (m.movedTo != null) Place.COMPUTER else null,
             running = running,
         )

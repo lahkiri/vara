@@ -35,7 +35,8 @@ import { ZodError } from 'zod'
 import { VERSION } from '../version.js'
 import { McpHub } from '../mcp/hub.js'
 import { makeSessionRunner } from '../core/runner-factory.js'
-import { modeLabel, modeNames, resolveModeChoice } from '../core/modes.js'
+import { PERMISSION_HELP, modeLabel, modeNames, parsePermissionMode, permissionsFromSetting, resolveModeChoice } from '../core/modes.js'
+import { PERMISSION_MODES, type PermissionMode } from '../core/types.js'
 import { McpScreen } from './mcp.js'
 import { attachPath, cleanTitle, expandMentions } from './mentions.js'
 import { adoptStaged } from '../core/attachments.js'
@@ -165,6 +166,8 @@ export function App({ session, provider: initialProvider, config: initialConfig,
   const draftKindRef = useRef<DraftKind>('auto')
   const draftModeRef = useRef<Mode>('build')
   const homeOpenRef = useRef(false)
+  /** /permissions typed on the start screen: applies to the next session started from it. */
+  const draftPermissionsRef = useRef<PermissionMode | undefined>(undefined)
   const homeSelRef = useRef(-1)
   const recentRef = useRef<RecentSession[]>([])
 
@@ -617,6 +620,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           auto,
         })
         const created = createSession(parsed, configRef.current)
+        if (draftPermissionsRef.current) created.config.permissions = draftPermissionsRef.current
         // Images wait in staging until the session exists; they must be in its folder before the first turn reads them.
         void adoptStaged(created.id, objective)
           .then(() => saveSession(created))
@@ -1301,6 +1305,29 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         if (cur && !homeOpenRef.current && kind !== 'auto') break
         setDraftKind(kind)
         push({ kind: 'note', text: `kind → ${kind.toUpperCase()} — new sessions start with it`, color: 'yellow', group: 'kind' })
+        return
+      }
+      case 'permissions': {
+        // In a session it changes that session (saved, applies from the next action); on the start screen
+        // it sets the next new session. The engine enforces it either way.
+        const target = cur && !homeOpenRef.current ? cur : null
+        const current = target?.config.permissions ?? (target ? undefined : draftPermissionsRef.current) ?? permissionsFromSetting(configRef.current.agent.shellApproval)
+        if (!rest[0]) {
+          const lines = PERMISSION_MODES.map((m) => `  ${m === current ? glyph.ok : '○'} ${m.padEnd(7)} ${PERMISSION_HELP[m]}`)
+          push({ kind: 'note', text: `Permissions${target ? ' for this session' : ' for the next session'}:\n${lines.join('\n')}\n\n/permissions <mode> to change`, color: 'gray' })
+          return
+        }
+        const chosen = parsePermissionMode(rest[0])
+        if (!chosen) {
+          push({ kind: 'note', text: `usage: /permissions ${PERMISSION_MODES.join(' | ')}`, color: 'red' })
+          return
+        }
+        if (target) {
+          target.config.permissions = chosen
+          void saveSession(target)
+          refresh()
+        } else draftPermissionsRef.current = chosen
+        push({ kind: 'note', text: `permissions → ${chosen.toUpperCase()}${target ? '' : ' for the next session'}: ${PERMISSION_HELP[chosen]}`, color: 'yellow', group: 'permissions' })
         return
       }
       case 'resume': {

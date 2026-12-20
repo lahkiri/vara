@@ -24,6 +24,8 @@ import { setSecret, listSecrets, deleteSecret } from './security/vault.js'
 import { getMasterKey } from './security/vault.js'
 import { formatUsd } from './llm/cost.js'
 import type { Session } from './core/types.js'
+import { PERMISSION_MODES } from './core/types.js'
+import { parsePermissionMode } from './core/modes.js'
 import { cliCommandHelp, cliUsage, helpAfterCommand, unknownCommandMessage } from './cli-help.js'
 
 
@@ -278,7 +280,7 @@ function enterFullscreen(fullscreen: boolean, mouse: boolean): () => void {
 
 async function headlessRun(args: string[]): Promise<void> {
   const objective = args.find((a) => !a.startsWith('--'))
-  if (!objective) fail('Usage: vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--yes]')
+  if (!objective) fail('Usage: vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--yes] [--permissions ask|risky|auto|bypass]')
 
   const flag = (name: string): string | undefined => {
     const i = args.indexOf(name)
@@ -305,7 +307,12 @@ async function headlessRun(args: string[]): Promise<void> {
   })
   // Nobody answers questions in a headless run: risky commands are refused unless --yes allows every command.
   if (args.includes('--yes')) config = { ...config, agent: { ...config.agent, shellApproval: 'off' } }
+  // --permissions ask|risky|auto|bypass: this run only, the same modes as /permissions and the browser.
+  const wantPermissions = flag('--permissions')
+  const permissions = wantPermissions === undefined ? undefined : parsePermissionMode(wantPermissions)
+  if (permissions === null) fail(`--permissions must be one of: ${PERMISSION_MODES.join(', ')}`)
   const session = createSession(parsed, config)
+  if (permissions) session.config.permissions = permissions
   await saveSession(session)
 
   await runHeadless(session, config)
