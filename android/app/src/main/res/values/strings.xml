@@ -381,4 +381,15 @@
     <string name="perm_risky_long">Risky only: asks before commands that change or delete things (default)</string>
     <string name="perm_auto_long">Auto: commands run without asking</string>
     <string name="perm_bypass_long">Bypass: nothing asks; publishing allowed and every approval answered yes</string>
+    <string name="pair_err_none">No address answered. What each one said:</string>
+    <string name="pair_err_dns">name not found (DNS): check the link, a quick tunnel gets a new address each time it restarts</string>
+    <string name="pair_err_tls">secure connection failed (TLS): use https for a tunnel link, http for a local IP</string>
+    <string name="pair_err_timeout">no answer in time: the computer is off, asleep, or on another network</string>
+    <string name="pair_err_refused">refused: VARA is not running on this address and port</string>
+    <string name="pair_err_network">network error: check the phone is online</string>
+    <string name="pair_err_not_vara">answered, but this is not VARA (HTTP %1$d): the tunnel may be down or point elsewhere</string>
+    <string name="pair_err_code">Wrong or expired code. Start a new pairing on the computer and use the new code.</string>
+    <string name="pair_err_busy">Too many attempts. Wait a few minutes and try again.</string>
+    <string name="pair_err_forbidden">The computer refused this request. Update VARA on the computer (pairing through the public link needs the latest version).</string>
+    <string name="pair_err_host">The computer answered HTTP %1$d: %2$s</string>
 </resources>

@@ -64,6 +64,60 @@ object Protocol {
         return PairLink(u.trimEnd('/'), c, f, t?.trimEnd('/'))
     }
 
+    /**
+     * An address as typed or pasted, made usable: spaces, line breaks and invisible marks a paste can carry are removed,
+     * a path or trailing slash is dropped, and a bare host gets `http://` (an IP or localhost) or `https://` (a name,
+     * such as a Cloudflare tunnel). Null when nothing usable is left.
+     */
+    fun normAddress(raw: String): String? {
+        var s = raw.replace(Regex("[\\s\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]"), "")
+        if (s.isEmpty()) return null
+        if (!s.contains("://")) s = (if (isLocalHost(hostOf("http://$s"))) "http://" else "https://") + s
+        val scheme = s.substringBefore("://").lowercase()
+        if (scheme != "http" && scheme != "https") return null
+        val hostPort = s.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').lowercase()
+        val out = "$scheme://$hostPort"
+        return out.takeIf { hostPort.isNotEmpty() && isHttpUrl(it) }
+    }
+
+    private fun hostOf(url: String): String = url.substringAfter("://").substringBefore('/').substringBefore('?').let {
+        if (it.startsWith("[")) it.substringBefore(']') + "]" else it.substringBefore(':')
+    }.lowercase()
+
+    /** localhost or a literal IP: reached over plain http on the local network (a name is reached over https). */
+    fun isLocalHost(host: String): Boolean =
+        host == "localhost" || host.startsWith("[") || Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(host)
+
+    /**
+     * The addresses to try, in order, when pairing: the one given; for a name over https with a port (a tunnel with
+     * the computer's port left on it), the same without the port; for a name over http, the https form; then the
+     * public link. The first that answers is used.
+     */
+    fun pairCandidates(address: String, remote: String?): List<String> {
+        val out = mutableListOf<String>()
+        normAddress(address)?.let { a ->
+            out += a
+            val host = hostOf(a)
+            if (!isLocalHost(host)) {
+                val hostPort = a.substringAfter("://")
+                if (a.startsWith("https://") && hostPort.contains(':')) out += "https://$host"
+                if (a.startsWith("http://")) out += "https://$host"
+            }
+        }
+        remote?.let { normAddress(it) }?.let { out += it }
+        return out.distinct()
+    }
+
+    /** Why an address could not be reached, as a short code the screen turns into words (see [pairCandidates]). */
+    fun reachProblem(e: Throwable): String = when (e) {
+        is java.net.UnknownHostException -> "dns"
+        is javax.net.ssl.SSLException -> "tls"
+        is java.net.SocketTimeoutException -> "timeout"
+        is java.net.ConnectException -> "refused"
+        is java.net.MalformedURLException -> "address"
+        else -> "network"
+    }
+
     fun isHttpUrl(s: String): Boolean = Regex("^https?://[^\\s/?#]+(:\\d+)?/?$").matches(s.trim())
 
     /** The three checks before we trust a host's answer to our pairing request (docs/MOBILE.md §5). */

@@ -8,6 +8,31 @@ import java.net.URL
 
 class HttpError(val status: Int, message: String) : IOException(message)
 
+/**
+ * Who is asking, sent to every VARA this app talks to (the computer and the phone's own Linux) as `x-vara-client`.
+ * It tells the agent it is seen inside the Android app, in which language, so it never points the person to a
+ * computer menu. A hint only: the server grants nothing on it.
+ */
+object ClientIdentity {
+    const val HEADER = "x-vara-client"
+    @Volatile private var version: String = ""
+    @Volatile private var lang: () -> String = { java.util.Locale.getDefault().language }
+
+    fun configure(appVersion: String, language: () -> String) {
+        version = appVersion
+        lang = language
+    }
+
+    fun value(): String = format(version, lang())
+
+    /** `android-app; v=0.8.2; lang=ar`: the version only if it is plain, the language only Arabic or English. */
+    fun format(appVersion: String, language: String): String {
+        val v = appVersion.takeIf { Regex("^[0-9A-Za-z.+-]{1,40}$").matches(it) }
+        val l = if (language.lowercase().startsWith("ar")) "ar" else "en"
+        return listOfNotNull("android-app", v?.let { "v=$it" }, "lang=$l").joinToString("; ")
+    }
+}
+
 /** Where the paired host is and who this device is (Prefs on the phone; a plain object in tests). */
 interface HostConfig {
     val deviceId: String?
@@ -35,6 +60,7 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
             c.connectTimeout = minOf(timeoutMs, 4000)
             c.readTimeout = timeoutMs
             c.setRequestProperty("accept", "application/json")
+            c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
             if (bearer != null) c.setRequestProperty("authorization", "Bearer $bearer")
             if (body != null) {
                 c.doOutput = true
@@ -134,6 +160,7 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
         // The host pings every 15 s: silence for 45 s means the connection is dead.
         c.readTimeout = 45_000
         c.setRequestProperty("accept", "text/event-stream")
+        c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
         c.setRequestProperty("authorization", "Bearer $bearer")
         if (lastEventId != null) c.setRequestProperty("last-event-id", lastEventId)
         return c

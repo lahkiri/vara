@@ -1,5 +1,6 @@
 package io.github.lahkiri.vara.mobile.linux
 
+import io.github.lahkiri.vara.mobile.ClientIdentity
 import io.github.lahkiri.vara.mobile.HttpError
 import io.github.lahkiri.vara.mobile.StreamSource
 import org.json.JSONArray
@@ -36,6 +37,7 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         c.connectTimeout = 4000
         c.readTimeout = 45_000
         c.setRequestProperty("accept", "text/event-stream")
+        c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
         c.setRequestProperty("authorization", "Bearer ${token()}")
         if (lastEventId != null) c.setRequestProperty("last-event-id", lastEventId)
         val status = c.responseCode

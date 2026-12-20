@@ -37,6 +37,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        ClientIdentity.configure(BuildConfig.VERSION_NAME) { prefs.language.ifEmpty { Locale.getDefault().language } }
         client = HostClient(prefs)
         outbox = Outbox(prefs.textStore)
         mirror = Mirror(filesDir)
