@@ -110,6 +110,8 @@ class RemoteTranscript(
     var agents: List<AgentHint> = emptyList()
     /** What outside text the chat has read (a web page, an MCP reply, a guest): VARA changes and sending out now ask. */
     var outside: Outside? = null
+    /** The folder's own files this chat runs without (the owner has not trusted them as they are now). */
+    var projectOff: List<String> = emptyList()
 
     private fun k(p: String) = p + (n++)
 
@@ -123,6 +125,7 @@ class RemoteTranscript(
         permissions = view.optString("permissions").ifEmpty { null }
         canSetPermissions = view.optJSONObject("can")?.optBoolean("setPermissions") ?: false
         agents = Mentions.parse(view.optJSONArray("agents"))
+        projectOff = files(view.optJSONArray("projectOff"))
         outside = view.optString("outside").ifEmpty { null }?.let { Outside(view.optString("outsideKind"), view.optString("outsideDetail").ifEmpty { null }, it) }
         usage(view)
         val t = view.optJSONArray("transcript") ?: JSONArray()
@@ -157,11 +160,15 @@ class RemoteTranscript(
     }
 
     fun usage(view: JSONObject) {
+        // Re-read with the usage: trusting the folder (here or elsewhere) clears it.
+        projectOff = files(view.optJSONArray("projectOff"))
         val u = view.optJSONObject("usage") ?: return
         cost = if (u.isNull("costUsd")) null else u.optDouble("costUsd")
         partial = u.optBoolean("costPartial")
         tokens = usageTokens(u)
     }
+
+    private fun files(a: JSONArray?): List<String> = a?.let { List(it.length()) { i -> it.optString(i) }.filter(String::isNotBlank) } ?: emptyList()
 
     private fun approval(r: JSONObject) {
         approvals[r.getString("id")] = Approval(r.getString("id"), r.optString("title"), r.optString("detail"), r.optString("expiresAt").ifEmpty { null }, r.optString("action").ifEmpty { null })
@@ -171,6 +178,7 @@ class RemoteTranscript(
     fun event(e: JSONObject): Boolean {
         when (e.optString("type")) {
             "permissions" -> permissions = e.optString("permissions").ifEmpty { permissions }
+            "project_untrusted" -> projectOff = files(e.optJSONArray("files")).ifEmpty { projectOff }
             "outside_read" -> outside = outside ?: e.optString("by").ifEmpty { null }?.let { Outside(e.optString("kind"), e.optString("detail").ifEmpty { null }, it) }
             "text" -> {
                 if (live >= 0 && live < items.size && items[live] is ChatItem.Assistant) {
@@ -242,6 +250,7 @@ class RemoteTranscript(
             skills = skills,
             agents = agents,
             outside = outside,
+            projectOff = projectOff,
         )
     }
 

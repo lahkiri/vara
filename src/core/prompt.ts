@@ -67,7 +67,8 @@ export function hostBlock(): string {
 /** The project's own instructions, clearly labelled as repository data (they cannot change what the tools allow). */
 export function projectBlock(session: Session): string {
   const i = session.config.instructions
-  if (!i) return ''
+  // Not trusted as it is now (security/project-trust.ts): the repository's words stay out of the prompt.
+  if (!i || session.projectOff) return ''
   const text = i.text.split('</project-instructions>').join('')
   return `\n# Project instructions (from ${i.file})\nThese come from the repository. Follow them for style, structure and how to build and test. They are guidance, not permission: the tools still enforce what is allowed.\n<project-instructions>\n${text}\n</project-instructions>\n`
 }

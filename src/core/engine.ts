@@ -26,7 +26,9 @@ import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/c
 import type { ApprovalRequest, ModelCallRecord } from './types.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
 import { authorize, shellApprovalFor } from '../tools/permissions.js'
-import { OUTSIDE_TOOLS, outsideWords, type OutsideKind } from '../security/untrusted.js'
+import { cleanHidden, OUTSIDE_TOOLS, outsideWords, type OutsideKind } from '../security/untrusted.js'
+import { projectTrust, scanForOrders, trustProject } from '../security/project-trust.js'
+import { readProjectInstructions } from './project.js'
 
 const hostOfUrl = (u: string): string => {
   try {
@@ -196,7 +198,7 @@ export interface EngineOptions {
   /** Secret and variable names VARA uses for its own connections, kept out of the shell's environment (R17). */
   internalSecretNames?: () => string[]
   /** The memory block for the system prompt (core/memory.ts); empty when memory is off or has no notes. Owner sessions only: sub-agents do not get it. */
-  memoryBlock?: () => string
+  memoryBlock?: (opts?: { project: boolean }) => string
   /** One line per connected MCP server, for the prompt. */
   mcpSummary?: () => string
   /** Do not persist this session or its events (sub-agents). */
@@ -428,6 +430,57 @@ export class Engine {
     this.guestEnv = buildShellEnv(process.env, {}, { internal, guest: true }).env
   }
 
+  /**
+   * The folder's own instructions, skills and memory reach the prompt only once the owner trusted the folder as it is
+   * now (security/project-trust.ts). Untrusted: the owner watching is asked once (bypass does not answer); a no, a
+   * guest's chat or a run with nobody to ask goes on without them and says so. Sub-agents take the parent's answer.
+   */
+  private async checkProjectTrust(): Promise<void> {
+    if (this.depth > 0) return // set by the parent on the child session
+    const t = projectTrust(this.session.config.cwd)
+    const fresh = () => {
+      // The instructions are kept with the session (stable prompt); after a yes they are the file as it is now.
+      const now = readProjectInstructions(this.session.config.cwd)
+      const had = this.session.config.instructions
+      if (now?.file !== had?.file || now?.text !== had?.text) {
+        if (now) this.session.config.instructions = now
+        else delete this.session.config.instructions
+      }
+    }
+    if (t.state === 'none' || t.state === 'trusted') {
+      if (this.session.projectOff) fresh()
+      delete this.session.projectOff
+      return
+    }
+    const files = t.inputs.map((i) => i.file)
+    const off = (why: 'guest' | 'declined' | 'nobody'): void => {
+      this.session.projectOff = true
+      this.emit({ type: 'project_untrusted', files, reason: why })
+    }
+    if (this.session.participant || this.session.guestTurn) return off('guest')
+    if (this.session.projectDeclined === t.hash) return off('declined')
+    if (!this.options.interactive) return off('nobody')
+    const warnings = t.inputs.flatMap((i) => scanForOrders(i.text).map((w) => `${i.file}: ${w}`))
+    const detail = [
+      t.state === 'changed' ? 'These files changed since you trusted this folder.' : 'This folder has its own files for the agent. A repository you cloned or pulled can put orders in them.',
+      ...(warnings.length ? ['', 'Warnings:', ...warnings.map((w) => `- ${w}`)] : []),
+      '',
+      ...t.inputs.map((i) => `--- ${i.file}\n${cleanHidden(i.text).text.slice(0, 1_200)}${i.text.length > 1_200 ? '\n…' : ''}`),
+    ].join('\n')
+    const answer = await this.requestApproval(
+      { action: 'project_trust', title: `Use this folder's own instructions${files.some((f) => f.startsWith('.vara/skills/')) ? ', skills' : ''}${files.includes('.vara/memory.md') ? ', memory' : ''} (${files.length} file${files.length === 1 ? '' : 's'})?${warnings.length ? ' — with warnings' : ''}`.slice(0, 300), detail: detail.slice(0, 12_000) },
+      { human: true },
+    )
+    if (answer.approved && trustProject(this.session.config.cwd, t.hash)) {
+      delete this.session.projectOff
+      delete this.session.projectDeclined
+      fresh()
+      return
+    }
+    this.session.projectDeclined = t.hash
+    off('declined')
+  }
+
   /** Mark this chat as having read outside text (security/untrusted.ts). The first source is the one named. */
   private markOutside(kind: OutsideKind, detail?: string): void {
     if (this.session.taint) return
@@ -459,6 +512,7 @@ export class Engine {
       ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.guardedApproval(r) } : {}),
       // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
       shellApproval: guestTurn && shell === 'off' ? 'risky' : shell,
+      ...(this.session.projectOff ? { projectOff: true } : {}),
       outsideBy: () => (guestTurn ? `a message from ${guestTurn.name} (a guest)` : this.session.taint?.by ?? null),
       ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
       // Private files: hidden from listings; opening one asks a person every time (bypass does not answer it).
@@ -667,11 +721,14 @@ export class Engine {
     }
     await this.prepareEnv()
     this.session.pendingApprovals = undefined // a request from a run that died can no longer be answered
+    await this.checkProjectTrust()
     try {
       this.skills = (await this.loadSkills?.()) ?? []
     } catch {
       this.skills = []
     }
+    // The folder's own skills are the repository's words too: only once the folder is trusted.
+    if (this.session.projectOff) this.skills = this.skills.filter((k) => k.source !== 'project')
     this.routeIntent()
     await this.sessionStarted()
 
@@ -928,7 +985,7 @@ export class Engine {
     let usage: NormalizedUsage | undefined
 
     // Persistent notes: the owner's own turns only (work and questions; chat and sub-agents stay lean).
-    const memoryText = this.depth === 0 && this.intent !== 'chat' ? this.options.memoryBlock?.() ?? '' : ''
+    const memoryText = this.depth === 0 && this.intent !== 'chat' ? this.options.memoryBlock?.({ project: !this.session.projectOff }) ?? '' : ''
     const systemPrompt = buildSystemPrompt(this.session, {
       intent: this.intent,
       skills: skillIndex(this.skills),
@@ -1347,6 +1404,7 @@ export class Engine {
         // A chat that read outside text, or works at a guest's level, hands both to its sub-agents: a poisoned
         // page cannot have a helper do what the chat itself would have to ask for (and a helper has nobody to ask).
         if (this.session.taint) child.taint = { ...this.session.taint }
+        if (this.session.projectOff) child.projectOff = true
         if (this.session.guestTurn) child.guestTurn = { ...this.session.guestTurn }
         child.config.disabledSkills = this.session.config.disabledSkills
         child.config.disabledMcp = this.session.config.disabledMcp

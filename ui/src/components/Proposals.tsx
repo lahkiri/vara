@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { useT } from '../i18n'
 import type { ProposalRow } from '../types'
+import { ScanWarnings } from './ScanWarnings'
 import { useAct } from './toast'
 import { Badge, Button, Dialog } from './ui'
 
@@ -36,6 +37,7 @@ export function ProposalsPanel({ rows, set, onInstalled }: { rows: ProposalRow[]
                 <strong className="mono" dir="ltr">{p.name}</strong>
                 <Badge tone="accent">{p.scope}</Badge>
                 {p.replaces !== 'none' ? <Badge tone="warn">{t('pr_replaces', { what: p.replaces })}</Badge> : null}
+                {p.warnings?.length ? <Badge tone="warn">{t('scan_badge')}</Badge> : null}
               </div>
               <span className="muted" dir="auto">{p.description}</span>
             </div>
@@ -48,6 +50,7 @@ export function ProposalsPanel({ rows, set, onInstalled }: { rows: ProposalRow[]
       {open ? (
         <Dialog title={<span className="mono" dir="ltr">{open.name}</span>} onClose={() => setOpen(null)} wide>
           <p className="muted" dir="auto">{open.reason}</p>
+          <ScanWarnings list={open.warnings} />
           <textarea className="code-edit" value={open.body} readOnly rows={14} dir="ltr" aria-label={open.name} />
           <div className="dialog-foot">
             <Button kind="ghost" disabled={!!busy} onClick={() => decide(open, false)}>

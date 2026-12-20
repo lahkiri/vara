@@ -138,6 +138,8 @@ export interface SessionView {
   outside?: string
   outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest'
   outsideDetail?: string
+  /** This chat runs without the folder's own files (not trusted as they are now). */
+  projectOff?: string[]
   pendingApprovals: PendingApproval[]
   plan?: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
   requirements: string[]
@@ -279,6 +281,15 @@ export interface ChangeItem {
   after?: string
 }
 /** A change the agent made to VARA itself, as Settings lists it. */
+/** A folder whose own instructions, skills and memory the owner trusted (security/project-trust.ts). */
+export interface TrustedFolder {
+  path: string
+  at: string
+  files: string[]
+  /** False when the files changed since: the next chat there asks again. */
+  current: boolean
+}
+
 export interface ChangeRow {
   id: string
   at: string
@@ -319,6 +330,13 @@ export interface SkillRow {
   enabled: boolean
   body: string
   editable: boolean
+  /** Signs of hidden orders in a skill that is not built in. */
+  warnings?: ScanFinding[]
+}
+
+export interface ScanFinding {
+  code: 'hidden' | 'override' | 'sends' | 'private'
+  detail?: string
 }
 
 export interface McpServerRow {
@@ -387,6 +405,7 @@ export interface ProposalRow {
   replaces: 'none' | 'builtin' | 'user' | 'project'
   cwd: string
   createdAt: string
+  warnings?: ScanFinding[]
 }
 
 export type PermissionMode = 'ask' | 'risky' | 'auto' | 'bypass'

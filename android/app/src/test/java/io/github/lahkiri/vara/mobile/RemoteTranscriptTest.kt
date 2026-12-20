@@ -71,6 +71,21 @@ class RemoteTranscriptTest {
         assertEquals(Outside("guest", "Sami", "a message from Sami (a guest)"), again.state(emptyList()).outside)
     }
 
+    /** The computer runs the chat without the folder's own files until the owner trusts them: the chat says which. */
+    @Test fun untrustedFolderIsShown() {
+        val r = t()
+        r.load(JSONObject().put("objective", "x").put("state", "idle"))
+        assertEquals(emptyList<String>(), r.state(emptyList()).projectOff)
+        r.event(ev("type" to "project_untrusted", "files" to org.json.JSONArray(listOf("AGENTS.md", ".vara/memory.md")), "reason" to "declined"))
+        assertEquals(listOf("AGENTS.md", ".vara/memory.md"), r.state(emptyList()).projectOff)
+        // Trusted elsewhere: the next view no longer lists them.
+        r.usage(JSONObject().put("usage", JSONObject()))
+        assertEquals(emptyList<String>(), r.state(emptyList()).projectOff)
+        val again = t()
+        again.load(JSONObject().put("objective", "x").put("state", "idle").put("projectOff", org.json.JSONArray(listOf("CLAUDE.md"))))
+        assertEquals(listOf("CLAUDE.md"), again.state(emptyList()).projectOff)
+    }
+
     @Test fun unknownCostStaysUnknown() {
         val r = t()
         r.load(JSONObject(view.toString()).put("usage", JSONObject().put("costUsd", JSONObject.NULL)))

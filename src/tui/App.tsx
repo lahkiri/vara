@@ -29,6 +29,7 @@ import { applyTheme, findTheme, glyph, SPINNER, tailRows, theme, THEMES, wrapped
 import { HomeScreen, type DraftKind, type RecentSession } from './home.js'
 import { SettingsScreen, type SkillRow } from './settings.js'
 import { memoryReply, proposalReply } from './memory-commands.js'
+import { scanForOrders } from '../security/project-trust.js'
 import { discoverAllSkills, discoverSkills, scaffoldSkill, type Skill } from '../core/skills.js'
 import { HelpView } from './help.js'
 import { ZodError } from 'zod'
@@ -1278,7 +1279,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         }
         void discoverAllSkills(cur?.config.cwd ?? process.cwd(), configRef.current.skills.disabled).then((all) => {
           const offHere = new Set(cur?.config.disabledSkills ?? [])
-          const lines = all.map((x) => `  ${x.enabled && !offHere.has(x.name) ? glyph.ok : '○'} ${x.name.padEnd(14)} ${x.description}  [${x.source}]${x.enabled && offHere.has(x.name) ? ' (off in this session)' : ''}`)
+          const lines = all.map((x) => `  ${x.enabled && !offHere.has(x.name) ? glyph.ok : '○'} ${x.name.padEnd(14)} ${x.description}  [${x.source}]${x.enabled && offHere.has(x.name) ? ' (off in this session)' : ''}${x.source !== 'builtin' && scanForOrders(`${x.description}\n${x.body}`).length ? `  ${glyph.warn} warnings: ${scanForOrders(`${x.description}\n${x.body}`).join('; ')}` : ''}`)
           push({
             kind: 'note',
             text: `Skills (the agent loads one when it fits; /skill <name> forces it):\n${lines.join('\n')}\n\nAdd your own: /skills new <name> [project] · toggle in /settings · /disable <name> or /enable <name> for this session only`,

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useT } from '../i18n'
 import type { SkillRow } from '../types'
+import { ScanWarnings } from './ScanWarnings'
 import { useAct } from './toast'
 import { Badge, Button, Dialog, Field, Switch } from './ui'
 
@@ -31,6 +32,7 @@ function Editor({ skill, onClose, onSaved }: { skill: SkillRow; onClose: () => v
   return (
     <Dialog title={<span className="mono" dir="ltr">{skill.name}</span>} onClose={onClose} wide>
       <p className="muted">{skill.editable ? t('s_editHelp') : t('s_builtinHelp')}</p>
+      <ScanWarnings list={skill.warnings} />
       <textarea className="code-edit" value={text} onChange={(e) => setText(e.target.value)} readOnly={!skill.editable} spellCheck={false} dir="ltr" rows={16} aria-label={skill.name} />
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>
@@ -107,6 +109,7 @@ export function SkillsPanel({ skills, set }: { skills: SkillRow[] | null; set: (
               <div className="rowitem-title">
                 <strong className="mono" dir="ltr">{s.name}</strong>
                 <Badge tone={s.source === 'builtin' ? 'muted' : s.source === 'project' ? 'accent' : 'brand'}>{t(`s_src_${s.source}` as 's_src_user')}</Badge>
+                {s.warnings?.length ? <Badge tone="warn">{t('scan_badge')}</Badge> : null}
               </div>
               <span className="muted" dir="auto">{s.description}</span>
             </div>

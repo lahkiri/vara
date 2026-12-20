@@ -103,7 +103,7 @@ export function makeSessionRunner(opts: {
       internalSecretNames: () => internalSecretNames(config()),
       // Only the owner's private sessions get the owner's notes (prompt and tool): never a guest's own session, and
       // never a shared one, where guests write and watch. Checked every turn, so sharing a chat takes effect at once.
-      memoryBlock: () => (config().memory.enabled && ownNotes() ? memoryBlock(s.config.cwd, config().memory.maxTokens, s.id) : ''),
+      memoryBlock: (o) => (config().memory.enabled && ownNotes() ? memoryBlock(s.config.cwd, config().memory.maxTokens, s.id, o) : ''),
       mcpSummary: () => hub.summary(new Set(s.config.disabledMcp ?? [])),
     },
   )

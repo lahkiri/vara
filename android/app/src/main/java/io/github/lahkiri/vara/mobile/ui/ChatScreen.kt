@@ -48,6 +48,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -93,6 +94,8 @@ class ChatActions(
     val pickModel: (() -> Unit)? = null,
     /** Change what the agent may do without asking (owner only; null when not allowed). */
     val setPermissions: (() -> Unit)? = null,
+    /** Trust the chat's folder as it is now (owner only; null where the host cannot). */
+    val trustFolder: (() -> Unit)? = null,
 )
 
 @Composable
@@ -140,6 +143,11 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                 s.conn == Conn.CONNECTING -> Banner(stringResource(R.string.chat_connecting), "info", VIcons.Refresh)
             }
             // After a web page, an MCP reply or a guest's message, the host makes changes to VARA and sending out ask.
+            if (s.projectOff.isNotEmpty()) {
+                Banner(stringResource(R.string.chat_project_off, s.projectOff.size, s.projectOff.take(3).joinToString(", ")), "warn", VIcons.Shield) {
+                    a.trustFolder?.let { trust -> TextButton(onClick = trust) { Text(stringResource(R.string.chat_trust_folder)) } }
+                }
+            }
             s.outside?.let { Banner(stringResource(R.string.chat_outside, outsideName(it)), "warn", VIcons.Shield) }
             val list = rememberLazyListState()
             val count = s.items.size

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Provider, ProviderEvent, ProviderRequest } from '../src/llm/provider.js'
 import { DEFAULT_CONFIG } from '../src/config/config.js'
 import { writeNotes } from '../src/core/memory.js'
+import { trustProject } from '../src/security/project-trust.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
@@ -37,6 +38,8 @@ beforeAll(async () => {
   await writeFile(join(work, 'a.txt'), 'hello', 'utf8')
   writeNotes('user', work, [OWNER_NOTE])
   writeNotes('project', work, [PROJECT_NOTE])
+  // The owner trusted this folder (its .vara/memory.md is the repository's file: security/project-trust.ts).
+  trustProject(work)
   host = new VaraHost({ config: () => cfg as never, provider: () => provider, hub: new McpHub(), access: new AccessStore(join(dir, 'host')), cwd: work })
   server = await startServer({ host, ownerToken, port: 0, limits: { failures: 10_000, joins: 10_000 } })
   base = `http://127.0.0.1:${server.port}`

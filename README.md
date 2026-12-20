@@ -173,7 +173,7 @@ In any message, `@src/app.ts` attaches that file (inside the working folder only
 | `vara` · `vara -c` | Open the tool · reopen the latest session in this folder |
 | `vara resume <id>` · `vara sessions [--all]` | Resume a saved session · list sessions (this folder, or all) |
 | `vara setup` · `vara providers` · `vara settings` | Set up providers · show their status · open the settings screen |
-| `vara run "<task>" [--goal] [--plan] [--cwd dir] [--verify "npm test"] [--publish] [--yes] [--provider p] [--model m]` | Headless run; prints events. Risky commands are refused (nobody is there to approve them) unless you pass `--yes` |
+| `vara run "<task>" [--goal] [--plan] [--cwd dir] [--verify "npm test"] [--publish] [--yes] [--trust-project] [--provider p] [--model m]` | Headless run; prints events. Risky commands are refused (nobody is there to approve them) unless you pass `--yes`. A folder's own `AGENTS.md`, `.vara/skills` and `.vara/memory.md` are used only once you trust the folder (`--trust-project`, or a yes in the terminal or web) |
 | `vara send <id> "<message>"` · `vara resume <id> --headless` | Continue a saved session without the interface (a follow-up, or picking up a paused or interrupted run). Exit codes for all three: `0` done, `1` failed, `3` waiting for you (a question or an approval), `4` paused, stopped or interrupted |
 | `vara ui` · `vara serve` | Browser interface · run VARA as a headless service (VPS, Docker, CI) — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | `vara ui --share` | Temporary **public** link through `cloudflared` or `ssh` — see below |
