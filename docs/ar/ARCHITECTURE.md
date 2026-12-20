@@ -546,7 +546,7 @@ React 18 تُجمَّع بـ esbuild داخل المضيف (انظر `ui-assets.
 ├── vault/                  # الأسرار المشفّرة + حزمة المفتاح المحميّة بالجهاز
 ├── host/                   # حالة الجلسات المشتركة: الدعوات والضيوف وآخر عنوان للخادم
 ├── skills/<name>/SKILL.md  # مهاراتك (والمشاريع تضيف <cwd>/.vara/skills)
-├── memory/MEMORY.md        # ملاحظاتك بين الجلسات (والمشاريع تضيف <cwd>/.vara/memory.md)
+├── memory/MEMORY.md        # ملاحظاتك بين الجلسات (والمشاريع تضيف <cwd>/.vara/memory.md؛ والمحادثة تضيف sessions/<id>/memory.md)
 ├── proposals/<id>.json     # مهارات اقترحها الوكيل وتنتظرك
 ├── schedules.json          # المهام المجدولة؛ و schedules/<id>.log سجلاتها
 ├── workspaces.json         # مساحات عمل المالك: الاسم والتعليمات ومجلد اختياري

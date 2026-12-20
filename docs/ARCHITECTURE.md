@@ -538,7 +538,7 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
 ├── vault/                  # encrypted secrets + the device-protected key bundle
 ├── host/                   # shared-session state: invites, guests, last server address
 ├── skills/<name>/SKILL.md  # your skills (projects add <cwd>/.vara/skills)
-├── memory/MEMORY.md        # your cross-session notes (projects add <cwd>/.vara/memory.md)
+├── memory/MEMORY.md        # your cross-session notes (projects add <cwd>/.vara/memory.md; a chat adds sessions/<id>/memory.md)
 ├── proposals/<id>.json     # skills the agent proposed, waiting for you
 ├── schedules.json          # scheduled jobs; schedules/<id>.log = their logs
 ├── workspaces.json         # the owner's workspaces: name, instructions, optional folder
