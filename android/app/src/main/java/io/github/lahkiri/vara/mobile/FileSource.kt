@@ -55,7 +55,7 @@ class RemoteFiles(private val client: HostClient, private val sessionId: String)
             if (a == null) return emptyList()
             return (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
-                val path = o.optString("path").takeIf { it.isNotBlank() && !it.startsWith("/") && it.split('/').none { p -> p == ".." } } ?: return@mapNotNull null
+                val path = o.optString("path").takeIf { it.isNotBlank() && !it.startsWith("/") && it.split('/').none { p -> p == ".." || io.github.lahkiri.vara.mobile.engine.FileTree.hidden(p) } } ?: return@mapNotNull null
                 FileEntry(path, o.optLong("size"), o.optString("modified"), o.optBoolean("dir"), o.optInt("items", -1))
             }
         }
