@@ -51,6 +51,7 @@
     <string name="decline">ارفض</string>
     <string name="approved_by">وافق %1$s</string>
     <string name="declined_by">رفض %1$s</string>
+    <string name="skills_hint">المهارات: المس إحداها لاستعمالها</string>
     <string name="checked_by">تحقّق منه %1$s</string>
     <string name="not_checked">اكتمل، لكن لم يُتحقَّق منه تلقائيًا: لا يوجد أمر تحقّق مضبوط، فالنتيجة مبنية على تقرير الوكيل نفسه. راجع التغييرات قبل أن تعتمد عليها.</string>
     <string name="question_title">الوكيل يسألك</string>

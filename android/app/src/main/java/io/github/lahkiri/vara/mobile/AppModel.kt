@@ -458,10 +458,12 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
                 lastSeq to JSONObject(c.call("GET", "/api/sessions/$id"))
             }
             r.onSuccess { (_, view) -> app.mirror.saveSession(id, view) }
+            val skills = if (r.isSuccess) runCatching { Slash.parse(JSONArray(c.call("GET", "/api/manage/skills"))) }.getOrDefault(emptyList()) else emptyList()
             App.main.post {
                 if (closed) return@post
                 r.onSuccess { (lastSeq, view) ->
                     rc.load(view)
+                    rc.skills = skills
                     rc.copyFrom = null
                     rc.conn = Conn.CONNECTING
                     publish()
@@ -617,10 +619,12 @@ class LinuxChat(private val act: MainActivity, private val model: AppModel, priv
                 val lastSeq = JSONObject(link.call("GET", "/api/sessions/$id/log?since=0&limit=1")).optLong("lastSeq", 0)
                 lastSeq to JSONObject(link.call("GET", "/api/sessions/$id"))
             }
+            val skills = if (r.isSuccess) runCatching { Slash.parse(JSONArray(link.call("GET", "/api/manage/skills"))) }.getOrDefault(emptyList()) else emptyList()
             App.main.post {
                 if (closed) return@post
                 r.onSuccess { (lastSeq, view) ->
                     rc.load(view)
+                    rc.skills = skills
                     rc.conn = Conn.CONNECTING
                     publish()
                     openStream(lastSeq)
