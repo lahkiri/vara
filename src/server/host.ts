@@ -621,7 +621,8 @@ export class VaraHost {
       },
       disabledSkills: s.config.disabledSkills ?? [],
       disabledMcp: s.config.disabledMcp ?? [],
-      agents: agentChips(allAgents(this.opts.config().swarm.roles, s.config.agents)),
+      // The same rule as the engine's: a guest's own session gets no kept agents.
+      agents: agentChips(allAgents(s.participant ? {} : this.opts.config().swarm.roles, s.config.agents)),
       pendingApprovals: p.kind === 'owner' ? (s.pendingApprovals ?? []).map((r) => ({ id: r.id, action: r.action, title: scrubAll(r.title), detail: scrubAll(r.detail), at: r.at, ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}) })) : [],
       ...(s.pendingQuestion ? { pendingQuestion: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } : {}),
       plan: latestPlan(s.transcript) ?? [],
