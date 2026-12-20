@@ -1,5 +1,5 @@
 import { sessionLog, type LogEvent } from './event-log.js'
-import type { EngineEvent, Session } from './types.js'
+import type { EngineEvent, FollowUp, Session } from './types.js'
 import { Engine, type EngineOptions } from './engine.js'
 import type { Provider } from '../llm/provider.js'
 import { loadSession, saveSession } from './store.js'
@@ -16,7 +16,7 @@ import { notesPointer, waitingNotes } from './chat-inbox.js'
 export class SessionRunner {
   private engine: Engine | null = null
   private running = false
-  private pendingFollowUps: string[] = []
+  private pendingFollowUps: Array<{ text: string; guest?: FollowUp['guest'] }> = []
   /** pause() was pressed and the run has not finished unwinding yet. */
   private stopping = false
   /** A message arrived while stopping: the session must run again instead of silently dropping it. */
@@ -42,14 +42,14 @@ export class SessionRunner {
   notesAllowed?: () => boolean
 
   /** Queue text to be delivered at the next safe point (or on next start). */
-  send(text: string): void {
+  send(text: string, guest?: FollowUp['guest']): void {
     // Notes from other chats: one line saying they wait, never their text, and never in a chat guests can see.
     if (this.notesAllowed?.() && !this.session.participant && !this.session.shared) text += notesPointer(waitingNotes(this.session.id))
     if (this.running && this.engine && !this.stopping) {
-      this.engine.queueFollowUp(text)
+      this.engine.queueFollowUp(text, guest)
       return
     }
-    this.pendingFollowUps.push(text)
+    this.pendingFollowUps.push({ text, ...(guest ? { guest } : {}) })
     if (this.running) this.restart = true
   }
 
@@ -110,7 +110,7 @@ export class SessionRunner {
           ...this.extras,
           onEvent: this.onEvent,
         })
-        for (const text of this.pendingFollowUps) this.engine.queueFollowUp(text)
+        for (const f of this.pendingFollowUps) this.engine.queueFollowUp(f.text, f.guest)
         this.pendingFollowUps = []
         try {
           await this.engine.run()

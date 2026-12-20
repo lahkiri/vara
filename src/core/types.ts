@@ -77,6 +77,8 @@ export interface FollowUp {
   appliedAtTurn?: number
   /** Arrived and saved, not yet shown to the model: a run that restarts after a crash delivers it. */
   queued?: boolean
+  /** A guest wrote it in the owner's shared chat: from its delivery the run works at that guest's level. */
+  guest?: { id: string; name: string; mode: Mode }
 }
 
 /** Limits of one run of work. 0 in any field = no limit for it (core/budget.ts). */
