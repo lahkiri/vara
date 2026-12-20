@@ -101,6 +101,8 @@
     <string name="cost_unknown">cost unknown</string>
     <string name="cost_at_least">at least $%1$s</string>
     <string name="cost_is">$%1$s</string>
+    <string name="cost_tokens">%1$s tokens</string>
+    <string name="cost_none_short">$ —</string>
     <string name="outbox_waiting">Waiting to be sent when the computer is reachable (%1$d):</string>
     <string name="outbox_refused">Not sent, the computer refused it:</string>
     <!-- v0.7: the full app -->
@@ -280,7 +282,6 @@
     <string name="nt_refusal">The model declined this request.</string>
     <string name="nt_max_tokens">The answer was cut at the output limit.</string>
     <string name="shared_copy">Shared · copy on this phone</string>
-    <string name="shared_short">Shared</string>
     <string name="cancel">Cancel</string>
     <string name="no_limit">No limit</string>
     <string name="amount_help">In dollars, for example 3 or 0.75</string>
