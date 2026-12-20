@@ -35,13 +35,14 @@ export function hiddenName(name: string): boolean {
 export function tooWide(root: string): boolean {
   const r = (/^[a-z]:/i.test(root) ? root : resolve(root)).replace(/[\\/]+$/, '') || sep
   const home = resolve(homedir()).replace(/[\\/]+$/, '')
-  const parts = r.split(/[\\/]/).filter(Boolean)
+  const all = r.split(/[\\/]/).filter(Boolean)
+  // A drive letter ("C:") is the disk's root; what follows is judged like any other path.
+  const parts = /^[a-z]:$/i.test(all[0] ?? '') ? all.slice(1) : all
   if (parts.length === 0 || r === home) return true
   const top = (parts[0] ?? '').toLowerCase()
-  if (parts.length === 1 && ['root', 'home', 'users', 'etc', 'usr', 'var', 'bin', 'sbin', 'lib', 'lib64', 'proc', 'sys', 'dev', 'boot', 'run', 'tmp', 'mnt', 'media', 'srv', 'opt', 'snap', 'private', 'system', 'library', 'applications', 'volumes', 'data', 'sdcard', 'storage'].includes(top)) return true
-  // /home/<user>, /Users/<user>, C:\Users\<user>, /data/data/<app>, /storage/emulated
+  if (parts.length === 1 && ['root', 'home', 'users', 'etc', 'usr', 'var', 'bin', 'sbin', 'lib', 'lib64', 'proc', 'sys', 'dev', 'boot', 'run', 'tmp', 'mnt', 'media', 'srv', 'opt', 'snap', 'private', 'system', 'library', 'applications', 'volumes', 'data', 'sdcard', 'storage', 'windows', 'program files', 'program files (x86)', 'programdata'].includes(top)) return true
+  // /home/<user>, /Users/<user>, C:\Users\<user>, /storage/emulated
   if (parts.length === 2 && ['home', 'users', 'storage', 'sdcard'].includes(top)) return true
-  if (/^[a-z]:$/i.test(parts[0] ?? '') && (parts.length === 1 || (parts.length <= 3 && (parts[1] ?? '').toLowerCase() === 'users'))) return true
   return false
 }
 
