@@ -1,6 +1,8 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -158,6 +160,13 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             io.github.lahkiri.vara.mobile.SkillHint("release-notes", if (ar) "اكتب ملاحظات الإصدار من السجل" else "Write release notes from the log"),
         )
         ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), skills = skills), ChatActions({}, {}, { _, _ -> }, {}, {}), initialDraft = "/")
+    }
+
+    /** A model's tables: a real grid up to three columns, one card per row when wider; never raw pipes. */
+    @Test fun markdownTables() = shot {
+        val md = if (ar) "النتيجة:\n\n| الملف | الحالة |\n| --- | --- |\n| `src/cart.js` | أُصلح |\n| README.md | بقي |\n\nوالتكلفة:\n\n| النموذج | الاستدعاءات | الرموز | التكلفة |\n|---|---|---|---|\n| claude-haiku-5-5 | 12 | 48k | $0.02 |\n| claude-opus-5-5 | 3 | 20k | $0.11 |"
+            else "Result:\n\n| File | State |\n| --- | --- |\n| `src/cart.js` | fixed |\n| README.md | left |\n\nAnd the cost:\n\n| Model | Calls | Tokens | Cost |\n|---|---|---|---|\n| claude-haiku-5-5 | 12 | 48k | $0.02 |\n| claude-opus-5-5 | 3 | 20k | $0.11 |"
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) { Markdown(md) }
     }
 
     @Test fun chatPhone() = shot { ChatScreen(Fixtures.phoneChat(ar), ChatActions({}, {}, { _, _ -> }, {}, {}, files = {})) }

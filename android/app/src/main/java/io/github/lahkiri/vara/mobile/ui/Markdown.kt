@@ -1,6 +1,7 @@
 package io.github.lahkiri.vara.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,15 +30,42 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The parts of Markdown a model's answer actually uses: paragraphs, headings, lists, inline code/bold/italic and code blocks. */
+/** The parts of Markdown a model's answer actually uses: paragraphs, headings, lists, tables, inline code/bold/italic and code blocks. */
 sealed interface MdBlock {
     data class Para(val text: String) : MdBlock
     data class Heading(val text: String, val level: Int) : MdBlock
     data class Bullet(val text: String, val marker: String) : MdBlock
     data class Code(val text: String, val lang: String) : MdBlock
+    /** A pipe table: every row has exactly `header.size` cells (short rows padded, long rows cut). */
+    data class Table(val header: List<String>, val rows: List<List<String>>) : MdBlock
 }
 
 object Md {
+    /** Above this many columns a table becomes one card per row: a phone is too narrow for more side by side. */
+    const val MAX_TABLE_COLUMNS = 3
+
+    private val DIVIDER = Regex("^\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?$")
+
+    /** `| a | b \| c |` → [a, b | c]: outer pipes optional, `\|` is a pipe inside a cell. */
+    fun cells(line: String): List<String> {
+        var t = line.trim()
+        if (t.startsWith("|")) t = t.substring(1)
+        if (t.endsWith("|") && !t.endsWith("\\|")) t = t.dropLast(1)
+        val out = ArrayList<String>()
+        val cur = StringBuilder()
+        var i = 0
+        while (i < t.length) {
+            if (t[i] == '\\' && i + 1 < t.length && t[i + 1] == '|') { cur.append('|'); i += 2; continue }
+            if (t[i] == '|') { out += cur.toString().trim(); cur.setLength(0) } else cur.append(t[i])
+            i++
+        }
+        out += cur.toString().trim()
+        return out
+    }
+
+    private fun isTableStart(lines: List<String>, i: Int): Boolean =
+        i + 1 < lines.size && lines[i].contains('|') && DIVIDER.matches(lines[i + 1].trim()) && cells(lines[i]).size == cells(lines[i + 1]).size
+
     fun blocks(src: String): List<MdBlock> {
         val out = ArrayList<MdBlock>()
         val lines = src.replace("\r\n", "\n").split('\n')
@@ -61,6 +90,19 @@ object Md {
                         i++
                     }
                     out += MdBlock.Code(code.toString(), lang)
+                }
+                isTableStart(lines, i) -> {
+                    flush()
+                    val header = cells(line)
+                    val rows = ArrayList<List<String>>()
+                    i += 2
+                    while (i < lines.size && lines[i].contains('|') && lines[i].isNotBlank()) {
+                        val c = cells(lines[i])
+                        rows += List(header.size) { c.getOrElse(it) { "" } }
+                        i++
+                    }
+                    i--
+                    out += MdBlock.Table(header, rows)
                 }
                 t.startsWith("#") && t.trimStart('#').startsWith(" ") -> {
                     flush()
@@ -143,6 +185,47 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
                     Text(Md.inline(b.text, codeBg), style = body)
                 }
                 is MdBlock.Code -> CodeBlock(b.text)
+                is MdBlock.Table -> MdTable(b, body, codeBg)
+            }
+        }
+    }
+}
+
+/**
+ * A table follows the reading direction (in Arabic the first column is on the right). Up to three columns it is a
+ * real grid; wider, each row becomes a card of "column: value" lines, so nothing is squeezed or cut on a phone.
+ */
+@Composable
+fun MdTable(t: MdBlock.Table, body: androidx.compose.ui.text.TextStyle, codeBg: androidx.compose.ui.graphics.Color) {
+    val line = Vara.colors.muted.copy(alpha = 0.35f)
+    val shape = MaterialTheme.shapes.small
+    val small = body.copy(fontSize = 14.sp, lineHeight = 20.sp)
+    if (t.header.size <= Md.MAX_TABLE_COLUMNS) {
+        Column(Modifier.fillMaxWidth().border(1.dp, line, shape)) {
+            Row(Modifier.fillMaxWidth().background(codeBg, shape)) {
+                for (h in t.header) Text(Md.inline(h, codeBg), style = small.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp))
+            }
+            for (r in t.rows) {
+                HorizontalDivider(color = line)
+                Row(Modifier.fillMaxWidth()) {
+                    for (c in r) Text(Md.inline(c, codeBg), style = small, modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp))
+                }
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (r in t.rows) {
+                Column(Modifier.fillMaxWidth().border(1.dp, line, shape).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    t.header.forEachIndexed { k, h ->
+                        if (r[k].isNotBlank()) Text(
+                            buildAnnotatedString {
+                                pushStyle(SpanStyle(color = Vara.colors.muted)); append(h); append(": "); pop()
+                                append(Md.inline(r[k], codeBg))
+                            },
+                            style = small,
+                        )
+                    }
+                }
             }
         }
     }

@@ -7,6 +7,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased (on dev)
+- **Tables in the app's chat.** A table in the agent's answer used to show as raw `| a | b |` lines on the phone. It is now a real table that follows the reading direction (the first column on the right in Arabic); a table wider than three columns becomes one card per row, so nothing is squeezed.
 - **A shared chat no longer carries your memory.** Guests write and watch in a shared chat, so from the turn after you share one the agent there gets none of your notes and no `memory` tool (a guest could otherwise ask it to list them). Your private chats are unchanged.
 - **The agent knows what VARA can do.** Ask "can you remember things?" or "how do I talk to you from Telegram?" and the agent now checks a live map of VARA's features (`vara_system` topic `features`): what each one is for, whether it is on in your setup, which of its own tools it uses, and where you turn it on on the screen you are using, instead of guessing.
 - **Memory for one chat.** Besides your personal notes and the project's notes, each chat can now keep its own (`~/.vara/sessions/<id>/memory.md`): the agent saves them with the `memory` tool's new `session` scope (asking first, as before), reads them at the start of every turn in that chat and nowhere else, and they go when the chat is deleted. You can see and edit them in the chat's side panel → Tools → "Memory for this chat".
