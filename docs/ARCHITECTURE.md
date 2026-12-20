@@ -175,6 +175,7 @@ Accepted + evidence log (EvidenceRecord) in the session
 
 - `activeRequirements` holds every active requirement: the original ones plus every applied follow-up. `complete` is rejected when the model ignores a requirement added along the way.
 - **`verifiedRequirements` is mandatory:** "verified 0 of 0" is not success — the model must answer each requirement by number.
+- **Checked or not, said plainly.** With no verify command set (per chat, or `defaultVerifyCommand` in Settings → Agent), acceptance rests on requirement coverage and the model's own report. The session still completes, but `completionClaim.checkedBy` is `null` and the `completed` and `session_summary` events carry `checkedBy: null`. The web shows **done · not checked** in amber, with a note on how to set a command, and the terminal heading says *NOT CHECKED AUTOMATICALLY*. When a command ran and passed, `checkedBy` names it ("Checked by `npm test`"). A completion never reads as proven when nothing proved it.
 - Evidence is written to `session.evidence` **by the engine only**. The model cannot write the evidence log.
 
 ---

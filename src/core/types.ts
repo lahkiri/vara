@@ -236,6 +236,11 @@ export interface Session {
     /** Requirement numbers (as strings) the model claims to have verified. */
     verifiedRequirements?: string[]
     at: string
+    /**
+     * The command that checked the claim and passed, or null when no verification command was set: the
+     * completion then rests on the model's own report ("done, not checked"), never shown as verified.
+     */
+    checkedBy?: string | null
   }
   /** Approvals the agent is waiting on right now (cleared when the run ends). */
   pendingApprovals?: ApprovalRequest[]
@@ -340,7 +345,7 @@ export type EngineEvent =
   | { type: 'reopened'; from: SessionState; limits: string }
   | { type: 'evidence'; record: EvidenceRecord }
   | { type: 'verification'; ok: boolean; detail: string }
-  | { type: 'completed'; summary: string }
+  | { type: 'completed'; summary: string; checkedBy?: string | null }
   | { type: 'compacted'; folded: number; savedTokens: number; auto: boolean }
   | {
       type: 'session_summary'
@@ -353,6 +358,8 @@ export type EngineEvent =
       /** Session cost in USD, or null when pricing/usage was unavailable. */
       costUsd?: number | null
       costPartial?: boolean
+      /** Completed sessions only: the command that checked the work, or null = done but not checked automatically. */
+      checkedBy?: string | null
     }
   | { type: 'model_usage'; record: ModelCallRecord }
   | { type: 'error'; message: string }

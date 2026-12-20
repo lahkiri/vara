@@ -67,6 +67,19 @@ function Proof({ view, insights }: { view: SessionView; insights: Insights | nul
         </section>
       ) : null}
 
+      {view.state === 'completed' && view.checkedBy !== undefined ? (
+        <p className={`verify-note ${view.checkedBy ? 'is-ok' : 'is-warn'}`} role="note">
+          <Icon name={view.checkedBy ? 'check' : 'shield'} size={14} />
+          {view.checkedBy ? (
+            <span>
+              {t('verify_checked')} <code dir="ltr">{view.checkedBy}</code>
+            </span>
+          ) : (
+            <span>{t('verify_unchecked')}</span>
+          )}
+        </p>
+      ) : null}
+
       {work ? (
         <section>
           <h3>{t('requirements')}</h3>

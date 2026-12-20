@@ -616,6 +616,8 @@ export class VaraHost {
       plan: latestPlan(s.transcript) ?? [],
       requirements: (s.activeRequirements ?? []).map((r) => cleanTitle(scrubAll(r))),
       verified: s.state === 'completed' ? (s.completionClaim?.verifiedRequirements ?? []) : [],
+      // Done and checked by a command, or done on the model's own report (null): never shown as the same thing.
+      ...(s.state === 'completed' ? { checkedBy: s.completionClaim?.checkedBy ? scrubAll(s.completionClaim.checkedBy) : null } : {}),
       can: {
         send: authorize(p, 'session.send', ref).ok,
         pause: authorize(p, 'session.pause', ref).ok,

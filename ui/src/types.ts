@@ -136,6 +136,8 @@ export interface SessionView {
   plan?: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
   requirements: string[]
   verified: string[]
+  /** Completed only: the command that checked the work, or null = done on the agent's own report. */
+  checkedBy?: string | null
   /** How freely the agent acts: ask | risky | auto | bypass. Enforced by the host, not this page. */
   permissions?: PermissionMode
   can: { send: boolean; pause: boolean; setMode: boolean; setModel: boolean; manage: boolean; setPermissions?: boolean }

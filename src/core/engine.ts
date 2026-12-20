@@ -1149,10 +1149,10 @@ export class Engine {
 
     if (completionClaim) {
       const verified = await this.verify(completionClaim)
-      this.session.completionClaim = { ...completionClaim, at: new Date().toISOString() }
+      this.session.completionClaim = { ...completionClaim, at: new Date().toISOString(), checkedBy: verified.checkedBy }
       if (verified.ok) {
         this.setState('completed', completionClaim.summary)
-        this.emit({ type: 'completed', summary: completionClaim.summary })
+        this.emit({ type: 'completed', summary: completionClaim.summary, checkedBy: verified.checkedBy })
         this.emitSessionSummary(completionClaim.summary)
         await this.save()
         return 'stop'
@@ -1582,7 +1582,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
     summary: string
     verificationPlan: string
     verifiedRequirements?: string[]
-  }): Promise<{ ok: boolean; detail: string }> {
+  }): Promise<{ ok: boolean; detail: string; checkedBy: string | null }> {
     const ctx = this.toolContext()
     const details: string[] = []
     let ok = true
@@ -1682,7 +1682,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
     })
 
     if (ok) this.emit({ type: 'verification', ok: true, detail })
-    return { ok, detail }
+    return { ok, detail, checkedBy: verifyCommand && ok ? verifyCommand : null }
   }
 
   /**
@@ -1771,6 +1771,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
       elapsedMs: Date.now() - new Date(this.session.usage.startedAt).getTime(),
       costUsd: this.session.usage.costUsd,
       costPartial: this.session.usage.costPartial || this.session.usage.unpricedCalls > 0,
+      ...(this.session.state === 'completed' ? { checkedBy: claim?.checkedBy ?? null } : {}),
     })
   }
 }
