@@ -155,6 +155,12 @@ export interface EngineOptions {
   loadSkills?: () => Promise<Skill[]>
   /** Budget for a kind, from the user's config (defaults otherwise). */
   budgetFor?: (kind: SessionKind) => Budget
+  /**
+   * The session's total cost (USD) may not reach this: what is left of a guest's spending limit, added to what the
+   * session had already cost. Checked before every model call, so one call can pass it by its own price. With a
+   * ceiling and a cost that cannot be known (a model with no prices), the run stops: a limit is never skipped.
+   */
+  costCeiling?: () => number | undefined
   /** Cheaper model for a kind of turn (chat / question / sub-agent); undefined = the session model. */
   routeModel?: (kind: 'chat' | 'question' | 'subagent') => string | undefined
   /** Reasoning level for the model about to be used; only consulted on work turns. */
@@ -635,7 +641,7 @@ export class Engine {
 
       // A conversation has no turn or time limit, but one reply never runs past the model-call cap
       // (a guest's grant sets it; otherwise it is the configured per-run budget).
-      const budgetReason = isWorkIntent(this.intent) ? this.checkBudget() : callsSpent(this.session)
+      const budgetReason = (isWorkIntent(this.intent) ? this.checkBudget() : callsSpent(this.session)) ?? this.costSpent()
       if (budgetReason) {
         this.setState('paused', budgetReason)
         this.emit({ type: 'budget_exhausted', reason: budgetReason })
@@ -797,6 +803,16 @@ export class Engine {
 
   private checkBudget(): string | null {
     return budgetSpent(this.session, Date.now() - new Date(this.session.usage.startedAt).getTime())
+  }
+
+  /** Why this run must stop for its spending ceiling (a guest's limit), or null. Sub-agents report to their parent. */
+  private costSpent(): string | null {
+    const ceiling = this.depth === 0 ? this.options.costCeiling?.() : undefined
+    if (ceiling === undefined) return null
+    const cost = this.session.usage.costUsd
+    // No call yet: nothing spent (a new session's cost reads null until its first priced call).
+    if (cost === null || cost === undefined) return this.session.usage.modelCalls > 0 ? 'Budget exhausted: the spending limit cannot be checked (the model gives no prices).' : null
+    return cost >= ceiling ? `Budget exhausted: reached the spending limit ($${cost.toFixed(4)} spent).` : null
   }
 
   private async sessionStarted(): Promise<void> {
