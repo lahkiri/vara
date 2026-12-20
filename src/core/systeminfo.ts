@@ -1,5 +1,6 @@
 import { rm } from 'node:fs/promises'
 import { surfaceFacts, whereIs, type ClientInfo } from './surfaces.js'
+import { featureMap } from './feature-map.js'
 import { dirname, resolve, sep } from 'node:path'
 import type { McpServerConfig } from '../mcp/client.js'
 import type { McpHub } from '../mcp/hub.js'
@@ -33,9 +34,9 @@ import { addSharedNote, sharedNotesBlock, takeSharedNotes, type SharedNote } fro
  *     other folders are readable by the owner's agent only.
  */
 
-export type SystemTopic = 'overview' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host'
+export type SystemTopic = 'overview' | 'features' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host'
 
-export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host']
+export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'features', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host']
 
 export interface SystemQuery {
   topic: SystemTopic
@@ -377,6 +378,11 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     switch (q.topic) {
       case 'surface':
         return json(surfaceFacts(session.config.client))
+      case 'features':
+        return json({
+          note: 'What VARA can do, live from this setup: what each feature is for, whether it is on here, your own tools for it, and where the person changes it on the screen they use. Answer questions about VARA from this, not from memory.',
+          features: featureMap(cfg, session.config.client, { guest: !!session.participant }),
+        })
       case 'overview': {
         const skills = await discoverAllSkills(session.config.cwd, cfg.skills.disabled)
         const here = await folderSessions({ topic: 'sessions' })
