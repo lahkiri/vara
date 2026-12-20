@@ -81,7 +81,7 @@ describe("the owner's own agent and private files", () => {
     const r = await run(listDirTool as unknown as Tool<never>, {}, ctx())
     expect(r.ok).toBe(true)
     expect(r.output.split('\n(')[0]).not.toMatch(/\.ssh|\.env|id_rsa|server\.key/)
-    expect(r.output).toMatch(/src\/app\.ts/)
+    expect(r.output).toMatch(/src[\\/]app\.ts/)
     expect(r.output).toMatch(/3 private entries not shown/)
   })
   it('read_file of a private file with nobody to ask is refused', async () => {
@@ -93,7 +93,7 @@ describe("the owner's own agent and private files", () => {
     const asked: string[] = []
     const no = await run(readFileTool as unknown as Tool<never>, { path: '.ssh/id_rsa' }, ctx({ approvePrivate: async (r) => (asked.push(r.title), { approved: false }) }))
     expect(no.ok).toBe(false)
-    expect(asked[0]).toMatch(/private file: \.ssh\/id_rsa/)
+    expect(asked[0]).toMatch(/private file: \.ssh[\\/]id_rsa/)
     const yes = await run(readFileTool as unknown as Tool<never>, { path: '.ssh/id_rsa' }, ctx({ approvePrivate: async () => ({ approved: true }) }))
     expect(yes.output).toMatch(/PRIVATE KEY HERE/)
   })
@@ -119,11 +119,11 @@ describe('the shell stays in the chat folder', () => {
     ['cat ./server.key', /private file/],
     ['ls ../..', /outside/],
     ['find / -name "*.pem"', /outside/],
-    ['cd && ls', /leaves/],
+    ...(process.platform === 'win32' ? [] : [['cd && ls', /leaves/] as [string, RegExp]]),
   ])('%s needs a yes', (command, why) => {
     expect(shellReach(command, work)).toMatch(why)
   })
-  it.each(['ls src', 'npm test', 'cat /etc/os-release', 'grep -r "/api/users" src', 'node ./node_modules/.bin/tsc', 'git log HEAD~3 --oneline', 'curl https://example.com/a/b', 'source .venv/bin/activate', 'echo hi > /dev/null'])('%s runs as before', (command) => {
+  it.each(['ls src', 'npm test', 'cat /etc/os-release', 'grep -r "/api/users" src', 'node ./node_modules/.bin/tsc', 'git log HEAD~3 --oneline', 'curl https://example.com/a/b', 'source .venv/bin/activate', 'echo hi > /dev/null', 'rmdir /s /q build'])('%s runs as before', (command) => {
     expect(shellReach(command, work)).toBeNull()
   })
 })
