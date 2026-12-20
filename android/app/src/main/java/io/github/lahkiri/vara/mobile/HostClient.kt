@@ -123,6 +123,60 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
         throw last
     }
 
+    /** Fetch a file's bytes into [dest] (at most [max] bytes; more is refused), signing in first. */
+    fun download(path: String, dest: java.io.File, max: Long) {
+        var last: IOException = IOException("no address for the host")
+        for (b in bases()) {
+            try {
+                var c = fileAt(b, path, token ?: signIn(b))
+                if (c.responseCode == 401) {
+                    c.disconnect()
+                    token = null
+                    c = fileAt(b, path, signIn(b))
+                }
+                try {
+                    val code = c.responseCode
+                    if (code != 200) throw errorOf(code, c.errorStream?.use { InputStreamReader(it, Charsets.UTF_8).readText() } ?: "")
+                    if (c.contentLengthLong > max) throw HttpError(413, "file too big")
+                    base = b
+                    c.inputStream.use { input ->
+                        dest.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                total += n
+                                if (total > max) throw HttpError(413, "file too big")
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    return
+                } finally {
+                    c.disconnect()
+                }
+            } catch (e: HttpError) {
+                dest.delete()
+                throw e
+            } catch (e: IOException) {
+                dest.delete()
+                last = e
+                if (base == b) base = null
+            }
+        }
+        throw last
+    }
+
+    private fun fileAt(b: String, path: String, bearer: String): HttpURLConnection {
+        val c = URL(b + path).openConnection() as HttpURLConnection
+        c.connectTimeout = 4000
+        c.readTimeout = 60_000
+        c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
+        c.setRequestProperty("authorization", "Bearer $bearer")
+        return c
+    }
+
     /** Open an SSE stream, signing in first. The caller reads and closes it. */
     override fun openStream(path: String, lastEventId: String?): HttpURLConnection {
         var last: IOException = IOException("no address for the host")

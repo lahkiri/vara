@@ -405,4 +405,6 @@
     <string name="files_where_linux">‏/root/work في لينكس هذا الهاتف: حيث تعمل جلساته، ومشترك بين كل جلسات لينكس.</string>
     <string name="files_too_big">هذا الملف أكبر من 200 ميغابايت: أكبر من أن يُشارك من هنا.</string>
     <string name="files_no_app">لا يوجد تطبيق على هذا الهاتف يفتح هذا الملف.</string>
+    <string name="files_where_computer">مجلد عمل هذه الجلسة على الحاسوب. الملفات تُفتح وتُنزَّل عبر المضيف.</string>
+    <string name="files_loading">جارٍ التحميل…</string>
 </resources>
