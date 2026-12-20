@@ -281,53 +281,13 @@ class AppModel(private val act: MainActivity) {
         AuditEntry(e.optString("at"), what, where)
     }
 
-    fun files(id: String): List<FileEntry> {
-        if (id.startsWith("l:")) return linuxFiles()
-        val ws = rt.store.workspace(id)
-        return ws.list().map { FileEntry(ws.rel(it), if (it.isFile) it.length() else 0, Instant.ofEpochMilli(it.lastModified()).toString(), it.isDirectory) }
-    }
+    /** The folder a session works in: the app's own one for a phone session, /root/work for a Linux session. */
+    fun filesRoot(id: String): java.io.File? = try {
+        if (id.startsWith("l:")) app.linux.installed()?.first?.let { d -> java.io.File(app.linux.rootfs(d), "root/work").takeIf { it.isDirectory } }
+        else rt.store.workspace(id).root
+    } catch (_: Exception) { null }
 
-    /** Files in /root/work of the Linux system on this phone (what its sessions work in). */
-    private fun linuxFiles(): List<FileEntry> {
-        val d = app.linux.installed()?.first ?: return emptyList()
-        val work = java.io.File(app.linux.rootfs(d), "root/work")
-        if (!work.isDirectory) return emptyList()
-        val out = ArrayList<FileEntry>()
-        work.walkTopDown().maxDepth(6).forEach { f ->
-            if (f == work || !f.isFile || out.size >= 500) return@forEach
-            out += FileEntry(f.relativeTo(work).path, f.length(), Instant.ofEpochMilli(f.lastModified()).toString(), false)
-        }
-        return out.sortedBy { it.path }
-    }
-
-    /** Read a file under /root/work of the Linux system on this phone, never outside that folder. */
-    private fun linuxFileText(path: String): String {
-        val d = app.linux.installed()?.first ?: return ""
-        val work = java.io.File(app.linux.rootfs(d), "root/work").canonicalFile
-        val f = java.io.File(work, path).canonicalFile
-        if (!f.path.startsWith(work.path + java.io.File.separator) || !f.isFile) return ""
-        if (f.length() <= 200_000) return f.readText()
-        return f.inputStream().use { input ->
-            val buf = ByteArray(200_000)
-            var n = 0
-            while (n < buf.size) { val r = input.read(buf, n, buf.size - n); if (r < 0) break; n += r }
-            String(buf, 0, n) + "\n…"
-        }
-    }
-
-    fun fileText(id: String, path: String): String = try {
-        if (id.startsWith("l:")) linuxFileText(path)
-        else {
-            val f = rt.store.workspace(id).resolve(path)
-            if (f.length() <= 200_000) f.readText() else f.inputStream().use { input ->
-            // Only the start of a big file: enough to read, never the whole thing in memory.
-            val buf = ByteArray(200_000)
-            var n = 0
-                while (n < buf.size) { val r = input.read(buf, n, buf.size - n); if (r < 0) break; n += r }
-                String(buf, 0, n) + "\n…"
-            }
-        }
-    } catch (e: Exception) { e.message ?: "" }
+    fun fileTree(id: String): io.github.lahkiri.vara.mobile.engine.FileTree? = filesRoot(id)?.let { io.github.lahkiri.vara.mobile.engine.FileTree(it) }
 }
 
 /** One open conversation, on either engine. */

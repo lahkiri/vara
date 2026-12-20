@@ -389,4 +389,20 @@
     <string name="pair_err_busy">محاولات كثيرة. انتظر بضع دقائق ثم أعد المحاولة.</string>
     <string name="pair_err_forbidden">رفض الحاسوب هذا الطلب. حدّث VARA على الحاسوب (الربط عبر الرابط العام يحتاج آخر إصدار).</string>
     <string name="pair_err_host">أجاب الحاسوب HTTP %1$d: %2$s</string>
+    <string name="files_share">مشاركة</string>
+    <string name="files_save">حفظ في…</string>
+    <string name="files_saved">حُفظ %1$s</string>
+    <string name="files_search">ابحث في الملفات</string>
+    <string name="files_clear">مسح</string>
+    <string name="files_root">مجلد الجلسة</string>
+    <string name="files_items">%1$d عنصر</string>
+    <string name="files_no_match">لا شيء يطابق</string>
+    <string name="files_empty_dir">هذا المجلد فارغ</string>
+    <string name="files_truncated">يُعرض أول هذا الملف فقط. احفظه أو افتحه في تطبيق آخر لترى كله.</string>
+    <string name="files_no_preview">لا معاينة لهذا النوع من الملفات</string>
+    <string name="files_no_preview_body">افتحه في تطبيق آخر، أو احفظه حيث تختار.</string>
+    <string name="files_open_with">فتح بواسطة</string>
+    <string name="files_where_linux">‏/root/work في لينكس هذا الهاتف: حيث تعمل جلساته، ومشترك بين كل جلسات لينكس.</string>
+    <string name="files_too_big">هذا الملف أكبر من 200 ميغابايت: أكبر من أن يُشارك من هنا.</string>
+    <string name="files_no_app">لا يوجد تطبيق على هذا الهاتف يفتح هذا الملف.</string>
 </resources>
