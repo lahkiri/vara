@@ -319,7 +319,7 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
         {cur === 'proof' && owner && !view.participant && !simple ? <WorkspaceSection view={view} /> : null}
         {cur === 'proof' ? <Proof view={view} insights={insights} /> : null}
         {cur === 'cost' ? simple ? <PlanUsage view={view} /> : <Cost view={view} insights={insights} /> : null}
-        {cur === 'agents' ? <AgentsPanel runs={swarm} limits={swarmLimits ?? null} canControl={view.can.pause} busy={busy} onPause={onPause} onStop={onStop} onCancel={onCancelAgents} /> : null}
+        {cur === 'agents' ? <AgentsPanel mine={view.agents} runs={swarm} limits={swarmLimits ?? null} canControl={view.can.pause} busy={busy} onPause={onPause} onStop={onStop} onCancel={onCancelAgents} /> : null}
         {cur === 'files' ? <Files view={view} browse={!!owner && !view.participant} /> : null}
         {cur === 'tools' && tools ? <SessionTools view={view} skills={tools.skills} servers={tools.servers} onToggle={tools.onToggle} /> : null}
         {cur === 'tools' && tools && owner && !view.participant ? <ChatMemory sessionId={view.id} /> : null}

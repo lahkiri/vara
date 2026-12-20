@@ -4,6 +4,8 @@ import { countStatus, elapsedMs, formatDuration, levels, runStatus, runTotals, t
 import { Markdown } from './Markdown'
 import { Badge, Button, CopyButton, Icon } from './ui'
 import { Picker } from './Picker'
+import { AgentChips, AgentTag } from './MyAgents'
+import type { AgentChip } from '../types'
 
 export interface SwarmLimitsView {
   maxTasks: number
@@ -101,7 +103,7 @@ function Trace({ run, now, selected, onSelect }: { run: SwarmRunModel; now: numb
   )
 }
 
-function AgentCard({ a, run, now, open, onToggle, onCancel }: { a: AgentRow; run: SwarmRunModel; now: number; open: boolean; onToggle: () => void; onCancel?: () => void }) {
+function AgentCard({ a, run, now, open, onToggle, onCancel, mine }: { a: AgentRow; run: SwarmRunModel; now: number; open: boolean; onToggle: () => void; onCancel?: () => void; mine?: AgentChip[] | undefined }) {
   const t = useT()
   const ms = elapsedMs(a, now)
   const deps = a.dependsOn.length ? a.dependsOn.join(', ') : null
@@ -113,7 +115,10 @@ function AgentCard({ a, run, now, open, onToggle, onCancel }: { a: AgentRow; run
           <AgentStatusIcon status={a.status} />
         </span>
         <span className="agent-title clip" dir="auto">{a.title}</span>
-        {a.role ? <span className="chip" dir="ltr">{a.role}</span> : null}
+        {a.role ? (() => {
+          const own = mine?.find((m) => m.name.toLowerCase() === a.role!.toLowerCase())
+          return own ? <AgentTag name={own.name} color={own.color} /> : <span className="chip" dir="ltr">{a.role}</span>
+        })() : null}
         <span className="muted small agent-st">{a.cancelled ? t('ag_cancelled') : t(STATUS_KEY[a.status])}</span>
       </button>
       <div className="agent-meta muted small">
@@ -153,7 +158,10 @@ export function AgentsPanel({
   onPause,
   onStop,
   onCancel,
+  mine,
 }: {
+  /** The agents this chat can call with @Name: listed when nothing ran yet, and their colour on their cards. */
+  mine?: AgentChip[]
   runs: SwarmRunModel[]
   limits?: SwarmLimitsView | null
   canControl: boolean
@@ -190,6 +198,7 @@ export function AgentsPanel({
         <p className="muted">{t('ag_emptyBody')}</p>
         <code className="cmd" dir="auto">{t('ag_emptyExample')}</code>
         <CopyButton text={t('ag_emptyExample')} />
+        <AgentChips agents={mine} />
         {limits ? <p className="muted small">{t('ag_limits', { tasks: limits.maxTasks, par: limits.maxParallel, calls: limits.maxModelCalls })}</p> : null}
       </div>
     )
@@ -278,7 +287,7 @@ export function AgentsPanel({
         {view === 'trace' ? <Trace run={run} now={now} selected={sel} onSelect={select} /> : null}
         <ul className="agent-list">
           {agents.map((a) => (
-            <AgentCard key={a.id} a={a} run={run} now={now} open={!!openAgents[`${run.key}:${a.id}`]} onToggle={() => toggleAgent(a.id)} {...(canControl && run.live ? { onCancel: () => onCancel(a.id) } : {})} />
+            <AgentCard key={a.id} a={a} mine={mine} run={run} now={now} open={!!openAgents[`${run.key}:${a.id}`]} onToggle={() => toggleAgent(a.id)} {...(canControl && run.live ? { onCancel: () => onCancel(a.id) } : {})} />
           ))}
         </ul>
       </section>
@@ -296,6 +305,7 @@ export function AgentsPanel({
           </details>
         </section>
       ) : null}
+      <AgentChips agents={mine} />
       <span className="sr-only" aria-live="polite">
         {run.live ? t('ag_progress', { done, total: run.agents.length }) : ''}
       </span>

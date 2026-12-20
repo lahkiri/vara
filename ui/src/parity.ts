@@ -34,7 +34,7 @@ export const COMMAND_PARITY: CommandParity[] = [
   { tui: '/context', slash: 'context', status: 'same', web: 'Side panel → Cost: window, usage and where the size comes from' },
   { tui: '/settings', slash: 'settings', status: 'same', web: 'Settings (Ctrl O)' },
   { tui: '/theme', slash: 'theme', status: 'same', web: 'Nine themes; Settings → Look and feel' },
-  { tui: '/agents', slash: 'agents', status: 'same', web: 'Side panel → Agents (Ctrl Shift A): roles, status, trace, calls and cost, reports; cancel one agent or all' },
+  { tui: '/agents', slash: 'agents', status: 'same', web: 'Side panel → Agents (Ctrl Shift A): your agents (@Name, in their colours), roles, status, trace, calls and cost, reports; cancel one agent or all' },
   { tui: '/mcp', slash: 'mcp', status: 'same', web: 'Settings → MCP servers (add, switch, reconnect, remove)' },
   { tui: '/connectors', slash: 'connectors', status: 'same', web: 'Settings → Connectors (guided token entry)' },
   { tui: '/think', slash: 'think', status: 'same', web: 'Thinking menu in the message box' },
