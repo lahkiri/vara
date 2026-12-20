@@ -56,7 +56,11 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
     fun raw(method: String, url: String, body: JSONObject? = null, bearer: String? = null, timeoutMs: Int = 8000): Pair<Int, String> {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
-            c.requestMethod = method
+            // HttpURLConnection has no PATCH: the host reads POST + x-http-method-override: PATCH as PATCH.
+            if (method == "PATCH") {
+                c.requestMethod = "POST"
+                c.setRequestProperty("x-http-method-override", "PATCH")
+            } else c.requestMethod = method
             c.connectTimeout = minOf(timeoutMs, 4000)
             c.readTimeout = timeoutMs
             c.setRequestProperty("accept", "application/json")
