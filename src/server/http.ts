@@ -341,8 +341,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (!pd) return json(res, 404, { error: 'not found' })
       if (!pairing.hit(ip)) return json(res, 429, { error: 'too many attempts, try again later' })
       if (a2(url) === 'pair-complete' && method === 'POST') {
-        // Pairing happens on the host's own network (or machine), never through the public link.
-        if (viaTunnel) return json(res, 403, { error: 'pair on the same network as the host first; the public link is for paired devices' })
+        // Allowed through the public link too (a phone away from the computer's network): the code is single-use, lives
+        // ten minutes, allows five wrong tries in all, the phone checks the host key it scanned, and nothing is trusted
+        // until the owner says yes on the host. Starting a pairing stays host-only (see /api/pair/start).
         const body = await readBody(req)
         const r = pd.requestPairing({ code: str(body['code'], 40), name: str(body['name'], 80), publicKey: str(body['publicKey'], 400), nonce: str(body['nonce'], 200) })
         if (!r.ok) {
@@ -398,9 +399,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (b === 'start' && method === 'POST') {
         const r = opts.paired.startPairing()
         const where = opts.pairAddresses?.() ?? {}
-        // A host that listens on this machine only cannot be reached by a phone: say so instead of showing a QR that fails.
-        const address = where.local ?? origin(req)
-        const reachable = !!where.local
+        // The phone's first address: the local network one, else the public link (a phone away from the computer pairs
+        // through it). A host with neither cannot be reached by a phone: say so instead of showing a QR that fails.
+        const address = where.local ?? where.remote ?? origin(req)
+        const reachable = !!(where.local || where.remote)
         return json(res, 200, { ...r, address, ...(where.remote ? { remote: where.remote } : {}), link: pairingLink(address, r.code, r.fingerprint, where.remote), reachable })
       }
       if (b === 'pending' && method === 'GET') return json(res, 200, { requests: opts.paired.waiting() })

@@ -7,6 +7,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased (on dev)
+- **Pair a phone from outside the computer's network.** A phone can now ask to pair through the host's public link (Cloudflare tunnel or your own domain). Before, this was refused, so a phone away from home could never pair. A host with no local network now puts its public link in the QR instead of an address only it can reach, and the Devices screen shows the public link. The owner still starts the pairing and accepts it on the computer; the code is single-use, lives 10 minutes and allows 5 wrong tries.
 - **The agent knows where you see it.** The phone app, the browser, the terminal, `vara run` and the gateways now tell VARA who they are (surface, app version, language), and VARA in the phone's Linux knows it runs there. The agent gets a "Where you are" section with the screens that really exist there, `vara_system` has a `surface` topic, and a refusal for a setting the app does not have (for example other chats) says so plainly and names the alternative instead of inventing a menu path. The agent no longer claims to run in a terminal when it does not. The header grants nothing; permissions are enforced as before.
 
 ## 2026-12-20 · v0.8.1 — Linux sessions in the app's chat, permission modes in the terminal

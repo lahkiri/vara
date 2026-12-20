@@ -35,7 +35,7 @@ Every release is signed with the same key, so a newer APK installs over the old 
 The whole interface is in Arabic and English, and lays out right to left in Arabic.
 
 
-Pairing needs the phone and the computer **on the same network** for this first step.
+For this first step the phone reaches the computer either **on the same network** (`--lan`) or **through its public link** (`--share`, or your own tunnel): the QR carries the local address first and the public link after it, and the app tries both. The owner still starts the pairing and says yes **on the computer**.
 
 1. Start the host so the phone can reach it:
    ```bash
@@ -105,7 +105,7 @@ The light phone agent above has a closed tool list. For everything the computer 
 Once paired, the phone also works through the host's public link (`vara ui --share`, or your own tunnel/domain): the app tries the local address first, then the public one.
 
 - The **owner token never works through the public link.** Only paired devices (and invited guests) do.
-- Pairing itself is refused through the public link.
+- Through the public link a phone may only *ask* to pair, with the code: the code is single-use, lives 10 minutes and allows 5 wrong tries in all, the phone checks the host key it scanned, and nothing is trusted until the owner accepts on the host. Starting a pairing and accepting it are refused through the public link.
 
 ## 3. Lost phone: sign it out
 
@@ -159,7 +159,7 @@ Or **Settings → Devices → Sign out** from any of your devices.
 | Route | Who | What |
 | --- | --- | --- |
 | `POST /api/pair/start` | owner, on the host, not via the public link | a code, the host-key fingerprint, the address and a `vara://pair?…` link |
-| `POST /api/pair/complete` | anyone with the code, not via the public link | `{code, name, publicKey (SPKI DER base64), nonce}` → `{requestId, poll, hostKey, hostSignature, fingerprint}` |
+| `POST /api/pair/complete` | anyone with the code (also via the public link; the owner still accepts on the host) | `{code, name, publicKey (SPKI DER base64), nonce}` → `{requestId, poll, hostKey, hostSignature, fingerprint}` |
 | `GET /api/pair/status?r=&p=` | the device | `waiting`, `accepted` (with `deviceId`), `rejected` or `unknown` |
 | `GET /api/pair/pending` · `POST /api/pair/:id/accept\|reject` | owner | decide |
 | `POST /api/device/challenge` · `POST /api/device/session` | the device | sign in |
