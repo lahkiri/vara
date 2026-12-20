@@ -318,8 +318,8 @@ export class Engine {
   }
 
   /** Queue a follow-up. Applied at the start of the next turn (a safe point). */
-  queueFollowUp(text: string): void {
-    const followUp: FollowUp = { id: randomUUID(), text, at: new Date().toISOString(), queued: true }
+  queueFollowUp(text: string, guest?: FollowUp['guest']): void {
+    const followUp: FollowUp = { id: randomUUID(), text, at: new Date().toISOString(), queued: true, ...(guest ? { guest } : {}) }
     this.session.followUps.push(followUp)
     this.followUpsToInject.push(followUp)
     // Saved at once: a crash before the next safe point must not lose what the user said.
@@ -377,12 +377,12 @@ export class Engine {
   }
 
   /** Follow-ups that arrived but were never shown to the model (the run ended first): handed back so they are not lost. */
-  takeUninjected(): string[] {
+  takeUninjected(): Array<{ text: string; guest?: FollowUp['guest'] }> {
     const left = this.followUpsToInject
     this.followUpsToInject = []
     const ids = new Set(left.map((f) => f.id))
     this.session.followUps = this.session.followUps.filter((f) => !ids.has(f.id))
-    return left.map((f) => f.text)
+    return left.map((f) => ({ text: f.text, ...(f.guest ? { guest: f.guest } : {}) }))
   }
 
   stop(): void {
@@ -617,6 +617,13 @@ export class Engine {
   private injectFollowUps(): void {
     if (this.followUpsToInject.length === 0) return
     const turn = this.session.usage.turns + 1
+    // Whose words the model now acts on sets the run's level: a guest's message in the owner's shared chat works at
+    // that guest's level, the owner's next message gives the chat back. Tied to delivery, not to arrival, so a
+    // message waiting for the next safe point never changes the level of the step before it. Owner and guest words
+    // delivered together: the guest's level (the stricter one).
+    const guest = [...this.followUpsToInject].reverse().find((f) => f.guest)?.guest
+    if (guest) this.session.guestTurn = guest
+    else delete this.session.guestTurn
     // Conversation turns: the message is just the next thing the user said.
     if (!isWorkIntent(this.intent)) {
       for (const f of this.followUpsToInject) {
@@ -1337,6 +1344,10 @@ export class Engine {
         if (this.session.config.customMode) child.config.customMode = this.session.config.customMode
         // A guest's sub-agents are the guest's too: no vault secrets in their shell either (R17).
         if (this.session.participant) child.participant = this.session.participant
+        // A chat that read outside text, or works at a guest's level, hands both to its sub-agents: a poisoned
+        // page cannot have a helper do what the chat itself would have to ask for (and a helper has nobody to ask).
+        if (this.session.taint) child.taint = { ...this.session.taint }
+        if (this.session.guestTurn) child.guestTurn = { ...this.session.guestTurn }
         child.config.disabledSkills = this.session.config.disabledSkills
         child.config.disabledMcp = this.session.config.disabledMcp
         // The sub-agent sees the shared plan and what the tasks it waits for found.
@@ -1371,6 +1382,8 @@ export class Engine {
           this.children = this.children.filter((c) => c !== engine)
           this.childByTask.delete(task.id)
         }
+        // A helper that read outside text marks the chat that asked for it.
+        if (child.taint && !this.session.taint) this.markOutside(child.taint.kind, child.taint.detail)
         // Cost: the child's calls belong to this session's bill.
         this.session.modelCalls ??= []
         for (const rec of child.modelCalls ?? []) this.session.modelCalls.push({ ...rec, turn: this.session.usage.turns + 1 })

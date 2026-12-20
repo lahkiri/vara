@@ -879,17 +879,16 @@ export class VaraHost {
     if (inOwnersShared) {
       // A guest's words in the owner's chat: the run works at the guest's level until the owner writes again, and
       // the chat counts as having read outside text (security/untrusted.ts).
-      const g = this.opts.access.getGuest(p.id)?.grant ?? p.grant
-      live.session.guestTurn = { id: p.id, name: p.name, mode: g.mode === 'plan' ? 'plan' : 'build' }
+      // The level changes when the engine delivers the message (Engine.injectFollowUps), the mark at once.
       live.session.taint ??= { by: `a message from ${p.name} (a guest)`, kind: 'guest', detail: p.name, at: new Date().toISOString() }
-    } else if (p.kind === 'owner' && live.session.guestTurn) {
-      delete live.session.guestTurn
     }
+    const g = inOwnersShared && p.kind === 'guest' ? this.opts.access.getGuest(p.id)?.grant ?? p.grant : null
+    const guestTurn = g && p.kind === 'guest' ? { id: p.id, name: p.name, mode: g.mode === 'plan' ? ('plan' as const) : ('build' as const) } : undefined
     // Others in a shared session must be able to tell who said what — the model too.
     const delivered = inOwnersShared ? `[from ${p.name}] ${message}` : message
     this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(clientMsgId ? { clientMsgId } : {}) })
     const wasRunning = live.runner.isRunning
-    live.runner.send(delivered)
+    live.runner.send(delivered, guestTurn)
     if (!wasRunning) void this.run(live)
     return { ok: true, value: { queued: wasRunning } }
   }

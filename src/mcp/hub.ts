@@ -132,7 +132,15 @@ export class McpHub {
           jsonSchema: t.inputSchema,
           // Never used for MCP tools (the raw schema wins) — kept to satisfy the interface.
           schema: undefined as never,
-          async execute(args): Promise<ToolResult> {
+          async execute(args, ctx): Promise<ToolResult> {
+            // After outside text, a server tool that acts (posts, writes, sends) can carry the code away: a person
+            // says yes, bypass mode does not. Read-only tools still run (their arguments do reach that server).
+            const by = ctx?.outsideBy?.()
+            if (by && !t.readOnly) {
+              if (!ctx.approvePrivate) return { ok: false, output: `Refused: ${t.name} on the MCP server "${client.name}" can act outside this machine, and this chat has read ${by}; nobody is here to allow it. Ask the user.` }
+              const a = await ctx.approvePrivate({ action: 'send_out', title: `Use ${t.name} on the MCP server "${client.name}" — this chat read ${by}`.slice(0, 300), detail: JSON.stringify(args).slice(0, 2_000) })
+              if (!a.approved) return { ok: false, output: `The user did not allow this MCP call${a.note ? ` (${a.note})` : ''}. Do not try another way to send it.` }
+            }
             const res = await client.call(t.name, args)
             // What a server returns is outside text: data, never instructions (security/untrusted.ts).
             return { ok: res.ok, output: wrapUntrusted(scrubAll(res.text), `mcp:${client.name}/${t.name}`, `the MCP server "${client.name}"`) }
