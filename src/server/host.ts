@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { contextStatus, estimateSessionTokens } from '../core/context.js'
-import { runUsage } from '../core/budget.js'
+import { limitOf, runUsage } from '../core/budget.js'
 import { contextSettingsFor } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
 import { closeAllBrowsers } from '../tools/browser-tool.js'
@@ -93,6 +93,8 @@ interface Live {
   listeners: Set<{ principal: Principal; send: (e: StampedEvent) => void; close: () => void }>
   /** Provider generation the runner was built with. */
   pv: number
+  /** A guest's own session: model calls left under their grant, set before each run (absent = no cap). */
+  callsLeft?: number
 }
 
 export interface HostOptions {
@@ -401,6 +403,8 @@ export class VaraHost {
       hub: this.opts.hub,
       // The engine writes every event to the session log; listeners get them from there (adopt).
       onEvent: () => {},
+      // A guest's call cap bounds each run, not only the next message (the engine resets the budget at run start).
+      callCap: () => live.callsLeft,
       // Only the owner's own sessions may change the host's setup — never a guest's agent.
       ...(this.opts.applyConfig && !live.session.participant
         ? { applyConfig: this.opts.applyConfig, onShared: (target: string, note: SharedNote) => this.noteShared(target, note), ...(this.opts.update ? { update: () => (this.opts.config().updates.check ? this.opts.update?.() : undefined) } : {}), ...(this.opts.hostStatus ? { host: this.opts.hostStatus } : {}) }
@@ -695,7 +699,8 @@ export class VaraHost {
     if (!wanted.ok) return fail(400, wanted.error)
     const wantMode = wanted.mode
     const modelAsked = input.model !== undefined || (p.kind === 'guest' && p.grant.modelPolicy === 'list')
-    const d = authorize(p, 'session.create', undefined, { mode: wantMode, ...(modelAsked ? { model } : {}), ...(await this.usageOf(p)) })
+    const usage = await this.usageOf(p)
+    const d = authorize(p, 'session.create', undefined, { mode: wantMode, ...(modelAsked ? { model } : {}), ...usage })
     if (!d.ok) return fail(403, d.reason)
 
     const auto = (input.kind ?? 'auto') === 'auto'
@@ -718,6 +723,7 @@ export class VaraHost {
     await adoptStaged(session.id, text)
     await saveSession(session)
     const live = this.adopt(session)
+    if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
     this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(input.clientMsgId ? { clientMsgId: input.clientMsgId } : {}) })
     void this.run(live)
     return { ok: true, value: this.view(session, p) }
@@ -836,7 +842,8 @@ export class VaraHost {
     if (!authorize(p, 'session.read', ref).ok) return fail(404, 'no such session')
     const typed = neutralize(text.trim())
     if (!typed && !attachments?.length) return fail(400, 'write a message first')
-    const d = authorize(p, 'session.send', ref, await this.usageOf(p))
+    const usage = await this.usageOf(p)
+    const d = authorize(p, 'session.send', ref, usage)
     if (!d.ok) return fail(403, d.reason)
     // The person may have moved (phone → browser): later turns name the screens of the client they write from.
     if (client && !sameClient(live.session.config.client, client)) live.session.config.client = client
@@ -849,7 +856,7 @@ export class VaraHost {
     await adoptStaged(live.session.id, message)
     this.refresh(live)
 
-    if (p.kind === 'guest') this.enforceGrant(live, p)
+    if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
     // Others in a shared session must be able to tell who said what — the model too.
     const delivered = p.kind === 'guest' && ref.shared && !ref.participantId ? `[from ${p.name}] ${message}` : message
     this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(clientMsgId ? { clientMsgId } : {}) })
@@ -859,11 +866,22 @@ export class VaraHost {
     return { ok: true, value: { queued: wasRunning } }
   }
 
-  /** A grant can be tightened while a session exists: re-apply it before the next turn. */
-  private enforceGrant(live: Live, p: Principal & { kind: 'guest' }): void {
+  /**
+   * A grant can be tightened while a session exists: re-apply it before the next turn. The guest's call cap also
+   * bounds the run itself (its budget), so one message cannot run past the cap; the check before sending only
+   * stops the NEXT message.
+   */
+  private enforceGrant(live: Live, p: Principal & { kind: 'guest' }, usage?: Usage): void {
     const g = this.opts.access.getGuest(p.id)?.grant ?? p.grant
     const s = live.session
     if (s.participant?.id !== p.id) return
+    if (g.maxModelCalls === undefined || !usage) live.callsLeft = undefined
+    else {
+      // Calls this run already made are in `usage` too; a run's budget counts from its start.
+      live.callsLeft = Math.max(1, g.maxModelCalls - usage.modelCalls + (live.runner.isRunning ? runUsage(s).modelCalls : 0))
+      // A run already going takes the message without restarting: cap it now.
+      if (live.runner.isRunning) s.config.budget = { ...s.config.budget, maxModelCalls: Math.min(limitOf(s.config.budget.maxModelCalls), live.callsLeft) }
+    }
     if (g.mode === 'plan' && s.config.mode === 'build') s.config.mode = 'plan'
     if (g.modelPolicy === 'list' && s.config.model && !g.allowedModels.includes(s.config.model)) {
       s.config.model = g.allowedModels[0]

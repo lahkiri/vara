@@ -118,7 +118,7 @@ export type Action =
   | 'admin'
 
 export interface Usage {
-  /** Sum over every session the guest ran; null costs count as unknown, not zero. */
+  /** Sum over every session the guest ran; null = a call ran with no price (a spending limit then refuses: it cannot be checked). */
   modelCalls: number
   costUsd: number | null
 }
@@ -147,6 +147,8 @@ export function authorize(p: Principal, action: Action, session?: SessionRef, ex
     if (!u) return null
     if (g.maxModelCalls !== undefined && u.modelCalls >= g.maxModelCalls) return `your limit of ${g.maxModelCalls} model calls is used up`
     if (g.maxCostUsd !== undefined && u.costUsd !== null && u.costUsd >= g.maxCostUsd) return `your spending limit of $${g.maxCostUsd} is reached`
+    // A spending limit that cannot be checked is not a limit: fail closed once a call with no price has run.
+    if (g.maxCostUsd !== undefined && u.costUsd === null) return `your spending limit of $${g.maxCostUsd} cannot be checked: the model gives no prices. Ask the owner for a call limit instead of a spending limit, or a model with prices`
     return null
   }
 
