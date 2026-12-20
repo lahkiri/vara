@@ -5,6 +5,7 @@ import { usePrefs } from '../prefs'
 import type { SessionView } from '../types'
 import { countStatus, runStatus, type SwarmRunModel } from '../swarm-model'
 import { AgentStatusIcon, costText } from './AgentsPanel'
+import { withAgentTags } from './MyAgents'
 import { Badge, Icon } from './ui'
 import { Markdown } from './Markdown'
 import { AttachedImage } from './Attached'
@@ -121,7 +122,7 @@ export function Chat({
             <div className="msg msg-user" key={i}>
               {item.author ? <div className="msg-author">{item.author}</div> : null}
               <div className="bubble" dir="auto">
-                {item.text}
+                {withAgentTags(item.text, view.agents)}
                 {item.images?.length || item.files?.length ? (
                   <div className="attached">
                     {item.images?.map((im) => <AttachedImage key={im.id} sessionId={view.id} file={im.id} name={im.name} />)}

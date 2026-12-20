@@ -34,7 +34,8 @@ import { approveProposal, listProposals, rejectProposal } from '../core/proposal
 import { discoverAllSkills, scaffoldSkill, validSkillName } from '../core/skills.js'
 import { validModeName, type ModeDef } from '../core/modes.js'
 import { THINK_ORDER, type ThinkLevel } from '../llm/capabilities.js'
-import { scrubAll } from '../security/redact.js'
+import { scrubAll, scrubSystem } from '../security/redact.js'
+import { agentProblem, asAgent, type AgentDef } from '../core/agents.js'
 import { applyCostPatch, costBoard } from './cost-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
 
@@ -637,6 +638,44 @@ export class Manager {
     return r.ok ? good(this.modes()) : r
   }
 
+  /* ---------------- your agents (kept ones; a chat's own live in that chat) ---------------- */
+
+  agents(): unknown {
+    return Object.entries(this.d.config().swarm.roles).map(([name, r]) => ({ name, ...asAgent(r) }))
+  }
+
+  /** Create or replace a kept agent. The same checks as the agent's own agent_manage tool. */
+  async putAgent(name: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
+    const def: AgentDef = {
+      kind: body['kind'] === 'work' ? 'work' : 'explore',
+      instructions: typeof body['instructions'] === 'string' ? body['instructions'].trim() : '',
+      color: (typeof body['color'] === 'string' ? body['color'] : 'purple') as AgentDef['color'],
+      description: typeof body['description'] === 'string' ? body['description'].trim() : '',
+    }
+    const problem = agentProblem(name, def, scrubSystem)
+    if (problem) return bad(problem)
+    const r = await this.guard(() =>
+      this.update((c) => {
+        const same = Object.keys(c.swarm.roles).find((n) => n.toLowerCase() === name.toLowerCase())
+        const { [same ?? name]: _old, ...rest } = c.swarm.roles
+        return { ...c, swarm: { ...c.swarm, roles: { ...rest, [name]: def } } }
+      }),
+    )
+    return r.ok ? good(this.agents()) : r
+  }
+
+  async deleteAgent(name: string): Promise<MResult<unknown>> {
+    const n = Object.keys(this.d.config().swarm.roles).find((x) => x.toLowerCase() === name.toLowerCase())
+    if (!n) return bad('No such agent.', 404)
+    const r = await this.guard(() =>
+      this.update((c) => {
+        const { [n]: _gone, ...rest } = c.swarm.roles
+        return { ...c, swarm: { ...c.swarm, roles: rest } }
+      }),
+    )
+    return r.ok ? good(this.agents()) : r
+  }
+
   /* ---------------- connectors ---------------- */
 
   async connectors(): Promise<unknown> {
@@ -1016,6 +1055,11 @@ export class Manager {
       if (!b && method === 'GET') return good(this.modes())
       if (b && !c && method === 'PUT') return this.putMode(dec(b), body)
       if (b && !c && method === 'DELETE') return this.deleteMode(dec(b))
+    }
+    if (a === 'agents') {
+      if (!b && method === 'GET') return good(this.agents())
+      if (b && !c && method === 'PUT') return this.putAgent(dec(b), body)
+      if (b && !c && method === 'DELETE') return this.deleteAgent(dec(b))
     }
     if (a === 'gateways') {
       if (!b && method === 'GET') return good(await this.gateways())

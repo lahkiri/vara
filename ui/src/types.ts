@@ -132,6 +132,8 @@ export interface SessionView {
   usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null }
   disabledSkills: string[]
   disabledMcp: string[]
+  /** Your agents (kept, and this chat's own). Older hosts send none. */
+  agents?: AgentChip[]
   pendingApprovals: PendingApproval[]
   plan?: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
   requirements: string[]
@@ -245,6 +247,24 @@ export interface BudgetRow {
   maxTurns: number
   maxMinutes: number
   maxModelCalls: number
+}
+
+export type AgentColor = 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'teal' | 'pink' | 'yellow' | 'gray'
+/** An agent this chat can call with @Name (no instructions: a guest sees these too). */
+export interface AgentChip {
+  name: string
+  color: AgentColor
+  description: string
+  kind: 'explore' | 'work'
+  scope: 'kept' | 'chat'
+}
+/** A kept agent, as the owner's Settings edits it. */
+export interface AgentRow {
+  name: string
+  color: AgentColor
+  description: string
+  instructions: string
+  kind: 'explore' | 'work'
 }
 
 export interface ModeRow {

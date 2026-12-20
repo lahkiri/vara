@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises'
-import { AGENT_COLORS, validAgentName, type AgentDef } from './agents.js'
+import { agentProblem, type AgentDef } from './agents.js'
 import { surfaceFacts, whereIs, type ClientInfo } from './surfaces.js'
 import { featureMap } from './feature-map.js'
 import { dirname, resolve, sep } from 'node:path'
@@ -581,12 +581,8 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     },
 
     async putAgent(name, def, scope) {
-      if (!validAgentName(name)) throw new Error('Agent name: a letter, then letters, digits, "-" or "_" (max 24); not researcher/reviewer/implementer/tester.')
-      if (!def.instructions.trim()) throw new Error('An agent needs a role: what it does and how.')
-      if (def.instructions.length > 1000) throw new Error('A role is at most 1000 characters.')
-      if (def.description.length > 200) throw new Error('A description is at most 200 characters.')
-      if (!(AGENT_COLORS as readonly string[]).includes(def.color)) throw new Error(`Colour: one of ${AGENT_COLORS.join(', ')}.`)
-      if (scrubSystem(def.instructions) !== def.instructions || scrubSystem(def.description) !== def.description) throw new Error('That looks like a secret. Agents never hold keys or passwords.')
+      const problem = agentProblem(name, def, scrubSystem)
+      if (problem) throw new Error(problem)
       const c = deps.config()
       const kept = Object.keys(c.swarm.roles).find((n) => n.toLowerCase() === name.toLowerCase())
       if (scope === 'chat') {

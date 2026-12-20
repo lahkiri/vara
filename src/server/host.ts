@@ -30,6 +30,7 @@ import { SessionRunner } from '../core/runner.js'
 import { makeSessionRunner } from '../core/runner-factory.js'
 import type { McpHub } from '../mcp/hub.js'
 import { scrubAll } from '../security/redact.js'
+import { agentChips, allAgents, type AgentChip } from '../core/agents.js'
 import { VERSION } from '../version.js'
 import { modeNames, resolveModeChoice } from '../core/modes.js'
 import { discoverAllSkills } from '../core/skills.js'
@@ -140,6 +141,8 @@ export interface SessionView {
   /** Skills and MCP servers switched off for this session only. */
   disabledSkills: string[]
   disabledMcp: string[]
+  /** The owner's kept agents and this chat's own, for @ completion and coloured tags (names and colours only). */
+  agents: AgentChip[]
   /** Changes the agent asked to make to itself, waiting for the owner's yes or no. */
   pendingApprovals: Array<{ id: string; action: string; title: string; detail: string; at?: string; expiresAt?: string }>
   /** The agent's `ask_user` question waiting for the next message. */
@@ -618,6 +621,7 @@ export class VaraHost {
       },
       disabledSkills: s.config.disabledSkills ?? [],
       disabledMcp: s.config.disabledMcp ?? [],
+      agents: agentChips(allAgents(this.opts.config().swarm.roles, s.config.agents)),
       pendingApprovals: p.kind === 'owner' ? (s.pendingApprovals ?? []).map((r) => ({ id: r.id, action: r.action, title: scrubAll(r.title), detail: scrubAll(r.detail), at: r.at, ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}) })) : [],
       ...(s.pendingQuestion ? { pendingQuestion: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } : {}),
       plan: latestPlan(s.transcript) ?? [],

@@ -21,6 +21,34 @@ export function validAgentName(name: string): boolean {
   return /^[A-Za-z][A-Za-z0-9_-]{0,23}$/.test(name) && !BUILTIN_ROLES[name.toLowerCase()]
 }
 
+/**
+ * Why an agent can't be saved under this name (null when it can). The same check runs wherever an agent is
+ * written: the agent's own tool and the owner's Settings. `scrub` blanks secrets; a role that changes under it
+ * holds one.
+ */
+export function agentProblem(name: string, def: AgentDef, scrub: (s: string) => string): string | null {
+  if (!validAgentName(name)) return 'Agent name: a letter, then letters, digits, "-" or "_" (max 24); not researcher/reviewer/implementer/tester.'
+  if (!def.instructions.trim()) return 'An agent needs a role: what it does and how.'
+  if (def.instructions.length > 1000) return 'A role is at most 1000 characters.'
+  if (def.description.length > 200) return 'A description is at most 200 characters.'
+  if (!(AGENT_COLORS as readonly string[]).includes(def.color)) return `Colour: one of ${AGENT_COLORS.join(', ')}.`
+  if (def.kind !== 'explore' && def.kind !== 'work') return 'Kind: explore (reads only) or work (may change files).'
+  if (scrub(def.instructions) !== def.instructions || scrub(def.description) !== def.description) return 'That looks like a secret. Agents never hold keys or passwords.'
+  return null
+}
+
+/** What a screen shows for each agent: no instructions, so it is safe for a guest's view too. */
+export interface AgentChip {
+  name: string
+  color: AgentColor
+  description: string
+  kind: 'explore' | 'work'
+  scope: 'kept' | 'chat'
+}
+export function agentChips(agents: Record<string, AgentDef & { scope: 'kept' | 'chat' }>): AgentChip[] {
+  return Object.entries(agents).map(([name, a]) => ({ name, color: a.color, description: a.description, kind: a.kind, scope: a.scope }))
+}
+
 /** A stored role (older configs have no colour or description) as a full agent. */
 export function asAgent(r: { kind: 'explore' | 'work'; instructions: string; color?: AgentColor | undefined; description?: string | undefined }): AgentDef {
   return { kind: r.kind, instructions: r.instructions, color: r.color ?? 'purple', description: r.description ?? '' }

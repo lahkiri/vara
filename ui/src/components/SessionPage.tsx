@@ -99,15 +99,20 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   }
 
   /** What `@` can point at besides files. */
+  // Your agents come first: they are what @ is mostly for. A guest gets them too (names and colours only).
+  const agentMentions = (view?.agents ?? []).map((a) => ({ name: a.name, detail: a.description || t(a.kind === 'work' ? 'ma_k_work' : 'ma_k_explore'), color: a.color }))
   const mentionList = isOwner
     ? [
+        ...agentMentions,
         ...(skills.data ?? []).filter((s) => s.enabled && !(view?.disabledSkills ?? []).includes(s.name)).map((s) => ({ name: s.name, detail: s.description || t('m_skill') })),
         ...(mcp.data?.servers ?? []).filter((m) => m.enabled).map((m) => ({ name: m.name, detail: t('m_mcp') })),
         { name: 'agents', detail: t('m_agents') },
         { name: 'web', detail: t('m_web') },
         { name: 'browser', detail: t('m_browser') },
       ]
-    : undefined
+    : agentMentions.length
+      ? agentMentions
+      : undefined
 
   const cancelAgents = (taskId?: string): void => {
     void run(async () => {
