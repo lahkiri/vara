@@ -52,6 +52,10 @@ import io.github.lahkiri.vara.mobile.ui.ProviderActions
 import io.github.lahkiri.vara.mobile.ui.ProviderChoice
 import io.github.lahkiri.vara.mobile.ui.ProviderInfo
 import io.github.lahkiri.vara.mobile.ui.ProviderScreen
+import io.github.lahkiri.vara.mobile.ui.HostAddProviderScreen
+import io.github.lahkiri.vara.mobile.ui.HostHubScreen
+import io.github.lahkiri.vara.mobile.ui.HostProviderScreen
+import io.github.lahkiri.vara.mobile.ui.HostProvidersScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsActions
 import io.github.lahkiri.vara.mobile.ui.SettingsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsState
@@ -93,6 +97,8 @@ sealed interface Screen {
     data object Updates : Screen
     /** The full VARA page from the phone's Linux, optionally at a route such as #/s/<id>. */
     data class Web(val route: String?) : Screen
+    /** The native settings of the computer or of the phone's Linux, at one page. */
+    data class Host(val target: HostTarget, val page: HostPage) : Screen
 }
 
 /**
@@ -318,6 +324,16 @@ class MainActivity : ComponentActivity(), Nav {
                     UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, { cancelDownload = true }, ::installUpdate, if (app.linux.installed() != null) ::updateCore else null),
                 )
                 is Screen.Web -> VaraWebScreen(WebPolicy.ownerUrl(app.linux.token()), s.route, ::back)
+                is Screen.Host -> {
+                    val h = hostSettings(s.target)
+                    val nav: (HostPage?) -> Unit = { p -> if (p == null) back() else push(Screen.Host(s.target, p)) }
+                    when (val pg = s.page) {
+                        HostPage.Hub -> HostHubScreen(h.hubState(), h.hubActions(nav))
+                        HostPage.Providers -> HostProvidersScreen(h.providersState(), h.providersActions(nav))
+                        is HostPage.Provider -> HostProviderScreen(h.providersState(), pg.name, h.providerActions(pg.name, nav))
+                        HostPage.AddProvider -> HostAddProviderScreen(h.providersState(), h.addActions(nav))
+                    }
+                }
             }
             dialog?.let { d -> VaraDialog(d) { dialog = null } }
         }
@@ -353,8 +369,12 @@ class MainActivity : ComponentActivity(), Nav {
                     )
                 }
                 Tab.SETTINGS -> SettingsScreen(
-                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary()),
-                    SettingsActions(::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline, ::openLinux, ::openUpdates),
+                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary(), computerName = if (app.prefs.paired) computerName() else null),
+                    SettingsActions(
+                        ::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline, ::openLinux, ::openUpdates,
+                        computer = if (app.prefs.paired) ({ openHost(HostTarget.COMPUTER) }) else null,
+                        linuxSettings = if (app.linux.installed() != null) ({ openHost(HostTarget.LINUX) }) else null,
+                    ),
                 )
             }
         }
@@ -458,6 +478,22 @@ class MainActivity : ComponentActivity(), Nav {
         val env = app.linux
         val st = env.status
         return LinuxState(st.phase, st.distro, st.step, st.done, st.total, st.error, st.coreTag, app.prefs.channel, env.abis, env.abiSupported, linuxSize, env.log(), env.bundled)
+    }
+
+    // ---- the computer's and the phone Linux's own settings, native ----
+
+    private val hosts = mutableMapOf<HostTarget, HostSettings>()
+
+    private fun computerName(): String = model.host?.name?.ifBlank { null } ?: getString(R.string.hs_computer_name)
+
+    private fun hostSettings(t: HostTarget): HostSettings = hosts.getOrPut(t) {
+        val call: (String, String, JSONObject?) -> String = if (t == HostTarget.COMPUTER) { m, p, b -> app.client.call(m, p, b) } else { m, p, b -> app.linuxLink.call(m, p, b) }
+        HostSettings(this, t, ManageApi(t, call), ::computerName)
+    }
+
+    private fun openHost(t: HostTarget) {
+        push(Screen.Host(t, HostPage.Hub))
+        hostSettings(t).load()
     }
 
     private fun linuxCard(): NewSessionLinux = NewSessionLinux(

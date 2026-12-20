@@ -268,6 +268,23 @@ describe('HTTP — who may manage what', () => {
     expect((await call('/api/manage/nothing', ownerToken)).status).toBe(404)
   })
 
+  it("the Android app's PATCH (POST + x-http-method-override) changes a setting; a guest still cannot", async () => {
+    const send = async (token: string, override: string, body: unknown) => {
+      const res = await fetch(base + '/api/manage/settings', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-http-method-override': override }, body: JSON.stringify(body) })
+      return { status: res.status, body: await res.json().catch(() => null) }
+    }
+    const before = (await call('/api/manage/settings', ownerToken)).body.agent.cheapModel
+    const ok = await send(ownerToken, 'PATCH', { agent: { cheapModel: 'cheap-from-phone' } })
+    expect(ok.status).toBe(200)
+    expect(ok.body.agent.cheapModel).toBe('cheap-from-phone')
+    // Only PATCH is taken from the header: any other value leaves the request a POST (no such route).
+    expect((await send(ownerToken, 'DELETE', { agent: { cheapModel: 'x' } })).status).toBe(404)
+    const mk = await call('/api/admin/invites', ownerToken, 'POST', { preset: 'collaborator' })
+    const joined = await call('/api/join', null, 'POST', { invite: mk.body.token, name: 'Pat' })
+    expect((await send(joined.body.accessToken as string, 'PATCH', { agent: { cheapModel: 'guest' } })).status).toBe(403)
+    await send(ownerToken, 'PATCH', { agent: { cheapModel: before } })
+  })
+
   it('PUT key over HTTP stores it and never echoes it', async () => {
     const r = await call('/api/manage/providers/openai/key', ownerToken, 'PUT', { apiKey: 'sk-live-should-not-echo-123456' })
     expect(r.status).toBe(200)

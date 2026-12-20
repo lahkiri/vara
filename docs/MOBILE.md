@@ -101,6 +101,14 @@ The light phone agent above has a closed tool list. For everything the computer 
 - Debian is not offered: it publishes its root filesystem only as `.tar.xz`, which the app does not unpack yet.
 - Android may stop the service on phones with strict battery rules (set VARA's battery saver to "No restrictions").
 
+## 1d. The computer's settings, from the phone
+
+Settings → **Your computer and phone Linux** opens the settings of the paired computer (or of the VARA inside this phone's Linux) as native screens, the same settings as that VARA's page in a browser. Each change is made by that VARA, which accepts it only from the owner's devices. Built so far:
+
+- **Models and providers.** Every provider with its key state (saved, from an environment variable, none, or not needed); add one from the ready list or any OpenAI- or Anthropic-compatible address; save, replace or remove its key (the key goes only to that VARA's encrypted vault and is never shown again); fetch its model list; test all models or one; make it the default; remove it. For each model: use it for new chats, use it as the cheap model (sub-tasks and summaries) or stop using one, set its thinking level, set its context window and longest answer, remove it.
+
+If that VARA is older and has no such screen, the app says to update VARA there; if the feature is turned off there, it says so; if the computer is unreachable or Linux is stopped, it says that. The other settings (agent, skills, MCP, connectors, gateways, memory, workspaces, modes, guests, schedule, agents, changes) are being added one by one; until then, they are in the computer's browser page and, for phone Linux, in **Open VARA web interface (advanced)**.
+
 ## 2. Use it from anywhere
 
 Once paired, the phone also works through the host's public link (`vara ui --share`, or your own tunnel/domain): the app tries the local address first, then the public one.
@@ -170,6 +178,7 @@ Or **Settings → Devices → Sign out** from any of your devices.
 | `GET /api/approvals` | owner | every approval and question waiting in a running session |
 | `GET /api/sessions/:id/events` | whoever can read the session | the live session; `Last-Event-ID` / `?since=` resumes from the log |
 | `POST /api/sessions/import` | owner | a phone session moved here: `{uid (UUID), title, mode, history: [{role: user\|assistant, content}], costUsd, costPartial, phoneFiles}` → the new session, idle until the owner writes. Only words cross (no tool calls, system text or reasoning); at most 400 messages of 100,000 characters each; secrets are scrubbed. The same `uid` again returns the same session (`duplicate: true`). Hosts that have it list `session-import` in `capabilities` |
+| `/api/manage/…` | owner (any of their devices) | the same settings routes as the browser's Settings (providers, settings, skills, MCP…). A client that cannot send `PATCH` may send `POST` with `x-http-method-override: PATCH`; no other method is taken from that header |
 
 **Retries are safe.** `POST /api/sessions` and `POST /api/sessions/:id/messages` accept a `clientMsgId` (8-64 letters, digits, `-`, `_`). The same id again returns the first result instead of a second session or message (kept 10 minutes in memory; a message is also found in the session log after a host restart). Answering an approval again with the same answer is accepted; the opposite answer gets `409 already approved by …`.
 

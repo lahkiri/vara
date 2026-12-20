@@ -24,6 +24,8 @@ data class SettingsState(
     val protocol: Int,
     val linux: String = "",
     val updates: String = "",
+    /** The paired computer's name; null when no computer is paired. */
+    val computerName: String? = null,
 )
 
 class SettingsActions(
@@ -38,6 +40,10 @@ class SettingsActions(
     val clearOffline: () -> Unit,
     val linux: () -> Unit = {},
     val updates: () -> Unit = {},
+    /** The paired computer's own settings (null: no computer paired). */
+    val computer: (() -> Unit)? = null,
+    /** The settings of the VARA inside this phone's Linux (null: Linux not installed). */
+    val linuxSettings: (() -> Unit)? = null,
 )
 
 @Composable
@@ -54,6 +60,15 @@ fun SettingsScreen(s: SettingsState, a: SettingsActions) {
                 )
                 ListRow(stringResource(R.string.lx_title), subtitle = s.linux, icon = VIcons.Server, onClick = a.linux)
                 ListRow(stringResource(R.string.set_budget), subtitle = if (s.budgetUsd < 0) stringResource(R.string.set_budget_none) else stringResource(R.string.set_budget_body, money(s.budgetUsd)), icon = VIcons.Coin, onClick = a.budget)
+            }
+        }
+        if (a.computer != null || a.linuxSettings != null) {
+            item { SectionLabel(stringResource(R.string.hs_section)) }
+            item {
+                Group {
+                    a.computer?.let { ListRow(stringResource(R.string.hs_title, s.computerName ?: stringResource(R.string.hs_computer_name)), subtitle = stringResource(R.string.hs_row_body), icon = VIcons.Devices, onClick = it) }
+                    a.linuxSettings?.let { ListRow(stringResource(R.string.hs_title, stringResource(R.string.hs_linux_name)), subtitle = s.linux, icon = VIcons.Server, onClick = it) }
+                }
             }
         }
         item { SectionLabel(stringResource(R.string.set_spend)) }
