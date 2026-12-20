@@ -336,7 +336,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
             {view.objective}
           </h1>
           <div className="session-meta">
-            <StateBadge state={view.state} />
+            <StateBadge state={view.state} unchecked={view.state === 'completed' && view.checkedBy === null} />
             {simple ? null : <>
             {view.intent === 'goal' || view.kind === 'goal' ? <span className="meta-item">{t('kind_goal')}</span> : null}
             <span className={`meta-item${view.mode === 'plan' ? ' warn' : ''}`}>{view.customMode ?? (view.mode === 'plan' ? t('mode_plan') : t('mode_build'))}</span>
