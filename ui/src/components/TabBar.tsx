@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { useT } from '../i18n'
 import type { TabsState } from '../tabs'
 import { Icon, Menu, MenuItem } from './ui'
@@ -89,6 +89,15 @@ export function TabBar({
   }
 
   const others = tabs.open.filter((id) => id !== tabs.active)
+  // The chosen tab is always in view (on a phone the strip scrolls instead of squeezing titles to "U…").
+  useEffect(() => {
+    const show = (): void => {
+      if (activeId) list.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(activeId)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    show()
+    window.addEventListener('resize', show)
+    return () => window.removeEventListener('resize', show)
+  }, [activeId, tabs.open.length])
 
   return (
     <div className={`tabbar${tabs.open.length <= 1 ? ' solo' : ''}`}>

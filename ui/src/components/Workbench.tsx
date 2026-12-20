@@ -41,6 +41,8 @@ export interface SessionInfo {
   model?: string
   costUsd: number | null
   costPartial: boolean
+  /** Input + output tokens when the host counts them; null otherwise. */
+  tokens: number | null
   modelCalls: number
   /** Agents running now / in the latest swarm run. */
   agentsRunning: number
