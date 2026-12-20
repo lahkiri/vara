@@ -54,15 +54,17 @@ describe("a guest's agent cannot reach the owner's private files", () => {
   })
 
   it('list_dir, glob and grep leave them out for a guest (both search engines)', async () => {
-    const list = (await listDirTool.execute({ path: '.', depth: 3 }, guest)).output
+    // Windows prints src\app.ts: compare with forward slashes.
+    const slash = (s: string) => s.replace(/\\/g, '/')
+    const list = slash((await listDirTool.execute({ path: '.', depth: 3 }, guest)).output)
     expect(list).not.toMatch(/\.env|server\.key|credentials\.json/)
     expect(list).toContain('src/app.ts')
     expect(list).toContain('.github')
     for (const e of engines) {
-      const g = (await makeGlobTool(e).execute({ pattern: '**/*', hidden: true }, guest)).output
+      const g = slash((await makeGlobTool(e).execute({ pattern: '**/*', hidden: true }, guest)).output)
       expect(g, e).not.toMatch(/\.env|server\.key|credentials\.json/)
       expect(g, e).toContain('src/app.ts')
-      const hits = (await makeGrepTool(e).execute({ pattern: 'OWNER-SECRET' }, guest)).output
+      const hits = slash((await makeGrepTool(e).execute({ pattern: 'OWNER-SECRET' }, guest)).output)
       expect(hits, e).not.toMatch(/OWNER-SECRET-\d/)
       expect(hits, e).toContain('src/app.ts')
       const direct = await makeGrepTool(e).execute({ pattern: 'OWNER', path: 'server.key' }, guest)
