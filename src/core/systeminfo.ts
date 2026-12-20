@@ -1,5 +1,6 @@
 import { rm } from 'node:fs/promises'
 import { agentProblem, type AgentDef } from './agents.js'
+import { diff, listChanges, markUndone, recordChange, reverted, undoProblem } from './self-changes.js'
 import { surfaceFacts, whereIs, type ClientInfo } from './surfaces.js'
 import { featureMap } from './feature-map.js'
 import { dirname, resolve, sep } from 'node:path'
@@ -35,9 +36,9 @@ import { addSharedNote, sharedNotesBlock, takeSharedNotes, type SharedNote } fro
  *     other folders are readable by the owner's agent only.
  */
 
-export type SystemTopic = 'overview' | 'features' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host'
+export type SystemTopic = 'overview' | 'features' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host' | 'changes'
 
-export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'features', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host']
+export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'features', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host', 'changes']
 
 export interface SystemQuery {
   topic: SystemTopic
@@ -68,7 +69,8 @@ export interface HostStatus {
 export interface SystemDeps {
   session: Session
   config(): VaraConfig
-  apply(next: VaraConfig): Promise<VaraConfig | void>
+  /** Saves a new config. `quiet` = not recorded as a change the agent made (an undo puts things back). */
+  apply(next: VaraConfig, opts?: { quiet?: boolean }): Promise<VaraConfig | void>
   hub: McpHub
   version: string
   /** NAMES of the secrets in the vault (never values, never hints). */
@@ -91,6 +93,8 @@ export interface SystemPort {
   /** The user's own agents (core/agents.ts): `kept` in the config, or `chat` for this session only. */
   putAgent(name: string, def: AgentDef, scope: 'kept' | 'chat'): Promise<string>
   deleteAgent(name: string, scope: 'kept' | 'chat'): Promise<string>
+  /** Put back one change the agent made to itself (core/self-changes.ts), if nothing changed it again since. */
+  undoChange(id: string): Promise<string>
   setSetting(key: string, value: unknown): Promise<string>
   connector(action: 'add' | 'remove', id: string): Promise<string>
   /** Other chats the owner lets this chat reach (agent.otherChats): list them or read one. */
@@ -382,6 +386,17 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     switch (q.topic) {
       case 'surface':
         return json(surfaceFacts(session.config.client))
+      case 'changes':
+        return json({
+          note: 'What the agent changed about VARA itself (newest first), each with its id. undo_change puts one back, with the owner\'s approval, while nothing changed it again since. A change to a chat\'s own agents can only be undone in that chat.',
+          changes: listChanges()
+            .slice(-15)
+            .reverse()
+            .map((c) => {
+              const why = c.undoneAt ? 'already undone' : c.scope === 'chat' && c.sessionId !== session.id ? 'made in another chat: undo it there' : undoProblem(c, c.scope === 'chat' ? session.config : cfg)
+              return { id: c.id, at: c.at, what: scrubSystem(c.title), chat: c.sessionId === session.id ? 'this chat' : c.sessionId, ...(why ? { cannotUndo: why } : { canUndo: true }) }
+            }),
+        })
       case 'features':
         return json({
           note: 'What VARA can do, live from this setup: what each feature is for, whether it is on here, your own tools for it, and where the person changes it on the screen they use. Answer questions about VARA from this, not from memory.',
@@ -590,7 +605,9 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
         const mine = session.config.agents ?? {}
         const existed = Object.keys(mine).find((n) => n.toLowerCase() === name.toLowerCase())
         const { [existed ?? name]: _old, ...rest } = mine
-        session.config.agents = { ...rest, [name]: def }
+        const next = { ...rest, [name]: def }
+        recordChange(session.id, 'chat', diff({ agents: mine }, { agents: next }))
+        session.config.agents = next
         return `${existed ? 'Updated' : 'Created'} @${name} for this chat only (${def.color}, ${def.kind === 'work' ? 'may change files' : 'reads only'}).`
       }
       const { [kept ?? name]: _old, ...rest } = c.swarm.roles
@@ -604,6 +621,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
         const n = Object.keys(mine).find((x) => x.toLowerCase() === name.toLowerCase())
         if (!n) throw new Error(`This chat has no agent named "${name}".`)
         const { [n]: _gone, ...rest } = mine
+        recordChange(session.id, 'chat', diff({ agents: mine }, { agents: rest }))
         session.config.agents = rest
         return `Removed @${n} from this chat.`
       }
@@ -613,6 +631,24 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       const { [n]: _gone, ...rest } = c.swarm.roles
       await deps.apply({ ...c, swarm: { ...c.swarm, roles: rest } })
       return `Deleted @${n}.`
+    },
+
+    async undoChange(id) {
+      const entry = listChanges().find((c) => c.id === id.trim())
+      if (!entry) throw new Error(`No recorded change "${id}". See vara_system topic "changes".`)
+      if (entry.scope === 'chat') {
+        if (entry.sessionId !== session.id) throw new Error('That change was made in another chat (to its own agents); undo it in that chat.')
+        const why = undoProblem(entry, session.config)
+        if (why) throw new Error(why)
+        session.config = reverted(entry, session.config)
+      } else {
+        const c = deps.config()
+        const why = undoProblem(entry, c)
+        if (why) throw new Error(why)
+        await deps.apply(reverted(entry, c), { quiet: true })
+      }
+      markUndone(entry.id)
+      return `Undone: ${entry.title}.`
     },
 
     async setSetting(key, value) {
