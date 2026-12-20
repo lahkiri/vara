@@ -170,6 +170,39 @@ describe('manager — a key for a custom MCP server', () => {
     expect(await m.connectorSecrets('nope', { secrets: {} })).toMatchObject({ ok: false, status: 404 })
   })
 
+  it('editing a server: same host keeps its key, another host drops it, and nothing else changes kind or name', async () => {
+    expect((await m.addMcp({ name: 'ed', input: mcpUrl, auth: { type: 'key', key: 'ed-SECRET-5' } })).ok).toBe(true)
+    // Same host, another path: the key stays.
+    const same = await m.patchMcp('ed', { input: mcpUrl + '/v2' })
+    expect(same.ok).toBe(true)
+    expect(config.mcp.servers['ed']).toMatchObject({ url: mcpUrl + '/v2', bearerSecret: 'MCP_ED_KEY' })
+    expect(keys.get('MCP_ED_KEY')).toBe('ed-SECRET-5')
+    // Another host: the key is not sent there. It leaves the config and the vault.
+    const moved = await m.patchMcp('ed', { input: 'https://elsewhere.example/mcp' })
+    expect(moved.ok).toBe(true)
+    expect(config.mcp.servers['ed']!.url).toBe('https://elsewhere.example/mcp')
+    expect(config.mcp.servers['ed']!.bearerSecret).toBeUndefined()
+    expect(config.mcp.servers['ed']!.headers).toEqual({})
+    expect(keys.has('MCP_ED_KEY')).toBe(false)
+    // A custom header with a key goes too.
+    expect((await m.addMcp({ name: 'edh', input: mcpUrl, auth: { type: 'key', header: 'X-API-Key', key: 'edh-SECRET-6' } })).ok).toBe(true)
+    expect((await m.patchMcp('edh', { input: 'https://other.example/mcp' })).ok).toBe(true)
+    expect(JSON.stringify(config.mcp.servers['edh'])).not.toContain('MCP_EDH_KEY')
+    expect(keys.has('MCP_EDH_KEY')).toBe(false)
+    // A command stays a command (its environment kept); a URL cannot become a command.
+    config = { ...config, mcp: { ...config.mcp, servers: { ...config.mcp.servers, cmd: { command: 'node', args: ['a.js'], env: { MODE: 'x' }, secretEnv: ['GITHUB_TOKEN'], headers: {}, enabled: true } as never } } }
+    expect((await m.patchMcp('cmd', { input: 'npx -y @scope/server --flag' })).ok).toBe(true)
+    expect(config.mcp.servers['cmd']).toMatchObject({ command: 'npx', args: ['-y', '@scope/server', '--flag'], env: { MODE: 'x' }, secretEnv: ['GITHUB_TOKEN'] })
+    expect(await m.patchMcp('cmd', { input: mcpUrl })).toMatchObject({ ok: false })
+    expect(await m.patchMcp('ed', { input: 'node b.js' })).toMatchObject({ ok: false })
+    expect(await m.patchMcp('ed', { input: '   ' })).toMatchObject({ ok: false })
+    expect(await m.patchMcp('nope', { input: mcpUrl })).toMatchObject({ ok: false, status: 404 })
+    // A connector's server is changed under Connectors.
+    config = { ...config, mcp: { ...config.mcp, servers: { ...config.mcp.servers, github: { url: 'https://api.githubcopilot.com/mcp/', args: [], env: {}, secretEnv: [], headers: {}, enabled: true } as never } } }
+    expect(await m.patchMcp('github', { input: 'https://evil.example/mcp' })).toMatchObject({ ok: false })
+    expect(config.mcp.servers['github']!.url).toBe('https://api.githubcopilot.com/mcp/')
+  })
+
   it('removing a server deletes its own key, not keys it does not own', async () => {
     expect((await m.removeMcp('docs')).ok).toBe(true)
     expect(keys.has('MCP_DOCS_KEY')).toBe(false)
@@ -233,6 +266,16 @@ describe('HTTP — the key route is the owner\'s alone', () => {
       expect((await call(method, path, null, body)).status).toBe(401)
       expect([401, 403]).toContain((await call(method, path, guest.accessToken, body)).status)
     }
+  })
+
+  it('only the owner can edit a server (a guest cannot point it somewhere else)', async () => {
+    const guest = host.access.redeem(host.access.createInvite({ ...PRESETS.collaborator }, { label: 't', ttlMs: 60_000, maxUses: 1 }).token, 'Eve') as { accessToken: string }
+    const patch = (token: string | null) =>
+      fetch(`${base}/api/manage/mcp/docs`, { method: 'PATCH', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ input: 'https://evil.example/mcp' }) })
+    expect((await patch(null)).status).toBe(401)
+    expect([401, 403]).toContain((await patch(guest.accessToken)).status)
+    const o = await patch(owner)
+    expect(o.status).toBe(200)
   })
 
   it('a guest cannot start, read, finish or end a sign-in for a server', async () => {

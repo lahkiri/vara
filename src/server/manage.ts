@@ -453,6 +453,7 @@ export class Manager {
         kind: v.config.url ? 'remote' : 'local',
         target: v.config.url ?? [v.config.command, ...(v.config.args ?? [])].join(' '),
         toolList: v.status === 'ready' ? this.d.hub.toolsOf(v.name) : [],
+        ...(findConnector(v.name) ? { connector: true } : {}),
       })),
       presets: MCP_PRESETS.map((p) => ({ name: p.name, label: p.label, note: p.note, added: !!servers[p.name] })),
     }
@@ -543,9 +544,47 @@ export class Manager {
       await this.d.hub.reconnect(name).catch(() => {})
       return good(this.mcp())
     }
+    if (typeof body['input'] === 'string') return this.editMcp(name, body['input'])
     if (typeof body['enabled'] !== 'boolean') return bad('Nothing to change.')
     const r = await this.guard(() => this.update((c) => ({ ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: { ...c.mcp.servers[name]!, enabled: body['enabled'] === true } } } })))
     return r.ok ? good(this.mcp()) : r
+  }
+
+  /**
+   * Change what a server runs (its command) or where it is (its URL); the name stays, since its key and sign-in are
+   * stored under it. A URL that moves to another host loses the key and the sign-in instead of sending them there:
+   * the owner enters a key or signs in again. A command cannot become a URL or the other way round (remove and add).
+   */
+  async editMcp(name: string, input: string): Promise<MResult<unknown>> {
+    const cur = this.d.config().mcp.servers[name] as McpServerConfig | undefined
+    if (!cur) return bad('No such server.', 404)
+    if (findConnector(name)) return bad('This server comes from a connector: change it under Connectors.')
+    const next = serverFromInput(text(input, 2_000))
+    if (typeof next === 'string') return bad(next)
+    if (!!next.url !== !!cur.url) return bad('A command cannot become a URL or the other way round: remove the server and add it again.')
+    let entry: McpServerConfig
+    let dropKey = false
+    let signOut = false
+    if (next.url) {
+      const moved = originOf(next.url) !== originOf(cur.url!)
+      // A sign-in is for one address: any change asks for it again. A key stays only on the same host.
+      signOut = !!cur.oauth && next.url !== cur.url
+      if (moved) {
+        const { bearerSecret: _b, headers: _h, ...rest } = cur
+        entry = { ...rest, headers: {}, url: next.url }
+        dropKey = true
+      } else entry = { ...cur, url: next.url }
+    } else {
+      entry = { ...cur, command: next.command, args: next.args ?? [] }
+    }
+    if (JSON.stringify(entry) === JSON.stringify(cur)) return good(this.mcp())
+    const r = await this.guard(() => this.update((c) => ({ ...c, mcp: { ...c.mcp, servers: { ...c.mcp.servers, [name]: entry as never } } })))
+    if (!r.ok) return r
+    if (signOut) await oauthLogout(name).catch(() => {})
+    // Its own key goes with the old host (only the derived name, and only when nothing else uses it).
+    const secret = mcpKeySecret(name)
+    if (dropKey && (cur.bearerSecret === secret || Object.values(cur.headers ?? {}).some((v) => v.includes(`\${${secret}}`))) && !this.secretTaken(secret, name)) await this.d.deleteKey(secret).catch(() => false)
+    return good(this.mcp())
   }
 
   async removeMcp(name: string): Promise<MResult<unknown>> {
@@ -998,6 +1037,15 @@ export class Manager {
       if (b && c === 'logout' && method === 'POST') return this.logout(dec(b))
     }
     return bad('not found', 404)
+  }
+}
+
+/** scheme://host:port of a URL ("" when it does not parse): a key or sign-in belongs to one origin. */
+function originOf(url: string): string {
+  try {
+    return new URL(url).origin.toLowerCase()
+  } catch {
+    return ''
   }
 }
 
