@@ -378,4 +378,15 @@
     <string name="perm_risky_long">الخطرة فقط: يسأل قبل الأوامر التي تغيّر أو تحذف (الافتراضي)</string>
     <string name="perm_auto_long">تلقائي: الأوامر تُنفَّذ دون سؤال</string>
     <string name="perm_bypass_long">تجاوز: لا شيء يسأل؛ النشر مسموح وكل موافقة تُجاب بنعم</string>
+    <string name="pair_err_none">لم يُجب أي عنوان. ما قاله كل واحد:</string>
+    <string name="pair_err_dns">الاسم غير موجود (DNS): تحقق من الرابط، فالنفق السريع يأخذ عنوانًا جديدًا كلما أعيد تشغيله</string>
+    <string name="pair_err_tls">فشل الاتصال الآمن (TLS): استخدم https لرابط النفق وhttp لعنوان IP محلي</string>
+    <string name="pair_err_timeout">لا جواب في الوقت: الحاسوب مطفأ أو نائم أو على شبكة أخرى</string>
+    <string name="pair_err_refused">مرفوض: VARA لا يعمل على هذا العنوان والمنفذ</string>
+    <string name="pair_err_network">خطأ في الشبكة: تأكد أن الهاتف متصل بالإنترنت</string>
+    <string name="pair_err_not_vara">أجاب، لكنه ليس VARA ‏(HTTP %1$d): قد يكون النفق متوقفًا أو يشير إلى مكان آخر</string>
+    <string name="pair_err_code">الرمز خاطئ أو منتهٍ. ابدأ ربطًا جديدًا على الحاسوب واستخدم الرمز الجديد.</string>
+    <string name="pair_err_busy">محاولات كثيرة. انتظر بضع دقائق ثم أعد المحاولة.</string>
+    <string name="pair_err_forbidden">رفض الحاسوب هذا الطلب. حدّث VARA على الحاسوب (الربط عبر الرابط العام يحتاج آخر إصدار).</string>
+    <string name="pair_err_host">أجاب الحاسوب HTTP %1$d: %2$s</string>
 </resources>

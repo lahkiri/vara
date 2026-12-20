@@ -248,7 +248,7 @@ class LinuxEnv(
         set(Status(Phase.STARTING, d, "Starting VARA", coreTag = tag))
         try {
             val script = "mkdir -p /root/work && exec node /opt/vara/vara.mjs serve --local --port $PORT --cwd /root/work"
-            val p = process(d, script, mapOf("VARA_OWNER_TOKEN" to token(), "VARA_LOG" to "text", "VARA_ALLOW_NO_PROVIDER" to "1"))
+            val p = process(d, script, mapOf("VARA_OWNER_TOKEN" to token(), "VARA_LOG" to "text", "VARA_ALLOW_NO_PROVIDER" to "1", "VARA_RUNTIME" to RUNTIME))
             server = p
             Thread({ p.inputStream.bufferedReader().forEachLine { say(it) }; say("VARA stopped (exit ${runCatching { p.exitValue() }.getOrNull()})"); refresh() }, "vara-linux-log").start()
             val end = System.currentTimeMillis() + 90_000
@@ -299,6 +299,8 @@ class LinuxEnv(
 
     companion object {
         const val PORT = 7791
+        /** Tells the VARA inside that it runs in Linux on this phone (it then never points to a computer menu). */
+        const val RUNTIME = "android-linux"
         val SUPPORTED = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
         fun newToken(): String {

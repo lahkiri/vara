@@ -575,12 +575,12 @@ class MainActivity : ComponentActivity(), Nav {
     private fun doPair() {
         if (pair.status == "contacting" || pair.status == "waiting") return
         val f = pair.form
-        val addr = f.address.trim().trimEnd('/')
         val code = Protocol.normCode(f.code)
-        val fp = f.fingerprint.trim()
-        val remote = f.remote.trim().trimEnd('/').ifEmpty { null }
+        val fp = f.fingerprint.filter { !it.isWhitespace() }
+        val remote = f.remote.takeIf { it.isNotBlank() }?.let { Protocol.normAddress(it) }
         val name = f.name.trim().ifEmpty { Build.MODEL }
-        if (!Protocol.isHttpUrl(addr) || code.length != 10 || fp.length != 16 || (remote != null && !Protocol.isHttpUrl(remote))) {
+        val tries = Protocol.pairCandidates(f.address, remote)
+        if (tries.isEmpty() || code.length != 10 || fp.length != 16 || (f.remote.isNotBlank() && remote == null)) {
             pair = pair.copy(status = "error", message = getString(R.string.pair_fill_all))
             return
         }
@@ -588,15 +588,40 @@ class MainActivity : ComponentActivity(), Nav {
         val client = app.client
         work({
             DeviceKey.ensure()
-            try {
-                Pairing.request(client, addr, code, fp, name, DeviceKey.publicKey())
-            } catch (e: Pairing.Untrusted) {
-                throw SecurityException(getString(if (e.reason == "host-key") R.string.pair_wrong_host else R.string.pair_bad_signature))
+            val problems = mutableListOf<String>()
+            var done: Pair<String, Pairing.Request>? = null
+            for (addr in tries) {
+                try {
+                    done = addr to Pairing.request(client, addr, code, fp, name, DeviceKey.publicKey())
+                    break
+                } catch (e: Pairing.Untrusted) {
+                    throw SecurityException(getString(if (e.reason == "host-key") R.string.pair_wrong_host else R.string.pair_bad_signature))
+                } catch (e: HttpError) {
+                    // 404/421: this address answers but is not this VARA; try the next one. Anything else is the host's answer.
+                    if (e.status == 404 || e.status == 421 || e.status == 502 || e.status == 530) { problems += "$addr: " + getString(R.string.pair_err_not_vara, e.status); continue }
+                    throw java.io.IOException(pairHttpProblem(e))
+                } catch (e: Exception) {
+                    problems += "$addr: " + getString(when (Protocol.reachProblem(e)) {
+                        "dns" -> R.string.pair_err_dns
+                        "tls" -> R.string.pair_err_tls
+                        "timeout" -> R.string.pair_err_timeout
+                        "refused" -> R.string.pair_err_refused
+                        else -> R.string.pair_err_network
+                    })
+                }
             }
-        }, { req ->
+            done ?: throw java.io.IOException(getString(R.string.pair_err_none) + "\n" + problems.joinToString("\n"))
+        }, { (addr, req) ->
             pair = pair.copy(status = "waiting", message = getString(R.string.pair_accept_on_computer), ourKey = req.ourFingerprint)
             waitForOwner(addr, remote, fp, req)
         }, { err -> pair = pair.copy(status = "error", message = err) })
+    }
+
+    private fun pairHttpProblem(e: HttpError): String = when {
+        e.status == 400 && (e.message ?: "").contains("code") -> getString(R.string.pair_err_code)
+        e.status == 429 -> getString(R.string.pair_err_busy)
+        e.status == 403 -> getString(R.string.pair_err_forbidden)
+        else -> getString(R.string.pair_err_host, e.status, e.message ?: "")
     }
 
     private fun waitForOwner(addr: String, remote: String?, fp: String, req: Pairing.Request) {
