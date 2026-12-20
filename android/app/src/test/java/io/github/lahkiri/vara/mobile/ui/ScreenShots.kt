@@ -201,10 +201,23 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     private val pc = HostView(io.github.lahkiri.vara.mobile.HostTarget.COMPUTER, "Wissem-PC")
     private val provState get() = HostProvidersState(pc, hostProviders, "claude-haiku-5-5")
 
-    @Test fun hostHub() = shot { HostHubScreen(HostHubState(pc, "claude-opus-5-5"), HostHubActions({}, {}, {})) }
+    @Test fun hostHub() = shot { HostHubScreen(HostHubState(pc, "claude-opus-5-5"), HostHubActions({}, {}, {}, {})) }
     @Test fun hostProviders() = shot { HostProvidersScreen(provState, HostProvidersActions({}, {}, {}, {})) }
     @Test fun hostProvider() = shot { HostProviderScreen(provState, "anthropic", HostProviderActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }
     @Test fun hostProviderNoKey() = shot { HostProviderScreen(provState.copy(error = if (ar) "يشغّل Wissem-PC نسخة أقدم من VARA بلا هذه الشاشة. حدّث VARA هناك ثم حاول مرة أخرى." else "Wissem-PC runs an older VARA without this screen. Update VARA there, then try again."), "openrouter", HostProviderActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }
+    @Test fun hostAgent() = shot {
+        HostAgentScreen(
+            HostAgentState(pc, io.github.lahkiri.vara.mobile.HostAgentSettings(
+                true, "build", "risky", "ask", 15, "off", "claude-haiku-5-5",
+                false, false, true, true, "npm test", false,
+                3, 2, 90, null, true, "beta",
+                io.github.lahkiri.vara.mobile.HostBudget(60, 60, 300),
+                io.github.lahkiri.vara.mobile.HostBudget(400, 240, 1500),
+                null, 8192,
+            )),
+            HostAgentActions({}, {}, {}),
+        )
+    }
     @Test fun hostAddProvider() = shot { HostAddProviderScreen(provState, HostAddActions({}, { _, _ -> }, { _, _, _, _, _ -> })) }
 
     /** A model's tables: a real grid up to three columns, one card per row when wider; never raw pipes. */

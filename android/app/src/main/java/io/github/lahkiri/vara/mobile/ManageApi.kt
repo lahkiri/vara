@@ -72,6 +72,21 @@ data class HostProvider(
     val models: List<HostModel>,
 )
 
+/** One work budget: 0 in any field means that limit is off. */
+data class HostBudget(val maxTurns: Int, val maxMinutes: Int, val maxModelCalls: Int)
+
+/** Settings -> Agent of one host, exactly as GET /api/manage/settings answers it. */
+data class HostAgentSettings(
+    val autoIntent: Boolean, val defaultMode: String, val shellApproval: String, val privacy: String,
+    val approvalTimeoutMin: Int, val otherChats: String, val cheapModel: String,
+    val browser: Boolean, val desktop: Boolean, val webSearch: Boolean, val webFetch: Boolean,
+    val verifyCommand: String, val allowPublish: Boolean,
+    val swarmTasks: Int, val swarmParallel: Int, val swarmCalls: Int, val swarmCostUsd: Double?,
+    val updatesCheck: Boolean, val updatesChannel: String,
+    val task: HostBudget, val goal: HostBudget,
+    val contextWindow: Long?, val contextReserve: Long,
+)
+
 data class HostPreset(val name: String, val label: String, val type: String, val baseUrl: String, val keyless: Boolean, val note: String, val added: Boolean)
 
 data class HostProviders(val activeName: String, val activeModel: String, val providers: List<HostProvider>, val presets: List<HostPreset>, val found: Int?)
@@ -121,6 +136,45 @@ object ManageParse {
         )
     }
 
+    /** Settings -> Agent on the host (GET /api/manage/settings), the same state the browser panel edits. */
+    fun agentSettings(o: JSONObject): HostAgentSettings {
+        val a = o.optJSONObject("agent") ?: JSONObject()
+        val ws = a.optJSONObject("webSearch") ?: JSONObject()
+        val sw = o.optJSONObject("swarm") ?: JSONObject()
+        val up = o.optJSONObject("updates") ?: JSONObject()
+        val bg = o.optJSONObject("budgets") ?: JSONObject()
+        val cx = o.optJSONObject("context") ?: JSONObject()
+        fun budget(k: String): HostBudget {
+            val b = bg.optJSONObject(k) ?: JSONObject()
+            return HostBudget(b.optInt("maxTurns"), b.optInt("maxMinutes"), b.optInt("maxModelCalls"))
+        }
+        return HostAgentSettings(
+            autoIntent = a.optBoolean("autoIntent"),
+            defaultMode = a.str("defaultMode").ifBlank { "build" },
+            shellApproval = a.str("shellApproval").ifBlank { "risky" },
+            privacy = a.str("privacy").ifBlank { "ask" },
+            approvalTimeoutMin = if (a.has("approvalTimeoutMin")) a.optInt("approvalTimeoutMin") else 15,
+            otherChats = a.str("otherChats").ifBlank { "off" },
+            cheapModel = a.str("cheapModel"),
+            browser = a.optBoolean("browser"),
+            desktop = a.optBoolean("desktop"),
+            webSearch = ws.optBoolean("enabled"),
+            webFetch = ws.optBoolean("fetch"),
+            verifyCommand = o.str("defaultVerifyCommand"),
+            allowPublish = o.optBoolean("allowPublish"),
+            swarmTasks = sw.optInt("maxTasks", 1),
+            swarmParallel = sw.optInt("maxParallel", 1),
+            swarmCalls = sw.optInt("maxModelCalls"),
+            swarmCostUsd = if (sw.has("maxCostUsd") && !sw.isNull("maxCostUsd")) sw.optDouble("maxCostUsd").takeIf { it > 0 } else null,
+            updatesCheck = up.optBoolean("check"),
+            updatesChannel = up.str("channel").ifBlank { "stable" },
+            task = budget("task"),
+            goal = budget("goal"),
+            contextWindow = cx.longOrNull("windowTokens"),
+            contextReserve = cx.optLong("maxOutputTokens"),
+        )
+    }
+
     /** The cheap model from GET /api/manage/settings (`agent.cheapModel`; empty = none). */
     fun cheapModel(o: JSONObject): String = o.optJSONObject("agent")?.optString("cheapModel", "").orEmpty()
 }
@@ -154,6 +208,10 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
     /** Context window and longest answer, in tokens; null clears the override. */
     fun context(provider: String, id: String, window: Long?, maxOutput: Long?): HostProviders =
         prov("POST", "/providers/${enc(provider)}/model", JSONObject().put("action", "context").put("id", id).put("contextWindow", window ?: JSONObject.NULL).put("maxOutputTokens", maxOutput ?: JSONObject.NULL))
+
+    fun agentSettings(): HostAgentSettings = ManageParse.agentSettings(obj("GET", "/settings"))
+    /** One partial change, the same PATCH body the browser sends; the host checks it and answers the whole state. */
+    fun patchAgentSettings(body: JSONObject): HostAgentSettings = ManageParse.agentSettings(obj("PATCH", "/settings", body))
 
     fun cheapModel(): String = ManageParse.cheapModel(obj("GET", "/settings"))
     /** The model sub-tasks and summaries use ("" = the main model). */

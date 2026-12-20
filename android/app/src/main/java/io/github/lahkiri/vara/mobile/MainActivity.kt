@@ -53,6 +53,7 @@ import io.github.lahkiri.vara.mobile.ui.ProviderChoice
 import io.github.lahkiri.vara.mobile.ui.ProviderInfo
 import io.github.lahkiri.vara.mobile.ui.ProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddProviderScreen
+import io.github.lahkiri.vara.mobile.ui.HostAgentScreen
 import io.github.lahkiri.vara.mobile.ui.HostHubScreen
 import io.github.lahkiri.vara.mobile.ui.HostProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostProvidersScreen
@@ -332,6 +333,7 @@ class MainActivity : ComponentActivity(), Nav {
                         HostPage.Providers -> HostProvidersScreen(h.providersState(), h.providersActions(nav))
                         is HostPage.Provider -> HostProviderScreen(h.providersState(), pg.name, h.providerActions(pg.name, nav))
                         HostPage.AddProvider -> HostAddProviderScreen(h.providersState(), h.addActions(nav))
+                        HostPage.Agent -> HostAgentScreen(h.agentState(), h.agentActions(nav))
                     }
                 }
             }

@@ -107,7 +107,9 @@ Settings → **Your computer and phone Linux** opens the settings of the paired 
 
 - **Models and providers.** Every provider with its key state (saved, from an environment variable, none, or not needed); add one from the ready list or any OpenAI- or Anthropic-compatible address; save, replace or remove its key (the key goes only to that VARA's encrypted vault and is never shown again); fetch its model list; test all models or one; make it the default; remove it. For each model: use it for new chats, use it as the cheap model (sub-tasks and summaries) or stop using one, set its thinking level, set its context window and longest answer, remove it.
 
-If that VARA is older and has no such screen, the app says to update VARA there; if the feature is turned off there, it says so; if the computer is unreachable or Linux is stopped, it says that. The other settings (agent, skills, MCP, connectors, gateways, memory, workspaces, modes, guests, schedule, agents, changes) are being added one by one; until then, they are in the computer's browser page and, for phone Linux, in **Open VARA web interface (advanced)**.
+- **Agent settings.** How VARA works (understand each message, default mode, ask before commands, private files, approval wait, other chats, verify command, cheaper model, browser, web search, desktop, publishing), the sub-agent swarm limits, update check and channel, task and goal budgets (turns, minutes, model calls; each can be switched off), and context window and reserved answer length. The same rows as Settings → Agent in the browser, changed through the same route.
+
+If that VARA is older and has no such screen, the app says to update VARA there; if the feature is turned off there, it says so; if the computer is unreachable or Linux is stopped, it says that. The other settings (skills, MCP, connectors, gateways, memory, workspaces, modes, guests, schedule, agents, changes) are being added one by one; until then, they are in the computer's browser page and, for phone Linux, in **Open VARA web interface (advanced)**.
 
 ## 2. Use it from anywhere
 
