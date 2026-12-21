@@ -74,14 +74,14 @@ object Attachments {
      */
     fun displayText(content: String): String {
         val names = ArrayList<String>()
-        for (m in Regex("<image id=\"[a-f0-9]{16}\.(?:png|jpg|gif|webp)\"(?: name=\"([^\"<>]{0,120})\")?/>").findAll(content)) names += m.groupValues[1].ifEmpty { "image" }
-        for (m in Regex("<attachment id=\"[a-f0-9]{16}\.[a-z0-9]{1,10}\"(?: name=\"([^\"<>]{0,120})\")?").findAll(content)) names += m.groupValues[1].ifEmpty { "file" }
+        for (m in Regex("<image id=\"[a-f0-9]{16}\\.(?:png|jpg|gif|webp)\"(?: name=\"([^\"<>]{0,120})\")?/>").findAll(content)) names += m.groupValues[1].ifEmpty { "image" }
+        for (m in Regex("<attachment id=\"[a-f0-9]{16}\\.[a-z0-9]{1,10}\"(?: name=\"([^\"<>]{0,120})\")?").findAll(content)) names += m.groupValues[1].ifEmpty { "file" }
         for (m in Regex("<file (?:name|path)=\"([^\"]{1,200})\"").findAll(content)) names += m.groupValues[1]
-        for (m in Regex("\[attached (?:image|file) \"([^\"]{1,120})\"").findAll(content)) names += m.groupValues[1]
+        for (m in Regex("\\[attached (?:image|file) \"([^\"]{1,120})\"").findAll(content)) names += m.groupValues[1]
         var text = content.substringBefore("\n\n[attached files]")
         text = text.replace(Regex("(?s)<file (?:name|path)=\"[^\"]*\"[^>]*>.*?</file>"), "").trim()
-        text = text.replace(Regex("\[attached (?:image|file) [^\]]*\]"), "").trim()
-        text = text.replace(Regex("\[the same file is saved at [^\]]*\]"), "").trim()
+        text = text.replace(Regex("\\[attached (?:image|file) [^\\]]*\\]"), "").trim()
+        text = text.replace(Regex("\\[the same file is saved at [^\\]]*\\]"), "").trim()
         val lines = names.distinct().map { "• $it" }
         return listOf(text).filter { it.isNotEmpty() }.plus(lines).joinToString("\n").ifEmpty { content }
     }
