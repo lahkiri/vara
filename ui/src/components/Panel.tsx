@@ -11,6 +11,7 @@ import { useResource } from '../hooks'
 import { WorkspaceMove } from './Workspaces'
 import type { Workspace } from '../types'
 import { AgentsPanel, type SwarmLimitsView } from './AgentsPanel'
+import { ProofReceipt, ruleLine } from './ProofReceipt'
 import type { SideTab } from '../layout'
 import type { SwarmRunModel } from '../swarm-model'
 
@@ -47,13 +48,38 @@ function WorkspaceSection({ view }: { view: SessionView }) {
   )
 }
 
-function Proof({ view, insights }: { view: SessionView; insights: Insights | null }) {
+function Proof({ view, insights, onForgetRule }: { view: SessionView; insights: Insights | null; onForgetRule?: (id: string) => void }) {
   const t = useT()
   const verified = new Set(view.verified)
   const work = view.intent !== 'chat' && view.intent !== 'question'
   const b = insights?.budget
   return (
     <>
+      {view.proofReceipt ? <ProofReceipt receipt={view.proofReceipt} /> : null}
+      {view.approvalRules ? (
+        <section>
+          <h3>
+            {t('ap_rules')} <span className="count">{view.approvalRules.length}</span>
+          </h3>
+          {view.approvalRules.length ? (
+            <ul className="approval-rules">
+              {view.approvalRules.map((r) => (
+                <li key={r.id}>
+                  <span dir="auto">{ruleLine(r, t)}</span>
+                  {r.expiresAt ? <span className="muted"> · {relativeTime(r.expiresAt)}</span> : null}
+                  {onForgetRule ? (
+                    <button type="button" className="link-btn" onClick={() => onForgetRule(r.id)}>
+                      {t('ap_forget')}
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t('ap_rulesNone')}</p>
+          )}
+        </section>
+      ) : null}
       {view.plan?.length ? (
         <section>
           <h3>{t('plan_title')}</h3>
@@ -267,12 +293,13 @@ export interface PanelProps {
   onPause: () => void
   onStop: () => void
   onCancelAgents: (id?: string) => void
+  onForgetRule?: (id: string) => void
   /** Owner only: per-session switches. */
   tools?: { skills: SkillRow[]; servers: McpServerRow[]; onToggle: (kind: 'skill' | 'mcp', name: string, enabled: boolean) => void }
 }
 
 /** The side panel of the focused session: proof, cost, agents, files and tools. */
-export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLimits, busy, onPause, onStop, onCancelAgents, onClose }: PanelProps) {
+export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLimits, busy, onPause, onStop, onCancelAgents, onForgetRule, onClose }: PanelProps) {
   const t = useT()
   const files = changedFiles(view).length
   const live = swarm.some((r) => r.live)
@@ -317,7 +344,7 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
       </div>
       <div className="panel-body" role="tabpanel" id={`ppane-${cur}`} aria-labelledby={`ptab-${cur}`}>
         {cur === 'proof' && owner && !view.participant && !simple ? <WorkspaceSection view={view} /> : null}
-        {cur === 'proof' ? <Proof view={view} insights={insights} /> : null}
+        {cur === 'proof' ? <Proof view={view} insights={insights} onForgetRule={onForgetRule} /> : null}
         {cur === 'cost' ? simple ? <PlanUsage view={view} /> : <Cost view={view} insights={insights} /> : null}
         {cur === 'agents' ? <AgentsPanel mine={view.agents} runs={swarm} limits={swarmLimits ?? null} canControl={view.can.pause} busy={busy} onPause={onPause} onStop={onStop} onCancel={onCancelAgents} /> : null}
         {cur === 'files' ? <Files view={view} browse={!!owner && !view.participant} /> : null}

@@ -1,6 +1,7 @@
 package io.github.lahkiri.vara.mobile
 
 import io.github.lahkiri.vara.mobile.ui.Approval
+import io.github.lahkiri.vara.mobile.ui.formatWait
 import io.github.lahkiri.vara.mobile.ui.ChatItem
 import io.github.lahkiri.vara.mobile.ui.ChatState
 import io.github.lahkiri.vara.mobile.ui.Conn
@@ -64,7 +65,7 @@ object LinuxViews {
             val e = it.optJSONObject("event") ?: continue
             when (e.optString("type")) {
                 "approval_request" -> e.optJSONObject("request")?.let { q ->
-                    waiting += InboxItem("l:$sid", Place.PHONE, it.optString("title"), approval = Approval(q.getString("id"), q.optString("title"), q.optString("detail"), q.optString("expiresAt").ifEmpty { null }, q.optString("action").ifEmpty { null }))
+                    waiting += InboxItem("l:$sid", Place.PHONE, it.optString("title"), approval = approvalFromJson(q))
                 }
                 "question" -> e.optJSONObject("question")?.let { q -> waiting += InboxItem("l:$sid", Place.PHONE, it.optString("title"), question = Question(q.optString("id"), q.optString("text"))) }
             }
@@ -72,6 +73,60 @@ object LinuxViews {
         val items = (0 until list.length()).map { RemoteViews.item(list.getJSONObject(it), needs, mirror).let { s -> s.copy(key = "l:" + s.key.removePrefix("h:"), place = Place.PHONE, offlineCopy = false) } }
         return items to waiting
     }
+}
+
+/** An approval request as the host sent it, card grammar included (older hosts send the first fields only). */
+fun approvalFromJson(q: JSONObject): Approval {
+    val rule = q.optJSONObject("rule")
+    return Approval(
+        id = q.getString("id"),
+        title = q.optString("title"),
+        detail = q.optString("detail"),
+        expiresAt = q.optString("expiresAt").ifEmpty { null },
+        tool = q.optString("action").ifEmpty { null },
+        at = q.optString("at").ifEmpty { null },
+        folder = q.optString("folder").ifEmpty { null },
+        alwaysAsk = q.optBoolean("alwaysAsk"),
+        editable = q.optBoolean("editable"),
+        editLabel = q.optString("editLabel").ifEmpty { null },
+        editValue = if (q.has("editValue") && !q.isNull("editValue")) q.optString("editValue") else null,
+        ruleKind = rule?.optString("kind")?.ifEmpty { null } ?: "exact",
+        rulePattern = rule?.optString("pattern") ?: q.optString("detail"),
+    )
+}
+
+/** The proof receipt's lines in English; the app passes its own words (AppModel). */
+fun proofLinesEn(receipt: JSONObject): List<String> {
+    val lines = ArrayList<String>()
+    if (receipt.optString("state") == "completed" && receipt.has("checkedBy")) {
+        val by = if (receipt.isNull("checkedBy")) null else receipt.optString("checkedBy").ifBlank { null }
+        lines += if (by != null) "Checked by $by" else "Done, not checked automatically"
+    }
+    val ev = receipt.optJSONObject("evidence")
+    if (ev != null && ev.optInt("total") > 0) {
+        var line = "${ev.optInt("ok")}/${ev.optInt("total")} evidence records passed"
+        val latest = ev.optJSONObject("latest")
+        if (latest != null) {
+            line += " · latest: " + latest.optString("kind")
+            if (latest.optString("command").isNotEmpty()) line += " " + latest.optString("command") + if (latest.has("exitCode")) " → " + latest.optInt("exitCode") else ""
+        }
+        lines += line
+    }
+    val decisions = receipt.optJSONArray("decisions")
+    if (decisions != null) for (i in decisions.length() - 1 downTo 0) lines += proofDecisionEn(decisions.getJSONObject(i))
+    if (receipt.optInt("waiting") > 0) lines += "${receipt.optInt("waiting")} approval(s) waiting now"
+    return lines
+}
+
+fun proofDecisionEn(d: JSONObject): String {
+    val who = when {
+        d.optBoolean("expired") -> "Expired unanswered"
+        d.optBoolean("autoRule") -> "by your remembered rule"
+        d.optBoolean("approved") -> "Approved by " + d.optString("by").ifEmpty { "—" }
+        else -> "Declined by " + d.optString("by").ifEmpty { "—" }
+    }
+    val edited = if (d.optString("editedDetail").isNotEmpty()) " · edited by you" else ""
+    return "${d.optString("title")} — $who · waited ${formatWait(d.optLong("waitedMs"))} · ${d.optString("scope")} · ${d.optString("duration")} · ${d.optString("ruleKind")}: ${d.optString("editedDetail").ifEmpty { d.optString("rulePattern") }}$edited"
 }
 
 /**
@@ -84,6 +139,9 @@ class RemoteTranscript(
     private val place: Place = Place.COMPUTER,
     /** The line under a finished session: the command that checked the work, or null when nothing checked it. */
     private val checkLabel: (checkedBy: String?) -> String = { if (it != null) "Checked by $it" else "Done, not checked automatically" },
+    /** The proof receipt's lines, in the app's language. */
+    private val proofLabel: (receipt: JSONObject) -> List<String> = ::proofLinesEn,
+    private val proofDecisionLabel: (decision: JSONObject) -> String = ::proofDecisionEn,
 ) {
     private val items = ArrayList<ChatItem>()
     private val tools = HashMap<String, Int>()
@@ -146,7 +204,11 @@ class RemoteTranscript(
         val pa = view.optJSONArray("pendingApprovals") ?: JSONArray()
         for (i in 0 until pa.length()) approval(pa.getJSONObject(i))
         view.optJSONObject("pendingQuestion")?.let { question = Question(it.optString("id"), it.optString("text")) }
-        if (state == "completed") checked(view)
+        val receipt = view.optJSONObject("proofReceipt")
+        if (receipt != null) {
+            val lines = proofLabel(receipt)
+            if (lines.isNotEmpty()) items += ChatItem.Proof(k("pf"), lines, if (state == "completed") !receipt.isNull("checkedBy") && receipt.optString("checkedBy").isNotBlank() else null)
+        } else if (state == "completed") checked(view)
     }
 
     /**
@@ -171,7 +233,7 @@ class RemoteTranscript(
     private fun files(a: JSONArray?): List<String> = a?.let { List(it.length()) { i -> it.optString(i) }.filter(String::isNotBlank) } ?: emptyList()
 
     private fun approval(r: JSONObject) {
-        approvals[r.getString("id")] = Approval(r.getString("id"), r.optString("title"), r.optString("detail"), r.optString("expiresAt").ifEmpty { null }, r.optString("action").ifEmpty { null })
+        approvals[r.getString("id")] = approvalFromJson(r)
     }
 
     /** Applies one live event. Returns true when the screen should re-read the session (cost, resync). */
@@ -215,9 +277,26 @@ class RemoteTranscript(
             }
             "approval_request" -> approval(e.getJSONObject("request"))
             "approval_resolved" -> {
-                approvals.remove(e.optString("id"))
+                val asked = approvals.remove(e.optString("id"))
                 val by = e.optString("by").ifEmpty { "—" }
-                items += ChatItem.Notice(k("n"), resolvedLabel(e.optBoolean("approved"), by), if (e.optBoolean("approved")) "good" else "warn")
+                val d = e.optJSONObject("decision")
+                if (d != null || e.optBoolean("autoRule")) {
+                    val rec = JSONObject()
+                        .put("title", asked?.title ?: e.optString("id"))
+                        .put("approved", e.optBoolean("approved"))
+                        .put("by", by)
+                        .put("expired", e.optBoolean("expired"))
+                        .put("autoRule", e.optBoolean("autoRule"))
+                        .put("waitedMs", e.optLong("waitedMs"))
+                        .put("scope", d?.optString("scope") ?: "action")
+                        .put("duration", d?.optString("duration") ?: "once")
+                        .put("ruleKind", d?.optString("ruleKind") ?: "exact")
+                        .put("rulePattern", d?.optString("rulePattern") ?: "")
+                        .put("editedDetail", e.optString("editedDetail"))
+                    items += ChatItem.Proof(k("pf"), listOf(proofDecisionLabel(rec)), e.optBoolean("approved"))
+                } else {
+                    items += ChatItem.Notice(k("n"), resolvedLabel(e.optBoolean("approved"), by), if (e.optBoolean("approved")) "good" else "warn")
+                }
             }
             "question" -> e.optJSONObject("question")?.let { question = Question(it.optString("id"), it.optString("text")) }
             "question_answered" -> question = null

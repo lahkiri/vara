@@ -6,6 +6,8 @@ import io.github.lahkiri.vara.mobile.engine.AnthropicClient
 import io.github.lahkiri.vara.mobile.engine.Approver
 import io.github.lahkiri.vara.mobile.engine.Engine
 import io.github.lahkiri.vara.mobile.engine.Json
+import io.github.lahkiri.vara.mobile.engine.LocalApprovalAnswer
+import io.github.lahkiri.vara.mobile.engine.LocalApprovalDecision
 import io.github.lahkiri.vara.mobile.engine.LocalStore
 import io.github.lahkiri.vara.mobile.engine.Meta
 import io.github.lahkiri.vara.mobile.engine.ModelClient
@@ -14,7 +16,9 @@ import io.github.lahkiri.vara.mobile.engine.OpenAiClient
 import io.github.lahkiri.vara.mobile.engine.Scrubber
 import io.github.lahkiri.vara.mobile.ui.Approval
 import io.github.lahkiri.vara.mobile.ui.ChatItem
+import io.github.lahkiri.vara.mobile.ui.ApprovalDecision
 import io.github.lahkiri.vara.mobile.ui.ChatState
+import io.github.lahkiri.vara.mobile.ui.formatWait
 import io.github.lahkiri.vara.mobile.ui.Place
 import io.github.lahkiri.vara.mobile.ui.Question
 import io.github.lahkiri.vara.mobile.ui.SessionItem
@@ -32,7 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LocalRuntime(private val ctx: Context, private val prefs: Prefs) {
     val store = LocalStore(File(ctx.filesDir, "phone"))
-    private val answers = ConcurrentHashMap<String, LinkedBlockingQueue<Boolean>>()
+    private val answers = ConcurrentHashMap<String, LinkedBlockingQueue<LocalApprovalAnswer>>()
     private val running = ConcurrentHashMap<String, AtomicBoolean>()
     private val listeners = CopyOnWriteArrayList<(String, JSONObject) -> Unit>()
 
@@ -52,15 +56,15 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs) {
     }
 
     private val approver = object : Approver {
-        override fun await(sessionId: String, approvalId: String, timeoutMs: Long, cancelled: () -> Boolean): Boolean? {
+        override fun await(sessionId: String, approvalId: String, timeoutMs: Long, cancelled: () -> Boolean): LocalApprovalAnswer {
             val q = answers.getOrPut(approvalId) { LinkedBlockingQueue() }
             val end = System.currentTimeMillis() + timeoutMs
             try {
                 while (System.currentTimeMillis() < end) {
-                    if (cancelled()) return false
+                    if (cancelled()) return LocalApprovalAnswer(false)
                     q.poll(1, TimeUnit.SECONDS)?.let { return it }
                 }
-                return null
+                return LocalApprovalAnswer(null)
             } finally {
                 answers.remove(approvalId)
             }
@@ -119,9 +123,11 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs) {
     }
 
     /** Only an approval that a running turn asked for can be answered; anything else is ignored. */
-    fun decide(approvalId: String, approve: Boolean) {
+    fun decide(approvalId: String, approve: Boolean, decision: ApprovalDecision = ApprovalDecision()) {
         if (running.isEmpty()) return
-        answers.getOrPut(approvalId) { LinkedBlockingQueue() }.offer(approve)
+        answers.getOrPut(approvalId) { LinkedBlockingQueue() }.offer(
+            LocalApprovalAnswer(approve, LocalApprovalDecision(decision.scope, decision.duration, decision.ruleKind, decision.rulePattern, decision.editedDetail)),
+        )
     }
 
     fun create(title: String, mode: String): Meta = engine.create(title, mode, prefs.provider, prefs.model, prefs.budgetUsd)
@@ -161,6 +167,17 @@ fun noticeText(c: Context, e: JSONObject): String {
     }
 }
 
+/** Scope/duration/rule words in the app's language, for the proof receipt. */
+fun scopeWord(c: Context, scope: String): String = c.getString(
+    when (scope) { "session" -> R.string.ap_scope_session; "folder" -> R.string.ap_scope_folder; "all" -> R.string.ap_scope_all; else -> R.string.ap_scope_action },
+)
+fun durationWord(c: Context, duration: String): String = c.getString(
+    when (duration) { "hour" -> R.string.ap_duration_hour; "day" -> R.string.ap_duration_day; "always" -> R.string.ap_duration_always; else -> R.string.ap_duration_once },
+)
+fun ruleWord(c: Context, kind: String): String = c.getString(
+    when (kind) { "prefix" -> R.string.ap_rule_prefix; "action" -> R.string.ap_rule_action; else -> R.string.ap_rule_exact },
+)
+
 /** Phone sessions as the screens show them, rebuilt from the log. */
 object LocalViews {
     fun item(m: Meta): SessionItem = SessionItem(
@@ -187,11 +204,40 @@ object LocalViews {
                     val t = items[i] as ChatItem.Tool
                     items[i] = t.copy(status = e.optString("status"), output = e.optString("output"))
                 }
-                "approval_request" -> requested[e.getString("id")] = Approval(e.getString("id"), approvalTitle(c, e.optString("tool"), e.optString("title")), e.optString("detail"), e.optString("expiresAt").ifEmpty { null }, e.optString("tool"))
+                "approval_request" -> requested[e.getString("id")] = Approval(
+                    id = e.getString("id"),
+                    title = approvalTitle(c, e.optString("tool"), e.optString("title")),
+                    detail = e.optString("detail"),
+                    expiresAt = e.optString("expiresAt").ifEmpty { null },
+                    tool = e.optString("tool"),
+                    at = e.optString("at").ifEmpty { null },
+                    editable = e.optBoolean("editable"),
+                    editLabel = e.optString("editLabel").ifEmpty { null },
+                    editValue = if (e.has("editValue") && !e.isNull("editValue")) e.optString("editValue") else null,
+                    ruleKind = e.optString("ruleKind").ifEmpty { "exact" },
+                    rulePattern = e.optString("rulePattern").ifEmpty { e.optString("detail") },
+                )
                 "approval_resolved" -> {
-                    requested.remove(e.optString("id"))
-                    val text = c.getString(if (e.optBoolean("expired")) R.string.n_expired else if (e.optBoolean("approved")) R.string.approved_by else R.string.declined_by, c.getString(R.string.place_phone))
-                    items += ChatItem.Notice("r$seq", text, if (e.optBoolean("approved")) "good" else "warn")
+                    val asked = requested.remove(e.optString("id"))
+                    val d = e.optJSONObject("decision")
+                    if (d != null || e.optBoolean("autoRule")) {
+                        val who = when {
+                            e.optBoolean("expired") -> c.getString(R.string.n_expired, c.getString(R.string.place_phone))
+                            e.optBoolean("autoRule") -> c.getString(R.string.ap_by_rule)
+                            e.optBoolean("approved") -> c.getString(R.string.approved_by, c.getString(R.string.place_phone))
+                            else -> c.getString(R.string.declined_by, c.getString(R.string.place_phone))
+                        }
+                        val title = asked?.title ?: approvalTitle(c, e.optString("tool"), e.optString("title"))
+                        val line = c.getString(
+                            R.string.pf_decision, "$title — $who", formatWait(e.optLong("waitedMs")),
+                            scopeWord(c, d?.optString("scope") ?: "action"), durationWord(c, d?.optString("duration") ?: "once"),
+                            ruleWord(c, d?.optString("ruleKind") ?: "exact") + ": " + e.optString("editedDetail").ifEmpty { d?.optString("rulePattern") ?: "" },
+                        ) + if (e.optString("editedDetail").isNotEmpty()) " · " + c.getString(R.string.ap_edited) else ""
+                        items += ChatItem.Proof("r$seq", listOf(line), e.optBoolean("approved"))
+                    } else {
+                        val text = c.getString(if (e.optBoolean("expired")) R.string.n_expired else if (e.optBoolean("approved")) R.string.approved_by else R.string.declined_by, c.getString(R.string.place_phone))
+                        items += ChatItem.Notice("r$seq", text, if (e.optBoolean("approved")) "good" else "warn")
+                    }
                 }
                 "notice" -> items += ChatItem.Notice("n$seq", noticeText(c, e), e.optString("tone", "info"))
                 "error" -> items += ChatItem.Notice("e$seq", e.optString("message"), "bad")

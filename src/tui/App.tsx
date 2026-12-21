@@ -268,7 +268,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         case 'approval_request':
           push({
             kind: 'note',
-            text: `┌ The agent asks permission\n│ ${event.request.title}\n${event.request.detail.split('\n').slice(0, 12).map((l) => `│ ${l}`).join('\n')}\n└ /approve to allow · /deny to decline`,
+            text: `┌ The agent asks permission\n│ ${event.request.title}\n${event.request.detail.split('\n').slice(0, 12).map((l) => `│ ${l}`).join('\n')}\n│ ${event.request.alwaysAsk ? 'Always asks: this answer is for this action only.' : `Rule: ${event.request.rule.kind} ${event.request.rule.pattern.slice(0, 120)}`}${event.request.editable ? ' · editable in the web/app card' : ''}\n└ /approve to allow once · /deny to decline (scope, duration, rule and edit: web/app card)`,
             color: 'yellow',
             group: `approval-${event.request.id}`,
           })

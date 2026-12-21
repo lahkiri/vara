@@ -9,6 +9,7 @@ import { withAgentTags } from './MyAgents'
 import { Badge, Icon } from './ui'
 import { Markdown } from './Markdown'
 import { AttachedImage } from './Attached'
+import { ProofReceipt } from './ProofReceipt'
 import { QUIET_TOOLS, simpleFlag, toolWord } from './Simple'
 
 const TOOL_ICON: Record<string, string> = {
@@ -185,6 +186,8 @@ export function Chat({
           </span>
         </div>
       ) : null}
+
+      {view.proofReceipt ? <ProofReceipt receipt={view.proofReceipt} /> : null}
 
       {view.stateReason && ['waiting_user', 'paused', 'failed', 'interrupted'].includes(view.state) ? (
         <div className="notice">

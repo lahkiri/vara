@@ -4,6 +4,7 @@ import { buildItems, changedFiles, formatCost, formatTokens, relativeTime, toolS
 import { parseSse } from '../ui/src/api'
 import { dictionariesForTest, keys, translate } from '../ui/src/i18n'
 import { THEMES, findTheme } from '../ui/src/theme'
+import { defaultDecision, formatWait, ruleCovers } from '../ui/src/approval-model'
 
 const flat = (inl: Inline[]): string => inl.map((i) => (i.t === 'text' || i.t === 'code' ? i.v : flat(i.c))).join('')
 
@@ -184,5 +185,29 @@ describe('attached files in a user message', () => {
     const [item] = buildItems({ transcript: [{ role: 'user', content: body, at: 'x' }] })
     expect(item).toMatchObject({ kind: 'user', text: 'what is this', images: [{ id: '0123456789abcdef.png', name: 'shot.png' }], files: ['a.txt'] })
     expect(attachedOf('<image id="../x.png" name="n"/>').images).toEqual([])
+  })
+})
+
+describe('approval card model', () => {
+  it('formats the waiting counter', () => {
+    expect(formatWait(0)).toBe('0:00')
+    expect(formatWait(42_000)).toBe('0:42')
+    expect(formatWait(125_000)).toBe('2:05')
+    expect(formatWait(3_725_000)).toBe('1:02:05')
+  })
+  it('defaults to this action only, once, with the proposed rule', () => {
+    expect(defaultDecision({ rule: { kind: 'exact', pattern: 'npm test' } } as never)).toEqual({
+      scope: 'action', duration: 'once', ruleKind: 'exact', rulePattern: 'npm test',
+    })
+  })
+  it('a rule must cover the action as edited', () => {
+    const req = { editable: true, detail: 'npm test', rule: { kind: 'exact', pattern: 'npm test' } } as never
+    const d = (over: object) => ({ scope: 'session', duration: 'day', ruleKind: 'exact', rulePattern: 'npm test', ...over }) as never
+    expect(ruleCovers(req, d({}))).toBe(true)
+    expect(ruleCovers(req, d({ editedDetail: 'npm run build' }))).toBe(false)
+    expect(ruleCovers(req, d({ ruleKind: 'prefix', editedDetail: 'npm test --watch' }))).toBe(true)
+    expect(ruleCovers(req, d({ ruleKind: 'prefix', editedDetail: 'npm testify' }))).toBe(false)
+    expect(ruleCovers(req, d({ ruleKind: 'action', rulePattern: 'shell', editedDetail: 'anything' }))).toBe(true)
+    expect(ruleCovers(req, d({ scope: 'action', duration: 'once', rulePattern: 'x' }))).toBe(true)
   })
 })

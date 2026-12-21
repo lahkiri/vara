@@ -13,10 +13,10 @@ import java.nio.file.Files
 class EngineTest {
     private val key = "sk-ant-api03-TESTKEYTESTKEYTESTKEY0123456789"
 
-    private fun setup(script: MutableList<ModelTurn>, approve: Boolean? = true, mode: String = "build", model: String = "claude-haiku-5-5", budget: Double = 0.5, fetcher: Fetcher = FakeFetcher()): Triple<Engine, Meta, ScriptedClient> {
+    private fun setup(script: MutableList<ModelTurn>, approve: Boolean? = true, mode: String = "build", model: String = "claude-haiku-5-5", budget: Double = 0.5, fetcher: Fetcher = FakeFetcher(), decision: LocalApprovalDecision = LocalApprovalDecision()): Triple<Engine, Meta, ScriptedClient> {
         val store = LocalStore(tempDir())
         val client = ScriptedClient(model, script)
-        val engine = Engine(store, { client }, FixedApprover(approve), fetcher, Scrubber { listOf(key) })
+        val engine = Engine(store, { client }, FixedApprover(approve, decision), fetcher, Scrubber { listOf(key) })
         val m = engine.create("test", mode, "anthropic", model, budget)
         return Triple(engine, m, client)
     }
@@ -40,6 +40,55 @@ class EngineTest {
         assertEquals("hi", File(e.store().workspace(m.id).root, "notes/a.md").readText())
         val t = types(e, m.id)
         assertTrue(t.indexOf("approval_request") < t.indexOf("approval_resolved"))
+    }
+
+    @Test fun `an edited write is what runs, and the receipt says so`() {
+        val decision = LocalApprovalDecision(rulePattern = "a.md", editedDetail = "edited by you")
+        val (e, m, _) = setup(mutableListOf(calls(call("write_file", "path" to "a.md", "content" to "original")), say("done")), decision = decision)
+        e.send(m.id, "write it")
+        assertEquals("edited by you", File(e.store().workspace(m.id).root, "a.md").readText())
+        val resolved = e.store().events(m.id).single { it.optString("type") == "approval_resolved" }
+        assertEquals("edited by you", resolved.optString("editedDetail"))
+        assertTrue(resolved.has("waitedMs"))
+        val request = e.store().events(m.id).single { it.optString("type") == "approval_request" }
+        assertTrue(request.optBoolean("editable"))
+        assertEquals("a.md", request.optString("rulePattern"))
+    }
+
+    @Test fun `a remembered session choice answers the second identical write without asking`() {
+        val decision = LocalApprovalDecision(scope = "session", duration = "day", rulePattern = "a.md")
+        val (e, m, _) = setup(
+            mutableListOf(
+                calls(call("write_file", "path" to "a.md", "content" to "one")),
+                calls(call("write_file", "path" to "a.md", "content" to "two")),
+                say("done"),
+            ),
+            decision = decision,
+        )
+        e.send(m.id, "write it twice")
+        assertEquals("two", File(e.store().workspace(m.id).root, "a.md").readText())
+        val events = e.store().events(m.id)
+        assertEquals(1, events.count { it.optString("type") == "approval_request" })
+        assertEquals(1, events.count { it.optString("type") == "approval_rule" })
+        assertTrue(events.any { it.optString("type") == "approval_resolved" && it.optBoolean("autoRule") })
+    }
+
+    @Test fun `a remembered decline keeps declining without asking`() {
+        val decision = LocalApprovalDecision(scope = "all", duration = "always", rulePattern = "a.md")
+        val (e, m, _) = setup(
+            mutableListOf(
+                calls(call("write_file", "path" to "a.md", "content" to "one")),
+                calls(call("write_file", "path" to "a.md", "content" to "two")),
+                say("done"),
+            ),
+            approve = false, decision = decision,
+        )
+        e.send(m.id, "write it twice")
+        assertFalse(File(e.store().workspace(m.id).root, "a.md").exists())
+        val events = e.store().events(m.id)
+        assertEquals(1, events.count { it.optString("type") == "approval_request" })
+        assertTrue(events.any { it.optString("type") == "approval_resolved" && it.optBoolean("autoRule") && !it.optBoolean("approved") })
+        assertEquals(1, e.store().approvalRules().size)
     }
 
     @Test fun `a declined change is not written and the model is told`() {

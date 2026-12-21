@@ -1,4 +1,5 @@
 import { hiddenName, hiddenPath } from './secret-files.js'
+import type { ApprovalAnswer, ApprovalAsk } from '../core/types.js'
 
 /**
  * Private files (dot-folders, .env, keys, credentials: `secret-files.ts`) and the agent's own tools.
@@ -16,7 +17,7 @@ export interface PrivacyContext {
   guest?: boolean
   privacy?: PrivacyPolicy
   /** Ask the person for this one file. Absent = nobody to ask = refused. Never answered by bypass mode. */
-  approvePrivate?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
+  approvePrivate?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
 }
 
 export function privacyOf(ctx: PrivacyContext): PrivacyPolicy {
@@ -52,7 +53,7 @@ export async function privateGate(rel: string, ctx: PrivacyContext, verb: 'read'
   if (policy === 'block') return `${rel} is a private file (dot-folders, .env, keys, credentials). The owner keeps these out of the agent's reach (Settings → Agent → Private files). Do not try another way to read it.`
   if (!ctx.approvePrivate) return `${rel} is a private file, and nobody is here to allow opening it. Do not try another way to read it; ask the user.`
   const what = verb === 'read' ? 'read' : verb === 'change' ? 'change' : 'delete'
-  const answer = await ctx.approvePrivate({ action: 'private_file', title: `Let the agent ${what} a private file: ${rel}`, detail: `${rel} looks private (a dot-folder, .env, key or credentials file). Allow only if you asked for this.` })
+  const answer = await ctx.approvePrivate({ action: 'private_file', title: `Let the agent ${what} a private file: ${rel}`, detail: `${rel} looks private (a dot-folder, .env, key or credentials file). Allow only if you asked for this.`, rulePattern: rel })
   if (answer.approved) return null
   return `The user did not allow opening ${rel}${answer.note ? ` (${answer.note})` : ''}. Do not try another way to read it.`
 }

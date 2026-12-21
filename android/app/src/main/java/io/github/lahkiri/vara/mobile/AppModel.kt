@@ -16,6 +16,8 @@ import io.github.lahkiri.vara.mobile.ui.Filter
 import io.github.lahkiri.vara.mobile.ui.HostInfo
 import io.github.lahkiri.vara.mobile.ui.InboxItem
 import io.github.lahkiri.vara.mobile.ui.Approval
+import io.github.lahkiri.vara.mobile.ui.ApprovalDecision
+import io.github.lahkiri.vara.mobile.ui.formatWait
 import io.github.lahkiri.vara.mobile.ui.Place
 import io.github.lahkiri.vara.mobile.ui.ProviderInfo
 import io.github.lahkiri.vara.mobile.ui.Question
@@ -25,6 +27,52 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
+
+/** A card decision as the host takes it. */
+fun decisionJson(d: ApprovalDecision): JSONObject = JSONObject()
+    .put("scope", d.scope).put("duration", d.duration).put("ruleKind", d.ruleKind).put("rulePattern", d.rulePattern)
+    .apply { if (d.editedDetail != null) put("editedDetail", d.editedDetail) }
+
+/** One approval decision for the proof receipt, in the app's language. */
+fun proofDecisionLine(act: MainActivity, d: JSONObject): String {
+    val who = when {
+        d.optBoolean("expired") -> act.getString(R.string.n_expired, d.optString("by").ifEmpty { "—" })
+        d.optBoolean("autoRule") -> act.getString(R.string.ap_by_rule)
+        d.optBoolean("approved") -> act.getString(R.string.approved_by, d.optString("by").ifEmpty { "—" })
+        else -> act.getString(R.string.declined_by, d.optString("by").ifEmpty { "—" })
+    }
+    val line = act.getString(
+        R.string.pf_decision, d.optString("title") + " — " + who, formatWait(d.optLong("waitedMs")),
+        scopeWord(act, d.optString("scope").ifEmpty { "action" }), durationWord(act, d.optString("duration").ifEmpty { "once" }),
+        ruleWord(act, d.optString("ruleKind").ifEmpty { "exact" }) + ": " + d.optString("editedDetail").ifEmpty { d.optString("rulePattern") },
+    )
+    return line + if (d.optString("editedDetail").isNotEmpty()) " · " + act.getString(R.string.ap_edited) else ""
+}
+
+/** The host's proof receipt as lines in the app's language. */
+fun proofLines(act: MainActivity, receipt: JSONObject): List<String> {
+    val lines = ArrayList<String>()
+    if (receipt.optString("state") == "completed" && receipt.has("checkedBy")) {
+        val by = if (receipt.isNull("checkedBy")) null else receipt.optString("checkedBy").ifBlank { null }
+        lines += if (by != null) act.getString(R.string.checked_by, by) else act.getString(R.string.not_checked)
+    }
+    val ev = receipt.optJSONObject("evidence")
+    if (ev != null && ev.optInt("total") > 0) {
+        lines += act.getString(R.string.pf_evidence, ev.optInt("ok"), ev.optInt("total"))
+        val latest = ev.optJSONObject("latest")
+        if (latest != null) {
+            var what = latest.optString("kind")
+            if (latest.optString("command").isNotEmpty()) what += " " + latest.optString("command") + if (latest.has("exitCode")) " → " + latest.optInt("exitCode") else ""
+            val files = latest.optJSONArray("files")
+            if (files != null && files.length() > 0) what += " " + (0 until minOf(3, files.length())).joinToString(", ") { files.optString(it) }
+            lines += act.getString(R.string.pf_latest, what)
+        }
+    }
+    val decisions = receipt.optJSONArray("decisions")
+    if (decisions != null) for (i in decisions.length() - 1 downTo 0) lines += proofDecisionLine(act, decisions.getJSONObject(i))
+    if (receipt.optInt("waiting") > 0) lines += act.getString(R.string.pf_waiting_now, receipt.optInt("waiting"))
+    return lines
+}
 
 /**
  * Everything the screens show, from both engines: this phone's sessions (the local engine) and the paired
@@ -136,7 +184,7 @@ class AppModel(private val act: MainActivity) {
                         when (e.optString("type")) {
                             "approval_request" -> {
                                 val q = e.getJSONObject("request")
-                                waiting += InboxItem("h:$sid", Place.COMPUTER, it.optString("title"), approval = Approval(q.getString("id"), q.optString("title"), q.optString("detail"), q.optString("expiresAt").ifEmpty { null }, q.optString("action").ifEmpty { null }))
+                                waiting += InboxItem("h:$sid", Place.COMPUTER, it.optString("title"), approval = approvalFromJson(q))
                             }
                             "question" -> {
                                 val q = e.getJSONObject("question")
@@ -208,21 +256,22 @@ class AppModel(private val act: MainActivity) {
     }
 
     /** Approve or decline from the inbox. On the phone it is answered here; on the computer, the host records it. */
-    fun decide(item: InboxItem, approve: Boolean) {
+    fun decide(item: InboxItem, approve: Boolean, decision: ApprovalDecision) {
         val ap = item.approval ?: return
-        if (item.place == Place.PHONE) {
-            rt.decide(ap.id, approve) // the engine records the decision in the activity log
-            App.main.postDelayed({ refreshLocal() }, 400)
-            return
-        }
+        val body = JSONObject().put("approved", approve).put("decision", decisionJson(decision))
         if (item.sessionKey.startsWith("l:")) {
             val sid = item.sessionKey.removePrefix("l:")
-            act.work({ app.linuxLink.call("POST", "/api/sessions/$sid/approvals/${ap.id}", JSONObject().put("approved", approve)) }, { refresh() })
+            act.work({ app.linuxLink.call("POST", "/api/sessions/$sid/approvals/${ap.id}", body) }, { refresh() })
+            return
+        }
+        if (item.place == Place.PHONE) {
+            rt.decide(ap.id, approve, decision) // the engine records the decision in the activity log
+            App.main.postDelayed({ refreshLocal() }, 400)
             return
         }
         val sid = item.sessionKey.removePrefix("h:")
         val c = app.client
-        act.work({ c.call("POST", "/api/sessions/$sid/approvals/${ap.id}", JSONObject().put("approved", approve)) }, { refresh() })
+        act.work({ c.call("POST", "/api/sessions/$sid/approvals/${ap.id}", body) }, { refresh() })
     }
 
     /** Spending, from what this phone recorded per call and what the computer reports per session. */
@@ -369,7 +418,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
     override fun actions(nav: Nav) = ChatActions(
         back = nav::back,
         send = { text -> send(text, nav) },
-        decide = { aid, ok -> rt.decide(aid, ok) }, // the engine records the decision in the activity log
+        decide = { aid, ok, decision -> rt.decide(aid, ok, decision) }, // the engine records the decision in the activity log
         pause = { rt.stop(id) },
         stop = { rt.stop(id) },
         moveToComputer = { moveToComputer(nav) },
@@ -434,7 +483,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
 /** A session on the computer: its view, the live stream on top, and an offline copy saved after each change. */
 class RemoteChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("h:$id") {
     private val app = act.app
-    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, checkLabel = { if (it != null) act.getString(R.string.checked_by, it) else act.getString(R.string.not_checked) })
+    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, checkLabel = { if (it != null) act.getString(R.string.checked_by, it) else act.getString(R.string.not_checked) }, proofLabel = { proofLines(act, it) }, proofDecisionLabel = { proofDecisionLine(act, it) })
     private var stream: EventStream? = null
     private var unsent: Pair<String, String>? = null
     @Volatile private var closed = false
@@ -521,9 +570,9 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
     override fun actions(nav: Nav) = ChatActions(
         back = nav::back,
         send = ::send,
-        decide = { aid, ok ->
+        decide = { aid, ok, decision ->
             val c = app.client
-            act.work({ c.call("POST", "/api/sessions/$id/approvals/$aid", JSONObject().put("approved", ok)) }, { })
+            act.work({ c.call("POST", "/api/sessions/$id/approvals/$aid", JSONObject().put("approved", ok).put("decision", decisionJson(decision))) }, { })
         },
         pause = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/pause") }, { act.toast(act.getString(R.string.paused_done)) }) },
         stop = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/stop") }, { act.toast(act.getString(R.string.stopped_done)) }) },
@@ -599,7 +648,7 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
 class LinuxChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("l:$id") {
     private val app = act.app
     private val link = app.linuxLink
-    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, Place.PHONE, checkLabel = { if (it != null) act.getString(R.string.checked_by, it) else act.getString(R.string.not_checked) })
+    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, Place.PHONE, checkLabel = { if (it != null) act.getString(R.string.checked_by, it) else act.getString(R.string.not_checked) }, proofLabel = { proofLines(act, it) }, proofDecisionLabel = { proofDecisionLine(act, it) })
     private var stream: EventStream? = null
     private var unsent: Pair<String, String>? = null
     @Volatile private var closed = false
@@ -668,8 +717,8 @@ class LinuxChat(private val act: MainActivity, private val model: AppModel, priv
     override fun actions(nav: Nav) = ChatActions(
         back = nav::back,
         send = ::send,
-        decide = { aid, ok ->
-            act.work({ link.call("POST", "/api/sessions/$id/approvals/$aid", JSONObject().put("approved", ok)) }, { model.refreshLinux() })
+        decide = { aid, ok, decision ->
+            act.work({ link.call("POST", "/api/sessions/$id/approvals/$aid", JSONObject().put("approved", ok).put("decision", decisionJson(decision))) }, { model.refreshLinux() })
         },
         pause = { act.work({ link.call("POST", "/api/sessions/$id/pause") }, { act.toast(act.getString(R.string.paused_done)) }) },
         stop = { act.work({ link.call("POST", "/api/sessions/$id/stop") }, { act.toast(act.getString(R.string.stopped_done)) }) },

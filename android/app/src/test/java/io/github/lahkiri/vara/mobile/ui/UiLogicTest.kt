@@ -1,7 +1,9 @@
 package io.github.lahkiri.vara.mobile.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiLogicTest {
@@ -35,5 +37,23 @@ class UiLogicTest {
     @Test fun `long model ids are shown by their own name`() {
         assertEquals("deepseek-v4.1-flash-1214", shortModel("deepseek/deepseek-v4.1-flash-1214:free"))
         assertEquals("claude-haiku-5-5", shortModel("claude-haiku-5-5"))
+    }
+
+    @Test fun `the waiting counter counts up in minutes and hours`() {
+        assertEquals("0:00", formatWait(0))
+        assertEquals("0:42", formatWait(42_000))
+        assertEquals("2:05", formatWait(125_000))
+        assertEquals("1:02:05", formatWait(3_725_000))
+    }
+
+    @Test fun `a card rule must cover the action as edited`() {
+        val ap = Approval("a1", "Run a shell command", "npm test", null, "shell", editable = true, editValue = "npm test", rulePattern = "npm test")
+        fun d(kind: String, pattern: String, edited: String? = null) =
+            ApprovalDecision(scope = "session", duration = "day", ruleKind = kind, rulePattern = pattern, editedDetail = edited)
+        assertTrue(ruleCovers(ap, d("exact", "npm test")))
+        assertFalse(ruleCovers(ap, d("exact", "npm test", "npm run build")))
+        assertTrue(ruleCovers(ap, d("prefix", "npm test", "npm test --watch")))
+        assertFalse(ruleCovers(ap, d("prefix", "npm test", "npm testify")))
+        assertTrue(ruleCovers(ap, d("action", "shell", "anything")))
     }
 }

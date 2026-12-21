@@ -34,7 +34,7 @@ import { previews } from '../preview/manager.js'
 /** Bumped when a change would break an app built for the previous one (VARA Mobile checks it after pairing). */
 export const PROTOCOL_VERSION = 1
 /** What this host offers apps, so an older app can hide what a host lacks and the reverse. */
-export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes'] as const
+export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes', 'approval-grammar', 'proof-receipt'] as const
 /** A client's own request id, when it sent a valid-looking one (the host checks it). */
 const clientIdOf = (body: Record<string, unknown>): { clientMsgId?: string } => (typeof body['clientMsgId'] === 'string' ? { clientMsgId: body['clientMsgId'].slice(0, 80) } : {})
 
@@ -530,7 +530,22 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if ((body['kind'] !== 'skill' && body['kind'] !== 'mcp') || typeof body['name'] !== 'string' || typeof body['enabled'] !== 'boolean') return json(res, 400, { error: 'kind (skill|mcp), name and enabled are required' })
         return reply(await host.setToggle(p, b, body['kind'], str(body['name'], 80), body['enabled']))
       }
-      if (b && c === 'approvals' && parts[4] && method === 'POST') return reply(await host.resolveApproval(p, b, parts[4], (await readBody(req))['approved'] === true, who.paired?.name))
+      if (b && c === 'approvals' && parts[4] && method === 'POST') {
+        const body = await readBody(req)
+        const d = body['decision'] as Record<string, unknown> | undefined
+        const decision =
+          d && typeof d === 'object'
+            ? {
+                scope: str(d['scope'], 20) as never,
+                duration: str(d['duration'], 20) as never,
+                ruleKind: str(d['ruleKind'], 20) as never,
+                rulePattern: str(d['rulePattern'], 500),
+                ...(typeof d['editedDetail'] === 'string' ? { editedDetail: d['editedDetail'].slice(0, 20_000) } : {}),
+              }
+            : undefined
+        return reply(await host.resolveApproval(p, b, parts[4], body['approved'] === true, who.paired?.name, decision))
+      }
+      if (b && c === 'approval-rules' && parts[4] && method === 'DELETE') return reply(await host.forgetApprovalRule(p, b, parts[4]))
       if (b && c === 'agents' && parts[4] === 'cancel' && method === 'POST') {
         const task = (await readBody(req))['id']
         return reply(await host.cancelAgents(p, b, typeof task === 'string' && task ? str(task, 40) : undefined))

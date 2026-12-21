@@ -169,13 +169,14 @@ export function makeWebTools(deps: WebDeps): { search: Tool<SearchArgs>; fetch: 
     async execute(args, ctx): Promise<ToolResult> {
       const s = deps.settings()
       if (!s.fetch) return { ok: false, output: 'reading web pages is turned off in settings (agent.webSearch.fetch)' }
-      const url = /^[a-z][a-z0-9+.-]*:/i.test(args.url) ? args.url : `https://${args.url}`
+      let url = /^[a-z][a-z0-9+.-]*:/i.test(args.url) ? args.url : `https://${args.url}`
       // After outside text, an address that carries a lot of data could be the agent sending something away.
       const by = ctx.outsideBy?.()
       if (by && urlCarriesData(url)) {
         if (!ctx.approvePrivate) return { ok: false, output: `Refused: this address carries a lot of data in it, and this chat has read ${by}; nobody is here to allow it.` }
-        const a = await ctx.approvePrivate({ action: 'send_out', title: `Open an address that carries data — this chat read ${by}`.slice(0, 300), detail: url })
+        const a = await ctx.approvePrivate({ action: 'send_out', title: `Open an address that carries data — this chat read ${by}`.slice(0, 300), detail: url, editable: true, editLabel: 'Address', rulePattern: url })
         if (!a.approved) return { ok: false, output: 'The user did not allow opening this address. Do not try another way to send it.' }
+        if (a.editedDetail !== undefined) url = /^[a-z][a-z0-9+.-]*:/i.test(a.editedDetail.trim()) ? a.editedDetail.trim() : `https://${a.editedDetail.trim()}`
       }
       const max = Math.min(args.max_chars ?? s.maxPageChars, 40000)
       try {
