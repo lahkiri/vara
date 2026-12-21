@@ -50,8 +50,24 @@ object UpdateSchedule {
 object UpdateWatcher {
     private const val JOB_ID = 7301
 
-    /** (Re)arm the background job from the saved interval; off cancels it. Safe to call from anywhere, any time. */
-    fun schedule(c: Context) {
+    /**
+     * (Re)arm the background job from the saved interval; off cancels it. Safe to call from anywhere, any time:
+     * it runs in App.onCreate, so a phone that refuses the job loses background checks, never the app itself.
+     * Returns false when it was refused.
+     */
+    fun schedule(c: Context): Boolean =
+        armed({ e -> android.util.Log.w("vara", "the update job was refused: ${e.javaClass.simpleName}") }) { arm(c) }
+
+    /** Runs [arm]; a refusal by the system goes to [refused] and is answered with false, never thrown on. */
+    internal fun armed(refused: (RuntimeException) -> Unit, arm: () -> Unit): Boolean = try {
+        arm()
+        true
+    } catch (e: RuntimeException) {
+        refused(e)
+        false
+    }
+
+    private fun arm(c: Context) {
         val js = c.getSystemService(JobScheduler::class.java) ?: return
         val interval = UpdateSchedule.normalize(Prefs(c).updateIntervalMinutes)
         if (interval == 0) {
