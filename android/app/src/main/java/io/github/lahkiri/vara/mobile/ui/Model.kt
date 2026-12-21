@@ -120,7 +120,7 @@ data class ChatState(
     val skills: List<io.github.lahkiri.vara.mobile.SkillHint> = emptyList(),
     /** Your agents there: typing "@" lists them, and "@Name" shows in the agent's colour. */
     val agents: List<io.github.lahkiri.vara.mobile.AgentHint> = emptyList(),
-    /** The chat read outside text (security/untrusted.ts on the host): changes to VARA and sending out ask first. */
+    /** The chat read outside text (security/untrusted.ts on the host): changes to VARA and sending out ask first (never in bypass). */
     val outside: io.github.lahkiri.vara.mobile.Outside? = null,
     /** The computer runs this chat without the folder's own instructions, skills and memory (not trusted as they are now). */
     val projectOff: List<String> = emptyList(),

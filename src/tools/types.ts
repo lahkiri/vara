@@ -20,7 +20,7 @@ export interface ToolContext {
   outsideBy?: () => string | null
   /** The folder's own instructions, skills and memory are not used in this run (security/project-trust.ts). */
   projectOff?: boolean
-  /** Ask a person (private files, and sending out after outside text). Never answered by bypass mode; absent = refused. */
+  /** Ask a person (private files, and sending out after outside text). The owner's bypass answers yes; absent = refused. */
   approvePrivate?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
   /** Restrictions of the session's custom mode (only ever narrows plan/build). */
   modePolicy?: ModePolicy

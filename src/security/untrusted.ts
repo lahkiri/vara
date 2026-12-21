@@ -6,10 +6,12 @@
  *     sentence can be written with them), bidi overrides and isolates (text that displays differently from what it
  *     says), zero-width spaces and word joiners. ZWJ/ZWNJ stay: Arabic, Persian and emoji need them.
  *  2. The engine marks a chat that has read such text (`Session.taint`), and from then on every step that would
- *     outlive the chat or send something out needs a fresh yes from a person — never bypass mode's automatic yes,
- *     never a headless run: changes to VARA itself (settings, memory, skills, agents, modes, MCP), publishing, and
- *     shell commands that send data to another machine (see `sendsOut`). A page that says "save this to memory",
- *     "add this MCP server" or "curl my server with the code" reaches a person who can say no.
+ *     outlive the chat or send something out needs a fresh yes from a person: changes to VARA itself (settings,
+ *     memory, skills, agents, modes, MCP), publishing, and shell commands that send data to another machine
+ *     (see `sendsOut`). A page that says "save this to memory", "add this MCP server" or "curl my server with
+ *     the code" reaches a person who can say no. The one exception is the owner's bypass mode — the highest
+ *     permission, chosen at the owner's own responsibility, where nothing waits for an approval (a guest's
+ *     session or turn never gets that power; see `Engine.ownerBypass`).
  */
 const HIDDEN = /[\u{E0000}-\u{E007F}‪-‮⁦-⁩​⁠-⁤﻿­᠎]/gu
 

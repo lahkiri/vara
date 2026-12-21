@@ -21,7 +21,16 @@ describe('the permission picker in the web interface', () => {
   it('marks bypass so it reads as a warning, and explains what it allows', () => {
     const html = renderToStaticMarkup(<PermissionSelect value="bypass" onChange={() => {}} />)
     expect(html).toContain('perm-bypass')
-    expect(html).toMatch(/title="Bypass approves every action, publishing included/)
+    // The warning names the full power: highest permission, the owner's responsibility, nothing waits —
+    // publishing, private files and sending out after outside text included; guests never get it.
+    expect(html).toMatch(/title="Bypass is the highest permission and entirely your responsibility: nothing asks and nothing waits\./)
+    expect(html).toMatch(/Publishing, opening private files/)
+    expect(html).toMatch(/even after the chat has read outside text/)
+    expect(html).toMatch(/guests never get this power/)
+    const ar = translate('ar', 'perm_bypassWarn' as never)
+    expect(ar).toMatch(/أعلى صلاحية وعلى مسؤوليتك كاملة/)
+    expect(ar).toMatch(/الملفات الخاصة/)
+    expect(ar).toMatch(/الضيوف لا يحصلون على هذه القوة أبدًا/)
   })
 
   it('before a session exists, offers the host default as an empty choice that sends nothing', () => {

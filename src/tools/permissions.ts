@@ -74,8 +74,10 @@ export type ShellApproval = 'risky' | 'all' | 'off'
 
 /**
  * A session's permission mode as the shell policy it means. Without one, the owner's `agent.shellApproval`
- * stands. bypass also allows publishing and answers every other approval yes (core/engine.ts); in every mode the
- * commands aimed at the whole machine (FORBIDDEN_COMMANDS, wipes of / or ~) stay refused.
+ * stands. The owner's bypass is the highest permission: it also allows publishing, opens private files and
+ * answers every approval yes — the guarded steps after outside text included (core/engine.ts `ownerBypass`;
+ * a guest never inherits it). In every mode the commands aimed at the whole machine (FORBIDDEN_COMMANDS,
+ * wipes of / or ~) stay refused, and plan mode / a custom mode's limits still bind.
  */
 export function shellApprovalFor(mode: PermissionMode | undefined, fallback: ShellApproval): ShellApproval {
   switch (mode) {

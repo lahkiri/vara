@@ -435,7 +435,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
           ) : null}
           {isOwner && view.outside ? (
             <details className="warn-box outside-box" role="status">
-              <summary><Icon name="shield" size={15} /> <span>{t('outside_title', { what: outsideName(view, t) })} {t('outside_rule')}</span></summary>
+              <summary><Icon name="shield" size={15} /> <span>{t('outside_title', { what: outsideName(view, t) })} {t(view.permissions === 'bypass' ? 'outside_rule_bypass' : 'outside_rule')}</span></summary>
               <p>{t('outside_why')}</p>
             </details>
           ) : null}

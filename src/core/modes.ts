@@ -6,7 +6,7 @@ export const PERMISSION_HELP: Record<PermissionMode, string> = {
   ask: 'every command asks first',
   risky: 'only risky commands ask (recursive deletes, git reset --hard, sudo…)',
   auto: 'no command asks',
-  bypass: 'nothing asks: publishing is allowed and every approval is answered yes (commands aimed at the whole machine stay refused)',
+  bypass: 'HIGHEST permission, at your own responsibility: nothing asks — publishing, private files, changes to VARA and memory, and steps after outside text are all allowed (commands aimed at the whole machine stay refused; guests never get this)',
 }
 
 /** A permission mode typed by a person, or null when it is not one. */

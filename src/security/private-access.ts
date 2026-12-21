@@ -6,10 +6,12 @@ import type { ApprovalAnswer, ApprovalAsk } from '../core/types.js'
  *
  *  - `block`: never listed, searched, read or changed.
  *  - `ask` (the default): never listed or searched; opening or changing one by its exact path needs a fresh yes
- *    from the person — also in auto and bypass mode, and never from a headless run or a sub-agent.
+ *    from the person — also in auto mode, and never from a headless run or a sub-agent.
  *  - `open`: the agent treats them like any file (the owner's explicit choice, Settings → Agent → Private files).
  *
- * A guest's agent is always `block`. Checked inside each tool, where the file is touched.
+ * The owner's bypass mode is `open` for that session whatever this setting says: bypass is the highest
+ * permission and nothing in it waits (the engine sets it; the warning where the mode is chosen says so).
+ * A guest's agent is always `block`, bypass or not. Checked inside each tool, where the file is touched.
  */
 export type PrivacyPolicy = 'block' | 'ask' | 'open'
 
@@ -18,7 +20,7 @@ export interface PrivacyContext {
   sessionId?: string
   guest?: boolean
   privacy?: PrivacyPolicy
-  /** Ask the person for this one file. Absent = nobody to ask = refused. Never answered by bypass mode. */
+  /** Ask the person for this one file. Absent = nobody to ask = refused. The owner's bypass answers it yes. */
   approvePrivate?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
 }
 

@@ -444,7 +444,7 @@
     <string name="perm_ask_long">Ask: before every command</string>
     <string name="perm_risky_long">Risky only: asks before commands that change or delete things (default)</string>
     <string name="perm_auto_long">Auto: commands run without asking</string>
-    <string name="perm_bypass_long">Bypass: nothing asks; publishing allowed and every approval answered yes</string>
+    <string name="perm_bypass_long">Bypass — HIGHEST permission, your responsibility: nothing asks or waits; publishing, private files, changes to VARA and memory, and sending anything out after outside text are all allowed at once (guests never get this)</string>
     <string name="pair_err_none">No address answered. What each one said:</string>
     <string name="pair_err_dns">name not found (DNS): check the link, a quick tunnel gets a new address each time it restarts</string>
     <string name="pair_err_tls">secure connection failed (TLS): use https for a tunnel link, http for a local IP</string>
@@ -476,7 +476,8 @@
     <string name="files_loading">Loading…</string>
     <string name="steps_count">%1$d steps</string>
     <string name="steps_failed">%1$d failed</string>
-    <string name="chat_outside">This chat read text from outside: %1$s. Text like that can carry hidden orders, so changes to VARA itself and sending anything out now wait for your yes, also in bypass mode.</string>
+    <string name="chat_outside">This chat read text from outside: %1$s. Text like that can carry hidden orders, so changes to VARA itself and sending anything out now wait for your yes (unless this chat is in bypass mode).</string>
+    <string name="chat_outside_bypass">This chat read text from outside: %1$s, which can carry hidden orders. It is in bypass mode — the highest permission, your responsibility — so nothing waits: changes to VARA, memory and sending anything out are allowed at once.</string>
     <string name="outside_web">a web page</string>
     <string name="outside_web_named">a web page (%1$s)</string>
     <string name="outside_search">web search results</string>

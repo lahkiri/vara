@@ -330,13 +330,24 @@ export class Engine {
   }
 
   /**
+   * Bypass at full strength, for the owner only: the session is in bypass mode AND the words being acted on are
+   * the owner's — not a guest's own session (`participant`) and not a guest's message in the owner's shared chat
+   * (`guestTurn`). A guest never gains bypass power beyond their grant, whatever the session's mode says.
+   */
+  private ownerBypass(): boolean {
+    return this.session.config.permissions === 'bypass' && !this.session.participant && !this.session.guestTurn
+  }
+
+  /**
    * Ask the user to approve a change to the agent's own setup. The run waits
    * (state `waiting_user`) until someone answers; stopping the run declines it.
    */
   private requestApproval(req: ApprovalAsk, opts: { human?: boolean } = {}): Promise<ApprovalAnswer> {
-    // bypass: the owner chose that nothing asks — except what must always come from a person (`human`: private files).
-    // The step is still in the transcript as the tool call it is.
-    if (this.session.config.permissions === 'bypass' && !opts.human) return Promise.resolve({ approved: true, note: 'bypass mode' })
+    // Bypass is the highest permission the owner can give, at their own responsibility: nothing waits for an
+    // approval — not commands, not publishing, not private files, not changes to VARA itself or memory, and not
+    // the guarded steps after outside text (`human` only locks a card to this action and bars remembered rules
+    // in the other modes). The step is still in the transcript as the tool call it is.
+    if (this.ownerBypass()) return Promise.resolve({ approved: true, note: 'bypass mode' })
     const detail = scrubAll(req.detail).slice(0, 20_000)
     const matchValue = scrubAll(req.rulePattern ?? (req.detail.length <= 500 ? req.detail : req.title)).slice(0, 500)
     // A remembered choice (scope/duration/rule from an earlier card) decides without asking again. Never for
@@ -542,8 +553,9 @@ export class Engine {
 
   /**
    * The folder's own instructions, skills and memory reach the prompt only once the owner trusted the folder as it is
-   * now (security/project-trust.ts). Untrusted: the owner watching is asked once (bypass does not answer); a no, a
-   * guest's chat or a run with nobody to ask goes on without them and says so. Sub-agents take the parent's answer.
+   * now (security/project-trust.ts). Untrusted: the owner watching is asked once; in bypass mode the owner's choice
+   * already answers yes (also headless, also after an earlier no in this chat). Otherwise a no, a guest's chat or a
+   * run with nobody to ask goes on without them and says so. Sub-agents take the parent's answer.
    */
   private async checkProjectTrust(): Promise<void> {
     if (this.depth > 0) return // set by the parent on the child session
@@ -568,6 +580,13 @@ export class Engine {
       this.emit({ type: 'project_untrusted', files, reason: why })
     }
     if (this.session.participant || this.session.guestTurn) return off('guest')
+    if (this.ownerBypass()) {
+      trustProject(this.session.config.cwd, t.hash)
+      delete this.session.projectOff
+      delete this.session.projectDeclined
+      fresh()
+      return
+    }
     if (this.session.projectDeclined === t.hash) return off('declined')
     if (!this.options.interactive) return off('nobody')
     const warnings = t.inputs.flatMap((i) => scanForOrders(i.text).map((w) => `${i.file}: ${w}`))
@@ -599,7 +618,10 @@ export class Engine {
     this.emit({ type: 'outside_read', by, kind, ...(detail ? { detail } : {}) })
   }
 
-  /** An approval after outside text names it, and always needs a person (bypass does not answer it). */
+  /**
+   * An approval after outside text names it. In ask/risky/auto it always needs a person (`human`: no remembered
+   * rule answers it); the owner's bypass answers it yes like every other approval.
+   */
   private guardedApproval(r: ApprovalAsk): Promise<ApprovalAnswer> {
     const by = this.session.guestTurn ? `a message from ${this.session.guestTurn.name} (a guest)` : this.session.taint?.by
     if (!by) return this.requestApproval(r)
@@ -608,6 +630,7 @@ export class Engine {
 
   private toolContext(): ToolContext {
     const guestTurn = this.session.guestTurn
+    const bypass = this.ownerBypass()
     const shell = shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky')
     return {
       cwd: this.session.config.cwd,
@@ -617,17 +640,23 @@ export class Engine {
       sessionId: this.session.id,
       scope: `session:${this.session.id}`,
       env: guestTurn ? this.guestEnv : this.env,
-      allowPublish: !guestTurn && (this.session.config.allowPublish || this.session.config.permissions === 'bypass'),
+      // Publishing: the owner's bypass allows it; a guest (own session or a turn in the owner's chat) never does.
+      allowPublish: bypass || (!guestTurn && !this.session.participant && this.session.config.allowPublish),
       ...(this.options.modePolicy?.() ? { modePolicy: this.options.modePolicy() } : {}),
-      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: ApprovalAsk) => this.guardedApproval(r) } : {}),
-      // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
-      shellApproval: guestTurn && shell === 'off' ? 'risky' : shell,
+      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin } : {}),
+      // The approval hook itself: with the admin port at the top level, and in bypass at any depth / headless,
+      // where it answers yes at once instead of the step being refused for want of somebody to ask.
+      ...((this.options.admin && this.depth === 0) || bypass ? { approve: (r: ApprovalAsk) => this.guardedApproval(r) } : {}),
+      // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands
+      // are refused — except in the owner's bypass, where no command asks. A guest never inherits `off`.
+      shellApproval: shell === 'off' && (guestTurn || (this.session.participant && this.session.config.permissions === 'bypass')) ? 'risky' : shell,
       ...(this.session.projectOff ? { projectOff: true } : {}),
       outsideBy: () => (guestTurn ? `a message from ${guestTurn.name} (a guest)` : this.session.taint?.by ?? null),
-      ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: ApprovalAsk) => this.requestApproval(r) } : {}),
-      // Private files: hidden from listings; opening one asks a person every time (bypass does not answer it).
-      privacy: this.session.participant || guestTurn ? 'block' : (this.options.privacy?.() ?? 'ask'),
-      ...(this.options.interactive && this.depth === 0 && !this.session.participant ? { approvePrivate: (r: ApprovalAsk) => this.requestApproval(r, { human: true }) } : {}),
+      ...((this.options.interactive && this.depth === 0) || bypass ? { approveCommand: (r: ApprovalAsk) => this.requestApproval(r) } : {}),
+      // Private files: a guest's agent is always blocked. The owner's bypass opens them like any file (the
+      // warning says so); otherwise the owner's privacy setting stands (ask = a person every time).
+      privacy: this.session.participant || guestTurn ? 'block' : bypass ? 'open' : (this.options.privacy?.() ?? 'ask'),
+      ...(((this.options.interactive && this.depth === 0) || bypass) && !this.session.participant ? { approvePrivate: (r: ApprovalAsk) => this.requestApproval(r, { human: true }) } : {}),
       skills: this.skills,
       outputs: this.outputStore,
       smartRead: this.options.costSettings?.().smartRead ?? false,
@@ -1509,6 +1538,9 @@ export class Engine {
           DEFAULT_CONFIG,
         )
         if (this.session.config.customMode) child.config.customMode = this.session.config.customMode
+        // The owner's bypass reaches the helper too (nothing waits there either). A guest's markers are handed
+        // over below too, so a guest's helper gains nothing from the mode (ownerBypass).
+        if (this.session.config.permissions === 'bypass') child.config.permissions = 'bypass'
         // A guest's sub-agents are the guest's too: no vault secrets in their shell either (R17).
         if (this.session.participant) child.participant = this.session.participant
         // A chat that read outside text, or works at a guest's level, hands both to its sub-agents: a poisoned

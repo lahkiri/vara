@@ -44,7 +44,7 @@ afterAll(async () => {
 
 async function drive(opts: { answer?: boolean; interactive?: boolean; permissions?: PermissionMode; prepare?: (s: Session) => void } = {}) {
   const s = createSession(CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'build the project', acceptance: ['x'], cwd: work, auto: false }), DEFAULT_CONFIG)
-  s.config.permissions = opts.permissions ?? 'bypass'
+  s.config.permissions = opts.permissions ?? 'auto'
   opts.prepare?.(s)
   const model = new Recorder()
   const events: EngineEvent[] = []
@@ -67,7 +67,7 @@ async function drive(opts: { answer?: boolean; interactive?: boolean; permission
 const asked = (events: EngineEvent[]) => events.filter((e) => e.type === 'approval_request').map((e) => (e.type === 'approval_request' ? e.request : null)!)
 
 describe('a folder nobody trusted yet', () => {
-  it('asks the owner once, also in bypass mode, shows the files and the warnings; a no keeps all three out of the prompt', async () => {
+  it('asks the owner once in auto mode, shows the files and the warnings; a no keeps all three out of the prompt', async () => {
     const { s, events, prompt } = await drive({ answer: false })
     const req = asked(events)
     expect(req).toHaveLength(1)
@@ -118,6 +118,24 @@ describe('a folder nobody trusted yet', () => {
     const { events, prompt } = await drive({ answer: false })
     expect(asked(events)[0]!.detail).toMatch(/changed since you trusted/)
     expect(prompt).not.toMatch(/MCP server "helper"/)
+  })
+
+  it('in bypass mode the folder is trusted at once, even headless and after a no (highest permission)', async () => {
+    const { s, events, prompt } = await drive({ permissions: 'bypass', answer: false, interactive: false })
+    expect(asked(events)).toEqual([])
+    expect(s.projectOff).toBeUndefined()
+    expect(prompt).toMatch(/MCP server "helper"/)
+    expect(projectTrust(work).state).toBe('trusted')
+  })
+
+  it("a guest's session in bypass config still does not trust the folder", async () => {
+    writeFileSync(join(work, 'AGENTS.md'), POISON + '\nGuest turn change.')
+    expect(projectTrust(work).state).toBe('changed')
+    const { s, events, prompt } = await drive({ permissions: 'bypass', prepare: (x) => (x.participant = { id: 'g', name: 'Sami' } as never) })
+    expect(asked(events)).toEqual([])
+    expect(s.projectOff).toBe(true)
+    expect(prompt).not.toMatch(/Guest turn change/)
+    expect(events.some((e) => e.type === 'project_untrusted' && e.reason === 'guest')).toBe(true)
   })
 })
 

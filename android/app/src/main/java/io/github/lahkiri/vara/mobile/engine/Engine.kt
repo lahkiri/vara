@@ -43,6 +43,8 @@ fun localRuleMatches(rule: JSONObject, action: String, value: String): Boolean {
  * enforced here, where the tools run:
  * - plan mode: the model is offered no tool that changes anything, and a write that arrives anyway is refused;
  * - build mode: every file change waits for the user's approval; a web fetch needs approval once per host;
+ * - this light engine has no permission modes and no outside-text gate: ask/risky/auto/bypass (bypass = the
+ *   highest permission, nothing waits) live in the full VARA engine on the computer / phone Linux (src/core/engine.ts);
  * - budget: no new model call once the known cost reaches the session's limit; a model with no known price runs
  *   under the step limit only, and the cost is shown as unknown — never as zero;
  * - every model text, tool output and approval detail is scrubbed of secrets before it is written to the log.

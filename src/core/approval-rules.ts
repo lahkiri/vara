@@ -13,7 +13,7 @@ import type { ApprovalDecision, ApprovalDuration, ApprovalRequest, ApprovalRule,
  * - duration `hour` / `day` expire on their own, `always` lasts until forgotten;
  * - a matching deny beats a matching allow, whatever the scope: a remembered "no" is never overridden silently;
  * - human-only approvals (private files, sending out after outside text, trusting a folder) never reach this
- *   module: the engine asks every time and saves nothing.
+ *   module: outside bypass the engine asks every time and saves nothing (the owner's bypass answers yes itself).
  *
  * Patterns are stored secret-scrubbed, so a rule whose text held a secret simply never matches again.
  */

@@ -112,7 +112,8 @@ export async function shellReachGate(
 
 /**
  * After the chat read outside text (security/untrusted.ts), a command that sends data to another machine needs a
- * person's yes — bypass mode does not give it, a headless run is refused. Null refusal when the command may run.
+ * person's yes; a headless run is refused. The owner's bypass mode gives that yes at once (nothing waits in
+ * bypass; a guest never inherits it). Null refusal when the command may run.
  */
 export async function sendOutGate(
   command: string,

@@ -191,8 +191,10 @@ export interface SessionConfig {
   allowPublish: boolean
   /**
    * What this session asks before acting (owner only; absent = the owner's agent.shellApproval setting).
-   * ask: every command; risky: commands that can lose work; auto: no command asks; bypass: nothing asks,
-   * publishing is allowed and every other approval is answered yes. See tools/permissions.ts.
+   * ask: every command; risky: commands that can lose work; auto: no command asks; bypass: the highest
+   * permission, at the owner's own responsibility — nothing asks at all (publishing, private files, changes to
+   * VARA itself and memory, and the guarded steps after outside text are all answered yes). A guest's session
+   * or turn never gains bypass power. See tools/permissions.ts and Engine.ownerBypass.
    */
   permissions?: PermissionMode
   /** The client the person sees this session in (core/surfaces.ts): what screens they have, in which language. A hint for wording, never a permission. */
@@ -256,7 +258,8 @@ export interface Session {
   approvalDecisions?: ApprovalDecisionRecord[]
   /**
    * This chat has read outside text (a web page, search results, an MCP server, another chat, a guest's message).
-   * From then on changes to VARA itself, publishing and sending data out need a person's yes (security/untrusted.ts).
+   * From then on changes to VARA itself, publishing and sending data out need a person's yes — except in the
+   * owner's bypass mode, where nothing waits (security/untrusted.ts).
    */
   taint?: { by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string; at: string }
   /**
