@@ -56,7 +56,7 @@ class ManageApiTest {
         val calls = mutableListOf<Triple<String, String, String?>>()
         var answer = """{"active":{"name":"a","model":"m"},"providers":[],"presets":[]}"""
         val answers = mutableMapOf<String, String>()
-        override fun invoke(m: String, p: String, b: JSONObject?): String { calls += Triple(m, p, b?.toString()); return answers[p] ?: answer }
+        override fun invoke(m: String, p: String, b: JSONObject?): String { calls += Triple(m, p, b?.toString()); return answers["$m $p"] ?: if (m == "GET") answers[p] ?: answer else answer }
     }
 
     @Test fun eachActionCallsTheSameRouteAsTheBrowser() {
