@@ -978,4 +978,24 @@
     <string name="mc_signin_done">تم الدخول إلى %1$s</string>
     <string name="mc_signin_cancel">إلغاء تسجيل الدخول</string>
     <string name="mc_no_browser">لا يوجد متصفح على هذا الهاتف يفتح صفحة تسجيل الدخول.</string>
+    <string name="hs_trust">الثقة والموافقات المحفوظة</string>
+    <string name="hs_trust_sub">ما لم يعد الوكيل يسأل عنه، وكيف تتراجع عنه</string>
+    <string name="rr_title">الموافقات المحفوظة</string>
+    <string name="rr_row_body">اختيارات يحفظها هذا الهاتف بدل أن يسأل من جديد</string>
+    <string name="rr_help">اختيارات محفوظة لأكثر من محادثة واحدة. انسَ أحدها فيسألك الإجراء المشابه التالي من جديد.</string>
+    <string name="rr_empty">لا شيء محفوظ: كل إجراء يحتاج موافقة يسألك.</string>
+    <string name="rr_allow">مسموح</string>
+    <string name="rr_deny">مرفوض</string>
+    <string name="rr_until">حتى %1$s</string>
+    <string name="rr_forgotten">تم: الإجراء التالي سيسألك من جديد</string>
+    <string name="tf_title">المجلدات الموثوقة</string>
+    <string name="tf_help">مجلدات يستعمل الوكيل ملفاتها الخاصة: ⁨AGENTS.md⁩ أو ⁨VARA.md⁩ أو ⁨CLAUDE.md⁩ و⁨.vara/skills⁩ و⁨.vara/memory.md⁩. يسألك VARA قبل استعمالها، ومن جديد حين تتغير.</string>
+    <string name="tf_empty">لا مجلد بعد.</string>
+    <string name="tf_changed">تغيّر بعدها: سيسأل من جديد</string>
+    <string name="tf_forget">انسَ</string>
+    <string name="tf_forget_q">أتنسى ⁨%1$s⁩؟ المحادثة التالية هناك ستسأل من جديد قبل استعمال ملفاته.</string>
+    <string name="tf_forgotten">تم: المحادثة التالية هناك ستسأل من جديد</string>
+    <string name="crash_share">شارك التقرير</string>
+    <string name="crash_delete">احذفه</string>
+    <string name="crash_body">كتب التطبيق هذا حين أُغلق من تلقاء نفسه. يبقى على هاتفك ما لم تشاركه. اقرأه أولًا، فقد يذكر اسم ملف أو عنوانًا.</string>
 </resources>

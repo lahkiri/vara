@@ -2,7 +2,7 @@
 
 **English** · [العربية](README.ar.md)
 
-> **Read this first — what is measured, and what is not.** The code is built and tested: typecheck, the 1,100+ case Vitest suite and the build are green in CI on Linux, Windows and macOS, and the screenshots in this file are produced by a script rather than mocked. **VARA has been measured against Claude Code** on 13 real bug fixes, with Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 ([docs/BENCHMARK.md](docs/BENCHMARK.md), 2026-12-19). Both agents solved 13 of 13. At list price VARA spent 12% less in total: even on Haiku, 34% less on Sonnet, 6% less on Opus. Each pair ran once, Sonnet and Opus ran only the 3 easiest tasks, and much of the gap comes from cache-write pricing: re-priced at the same cache lifetime, Claude Code would be cheaper on Haiku and Opus. So this shows VARA can match Claude Code on these tasks, not that it is cheaper in general; the report has the details. VARA's whole side of the test cost $0.91 on an API key capped at $1. The maintainer has tried the Telegram, Discord and Slack gateways on the real services (2026-12-19). **Not measured yet:** long sessions and large repositories, where the cost engine is meant to save the most; VARA Mobile's Linux on a real phone, and its start-up, memory and battery use. OAuth sign-in has only been tried against a local stand-in. Every claim that is not verified is marked where it appears.
+> **Read this first — what is measured, and what is not.** The code is built and tested: typecheck, the 1,400+ case Vitest suite and the build are green in CI on Linux, Windows and macOS, and the screenshots in this file are produced by a script rather than mocked. **VARA has been measured against Claude Code** on 13 real bug fixes, with Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5 ([docs/BENCHMARK.md](docs/BENCHMARK.md), 2026-12-19). Both agents solved 13 of 13. At list price VARA spent 12% less in total: even on Haiku, 34% less on Sonnet, 6% less on Opus. Each pair ran once, Sonnet and Opus ran only the 3 easiest tasks, and much of the gap comes from cache-write pricing: re-priced at the same cache lifetime, Claude Code would be cheaper on Haiku and Opus. So this shows VARA can match Claude Code on these tasks, not that it is cheaper in general; the report has the details. VARA's whole side of the test cost $0.91 on an API key capped at $1. The maintainer has tried the Telegram, Discord and Slack gateways on the real services (2026-12-19). **Not measured yet:** long sessions and large repositories, where the cost engine is meant to save the most; VARA Mobile's Linux on a real phone, and its start-up, memory and battery use. OAuth sign-in has only been tried against a local stand-in. Every claim that is not verified is marked where it appears.
 
 A coding agent for your terminal and your browser that runs on **your own provider key**. It does the work of the paid tools at a much smaller bill, because everything sent to the model passes through a cost-saving engine. You give it a message; it works out whether that is a chat, a question, a task or an ongoing goal, does the work, and proves the result with recorded evidence — not with the model's say-so.
 
@@ -51,7 +51,7 @@ These are the real interface, produced by [scripts/capture-screens.ts](scripts/c
 | **Long sessions that stay cheap** | `/compact [what to keep]` folds old turns into a summary on demand; auto-compact does it by itself near the window limit (`/autocompact`). |
 | **Point at things** | `/skill-name` runs a skill; `@skill`, `@mcp-server`, `@agents` (parallel sub-agents), `@web`, `@browser` tell the agent what to use. Tab completes them in the terminal; the browser has the same menus. |
 | **Sign in, don't paste tokens** | OAuth sign-in for remote connectors (GitHub, Notion, Sentry, Supabase); tokens go straight into the vault. Tried only against a local test server so far — [docs/OAUTH.md](docs/OAUTH.md) says exactly what you do yourself. |
-| **On your phone, with or without a computer** | **VARA Mobile** (Android 8+, a 1.3 MB APK on each release) is a full agent app. **Phone sessions** run on the phone with your own model key (encrypted by Android's Keystore): talk, plan, and work on files in the session's own folder, fetch public pages; every file change waits for your approval; no commands or local network. **Computer sessions** are the agent on your computer, steered from the phone: live chat, approvals, questions, notifications, offline copies of what you have seen, and messages queued while offline. Move a phone session to the computer, or continue a computer session on the phone. Arabic and English, dark and light. Screens rendered in tests and the client tested against a real host in CI; not yet measured on the acceptance phone: see [docs/MOBILE.md](docs/MOBILE.md). The browser interface also works on a phone (`vara ui --public` on a server). |
+| **On your phone, with or without a computer** | **VARA Mobile** (Android 8+, a 2.3 MB APK on each release) is a full agent app. **Phone sessions** run on the phone with your own model key (encrypted by Android's Keystore): talk, plan, and work on files in the session's own folder, fetch public pages; every file change waits for your approval; no commands or local network. **Computer sessions** are the agent on your computer, steered from the phone: live chat, approvals, questions, notifications, offline copies of what you have seen, and messages queued while offline. Move a phone session to the computer, or continue a computer session on the phone. Arabic and English, dark and light. Screens rendered in tests and the client tested against a real host in CI; not yet measured on the acceptance phone: see [docs/MOBILE.md](docs/MOBILE.md). The browser interface also works on a phone (`vara ui --public` on a server). |
 | **From your phone, via Telegram, Discord or Slack** | Each is optional and off by default: you set up only the ones you use (Settings → Gateways), pair one private chat, and get Approve / Reject buttons for anything risky. See [docs/GATEWAY.md](docs/GATEWAY.md); tried by the maintainer on the real services (2026-12-19). |
 | **Safety** | Permissions are enforced inside the tools, not in the prompt · commands that can lose work (recursive deletes, `git reset --hard`, `sudo`, `curl \| sh`…) wait for your yes, and headless runs refuse them unless you pass `--yes` (Settings → Agent → Ask before commands) · encrypted secret vault · every output is scrubbed of secrets · unknown cost is `null`, never `0`. |
 | **Share a session** | Invite people by link or QR into your host with exactly the powers you choose; see what they use. Your keys never leave your machine. |
@@ -60,29 +60,29 @@ These are the real interface, produced by [scripts/capture-screens.ts](scripts/c
 
 ## The size of it
 
-The feature list above reads like a small tool. It is a **full application** — these are measured numbers from the checkout (v0.8.1 as on `dev`, 2026-12-20; `node scripts/size.mjs` recounts them), not a target:
+The feature list above reads like a small tool. It is a **full application** — these are measured numbers from the checkout (v0.8.1 as on `dev`, 2026-12-21; `node scripts/size.mjs` recounts them), not a target:
 
 | Part | Size | What it is |
 | --- | --- | --- |
-| `src/` | **167** TypeScript files, ~**33,600** lines | The agent, the terminal app, the host server — everything below |
-| `ui/src/` | **69** files, ~**14,300** lines, **44** components | The browser interface: a workbench, not a page |
-| `android/app/` | **56** Kotlin files, ~**9,000** lines | VARA Mobile, the Android app (Jetpack Compose), with its own unit and screenshot tests |
-| `tests/` | **123** test files, ~**18,400** lines | Vitest, run in CI on Linux, Windows and macOS × Node 20/22 |
+| `src/` | **177** TypeScript files, ~**36,500** lines | The agent, the terminal app, the host server — everything below |
+| `ui/src/` | **76** files, ~**15,700** lines, **50** components | The browser interface: a workbench, not a page |
+| `android/app/` | **68** Kotlin files, ~**15,500** lines | VARA Mobile, the Android app (Jetpack Compose), with its own unit and screenshot tests |
+| `tests/` | **144** test files, ~**21,400** lines | Vitest, run in CI on Linux, Windows and macOS × Node 20/22 |
 | Runtime dependencies | **4** (`ink`, `react`, `zod`, `qrcode-generator`) | No AI SDK, no HTTP framework, no CLI framework |
 
 Sixteen subsystems under `src/`, each a directory with one job:
 
 | Subsystem | Files / lines | What it does |
 | --- | --- | --- |
-| `core/` | 32 / 7,600 | The engine loop, intent routing, the model router, the repo map, compaction, summaries, skills, memory and the sub-agent swarm |
-| `tools/` | 26 / 3,400 | **34** built-in tools and the single `authorize()` gate every call passes through |
+| `core/` | 36 / 8,900 | The engine loop, intent routing, the model router, the repo map, compaction, summaries, skills, memory and the sub-agent swarm |
+| `tools/` | 26 / 3,700 | **34** built-in tools and the single `authorize()` gate every call passes through |
 | `tui/` | 27 / 6,200 | The full-screen terminal app: **44** commands, 9 themes, one keymap policy |
-| `server/` | 17 / 6,000 | The host: REST + SSE, invites and guest grants, service mode, tunnels, uploads |
+| `server/` | 17 / 6,600 | The host: REST + SSE, invites and guest grants, service mode, tunnels, uploads |
 | `llm/` | 12 / 1,900 | OpenAI-compatible and Anthropic clients written straight on HTTP + SSE, retry, pricing, model discovery |
 | `mcp/` | 6 / 1,500 | MCP client (stdio + HTTP), server hub, **14** ready connectors, OAuth |
 | `gateway/` | 8 / 1,100 | Telegram, Discord and Slack bridges with approval buttons |
 | `eval/` | 6 / 1,100 | The measuring harness: **19** coding tasks, ON/OFF comparison, JSON + Markdown report |
-| `config/` `web/` `browser/` `schedule/` `update/` `preview/` `security/` `desktop/` | 26 / 3,800 | Provider presets, web search and page extraction, Chrome DevTools automation, the cron scheduler, verified self-update, the live-preview proxy, the encrypted vault and redaction, desktop control |
+| `config/` `web/` `browser/` `schedule/` `update/` `preview/` `security/` `desktop/` | 32 / 4,500 | Provider presets, web search and page extraction, Chrome DevTools automation, the cron scheduler, verified self-update, the live-preview proxy, the encrypted vault and redaction, desktop control |
 
 Also in the box: **11** provider presets, **8** built-in skills, **19** evaluation tasks, and a terminal ↔ browser parity test that fails when a command exists on one side only. `docs/ARCHITECTURE.md` §1.1 keeps the same map with the exact counts.
 

@@ -81,6 +81,7 @@ class HostHubActions(
     val memory: () -> Unit = {},
     val connectors: () -> Unit = {},
     val gateways: () -> Unit = {},
+    val trust: () -> Unit = {},
 )
 
 /**
@@ -117,6 +118,11 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
                         stringResource(R.string.hs_mcp),
                         subtitle = stringResource(R.string.hs_mcp_sub),
                         icon = VIcons.Link, onClick = a.mcp,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_trust),
+                        subtitle = stringResource(R.string.hs_trust_sub),
+                        icon = VIcons.Shield, onClick = a.trust,
                     )
                 }
             }

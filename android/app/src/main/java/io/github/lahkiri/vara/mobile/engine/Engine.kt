@@ -381,18 +381,24 @@ class Engine(
     fun recover() {
         for (m in store.list()) {
             if (m.state != "running" && !(m.state == "waiting_user" && m.stateReason == "approval")) continue
-            val ev = store.events(m.id)
-            val open = ev.filter { it.optString("type") == "approval_request" }.map { it.getString("id") }.toSet() - ev.filter { it.optString("type") == "approval_resolved" }.map { it.getString("id") }.toSet()
-            for (a in open) store.append(m.id, "approval_resolved", Json.obj("id" to a, "approved" to false, "expired" to true, "by" to "app restart"))
-            // The model's last tool calls may have no results: answer them so the next call is well-formed.
-            val conv = store.conversation(m.id)
-            val last = conv.lastOrNull()
-            if (last is Msg.Assistant && last.calls.isNotEmpty()) closeCalls(m, last.calls, "not run: the app was closed before this step finished")
-            m.state = "interrupted"
-            m.stateReason = "the app was closed while the agent was working"
-            store.save(m)
-            store.append(m.id, "state", Json.obj("state" to "interrupted", "reason" to m.stateReason))
+            // This runs on every start: one session that cannot be read must not keep the app from opening, or stop the others.
+            try { recover(m) } catch (e: Exception) { android.util.Log.w("vara", "a session could not be recovered: ${e.javaClass.simpleName}") }
         }
+    }
+
+    private fun recover(m: Meta) {
+        val ev = store.events(m.id)
+        fun ids(type: String): Set<String> = ev.filter { it.optString("type") == type }.mapNotNull { it.optString("id").ifEmpty { null } }.toSet()
+        val open = ids("approval_request") - ids("approval_resolved")
+        for (a in open) store.append(m.id, "approval_resolved", Json.obj("id" to a, "approved" to false, "expired" to true, "by" to "app restart"))
+        // The model's last tool calls may have no results: answer them so the next call is well-formed.
+        val conv = store.conversation(m.id)
+        val last = conv.lastOrNull()
+        if (last is Msg.Assistant && last.calls.isNotEmpty()) closeCalls(m, last.calls, "not run: the app was closed before this step finished")
+        m.state = "interrupted"
+        m.stateReason = "the app was closed while the agent was working"
+        store.save(m)
+        store.append(m.id, "state", Json.obj("state" to "interrupted", "reason" to m.stateReason))
     }
 
     /**

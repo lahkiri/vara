@@ -36,6 +36,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First: whatever fails after this line leaves a file that says why (Settings → Last crash).
+        Crash.install(File(filesDir, "crashes"), "VARA ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
         prefs = Prefs(this)
         ClientIdentity.configure(BuildConfig.VERSION_NAME) { prefs.language.ifEmpty { Locale.getDefault().language } }
         client = HostClient(prefs)

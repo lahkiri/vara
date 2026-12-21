@@ -6,7 +6,7 @@ import { scrubSystem } from '../security/redact.js'
 import { nextRun, parseSpec } from './spec.js'
 
 /**
- * Scheduled jobs live in one small JSON file in VARA_HOME, written only by the local `vara schedule` command
+ * Scheduled jobs live in one small JSON file in VARA_HOME, written by the local `vara schedule` command and by the host (its scheduler, and the paired phone's Scheduling screen)
  * (there is no browser page and no agent tool for it: only the owner can add or run a job, at this machine or from a paired phone).
  */
 

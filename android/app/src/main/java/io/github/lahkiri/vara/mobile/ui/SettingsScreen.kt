@@ -26,6 +26,8 @@ data class SettingsState(
     val updates: String = "",
     /** The paired computer's name; null when no computer is paired. */
     val computerName: String? = null,
+    /** What the app wrote when it last closed by itself ([io.github.lahkiri.vara.mobile.Crash]); null: nothing. */
+    val lastCrash: String? = null,
 )
 
 class SettingsActions(
@@ -44,6 +46,8 @@ class SettingsActions(
     val computer: (() -> Unit)? = null,
     /** The settings of the VARA inside this phone's Linux (null: Linux not installed). */
     val linuxSettings: (() -> Unit)? = null,
+    val rules: () -> Unit = {},
+    val crash: () -> Unit = {},
 )
 
 @Composable
@@ -60,6 +64,7 @@ fun SettingsScreen(s: SettingsState, a: SettingsActions) {
                 )
                 ListRow(stringResource(R.string.lx_title), subtitle = s.linux, icon = VIcons.Server, onClick = a.linux)
                 ListRow(stringResource(R.string.set_budget), subtitle = if (s.budgetUsd < 0) stringResource(R.string.set_budget_none) else stringResource(R.string.set_budget_body, money(s.budgetUsd)), icon = VIcons.Coin, onClick = a.budget)
+                ListRow(stringResource(R.string.rr_title), subtitle = stringResource(R.string.rr_row_body), icon = VIcons.Shield, onClick = a.rules)
             }
         }
         if (a.computer != null || a.linuxSettings != null) {
@@ -100,6 +105,10 @@ fun SettingsScreen(s: SettingsState, a: SettingsActions) {
         }
         item { SectionLabel(stringResource(R.string.up_title)) }
         item { Group { ListRow(stringResource(R.string.up_title), subtitle = s.updates, icon = VIcons.History, onClick = a.updates) } }
+        s.lastCrash?.let { crash ->
+            item { SectionLabel(stringResource(R.string.set_diag)) }
+            item { Group { ListRow(stringResource(R.string.set_last_crash), subtitle = "\u2068$crash\u2069", icon = VIcons.Warning, onClick = a.crash) } }
+        }
         item { Text(stringResource(R.string.s_version, s.version, s.protocol), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(20.dp)) }
     }
 }

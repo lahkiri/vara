@@ -14,12 +14,15 @@ import java.time.Instant
  */
 object Crash {
     @Volatile private var dir: File? = null
+    /** App version, Android version and phone model: without them a stack cannot be matched to a build. */
+    @Volatile private var about: String = ""
     /** The newest files are kept; older ones are deleted so the folder stays small. */
     private const val KEEP = 5
 
     /** Arms the handler. Call once, before anything else that can fail, from [App.onCreate]. */
-    fun install(d: File) {
+    fun install(d: File, about: String = "") {
         dir = d
+        this.about = about
         val system = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try { write(e, t?.name) } catch (_: Exception) { } // the recorder must never fail the crash itself
@@ -42,6 +45,7 @@ object Crash {
                 buildString {
                     append("at: ").append(Instant.now().toString()).append('\n')
                     append("thread: ").append(thread ?: "?").append('\n')
+                    if (about.isNotEmpty()) append("build: ").append(about).append('\n')
                     append(sw)
                 },
             )
@@ -63,7 +67,7 @@ object Crash {
     /** One short line for the Settings row: what threw, and when. */
     fun summary(): String? {
         val first = all().firstOrNull() ?: return null
-        val what = first.second.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("at:") && !it.startsWith("thread:") }?.trim()
+        val what = first.second.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("at:") && !it.startsWith("thread:") && !it.startsWith("build:") }?.trim()
         val whenMs = first.first.toLongOrNull()
         val whenText = whenMs?.let {
             java.time.Duration.between(java.time.Instant.ofEpochMilli(it), Instant.now()).let { d ->

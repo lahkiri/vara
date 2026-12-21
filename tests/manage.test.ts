@@ -9,6 +9,7 @@ import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 import { Manager, type ManagerDeps } from '../src/server/manage.js'
+import { approvalRules, rememberApprovalRule } from '../src/core/approval-rules.js'
 import { newOwnerToken, startServer, type RunningServer } from '../src/server/http.js'
 
 class Echo implements Provider {
@@ -278,6 +279,21 @@ describe('HTTP — who may manage what', () => {
     expect((await call('/api/manage/mcp', null)).status).toBe(401)
     expect((await call('/api/files?q=a', guest)).status).toBe(403)
     expect((await call('/api/manage/nothing', ownerToken)).status).toBe(404)
+  })
+
+  it('approval choices kept beyond one chat are listed and can be forgotten, by the owner only', async () => {
+    rememberApprovalRule({ id: 'r1', action: 'shell', effect: 'allow', scope: 'all', duration: 'always', kind: 'prefix', pattern: 'npm test', createdAt: new Date().toISOString() })
+    const list = await call('/api/manage/approval-rules', ownerToken)
+    expect(list.body.rules.map((r: { id: string }) => r.id)).toContain('r1')
+    const mk = await call('/api/admin/invites', ownerToken, 'POST', { preset: 'collaborator' })
+    const guest = (await call('/api/join', null, 'POST', { invite: mk.body.token, name: 'Rae' })).body.accessToken as string
+    expect((await call('/api/manage/approval-rules', guest)).status).toBe(403)
+    expect((await call('/api/manage/approval-rules/r1', guest, 'DELETE')).status).toBe(403)
+    expect((await call('/api/manage/approval-rules/nope', ownerToken, 'DELETE')).status).toBe(404)
+    const after = await call('/api/manage/approval-rules/r1', ownerToken, 'DELETE')
+    expect(after.status).toBe(200)
+    expect(after.body.rules.map((r: { id: string }) => r.id)).not.toContain('r1')
+    expect(approvalRules().some((r) => r.id === 'r1')).toBe(false)
   })
 
   it("the Android app's PATCH (POST + x-http-method-override) changes a setting; a guest still cannot", async () => {

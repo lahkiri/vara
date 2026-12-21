@@ -69,9 +69,14 @@ async function readSse(path: string, until: (events: Array<{ event: string; data
   const out: Array<{ event: string; data: any }> = []
   const end = Date.now() + ms
   let started = false
+  let pending: ReturnType<typeof reader.read> | null = null
   try {
     while (Date.now() < end && !until(out)) {
-      const r = await Promise.race([reader.read(), new Promise<{ value: undefined; done: false }>((x) => setTimeout(() => x({ value: undefined, done: false }), 100))])
+      // One read at a time, kept across the 100 ms looks at the clock: a read left behind would swallow the next event.
+      pending ??= reader.read()
+      const r = await Promise.race([pending, new Promise<null>((x) => setTimeout(() => x(null), 100))])
+      if (!r) continue
+      pending = null
       if (r.value) buf += dec.decode(r.value)
       if (r.done) break
       let i: number

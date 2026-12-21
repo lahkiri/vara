@@ -384,6 +384,20 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             "notion-remote", connActions,
         )
     }
+    private val rules = listOf(
+        io.github.lahkiri.vara.mobile.RememberedRule("a1", "shell", "allow", "folder", "always", "prefix", "npm test", "/home/wissem/shop", null),
+        io.github.lahkiri.vara.mobile.RememberedRule("a2", "shell", "deny", "all", "day", "exact", "git push origin main", null, "2026-12-22T10:00:00.000Z"),
+    )
+    @Test fun hostTrust() = shot {
+        HostTrustScreen(
+            HostTrustState(pc, listOf(
+                io.github.lahkiri.vara.mobile.HostTrustedFolder("C:\\Users\\Wissem\\code\\vara", listOf("AGENTS.md", ".vara/memory.md"), "2026-12-20T09:12:00.000Z", true),
+                io.github.lahkiri.vara.mobile.HostTrustedFolder("/home/wissem/shop", listOf("CLAUDE.md"), "2026-12-18T17:40:00.000Z", false),
+            ), rules),
+            HostTrustActions({}, {}, {}, {}),
+        )
+    }
+    @Test fun phoneRulesEmpty() = shot { PhoneRulesScreen(emptyList(), {}, {}) }
     @Test fun hostGateways() = shot {
         HostGatewaysScreen(
             HostGatewaysState(pc, io.github.lahkiri.vara.mobile.HostGateways(listOf(
