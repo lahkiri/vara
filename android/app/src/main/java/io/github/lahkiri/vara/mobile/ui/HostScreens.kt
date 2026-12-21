@@ -26,17 +26,24 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import io.github.lahkiri.vara.mobile.HostAgentSettings
 import io.github.lahkiri.vara.mobile.HostBudget
+import io.github.lahkiri.vara.mobile.HostConnector
+import io.github.lahkiri.vara.mobile.HostGateway
+import io.github.lahkiri.vara.mobile.HostGateways
+import io.github.lahkiri.vara.mobile.HostMemory
+import io.github.lahkiri.vara.mobile.HostMemoryFile
 import io.github.lahkiri.vara.mobile.HostModel
 import io.github.lahkiri.vara.mobile.HostPreset
 import io.github.lahkiri.vara.mobile.HostProvider
@@ -52,16 +59,30 @@ fun hostName(h: HostView): String = if (h.target == HostTarget.LINUX) stringReso
 
 /** Busy line under the bar and the host's refusal, said plainly. Shared by every settings screen of a host. */
 @Composable
-private fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
+internal fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
+fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (error != null) Banner(error, "bad", VIcons.Warning, action = retry?.let { r -> { TextButton(onClick = r) { Text(stringResource(R.string.retry)) } } })
 }
 
 /* ---------------- the hub ---------------- */
 
-data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: String? = null)
+data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: String? = null, val proposals: Int = 0)
 
-class HostHubActions(val back: () -> Unit, val models: () -> Unit, val agent: () -> Unit, val retry: () -> Unit)
+class HostHubActions(
+    val back: () -> Unit,
+    val models: () -> Unit,
+    val agent: () -> Unit,
+    val retry: () -> Unit,
+    val workspaces: () -> Unit = {},
+    val team: () -> Unit = {},
+    val schedule: () -> Unit = {},
+    val skills: () -> Unit = {},
+    val mcp: () -> Unit = {},
+    val memory: () -> Unit = {},
+    val connectors: () -> Unit = {},
+    val gateways: () -> Unit = {},
+)
 
 /**
  * Settings of the computer (or of the phone's Linux), drawn natively. The same settings as that VARA's browser
@@ -86,6 +107,52 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
                         stringResource(R.string.hs_agent_settings),
                         subtitle = stringResource(R.string.hs_agent_sub),
                         icon = VIcons.Tune, onClick = a.agent,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_skills),
+                        subtitle = stringResource(R.string.hs_skills_sub),
+                        icon = VIcons.File, onClick = a.skills,
+                        trailing = if (s.proposals > 0) ({ Pill(stringResource(R.string.hs_proposed, s.proposals), Vara.colors.waiting) }) else null,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_mcp),
+                        subtitle = stringResource(R.string.hs_mcp_sub),
+                        icon = VIcons.Link, onClick = a.mcp,
+                    )
+                }
+            }
+            item { SectionLabel(stringResource(R.string.hs_people)) }
+            item {
+                Group {
+                    ListRow(
+                        stringResource(R.string.hs_workspaces),
+                        subtitle = stringResource(R.string.hs_workspaces_sub),
+                        icon = VIcons.Folder, onClick = a.workspaces,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_team),
+                        subtitle = stringResource(R.string.hs_team_sub),
+                        icon = VIcons.People, onClick = a.team,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_schedule),
+                        subtitle = stringResource(R.string.hs_schedule_sub),
+                        icon = VIcons.History, onClick = a.schedule,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_memory),
+                        subtitle = stringResource(R.string.hs_memory_sub),
+                        icon = VIcons.History, onClick = a.memory,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_connectors),
+                        subtitle = stringResource(R.string.hs_connectors_sub),
+                        icon = VIcons.Link, onClick = a.connectors,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_gateways),
+                        subtitle = stringResource(R.string.hs_gateways_sub),
+                        icon = VIcons.Send, onClick = a.gateways,
                     )
                 }
             }
@@ -336,7 +403,7 @@ private fun agentPatch(key: String, value: Any): org.json.JSONObject =
     org.json.JSONObject().put("agent", org.json.JSONObject().put(key, value))
 
 @Composable
-private fun SettingRow(title: String, help: String, control: @Composable () -> Unit) {
+internal fun SettingRow(title: String, help: String, control: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         Text(help, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
@@ -345,7 +412,8 @@ private fun SettingRow(title: String, help: String, control: @Composable () -> U
 }
 
 @Composable
-private fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
@@ -358,7 +426,7 @@ private fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Bo
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChoiceRow(title: String, help: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean, onPick: (String) -> Unit) {
+internal fun ChoiceRow(title: String, help: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean, onPick: (String) -> Unit) {
     SettingRow(title, help) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((value, label) in options) FilterChip(selected = selected == value, onClick = { if (value != selected) onPick(value) }, enabled = enabled, label = { Text(label) })
@@ -368,7 +436,7 @@ private fun ChoiceRow(title: String, help: String, options: List<Pair<String, St
 
 /** A text or number value with its own Save, shown only once it differs — the phone's commit-on-blur. */
 @Composable
-private fun CommitRow(title: String, help: String, value: String, placeholder: String, number: Boolean, enabled: Boolean, onSave: (String) -> Unit) {
+internal fun CommitRow(title: String, help: String, value: String, placeholder: String, number: Boolean, enabled: Boolean, onSave: (String) -> Unit) {
     var text by rememberSaveable(value) { mutableStateOf(value) }
     SettingRow(title, help) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -492,6 +560,15 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
                         listOf("stable" to stringResource(R.string.ag_channel_stable), "beta" to stringResource(R.string.ag_channel_beta)), d.updatesChannel, en) {
                         a.patch(org.json.JSONObject().put("updates", org.json.JSONObject().put("channel", it)))
                     }
+                    ChoiceRow(stringResource(R.string.ag_interval), stringResource(R.string.ag_interval_help),
+                        listOf(
+                            "5" to stringResource(R.string.ag_every_5), "15" to stringResource(R.string.up_every_15),
+                            "30" to stringResource(R.string.up_every_30), "60" to stringResource(R.string.up_every_60),
+                            "180" to stringResource(R.string.up_every_180), "360" to stringResource(R.string.up_every_360),
+                            "720" to stringResource(R.string.up_every_720), "1440" to stringResource(R.string.up_every_1440),
+                        ), d.updatesIntervalMinutes.toString(), en && d.updatesCheck) {
+                        it.toIntOrNull()?.let { minutes -> a.patch(org.json.JSONObject().put("updates", org.json.JSONObject().put("intervalMinutes", minutes))) }
+                    }
                 }
             }
 
@@ -512,6 +589,441 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
                     }
                 }
             }
+        }
+    }
+}
+
+/* ---------------- connectors ---------------- */
+
+/** A browser sign-in waiting on this screen: where to approve, and where the browser lands afterwards. */
+data class HostLoginUi(val connectorId: String, val authUrl: String, val redirectUri: String, val error: String? = null)
+
+data class HostConnectorsState(
+    val host: HostView,
+    val data: List<HostConnector>?,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val login: HostLoginUi? = null,
+)
+
+class HostConnectorsActions(val back: () -> Unit, val open: (String) -> Unit, val retry: () -> Unit)
+
+class HostConnectorActions(
+    val back: () -> Unit,
+    /** Connect with the typed secrets (name to value; a stored one may be left empty). */
+    val connect: (Map<String, String>) -> Unit,
+    /** Replace the key(s); only the typed ones change. */
+    val replaceKeys: (Map<String, String>) -> Unit,
+    val setEnabled: (Boolean) -> Unit,
+    val remove: () -> Unit,
+    val signIn: () -> Unit,
+    val openSignIn: () -> Unit,
+    val submitPasted: (String) -> Unit,
+    val cancelSignIn: () -> Unit,
+    val signOut: () -> Unit,
+    val retry: () -> Unit,
+)
+
+@Composable
+private fun categoryName(category: String): String = stringResource(
+    when (category) {
+        "code" -> R.string.cn_cat_code
+        "knowledge" -> R.string.cn_cat_knowledge
+        "ops" -> R.string.cn_cat_ops
+        "data" -> R.string.cn_cat_data
+        "web" -> R.string.cn_cat_web
+        "files" -> R.string.cn_cat_files
+        else -> R.string.cn_cat_other
+    },
+)
+
+/** One secret to type: masked, left to right, with where to get it (or that the vault already has it). */
+@Composable
+private fun SecretField(label: String, help: String, stored: Boolean, value: String, enabled: Boolean, onChange: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        OutlinedTextField(
+            value, { onChange(it.take(4000)) }, singleLine = true, enabled = enabled,
+            label = { Text(label) },
+            placeholder = { Text(stringResource(if (stored) R.string.cn_replace_ph else R.string.cn_key_ph)) },
+            visualTransformation = PasswordVisualTransformation(),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            if (stored) stringResource(R.string.cn_stored) else help,
+            style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/**
+ * Settings -> Connectors of the computer (or phone Linux), drawn natively: ready-made MCP servers with guided
+ * secrets. Tap one to connect it, replace its key, sign in or out, switch it off, or remove it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HostConnectorsScreen(s: HostConnectorsState, a: HostConnectorsActions) {
+    Scaffold(topBar = { VaraTopBar(stringResource(R.string.hs_connectors), onBack = a.back, subtitle = { Text(hostName(s.host), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted) }) }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { HostStatus(s.busy, s.error, a.retry) }
+            val rows = s.data
+            if (rows != null) {
+                item { Text(stringResource(R.string.cn_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
+                item {
+                    Group {
+                        for (c in rows) {
+                            Column(
+                                Modifier.fillMaxWidth().clickable { a.open(c.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (c.added) {
+                                        Dot(
+                                            when (c.status) {
+                                                "ready" -> Vara.colors.done
+                                                "error" -> Vara.colors.failed
+                                                else -> Vara.colors.muted
+                                            },
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                    Text(c.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                    Pill(categoryName(c.category), Vara.colors.muted)
+                                }
+                                FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (c.oauth != null) {
+                                        Pill(
+                                            stringResource(if (c.oauth.signedIn) R.string.cn_signedin else R.string.cn_signin_needed),
+                                            if (c.oauth.signedIn) Vara.colors.done else Vara.colors.muted,
+                                        )
+                                    }
+                                    if (c.added && !c.enabled) Pill(stringResource(R.string.cn_off), Vara.colors.muted)
+                                    if (c.added && c.status == "ready") {
+                                        Text(stringResource(R.string.cn_tools, c.tools), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted)
+                                    }
+                                    if (c.added && c.status == "connecting") {
+                                        Text(stringResource(R.string.cn_connecting), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted)
+                                    }
+                                }
+                                Text(c.description, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
+                                if (c.added && c.status == "error" && c.error.isNotBlank()) {
+                                    Text(c.error, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, maxLines = 3, modifier = Modifier.padding(top = 2.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Text(stringResource(R.string.cn_note), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
+            }
+        }
+    }
+}
+
+/** One connector: connect it (key or browser sign-in), replace its key, switch it off, sign out, remove it. */
+@Composable
+fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActions) {
+    val c = s.data?.firstOrNull { it.id == id }
+    var values by rememberSaveable(id) { mutableStateOf<List<String>>(emptyList()) }
+    if (c != null && values.size != c.secrets.size) values = List(c.secrets.size) { values.getOrElse(it) { "" } }
+    var pasted by rememberSaveable(id) { mutableStateOf("") }
+    val login = s.login?.takeIf { it.connectorId == id }
+    Scaffold(topBar = { VaraTopBar(c?.name ?: id, onBack = a.back, subtitle = { Text(hostName(s.host), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted) }) }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { HostStatus(s.busy, s.error, a.retry) }
+            if (c == null) return@LazyColumn
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                    Text(c.description, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
+                    Text(categoryName(c.category), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
+                    if (c.added) {
+                        val line = when {
+                            !c.enabled -> stringResource(R.string.cn_off)
+                            c.status == "ready" -> stringResource(R.string.cn_ready, c.tools)
+                            c.status == "connecting" -> stringResource(R.string.cn_connecting)
+                            c.status == "error" -> c.error.ifBlank { stringResource(R.string.cn_failed) }
+                            else -> stringResource(R.string.cn_added)
+                        }
+                        Text(line, style = MaterialTheme.typography.bodyMedium, color = if (c.status == "error" && c.enabled) Vara.colors.failed else Vara.colors.done, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    if (c.checked.isNotBlank()) {
+                        Text(c.checked, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+            if (c.added) {
+                item {
+                    Group {
+                        SwitchRow(stringResource(R.string.cn_enabled), stringResource(R.string.cn_enabled_help), c.enabled, !s.busy) { a.setEnabled(it) }
+                    }
+                }
+            }
+            if (c.oauth != null) {
+                item { SectionLabel(stringResource(R.string.cn_signin_section)) }
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        if (c.oauth.client == "registered") {
+                            Text(stringResource(R.string.cn_oauth_registered), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 8.dp))
+                        }
+                        when {
+                            login != null -> {
+                                Text(stringResource(R.string.cn_signin_wait), style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = a.openSignIn, enabled = !s.busy) { Text(stringResource(R.string.cn_signin_again)) }
+                                OutlinedTextField(
+                                    pasted, { pasted = it.take(4000) }, singleLine = true, enabled = !s.busy,
+                                    label = { Text(stringResource(R.string.cn_signin_paste)) },
+                                    placeholder = { Text(login.redirectUri) },
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                )
+                                Text(stringResource(R.string.cn_signin_paste_help, login.redirectUri), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(vertical = 6.dp))
+                                if (login.error != null) {
+                                    Text(login.error, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.failed, modifier = Modifier.padding(bottom = 6.dp))
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(enabled = pasted.isNotBlank() && !s.busy, onClick = { a.submitPasted(pasted); pasted = "" }) { Text(stringResource(R.string.cn_signin_submit)) }
+                                    TextButton(enabled = !s.busy, onClick = a.cancelSignIn) { Text(stringResource(R.string.cancel)) }
+                                }
+                            }
+                            c.oauth.signedIn -> {
+                                Text(stringResource(R.string.cn_signedin_help, hostName(s.host)), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.done, modifier = Modifier.padding(bottom = 8.dp))
+                                OutlinedButton(enabled = !s.busy, onClick = a.signOut) { Text(stringResource(R.string.cn_signout)) }
+                            }
+                            else -> {
+                                Button(enabled = !s.busy, onClick = a.signIn, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.cn_signin_open)) }
+                                Text(stringResource(R.string.cn_signin_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
+                            }
+                        }
+                    }
+                }
+            } else if (c.secrets.isEmpty() && !c.added) {
+                item {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Text(stringResource(R.string.cn_nosecret), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
+                        Button(enabled = !s.busy, onClick = { a.connect(emptyMap()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.cn_connect)) }
+                    }
+                }
+            } else if (c.secrets.isNotEmpty()) {
+                item { SectionLabel(stringResource(if (c.added) R.string.cn_change_key else R.string.cn_connect)) }
+                for ((i, secret) in c.secrets.withIndex()) {
+                    item(key = secret.name) {
+                        SecretField(secret.label, secret.help, secret.stored, values.getOrElse(i) { "" }, !s.busy) { v ->
+                            values = values.mapIndexed { j, old -> if (j == i) v else old }
+                        }
+                    }
+                }
+                item {
+                    val typed = c.secrets.mapIndexed { i, secret -> secret.name to values.getOrElse(i) { "" } }.toMap()
+                    val missing = if (c.added) typed.values.none { it.isNotBlank() } else c.secrets.any { !it.stored && typed[it.name].isNullOrBlank() }
+                    Button(
+                        enabled = !missing && !s.busy,
+                        onClick = { if (c.added) a.replaceKeys(typed) else a.connect(typed); values = List(c.secrets.size) { "" } },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
+                    ) { Text(stringResource(if (c.added) R.string.save else R.string.cn_connect)) }
+                }
+            }
+            if (c.added) {
+                item {
+                    TextButton(onClick = a.remove, enabled = !s.busy, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(stringResource(R.string.cn_remove), color = Vara.colors.failed)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ---------------- messaging gateways ---------------- */
+
+data class HostGatewaysState(val host: HostView, val data: HostGateways?, val busy: Boolean = false, val error: String? = null)
+
+class HostGatewaysActions(
+    val back: () -> Unit,
+    val saveSecrets: (String, Map<String, String>) -> Unit,
+    val setEnabled: (String, Boolean) -> Unit,
+    val pair: (String) -> Unit,
+    val unpair: (String) -> Unit,
+    val remove: (HostGateway) -> Unit,
+    val retry: () -> Unit,
+)
+
+/** One platform: its steps, its tokens, pairing one private chat, on/off, and removing the setup. */
+@Composable
+private fun GatewayCard(g: HostGateway, busy: Boolean, now: Long, a: HostGatewaysActions) {
+    val ar = LocalConfiguration.current.locales[0].language == "ar"
+    var values by rememberSaveable(g.id) { mutableStateOf(List(g.fields.size) { "" }) }
+    if (values.size != g.fields.size) values = List(g.fields.size) { values.getOrElse(it) { "" } }
+    val hasSecrets = g.fields.all { it.stored }
+    val ready = g.fields.withIndex().all { (i, f) -> f.stored || values.getOrElse(i) { "" }.isNotBlank() }
+    val setUp = g.fields.any { it.stored } || g.paired
+    val left = g.pairingExpiresAt?.let { maxOf(0L, (it - now) / 1000) } ?: 0L
+    Group(Modifier.padding(vertical = 6.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(g.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Pill(stringResource(if (g.running) R.string.gw_running else R.string.gw_stopped), if (g.running) Vara.colors.done else Vara.colors.muted)
+                if (g.paired) Pill(stringResource(R.string.gw_paired), Vara.colors.done)
+            }
+            if (g.bot != null) {
+                Text(stringResource(R.string.gw_bot, g.bot), style = MaterialTheme.typography.bodySmall, color = Vara.colors.done, modifier = Modifier.padding(top = 4.dp))
+            }
+            Text(g.intro.pick(ar), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
+            for ((i, step) in g.steps.withIndex()) {
+                Text("${i + 1}. ${step.pick(ar)}", style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        for ((i, f) in g.fields.withIndex()) {
+            SecretField(f.label.pick(ar), f.help.pick(ar), f.stored, values.getOrElse(i) { "" }, !busy) { v ->
+                values = values.mapIndexed { j, old -> if (j == i) v else old }
+            }
+        }
+        Button(
+            enabled = ready && values.any { it.isNotBlank() } && !busy,
+            onClick = {
+                a.saveSecrets(g.id, g.fields.mapIndexed { i, f -> f.name to values.getOrElse(i) { "" } }.toMap())
+                values = List(g.fields.size) { "" }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
+        ) { Text(stringResource(R.string.gw_save)) }
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Text(stringResource(R.string.gw_pair_title), style = MaterialTheme.typography.bodyLarge)
+            if (g.paired) {
+                Text(stringResource(R.string.gw_paired_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                OutlinedButton(enabled = !busy, onClick = { a.unpair(g.id) }) { Text(stringResource(R.string.gw_unpair)) }
+            } else {
+                if (g.pairingCode != null && left > 0) {
+                    Text("pair ${g.pairingCode}", style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr), modifier = Modifier.padding(top = 6.dp))
+                    Text(
+                        stringResource(R.string.gw_expires, "${left / 60}:${(left % 60).toString().padStart(2, '0')}"),
+                        style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+                    )
+                } else {
+                    Text(stringResource(R.string.gw_pair_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                }
+                OutlinedButton(enabled = hasSecrets && !busy, onClick = { a.pair(g.id) }) {
+                    Text(stringResource(if (g.pairingCode != null && left > 0) R.string.gw_new_code else R.string.gw_make_code))
+                }
+                if (!hasSecrets) {
+                    Text(stringResource(R.string.gw_pair_needs_token), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        }
+        SwitchRow(stringResource(R.string.gw_enable, g.name), stringResource(R.string.gw_enable_help), g.enabled, hasSecrets && !busy) { a.setEnabled(g.id, it) }
+        if (setUp) {
+            TextButton(onClick = { a.remove(g) }, enabled = !busy, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(stringResource(R.string.gw_remove), color = Vara.colors.failed)
+            }
+        }
+    }
+}
+
+/**
+ * Settings -> Gateways of the computer (or phone Linux), drawn natively: every messaging platform VARA can be
+ * reached from; the person sets up the ones they use. Only the paired private chat can talk to VARA.
+ */
+@Composable
+fun HostGatewaysScreen(s: HostGatewaysState, a: HostGatewaysActions) {
+    var now by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val tick = object : Runnable {
+            override fun run() {
+                now = System.currentTimeMillis()
+                handler.postDelayed(this, 1000)
+            }
+        }
+        handler.postDelayed(tick, 1000)
+        onDispose { handler.removeCallbacks(tick) }
+    }
+    Scaffold(topBar = { VaraTopBar(stringResource(R.string.hs_gateways), onBack = a.back, subtitle = { Text(hostName(s.host), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted) }) }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { HostStatus(s.busy, s.error, a.retry) }
+            val d = s.data
+            if (d != null) {
+                item { Text(stringResource(R.string.gw_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
+                if (d.providers.isEmpty()) {
+                    item { Banner(stringResource(R.string.gw_none, hostName(s.host)), "warn", VIcons.Warning, Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) }
+                }
+                for (g in d.providers) {
+                    item(key = g.id) { GatewayCard(g, s.busy, now, a) }
+                }
+                item { Text(stringResource(R.string.gw_safety), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
+            }
+        }
+    }
+}
+
+/* ---------------- memory ---------------- */
+
+data class HostMemoryState(val host: HostView, val data: HostMemory?, val busy: Boolean = false, val error: String? = null)
+
+class HostMemoryActions(
+    val back: () -> Unit,
+    val setEnabled: (Boolean) -> Unit,
+    val setAgentWrites: (String) -> Unit,
+    val setMaxTokens: (Int) -> Unit,
+    /** Replace one file's notes whole: scope user | project. */
+    val saveNotes: (String, List<String>) -> Unit,
+    val retry: () -> Unit,
+)
+
+/** One file of notes as one editable box (one note per line); saved whole, checked by the host. */
+@Composable
+private fun NotesBox(title: String, file: HostMemoryFile, enabled: Boolean, onSave: (List<String>) -> Unit) {
+    val original = file.notes.joinToString("\n")
+    var text by rememberSaveable(original) { mutableStateOf(original) }
+    SectionLabel(title)
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        if (file.file.isNotBlank()) {
+            Text(file.file, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = Vara.colors.muted, modifier = Modifier.padding(bottom = 6.dp))
+        }
+        OutlinedTextField(
+            text, { text = it.take(20000) }, enabled = enabled,
+            placeholder = { Text(stringResource(R.string.mem_placeholder)) },
+            minLines = 5,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (text != original) {
+            Button(
+                enabled = enabled,
+                onClick = { onSave(text.split("\n").map { it.replace(Regex("^\\s*[-*]\\s+"), "").trim() }.filter { it.isNotEmpty() }) },
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text(stringResource(R.string.save)) }
+        }
+    }
+}
+
+/**
+ * Settings -> Memory of the computer (or phone Linux), drawn natively: the notes that survive between sessions,
+ * exactly as they are on disk there. Secrets are refused by the host.
+ */
+@Composable
+fun HostMemoryScreen(s: HostMemoryState, a: HostMemoryActions) {
+    val d = s.data
+    val en = !s.busy
+    Scaffold(topBar = { VaraTopBar(stringResource(R.string.hs_memory), onBack = a.back, subtitle = { Text(hostName(s.host), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted) }) }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { HostStatus(s.busy, s.error, a.retry) }
+            if (d == null) return@LazyColumn
+            item { Text(stringResource(R.string.mem_intro, d.maxTokens), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
+            item {
+                Group {
+                    SwitchRow(stringResource(R.string.mem_enable), stringResource(R.string.mem_enable_help), d.enabled, en) { a.setEnabled(it) }
+                    ChoiceRow(
+                        stringResource(R.string.mem_writes), stringResource(R.string.mem_writes_help),
+                        listOf(
+                            "ask" to stringResource(R.string.mem_w_ask),
+                            "auto" to stringResource(R.string.mem_w_auto),
+                            "off" to stringResource(R.string.mem_w_off),
+                        ),
+                        d.agentWrites, en,
+                    ) { a.setAgentWrites(it) }
+                    CommitRow(stringResource(R.string.mem_budget), stringResource(R.string.mem_budget_help), d.maxTokens.toString(), "50-2000", true, en) { v ->
+                        v.toIntOrNull()?.takeIf { it in 50..2000 }?.let(a.setMaxTokens)
+                    }
+                }
+            }
+            item { NotesBox(stringResource(R.string.mem_project), d.project, en) { a.saveNotes("project", it) } }
+            item { NotesBox(stringResource(R.string.mem_user), d.user, en) { a.saveNotes("user", it) } }
         }
     }
 }

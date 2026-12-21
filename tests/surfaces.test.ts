@@ -23,21 +23,34 @@ describe('the client a person uses (x-vara-client)', () => {
 
 describe('the agent never names a page the person does not have', () => {
   const app = { surface: 'android-app' as const, lang: 'ar' as const }
-  it('in the phone app, other chats is "not in the app yet" with the real way, in Arabic', () => {
-    const inLinux = whereIs('otherChats', app, 'android-linux')
-    expect(inLinux).toContain('ليست في التطبيق بعد')
-    expect(inLinux).toContain('لينكس على هذا الهاتف')
-    expect(inLinux).not.toMatch(/^Settings → Agent/)
-    const onComputer = whereIs('otherChats', app, 'computer')
-    expect(onComputer).toContain('متصفح الحاسوب')
+  it('in the phone app, other chats is a native agent-settings row, in Arabic, on both hosts', () => {
+    for (const rt of ['android-linux', 'computer'] as const) {
+      const at = whereIs('otherChats', app, rt)
+      expect(at).toBe('الإعدادات ← حاسوبك ولينكس الهاتف ← إعدادات الوكيل ← المحادثات الأخرى')
+      expect(at).not.toContain('ليست في التطبيق بعد')
+    }
     // what the agent is told when reading other chats is off
-    expect(otherChatsOff(app)).toContain('ليست في التطبيق بعد')
-    expect(otherChatAccess('off', { id: 'a1b2c3', config: { client: app } }, { id: 'zzz999' }, 'read')).toContain('ليست في التطبيق بعد')
+    expect(otherChatsOff(app)).toContain('إعدادات الوكيل ← المحادثات الأخرى')
+    expect(otherChatAccess('off', { id: 'a1b2c3', config: { client: app } }, { id: 'zzz999' }, 'read')).toContain('إعدادات الوكيل ← المحادثات الأخرى')
+  })
+  it('every place is native in the app now; no advanced web interface is ever named', () => {
+    for (const p of PLACES) for (const rt of ['computer', 'android-linux'] as const) {
+      const at = whereIs(p, { surface: 'android-app', lang: 'en' }, rt)
+      expect(at).not.toContain('not in the app yet')
+      expect(at).not.toContain('advanced')
+    }
+    expect(surfaceBlock({ surface: 'android-app', lang: 'en' }, 'android-linux')).not.toContain('advanced')
   })
   it('in the browser and the terminal, each one names its own place', () => {
     expect(whereIs('otherChats', { surface: 'pc-web' })).toBe('Settings → Agent → Other chats')
     expect(whereIs('permissions', { surface: 'tui' })).toBe('/permissions')
     for (const p of PLACES) for (const s of ['android-app', 'pc-web', 'tui', 'headless', 'gateway'] as const) expect(whereIs(p, { surface: s }).length).toBeGreaterThan(3)
+  })
+  it('skills and MCP servers are native in the app now, for the computer and phone Linux alike', () => {
+    for (const rt of ['computer', 'android-linux'] as const) {
+      expect(whereIs('skills', app, rt)).toBe('الإعدادات ← حاسوبك ولينكس الهاتف ← المهارات')
+      expect(whereIs('mcp', { surface: 'android-app', lang: 'en' }, rt)).toBe('Settings → Your computer and phone Linux → MCP servers')
+    }
   })
   it('the facts list the app screens and say where the agent runs', () => {
     const f = surfaceFacts(app, 'android-linux')

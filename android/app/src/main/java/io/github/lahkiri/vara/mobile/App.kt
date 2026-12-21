@@ -57,6 +57,9 @@ class App : Application() {
         // A turn cut short by a killed process is reported as interrupted, and its open approvals as expired.
         if (local.runningCount() == 0) App.io.execute { local.engine.recover() }
         Notify.channels(this)
+        // Arming a JobScheduler job is allowed from the background (unlike a foreground service): this keeps the
+        // update watcher at the person's interval even when the process was restarted by the system.
+        UpdateWatcher.schedule(this)
         // The notification service is started from the screens (and after a reboot), never from here: this runs
         // in the background too, when the system restarts the process, and Android refuses a foreground service
         // started from the background, which would crash the app.

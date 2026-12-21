@@ -2,6 +2,7 @@ import type { Mode, PermissionMode } from '../core/types.js'
 import type { Tool, ToolContext } from './types.js'
 import { commandPolicyDenial, toolPolicyDenial } from '../core/modes.js'
 import { DISK_TOOLS, tooWide, WIDE_FOLDER_REFUSAL } from '../security/wide-folders.js'
+import { sendOutGate, shellReachGate } from '../security/shell-reach.js'
 
 /**
  * Permission enforcement.
@@ -99,23 +100,82 @@ export function riskyCommand(command: string): string | null {
 /**
  * The owner's yes for a command, according to `agent.shellApproval`. Runs after `checkCommandAllowed`, inside the
  * tool, so the model cannot skip it. Nobody to ask (a headless run, a guest, a sub-agent) means no — never silent.
+ * The card shows scope, duration and the matching rule, and offers editing the command: the returned `command`
+ * is the one that may run, edited or not.
  */
-export async function commandApproval(command: string, ctx: ToolContext): Promise<Denial> {
+export async function commandApproval(
+  command: string,
+  ctx: ToolContext,
+  opts: { alreadyApproved?: boolean } = {},
+): Promise<Denial & { command: string }> {
   const policy: ShellApproval = ctx.shellApproval ?? 'risky'
-  if (policy === 'off') return { denied: false, reason: '' }
+  if (policy === 'off') return { denied: false, reason: '', command }
   const why = policy === 'all' ? 'runs a command' : riskyCommand(command)
-  if (!why) return { denied: false, reason: '' }
+  if (!why) return { denied: false, reason: '', command }
+  if (opts.alreadyApproved) return { denied: false, reason: '', command }
   if (!ctx.approveCommand) {
     return {
       denied: true,
+      command,
       reason:
         `Refused: this command ${why}, and nobody is here to approve it: ${command.slice(0, 200)}. ` +
         'Find a safer way, or ask the user to run it. (The owner can allow it: vara run --yes for a headless run, or Settings → Agent → Ask before commands.)',
     }
   }
-  const answer = await ctx.approveCommand({ action: 'shell', title: `Run a command that ${why}`, detail: command })
-  if (answer.approved) return { denied: false, reason: '' }
-  return { denied: true, reason: `The user declined this command${answer.note ? ` (${answer.note})` : ''}. Do not retry it; ask what they prefer.` }
+  const answer = await ctx.approveCommand({
+    action: 'shell',
+    title: `Run a command that ${why}`,
+    detail: command,
+    editable: true,
+    editLabel: 'Command',
+    rulePattern: command,
+  })
+  if (answer.approved) return { denied: false, reason: '', command: answer.editedDetail ?? command }
+  return { denied: true, command, reason: `The user declined this command${answer.note ? ` (${answer.note})` : ''}. Do not retry it; ask what they prefer.` }
+}
+
+/**
+ * Every gate a shell command passes, in one place (`shell` and `preview` alike): the hard refusals, the owner's
+ * yes for risky commands, reaching outside the folder, and sending out after outside text. When the person edits
+ * the command on a card, the edited command goes through all of them again — an edit is a new command, checked
+ * like one — except the gate they just answered for that exact text. At most four edits, then it stops asking.
+ */
+export async function approveShellCommand(
+  command: string,
+  cwd: string,
+  ctx: ToolContext,
+): Promise<Denial & { command: string }> {
+  let current = command
+  const answered = new Set<string>()
+  for (let edits = 0; ; edits++) {
+    const denial = checkCommandAllowed(current, ctx)
+    if (denial.denied) return { ...denial, command: current }
+    const approval = await commandApproval(current, ctx, { alreadyApproved: answered.has(`shell\n${current}`) })
+    if (approval.denied) return approval
+    if (approval.command !== current) {
+      if (edits >= 4) return { denied: true, command: current, reason: 'The command was edited too many times; nothing was run. Ask the user for the exact command.' }
+      current = approval.command
+      answered.add(`shell\n${current}`)
+      continue
+    }
+    const reach = await shellReachGate(current, cwd, ctx, { alreadyApproved: answered.has(`reach\n${current}`) })
+    if (reach.refusal) return { denied: true, command: current, reason: reach.refusal }
+    if (reach.command !== current) {
+      if (edits >= 4) return { denied: true, command: current, reason: 'The command was edited too many times; nothing was run. Ask the user for the exact command.' }
+      current = reach.command
+      answered.add(`reach\n${current}`)
+      continue
+    }
+    const out = await sendOutGate(current, ctx, { alreadyApproved: answered.has(`out\n${current}`) })
+    if (out.refusal) return { denied: true, command: current, reason: out.refusal }
+    if (out.command !== current) {
+      if (edits >= 4) return { denied: true, command: current, reason: 'The command was edited too many times; nothing was run. Ask the user for the exact command.' }
+      current = out.command
+      answered.add(`out\n${current}`)
+      continue
+    }
+    return { denied: false, reason: '', command: current }
+  }
 }
 
 export interface Denial {

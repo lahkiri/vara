@@ -290,10 +290,12 @@ const ConfigSchema = z.object({
     .default({}),
   /** Custom modes beyond plan / build, by name. */
   modes: z.record(ModeSchema).default({}),
-  /** Automatic "update available" notice (one quiet request to GitHub per day; nothing else is sent). */
+  /** Automatic "update available" notice: one quiet request to GitHub per interval; nothing else is sent. */
   updates: z
     .object({
       check: z.boolean().default(true),
+      /** Minutes between checks while VARA runs (Settings → Agent → Check interval). The phone app keeps its own. */
+      intervalMinutes: z.number().int().min(5).max(1440).default(60),
       /** `stable`: tested releases only, about once a week. `beta`: every development build as it is published. */
       channel: z.enum(['stable', 'beta']).default('stable'),
     })
@@ -308,7 +310,7 @@ const ConfigSchema = z.object({
     .default({}),
   /** Small notes that survive between sessions (core/memory.ts). Off until you turn it on. */
   memory: MemorySchema.default({}),
-  /** Recurring headless runs (schedule/). Off until you turn it on; only you (the local owner) can add or run jobs. */
+  /** Recurring headless runs (schedule/). Off until you turn it on; only you, the owner, can add or run jobs (CLI or paired phone). */
   schedule: ScheduleSchema.default({}),
   /** Talk to VARA from a messaging app. Off until you turn it on and pair one chat (see docs/GATEWAY.md). */
   gateway: z

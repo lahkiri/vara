@@ -1,19 +1,25 @@
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, stat, writeFile, readdir } from 'node:fs/promises'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { VARA_HOME, sessionDir } from '../config/paths.js'
 
 /**
- * Attachments: images the model can look at, and text / PDF files it can read.
+ * Attachments: images the model can look at, text / PDF files it can read, and
+ * any other file (video, zip, binary…) stored for the agent's tools.
  *
  * Storage is private to the session: `~/.vara/sessions/<id>/attachments/<id>.<ext>`.
  * A file first lands in a staging folder (the session may not exist yet) and is
  * moved into the session when the message that carries it is sent. The model
- * context refers to an image only by `<image id="…" name="…"/>`; the id must
- * match `IMAGE_ID` and is resolved INSIDE the session's own folder, so text a
- * user (or guest) types can never make the host read another path or session.
+ * context refers to an image only by `<image id="…" name="…"/>` and to a stored
+ * file only by `<attachment id="…" …/>`; ids must match a fixed pattern and are
+ * resolved INSIDE the session's own folder, so text a user (or guest) types can
+ * never make the host read another path or session. A stored file is NOT sent
+ * to the model as media: resolveImages turns its marker into the real path in
+ * this session's attachments folder, which the file/shell tools may read (only
+ * that folder, only for this session — see tools/fs-tools.ts, security/shell-reach.ts).
+ * Limits are honest and unchanged: 8 MB per upload, 5 MB per image, 6 per message.
  */
 
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024
@@ -24,6 +30,10 @@ export const MAX_ATTACHMENTS = 6
 export const stagingDir: string = join(VARA_HOME, 'uploads')
 const IMAGE_ID = /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/
 const IMAGE_REF = /<image id="([a-f0-9]{16}\.(?:png|jpg|gif|webp))"(?: name="([^"<>]{0,120})")?\/>/g
+/** A stored (binary) attachment id: random hex plus a short, plain extension. Never a path. */
+const FILE_ID = /^[a-f0-9]{16}\.[a-z0-9]{1,10}$/
+const FILE_REF = /<attachment id="([a-f0-9]{16}\.[a-z0-9]{1,10})"(?: name="([^"<>]{0,120})")?(?: mime="([^"<>]{0,80})")?(?: size="(\d{1,10})")?\/>/g
+export const isAttachmentId = (id: string): boolean => FILE_ID.test(id)
 
 export type ImageMime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
 const EXT_OF: Record<ImageMime, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
@@ -43,7 +53,32 @@ const isPdf = (b: Uint8Array): boolean => b.length > 5 && b[0] === 0x25 && b[1] 
 export type Prepared =
   | { kind: 'image'; name: string; mime: ImageMime; bytes: Buffer }
   | { kind: 'text'; name: string; text: string; note?: string }
+  | { kind: 'binary'; name: string; mime: string; ext: string; bytes: Buffer; note: string }
   | { kind: 'rejected'; name: string; reason: string }
+
+/** The real type of a stored file from its first bytes where that is knowable; the client's claim is never trusted. */
+export function sniffBinary(b: Uint8Array): string {
+  const at = (off: number, txt: string): boolean => txt.split('').every((c, i) => b[off + i] === c.charCodeAt(0))
+  if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && (b[2] === 3 || b[2] === 5 || b[2] === 7)) return 'application/zip'
+  if (isPdf(b)) return 'application/pdf'
+  if (b.length >= 12 && at(4, 'ftyp')) return at(8, 'qt  ') ? 'video/quicktime' : 'video/mp4'
+  if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video/webm'
+  if (b.length >= 12 && at(0, 'RIFF') && at(8, 'AVI ')) return 'video/x-msvideo'
+  if (b.length >= 12 && at(0, 'RIFF') && at(8, 'WAVE')) return 'audio/wav'
+  if (b.length >= 4 && at(0, 'OggS')) return 'audio/ogg'
+  if (b.length >= 3 && at(0, 'ID3')) return 'audio/mpeg'
+  if (b.length >= 2 && b[0] === 0x1f && b[1] === 0x8b) return 'application/gzip'
+  if (b.length >= 6 && (at(0, 'Rar!') || at(0, '7z\xbc\xaf\x27\x1c'))) return 'application/octet-stream'
+  return 'application/octet-stream'
+}
+
+const BINARY_NOTE = 'stored as a file for the agent tools; it is not shown to the model as media'
+
+function binaryOf(name: string, bytes: Buffer, note = BINARY_NOTE): Prepared {
+  const rawExt = extname(name).slice(1).toLowerCase()
+  const ext = /^[a-z0-9]{1,10}$/.test(rawExt) ? rawExt : 'bin'
+  return { kind: 'binary', name, mime: sniffBinary(bytes), ext, bytes, note }
+}
 
 /** Decide what a file is and whether it may be attached. Pure: no disk access. */
 export function prepareAttachment(name: string, bytes: Buffer): Prepared {
@@ -57,11 +92,17 @@ export function prepareAttachment(name: string, bytes: Buffer): Prepared {
   }
   if (isPdf(bytes)) {
     const text = extractPdfText(bytes)
-    if (text.trim().length < 20) return { kind: 'rejected', name: clean, reason: 'no readable text in this PDF (scanned or encrypted); attach it as images instead' }
-    return clip(clean, text, 'text extracted from the PDF (layout and images are not included)')
+    if (text.trim().length >= 20) return clip(clean, text, 'text extracted from the PDF (layout and images are not included)')
+    // Scanned/encrypted: keep the file itself; the agent's tools can try, the model is not shown it.
+    return binaryOf(clean, bytes, 'no readable text could be extracted from this PDF (scanned or encrypted); stored as a file for the agent tools, not shown to the model')
   }
-  if (bytes.includes(0)) return { kind: 'rejected', name: clean, reason: 'not an image, PDF or text file' }
-  if (/^<svg|^<\?xml/i.test(bytes.subarray(0, 64).toString('utf8').trimStart())) return { kind: 'rejected', name: clean, reason: 'SVG is not supported; attach a PNG or JPEG' }
+  // A known binary signature (zip, video, audio, gzip) is stored even if this sample has no NUL byte.
+  if (sniffBinary(bytes) !== 'application/octet-stream') return binaryOf(clean, bytes)
+  if (bytes.includes(0)) return binaryOf(clean, bytes)
+  if (/^<svg|^<\?xml/i.test(bytes.subarray(0, 64).toString('utf8').trimStart())) {
+    // Never inlined or rendered (it can carry script); stored as a plain file the tools can read as text.
+    return binaryOf(clean, bytes, 'SVG is stored as a file, never rendered or inlined; the agent tools can read its text')
+  }
   return clip(clean, bytes.toString('utf8'))
 }
 
@@ -84,7 +125,7 @@ export function fileBlock(name: string, text: string, note?: string): string {
 
 /** What a user types must not be able to forge an attachment reference. */
 export function neutralize(text: string): string {
-  return text.replace(/<image id=/gi, '<image_ id=')
+  return text.replace(/<image id=/gi, '<image_ id=').replace(/<attachment id=/gi, '<attachment_ id=')
 }
 
 export const imageMarker = (id: string, name: string): string => `<image id="${id}" name="${safeName(name).replace(/"/g, '')}"/>`
@@ -95,39 +136,52 @@ export function imageRefs(text: string): Array<{ id: string; name: string }> {
   return out
 }
 
+export const attachmentMarker = (id: string, name: string, mime: string, size: number): string =>
+  `<attachment id="${id}" name="${safeName(name).replace(/"/g, '')}" mime="${mime.replace(/[^\w.+/-]/g, '')}" size="${size}"/>`
+
+export function attachmentRefs(text: string): Array<{ id: string; name: string; mime: string; size: number }> {
+  const out: Array<{ id: string; name: string; mime: string; size: number }> = []
+  for (const m of text.matchAll(FILE_REF)) out.push({ id: m[1]!, name: m[2] ?? 'file', mime: m[3] ?? 'application/octet-stream', size: Number(m[4] ?? 0) })
+  return out
+}
+
 /* ---------- staging and session storage ---------- */
 
 export interface Staged {
-  /** Marker (`<image …/>`) or file block to append to the message. */
+  /** Marker (`<image …/>` / `<attachment …/>`) or file block to append to the message. */
   block: string
-  kind: 'image' | 'text'
+  kind: 'image' | 'text' | 'binary'
   name: string
   size: number
-  /** Staged image id (images only). */
+  /** Staged file id (images and stored files). */
   id?: string
+  mime?: string
   note?: string
 }
 
-/** Put a prepared attachment where it can wait for its message. Images are written to staging; text is inlined. */
+/** Put a prepared attachment where it can wait for its message. Images and stored files go to staging; text is inlined. */
 export async function stage(p: Prepared, dir: string = stagingDir): Promise<Staged> {
   if (p.kind === 'rejected') throw new Error(`${p.name}: ${p.reason}`)
   if (p.kind === 'text') return { block: fileBlock(p.name, p.text, p.note), kind: 'text', name: p.name, size: p.text.length, ...(p.note ? { note: p.note } : {}) }
   await mkdir(dir, { recursive: true })
-  const id = `${randomBytes(8).toString('hex')}.${EXT_OF[p.mime]}`
+  const ext = p.kind === 'image' ? EXT_OF[p.mime] : p.ext
+  const id = `${randomBytes(8).toString('hex')}.${ext}`
   await writeFile(join(dir, id), p.bytes, { mode: 0o600 })
-  return { block: imageMarker(id, p.name), kind: 'image', name: p.name, size: p.bytes.length, id }
+  if (p.kind === 'image') return { block: imageMarker(id, p.name), kind: 'image', name: p.name, size: p.bytes.length, id, mime: p.mime }
+  return { block: attachmentMarker(id, p.name, p.mime, p.bytes.length), kind: 'binary', name: p.name, size: p.bytes.length, id, mime: p.mime, note: p.note }
 }
 
 export function attachmentsDir(sessionId: string): string {
   return join(sessionDir(sessionId), 'attachments')
 }
 
-/** Move the staged images a message refers to into the session's own folder. Unknown ids are left alone (they simply will not resolve). */
+/** Move the staged files a message refers to into the session's own folder. Unknown ids are left alone (they simply will not resolve). */
 export async function adoptStaged(sessionId: string, text: string, from: string = stagingDir): Promise<string[]> {
   const moved: string[] = []
   const dest = attachmentsDir(sessionId)
-  for (const { id } of imageRefs(text).slice(0, MAX_ATTACHMENTS)) {
-    if (!IMAGE_ID.test(id)) continue
+  const ids = [...imageRefs(text).map((r) => r.id), ...attachmentRefs(text).map((r) => r.id)].slice(0, MAX_ATTACHMENTS)
+  for (const id of ids) {
+    if (!FILE_ID.test(id)) continue
     try {
       await mkdir(dest, { recursive: true })
       await rename(join(from, id), join(dest, id))
@@ -188,15 +242,23 @@ export function loadImage(sessionId: string, id: string, name = 'image'): ImageB
   return block
 }
 
-export async function readAttachment(sessionId: string, id: string): Promise<{ mime: ImageMime; bytes: Buffer } | null> {
-  if (!IMAGE_ID.test(id)) return null
+export async function readAttachment(sessionId: string, id: string): Promise<{ mime: string; bytes: Buffer; inline: boolean } | null> {
+  if (!FILE_ID.test(id)) return null
   try {
     const bytes = await readFile(join(attachmentsDir(sessionId), id))
-    const mime = sniffImage(bytes)
-    return mime ? { mime, bytes } : null
+    if (bytes.length > MAX_UPLOAD_BYTES) return null
+    const img = sniffImage(bytes)
+    // Only a real image is ever served inline; everything else downloads as bytes, never rendered on this origin.
+    if (img && IMAGE_ID.test(id)) return { mime: img, bytes, inline: true }
+    return { mime: 'application/octet-stream', bytes, inline: false }
   } catch {
     return null
   }
+}
+
+/** The agent-accessible path of a stored attachment of THIS session, or null for anything else. */
+export function attachmentPath(sessionId: string, id: string): string | null {
+  return FILE_ID.test(id) ? join(attachmentsDir(sessionId), id) : null
 }
 
 export const mimeOfId = (id: string): ImageMime | undefined => MIME_OF[extname(id).slice(1)]
@@ -207,9 +269,19 @@ export const mimeOfId = (id: string): ImageMime | undefined => MIME_OF[extname(i
  */
 export function resolveImages(sessionId: string, content: string, vision: boolean): { content: string; images: ImageBlock[] } {
   const refs = imageRefs(content)
-  if (!refs.length) return { content, images: [] }
+  const files = attachmentRefs(content)
+  if (!refs.length && !files.length) return { content, images: [] }
   const images: ImageBlock[] = []
   let text = content
+  for (const f of files.slice(0, MAX_ATTACHMENTS)) {
+    const marker = attachmentMarker(f.id, f.name, f.mime, f.size)
+    const path = attachmentPath(sessionId, f.id)
+    let exists = false
+    try { exists = !!path && statSync(path).isFile() && statSync(path).size <= MAX_UPLOAD_BYTES } catch { exists = false }
+    text = text.replace(marker, exists && path
+      ? `[attached file "${f.name}" (${f.mime}, ${f.size} bytes) saved at ${path} — it was not sent to you as media; use your tools on that exact path to inspect it (for a zip, list/extract it with the shell; for a video, probe/extract frames with the shell if the tools exist). Do not claim to have seen or heard it unless a tool actually read it.]`
+      : `[attached file "${f.name}" could not be loaded]`)
+  }
   for (const r of refs) {
     const marker = imageMarker(r.id, r.name)
     const label = (suffix: string) => `[image "${r.name}" ${suffix}]`

@@ -52,10 +52,11 @@ describe('@file mentions', () => {
     await writeFile(join(dir, 'bin.dat'), Buffer.from([1, 2, 0, 3]))
     expect(findMentions('fix @src/a.ts and @nope.ts, see @bin.dat. Email me@x.com')).toEqual(['src/a.ts', 'nope.ts', 'bin.dat'])
     const { text, files } = await expandMentions('fix @src/a.ts and @nope.ts and @bin.dat and @../outside.txt', dir)
-    expect(files).toEqual(['src/a.ts'])
+    expect(files).toEqual(['src/a.ts', 'bin.dat'])
     expect(text).toContain('<file path="src/a.ts">')
     expect(text).toContain('export const a = 1')
-    expect(text).not.toContain('bin.dat">')
+    expect(text).toContain('<attachment id=')
+    expect(text).toContain('name="bin.dat"')
     expect(cleanTitle(text)).toBe('fix @src/a.ts and @nope.ts and @bin.dat and @../outside.txt')
     expect(text.includes(ATTACH_MARK)).toBe(true)
     // Nothing to attach → the text is untouched.

@@ -1,27 +1,87 @@
 package io.github.lahkiri.vara.mobile
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.lahkiri.vara.mobile.ui.DialogSpec
 import io.github.lahkiri.vara.mobile.ui.Field
 import io.github.lahkiri.vara.mobile.ui.HostAddActions
+import io.github.lahkiri.vara.mobile.ui.HostAddMcpActions
+import io.github.lahkiri.vara.mobile.ui.HostAddSkillActions
 import io.github.lahkiri.vara.mobile.ui.HostAgentActions
 import io.github.lahkiri.vara.mobile.ui.HostAgentState
+import io.github.lahkiri.vara.mobile.ui.HostConnectorActions
+import io.github.lahkiri.vara.mobile.ui.HostConnectorsActions
+import io.github.lahkiri.vara.mobile.ui.HostConnectorsState
+import io.github.lahkiri.vara.mobile.ui.HostGatewaysActions
+import io.github.lahkiri.vara.mobile.ui.HostGatewaysState
+import io.github.lahkiri.vara.mobile.ui.HostLoginUi
+import io.github.lahkiri.vara.mobile.ui.HostMemoryActions
+import io.github.lahkiri.vara.mobile.ui.HostMemoryState
 import io.github.lahkiri.vara.mobile.ui.HostHubActions
 import io.github.lahkiri.vara.mobile.ui.HostHubState
+import io.github.lahkiri.vara.mobile.ui.HostLoginActions
+import io.github.lahkiri.vara.mobile.ui.HostLoginState
+import io.github.lahkiri.vara.mobile.ui.HostMcpActions
+import io.github.lahkiri.vara.mobile.ui.HostMcpServerActions
+import io.github.lahkiri.vara.mobile.ui.HostMcpState
+import io.github.lahkiri.vara.mobile.ui.HostProposalActions
 import io.github.lahkiri.vara.mobile.ui.HostProviderActions
 import io.github.lahkiri.vara.mobile.ui.HostProvidersActions
 import io.github.lahkiri.vara.mobile.ui.HostProvidersState
+import io.github.lahkiri.vara.mobile.ui.HostGuestEditActions
+import io.github.lahkiri.vara.mobile.ui.HostGuestEditState
+import io.github.lahkiri.vara.mobile.ui.HostInviteActions
+import io.github.lahkiri.vara.mobile.ui.HostInviteReadyActions
+import io.github.lahkiri.vara.mobile.ui.HostInviteReadyState
+import io.github.lahkiri.vara.mobile.ui.HostInviteState
+import io.github.lahkiri.vara.mobile.ui.HostJobEditActions
+import io.github.lahkiri.vara.mobile.ui.HostJobEditState
+import io.github.lahkiri.vara.mobile.ui.HostJobLogActions
+import io.github.lahkiri.vara.mobile.ui.HostJobLogState
+import io.github.lahkiri.vara.mobile.ui.HostScheduleActions
+import io.github.lahkiri.vara.mobile.ui.HostScheduleState
+import io.github.lahkiri.vara.mobile.ui.HostTeamActions
+import io.github.lahkiri.vara.mobile.ui.HostTeamState
+import io.github.lahkiri.vara.mobile.ui.HostSkillActions
+import io.github.lahkiri.vara.mobile.ui.HostSkillsActions
+import io.github.lahkiri.vara.mobile.ui.HostSkillsState
 import io.github.lahkiri.vara.mobile.ui.HostView
+import io.github.lahkiri.vara.mobile.ui.HostWorkspaceEditActions
+import io.github.lahkiri.vara.mobile.ui.HostWorkspaceEditState
+import io.github.lahkiri.vara.mobile.ui.HostWorkspacesActions
+import io.github.lahkiri.vara.mobile.ui.HostWorkspacesState
 
-/** Where a host settings screen is: the hub, the provider list, one provider, or adding one. */
+/** Where a host settings screen is: the hub, then one list, one thing, or adding one. */
 sealed interface HostPage {
     data object Hub : HostPage
     data object Providers : HostPage
     data class Provider(val name: String) : HostPage
     data object AddProvider : HostPage
     data object Agent : HostPage
+    data object Workspaces : HostPage
+    data class WorkspaceEdit(val id: String?) : HostPage
+    data object Team : HostPage
+    data object InviteNew : HostPage
+    data object InviteReady : HostPage
+    data class GuestEdit(val id: String) : HostPage
+    data object Schedule : HostPage
+    data class JobEdit(val id: String?) : HostPage
+    data class JobLog(val id: String) : HostPage
+    data object Skills : HostPage
+    data class Skill(val name: String) : HostPage
+    data object AddSkill : HostPage
+    data class Proposal(val id: String) : HostPage
+    data object Mcp : HostPage
+    data class McpServer(val name: String) : HostPage
+    data object AddMcp : HostPage
+    data class McpLogin(val name: String) : HostPage
+    data object Memory : HostPage
+    data object Connectors : HostPage
+    data class Connector(val id: String) : HostPage
+    data object Gateways : HostPage
 }
 
 /**
@@ -36,6 +96,43 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         private set
     var agent by mutableStateOf<HostAgentSettings?>(null)
         private set
+    var workspaces by mutableStateOf<List<HostWorkspace>?>(null)
+        private set
+    var team by mutableStateOf<HostTeam?>(null)
+        private set
+    var createdInvite by mutableStateOf<HostCreatedInvite?>(null)
+        private set
+    var schedule by mutableStateOf<HostSchedule?>(null)
+        private set
+    var jobLog by mutableStateOf<String?>(null)
+        private set
+    var skills by mutableStateOf<List<HostSkill>?>(null)
+        private set
+    var proposals by mutableStateOf<List<HostProposal>>(emptyList())
+        private set
+    /** The raw file of the skill being read, by name; null while it loads. */
+    var skillSource by mutableStateOf<Pair<String, String>?>(null)
+        private set
+    var mcp by mutableStateOf<HostMcp?>(null)
+        private set
+    /** The browser sign-in in progress, if any: which server, where to approve, and how it ended. */
+    var loginServer by mutableStateOf<String?>(null)
+        private set
+    var loginStart by mutableStateOf<HostLoginStart?>(null)
+        private set
+    var loginState by mutableStateOf("none")
+        private set
+    private var loginPoll: Runnable? = null
+    var connectors by mutableStateOf<List<HostConnector>?>(null)
+        private set
+    var gateways by mutableStateOf<HostGateways?>(null)
+        private set
+    var memory by mutableStateOf<HostMemory?>(null)
+        private set
+    /** A browser sign-in waiting for approval (one at a time, as on the host). */
+    var login by mutableStateOf<HostLoginUi?>(null)
+        private set
+    private var loginGen = 0
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -73,10 +170,17 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         toast?.invoke(p)?.let(act::toast)
     }
 
-    fun load() = run({ Triple(api.providers(), runCatching { api.agentSettings() }.getOrNull(), runCatching { api.cheapModel() }.getOrDefault("")) }) { (p, a, c) ->
-        providers = p
-        if (a != null) agent = a
-        cheap = a?.cheapModel ?: c
+    fun load() {
+        run({ Triple(api.providers(), runCatching { api.agentSettings() }.getOrNull(), runCatching { api.cheapModel() }.getOrDefault("")) }) { (p, a, c) ->
+            providers = p
+            if (a != null) agent = a
+            cheap = a?.cheapModel ?: c
+        }
+        // The hub's "proposed" mark: quietly, so an older host without proposals never errors the hub.
+        App.io.execute {
+            val r = runCatching { api.proposals() }.getOrNull() ?: return@execute
+            App.main.post { proposals = r }
+        }
     }
 
     /** The agent screen alone, so opening it never waits for the provider list. */
@@ -92,10 +196,23 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         act.toast(act.getString(R.string.saved))
     }
 
-    fun hubState() = HostHubState(view, providers?.activeModel?.ifBlank { null }, busy, error)
+    fun hubState() = HostHubState(view, providers?.activeModel?.ifBlank { null }, busy, error, proposals.size)
     fun providersState() = HostProvidersState(view, providers, cheap, busy, error)
 
-    fun hubActions(nav: (HostPage?) -> Unit) = HostHubActions({ nav(null) }, { nav(HostPage.Providers) }, { loadAgent(); nav(HostPage.Agent) }, ::load)
+    fun hubActions(nav: (HostPage?) -> Unit) = HostHubActions(
+        back = { nav(null) },
+        models = { nav(HostPage.Providers) },
+        agent = { loadAgent(); nav(HostPage.Agent) },
+        retry = ::load,
+        workspaces = { loadWorkspaces(); nav(HostPage.Workspaces) },
+        team = { loadTeam(); nav(HostPage.Team) },
+        schedule = { loadSchedule(); nav(HostPage.Schedule) },
+        skills = { loadSkills(); nav(HostPage.Skills) },
+        mcp = { loadMcp(); nav(HostPage.Mcp) },
+        memory = { loadMemory(); nav(HostPage.Memory) },
+        connectors = { loadConnectors(); nav(HostPage.Connectors) },
+        gateways = { loadGateways(); nav(HostPage.Gateways) },
+    )
 
     fun agentState() = HostAgentState(view, agent, busy, error)
 
@@ -187,4 +304,536 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
             body = act.getString(R.string.pr_ctx_help),
         ))
     }
+
+    /* ---------------- workspaces ---------------- */
+
+    fun loadWorkspaces() = run({ api.workspaces() }) { workspaces = it }
+
+    fun workspacesState() = HostWorkspacesState(view, workspaces, busy, error)
+    fun workspacesActions(nav: (HostPage?) -> Unit) = HostWorkspacesActions(
+        { nav(null) }, { id -> error = null; nav(HostPage.WorkspaceEdit(id)) }, ::loadWorkspaces,
+    )
+
+    fun workspaceEditState(id: String?) = HostWorkspaceEditState(
+        view, workspaces?.firstOrNull { it.id == id }, id == null, busy, error,
+    )
+
+    fun workspaceEditActions(id: String?, nav: (HostPage?) -> Unit) = HostWorkspaceEditActions(
+        back = { nav(null) },
+        save = { n, ins, folder ->
+            run({ if (id == null) api.createWorkspace(n, ins, folder) else api.updateWorkspace(id, n, ins, folder); api.workspaces() }) {
+                workspaces = it; act.toast(act.getString(R.string.ws_saved)); nav(null)
+            }
+        },
+        delete = {
+            val w = workspaces?.firstOrNull { it.id == id }
+            if (id != null && w != null) act.showDialog(DialogSpec.Confirm(act.getString(R.string.ws_delete_q, w.name), act.getString(R.string.ws_delete), true) {
+                run({ api.deleteWorkspace(id); api.workspaces() }) { workspaces = it; act.toast(act.getString(R.string.ws_deleted)); nav(null) }
+            })
+        },
+        retry = ::loadWorkspaces,
+    )
+
+    /* ---------------- team and guests ---------------- */
+
+    fun loadTeam() = run({ api.team() }) { team = it }
+
+    fun teamState() = HostTeamState(view, team, busy, error)
+    fun teamActions(nav: (HostPage?) -> Unit) = HostTeamActions(
+        back = { nav(null) },
+        create = { error = null; nav(HostPage.InviteNew) },
+        edit = { g -> error = null; nav(HostPage.GuestEdit(g.id)) },
+        revokeGuest = { g ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.tm_revoke_guest_q, g.name), act.getString(R.string.tm_revoke), true) {
+                run({ api.revokeGuest(g.id); api.team() }) { team = it; act.toast(act.getString(R.string.tm_revoked)) }
+            })
+        },
+        revokeInvite = { i ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.tm_revoke_invite_q), act.getString(R.string.tm_revoke), true) {
+                run({ api.revokeInvite(i.id); api.team() }) { team = it; act.toast(act.getString(R.string.tm_invite_revoked)) }
+            })
+        },
+        retry = ::loadTeam,
+    )
+
+    fun inviteState() = HostInviteState(view, team, busy, error)
+    fun inviteActions(nav: (HostPage?) -> Unit) = HostInviteActions(
+        back = { nav(null) },
+        create = { preset, label, hours, uses, grant ->
+            run({ api.createInvite(preset, label, hours * 60, uses, grantOverrides(presetGrant(preset), grant)) }) { created ->
+                createdInvite = created
+                nav(HostPage.InviteReady)
+                // The new invite joins the open list behind this screen; the link itself stays here.
+                run({ api.team() }) { team = it }
+            }
+        },
+        retry = ::loadTeam,
+    )
+
+    fun inviteReadyState() = HostInviteReadyState(view, createdInvite, busy, error)
+    fun inviteReadyActions(nav: (HostPage?) -> Unit) = HostInviteReadyActions(
+        // Back past the form as well: the invite is made, there is nothing to redo there.
+        back = { nav(null); nav(null) },
+        copy = { link -> act.copyText(link); act.toast(act.getString(R.string.tm_copied)) },
+        share = { link -> act.shareText(link) },
+    )
+
+    fun guestEditState(id: String) = HostGuestEditState(
+        view, team?.guests?.firstOrNull { it.id == id }, team?.models.orEmpty(), team?.currentModel.orEmpty(), busy, error,
+    )
+
+    fun guestEditActions(id: String, nav: (HostPage?) -> Unit) = HostGuestEditActions(
+        back = { nav(null) },
+        save = { grant ->
+            run({ api.updateGuest(id, grant); api.team() }) { team = it; act.toast(act.getString(R.string.tm_guest_saved)); nav(null) }
+        },
+        retry = ::loadTeam,
+    )
+
+    /* ---------------- scheduling ---------------- */
+
+    fun loadSchedule() = run({ api.schedule() }) { schedule = it }
+
+    fun scheduleState() = HostScheduleState(view, schedule, busy, error)
+    fun scheduleActions(nav: (HostPage?) -> Unit) = HostScheduleActions(
+        back = { nav(null) },
+        patch = { body -> run({ api.patchSchedule(body) }) { schedule = it; act.toast(act.getString(R.string.saved)) } },
+        add = { error = null; nav(HostPage.JobEdit(null)) },
+        edit = { j -> error = null; nav(HostPage.JobEdit(j.id)) },
+        run = { j ->
+            val go = { run({ api.runJob(j.id) }) { schedule = it; act.toast(act.getString(R.string.sc_run_started)) } }
+            if (j.mode == "build") act.showDialog(DialogSpec.Confirm(act.getString(R.string.sc_run_build_q, j.name, shownName), act.getString(R.string.sc_run_now), true) { go() })
+            else go()
+        },
+        pause = { j, paused ->
+            run({ api.updateJob(j.id, org.json.JSONObject().put("paused", paused)) }) { schedule = it }
+        },
+        log = { j -> jobLog = null; error = null; loadJobLog(j.id); nav(HostPage.JobLog(j.id)) },
+        remove = { j ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.sc_remove_q, j.name), act.getString(R.string.sc_remove), true) {
+                run({ api.removeJob(j.id) }) { schedule = it; act.toast(act.getString(R.string.sc_removed)) }
+            })
+        },
+        retry = ::loadSchedule,
+    )
+
+    fun jobEditState(id: String?) = HostJobEditState(
+        view, schedule?.jobs?.firstOrNull { it.id == id }, id == null, busy, error,
+    )
+
+    fun jobEditActions(id: String?, nav: (HostPage?) -> Unit) = HostJobEditActions(
+        back = { nav(null) },
+        save = { n, spec, prompt, cwd, mode ->
+            val job: () -> HostSchedule = if (id == null) {
+                { api.addJob(n, spec, prompt, cwd, mode) }
+            } else {
+                {
+                    api.updateJob(
+                        id,
+                        org.json.JSONObject().put("name", n).put("spec", spec).put("prompt", prompt).put("cwd", cwd).put("mode", mode),
+                    )
+                }
+            }
+            run(job) { schedule = it; act.toast(act.getString(R.string.sc_saved)); nav(null) }
+        },
+        retry = ::loadSchedule,
+    )
+
+    fun loadJobLog(id: String) = run({ api.jobLog(id) }) { jobLog = it }
+
+    fun jobLogState(id: String) = HostJobLogState(
+        view, schedule?.jobs?.firstOrNull { it.id == id }, jobLog, busy, error,
+    )
+
+    fun jobLogActions(id: String, nav: (HostPage?) -> Unit) = HostJobLogActions({ nav(null) }, { loadJobLog(id) })
+    /* ---------------- skills and proposals ---------------- */
+
+    fun skillsState() = HostSkillsState(view, skills, proposals, busy, error)
+
+    /** The skills and what the agent proposed, together: one screen shows both. */
+    fun loadSkills() = run({ api.skills() to runCatching { api.proposals() }.getOrNull() }) { (s, p) ->
+        skills = s
+        if (p != null) proposals = p
+    }
+
+    private fun applyingSkills(job: () -> List<HostSkill>, toast: (() -> String?)? = null) = run(job) { s ->
+        skills = s
+        toast?.invoke()?.let(act::toast)
+    }
+
+    fun skillsActions(nav: (HostPage?) -> Unit) = HostSkillsActions(
+        back = { nav(null) },
+        open = { openSkill(it); nav(HostPage.Skill(it)) },
+        openProposal = { nav(HostPage.Proposal(it)) },
+        add = { error = null; nav(HostPage.AddSkill) },
+        setEnabled = { name, on -> applyingSkills({ api.setSkillEnabled(name, on) }) },
+        retry = ::loadSkills,
+    )
+
+    /** The raw file for the editor. If the host cannot give it, the error shows and Retry asks again — the body alone is never offered for saving, since it has no front matter. */
+    private fun openSkill(name: String) {
+        skillSource = null
+        run({ api.skillSource(name) }) { skillSource = name to it }
+    }
+
+    fun skillActions(name: String, nav: (HostPage?) -> Unit) = HostSkillActions(
+        back = { nav(null) },
+        save = { content ->
+            applyingSkills({ api.saveSkill(name, content) }) { act.getString(R.string.sk_saved) }
+            // The editor compares against the file as saved, so a second save is not offered for the same text.
+            skillSource = name to content
+        },
+        setEnabled = { on -> applyingSkills({ api.setSkillEnabled(name, on) }) },
+        retry = { loadSkills(); openSkill(name) },
+    )
+
+    fun addSkillActions(nav: (HostPage?) -> Unit) = HostAddSkillActions(
+        back = { nav(null) },
+        create = { name, scope ->
+            run({ api.createSkill(name, scope) }) { s ->
+                skills = s
+                act.toast(act.getString(R.string.sk_created))
+                nav(null)
+                openSkill(name)
+                nav(HostPage.Skill(name))
+            }
+        },
+    )
+
+    fun proposalActions(id: String, nav: (HostPage?) -> Unit): HostProposalActions {
+        val p = proposals.firstOrNull { it.id == id }
+        val name = p?.name ?: id
+        return HostProposalActions(
+            back = { nav(null) },
+            approve = {
+                val q = if (p != null && p.replaces != "none") {
+                    act.getString(R.string.sk_install_replaces_q, name, shownName, sourceName(p.replaces))
+                } else {
+                    act.getString(R.string.sk_install_q, name, shownName)
+                }
+                act.showDialog(DialogSpec.Confirm(q, act.getString(R.string.sk_approve), false) {
+                    run({ api.approveProposal(id) }) { rest ->
+                        proposals = rest
+                        act.toast(act.getString(R.string.sk_installed))
+                        nav(null)
+                        loadSkills()
+                    }
+                })
+            },
+            reject = {
+                act.showDialog(DialogSpec.Confirm(act.getString(R.string.sk_reject_q, name), act.getString(R.string.sk_reject), true) {
+                    run({ api.rejectProposal(id) }) { rest ->
+                        proposals = rest
+                        act.toast(act.getString(R.string.sk_rejected))
+                        nav(null)
+                    }
+                })
+            },
+            retry = ::loadSkills,
+        )
+    }
+
+    private fun sourceName(source: String): String = act.getString(
+        when (source) {
+            "builtin" -> R.string.sk_src_builtin
+            "project" -> R.string.sk_src_project
+            else -> R.string.sk_src_user
+        },
+    )
+
+    /* ---------------- MCP servers ---------------- */
+
+    fun mcpState() = HostMcpState(view, mcp, busy, error)
+
+    fun loadMcp() = run({ api.mcp() }) { mcp = it }
+
+    private fun applyingMcp(job: () -> HostMcp, toast: (() -> String?)? = null) = run(job) { m ->
+        mcp = m
+        toast?.invoke()?.let(act::toast)
+    }
+
+    fun mcpActions(nav: (HostPage?) -> Unit) = HostMcpActions(
+        back = { nav(null) },
+        open = { nav(HostPage.McpServer(it)) },
+        add = { error = null; nav(HostPage.AddMcp) },
+        setEnabled = { name, on -> applyingMcp({ api.setMcpEnabled(name, on) }) },
+        enterKey = { srv -> nav(HostPage.McpServer(srv.name)) },
+        signIn = { name -> beginLogin(name); nav(HostPage.McpLogin(name)) },
+        retry = ::loadMcp,
+    )
+
+    fun mcpServerActions(name: String, nav: (HostPage?) -> Unit) = HostMcpServerActions(
+        back = { nav(null) },
+        setEnabled = { on -> applyingMcp({ api.setMcpEnabled(name, on) }) },
+        edit = { input -> applyingMcp({ api.editMcp(name, input) }) { act.getString(R.string.mc_edited) } },
+        saveKey = { header, key -> applyingMcp({ api.putMcpKey(name, header, key) }) { act.getString(R.string.mc_key_saved) } },
+        signIn = { beginLogin(name); nav(HostPage.McpLogin(name)) },
+        signOut = { applyingMcp({ api.logoutMcp(name) }) { act.getString(R.string.mc_signed_out) } },
+        reconnect = { applyingMcp({ api.reconnectMcp(name) }) },
+        remove = {
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.mc_remove_q, name, shownName), act.getString(R.string.mc_remove), true) {
+                run({ api.removeMcp(name) }) { m ->
+                    mcp = m
+                    act.toast(act.getString(R.string.mc_removed, name))
+                    nav(null)
+                }
+            })
+        },
+        retry = ::loadMcp,
+    )
+
+    fun addMcpActions(nav: (HostPage?) -> Unit) = HostAddMcpActions(
+        back = { nav(null) },
+        preset = { p ->
+            run({ api.addMcpPreset(p.name) }) { m ->
+                mcp = m
+                act.toast(act.getString(R.string.mc_added))
+                nav(null)
+                nav(HostPage.McpServer(p.name))
+            }
+        },
+        custom = { name, input, auth, header, key ->
+            run({ api.addMcp(name, input, auth, header, key) }) { m ->
+                mcp = m
+                act.toast(act.getString(R.string.mc_added))
+                nav(null)
+                if (auth == "oauth") {
+                    beginLogin(name)
+                    nav(HostPage.McpLogin(name))
+                } else {
+                    nav(HostPage.McpServer(name))
+                }
+            }
+        },
+    )
+
+    /* ---------------- browser sign-in ---------------- */
+
+    /** A fresh sign-in screen for [name]: nothing started yet, the button starts it. */
+    private fun beginLogin(name: String) {
+        stopLoginPoll()
+        loginServer = name
+        loginStart = null
+        loginState = "none"
+        error = null
+    }
+
+    fun loginState(name: String) = HostLoginState(view, name, if (loginServer == name) loginStart else null, loginState, busy, error)
+
+    fun loginActions(name: String, nav: (HostPage?) -> Unit) = HostLoginActions(
+        back = { cancelLogin(name); nav(null) },
+        start = { startLogin(name, nav) },
+        submitCode = { pasted ->
+            run({ api.submitMcpLoginCode(name, pasted) }) { st ->
+                loginState = st.state
+                if (st.state == "done") finishLogin(name, nav) else pollLogin(name, nav)
+            }
+        },
+        cancel = { cancelLogin(name); nav(null) },
+    )
+
+    private fun startLogin(name: String, nav: (HostPage?) -> Unit) {
+        run({ api.startMcpLogin(name) }) { start ->
+            loginServer = name
+            loginStart = start
+            loginState = "pending"
+            // The service's own page, in this phone's browser; the host waits for the answer.
+            runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(start.authUrl))) }
+                .onFailure { act.toast(act.getString(R.string.mc_no_browser)) }
+            pollLogin(name, nav)
+        }
+    }
+
+    /** Ask the host how the sign-in is going, every 1.5 s, until it is done or failed; [nav] leaves the screen. */
+    private fun pollLogin(name: String, nav: ((HostPage?) -> Unit)?) {
+        stopLoginPoll()
+        val again = object : Runnable {
+            override fun run() {
+                if (loginServer != name || loginState != "pending") return
+                App.io.execute {
+                    val st = runCatching { api.mcpLoginStatus(name) }.getOrNull()
+                    App.main.post {
+                        if (loginServer != name || loginState != "pending") return@post
+                        when (st?.state) {
+                            "done" -> finishLogin(name, nav)
+                            "error" -> {
+                                loginState = "error"
+                                error = st.error.ifBlank { act.getString(R.string.err_generic) }
+                            }
+                            else -> {
+                                loginPoll = this
+                                App.main.postDelayed(this, 1500)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        loginPoll = again
+        App.main.postDelayed(again, 1500)
+    }
+
+    private fun finishLogin(name: String, nav: ((HostPage?) -> Unit)?) {
+        stopLoginPoll()
+        loginState = "done"
+        loginStart = null
+        act.toast(act.getString(R.string.mc_signin_done, name))
+        loadMcp()
+        nav?.invoke(null)
+    }
+
+    /** Leaving the sign-in screen any other way (the system back): stop asking, and tell the host to forget it. */
+    fun leaveLogin(name: String) = cancelLogin(name)
+
+    private fun cancelLogin(name: String) {
+        stopLoginPoll()
+        if (loginState == "pending") {
+            App.io.execute { runCatching { api.cancelMcpLogin(name) } }
+        }
+        loginState = "none"
+        loginStart = null
+    }
+
+    private fun stopLoginPoll() {
+        loginPoll?.let { App.main.removeCallbacks(it) }
+        loginPoll = null
+    }
+    /* ---------------- connectors ---------------- */
+
+    fun loadConnectors() = run({ api.connectors() }) { connectors = it }
+
+    fun connectorsState() = HostConnectorsState(view, connectors, busy, error, login)
+
+    fun connectorsActions(nav: (HostPage?) -> Unit) = HostConnectorsActions({ nav(null) }, { nav(HostPage.Connector(it)) }, ::loadConnectors)
+
+    private fun applyingConnectors(job: () -> List<HostConnector>, toast: Int? = null) = run(job) { rows ->
+        connectors = rows
+        toast?.let { act.toast(act.getString(it)) }
+    }
+
+    fun connectorActions(id: String, nav: (HostPage?) -> Unit): HostConnectorActions {
+        val name = connectors?.firstOrNull { it.id == id }?.name ?: id
+        return HostConnectorActions(
+            back = { if (login?.connectorId == id) cancelLogin(id); nav(null) },
+            connect = { secrets -> applyingConnectors({ api.addConnector(id, secrets) }, R.string.cn_connected) },
+            replaceKeys = { secrets -> applyingConnectors({ api.connectorSecrets(id, secrets) }, R.string.cn_key_saved) },
+            setEnabled = { on -> applyingConnectors({ api.setConnectorEnabled(id, on) }) },
+            remove = {
+                act.showDialog(DialogSpec.Confirm(act.getString(R.string.cn_remove_q, name, shownName), act.getString(R.string.cn_remove), true) {
+                    run({ api.removeConnector(id) }) { connectors = it; nav(null) }
+                })
+            },
+            signIn = { startLogin(id) },
+            openSignIn = { login?.let { openInBrowser(it.authUrl) } },
+            submitPasted = { pasted -> submitLoginCode(id, pasted) },
+            cancelSignIn = { cancelLogin(id) },
+            signOut = {
+                act.showDialog(DialogSpec.Confirm(act.getString(R.string.cn_signout_q, name), act.getString(R.string.cn_signout), false) {
+                    applyingConnectors({ api.logoutConnector(id) }, R.string.cn_signedout)
+                })
+            },
+            retry = ::loadConnectors,
+        )
+    }
+
+    private fun openInBrowser(url: String) {
+        try {
+            act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            act.toast(act.getString(R.string.cn_no_browser))
+        }
+    }
+
+    /**
+     * Browser sign-in (OAuth), the same flow as the browser page: the host starts it, this phone opens the
+     * service's page, and the screen waits — polling the host, or finishing from the address the person pastes
+     * when the browser landed somewhere the host cannot see. No token ever reaches the app.
+     */
+    private fun startLogin(id: String) = run({ api.startLogin(id) }) { start ->
+        login = HostLoginUi(id, start.authUrl, start.redirectUri)
+        openInBrowser(start.authUrl)
+        pollLogin(id, ++loginGen)
+    }
+
+    private fun pollLogin(id: String, gen: Int) {
+        App.main.postDelayed({
+            if (gen != loginGen || login?.connectorId != id) return@postDelayed
+            App.io.execute {
+                val r = runCatching { api.loginStatus(id) }
+                App.main.post {
+                    if (gen != loginGen || login?.connectorId != id) return@post
+                    val st = r.getOrNull()
+                    when (st?.state) {
+                        "done" -> finishLogin()
+                        "error" -> login = login?.copy(error = st.error.ifBlank { act.getString(R.string.cn_signin_failed) })
+                        "none" -> login = null
+                        else -> pollLogin(id, gen)
+                    }
+                }
+            }
+        }, 1500)
+    }
+
+    private fun finishLogin() {
+        loginGen++
+        login = null
+        applyingConnectors({ api.connectors() }, R.string.cn_signedin_done)
+    }
+
+    private fun submitLoginCode(id: String, pasted: String) = run({ api.loginCode(id, pasted) }) { st ->
+        // "pending": the host is still finishing; the poll above notices "done".
+        if (st.state == "error") login = login?.copy(error = st.error.ifBlank { act.getString(R.string.cn_signin_failed) })
+        else if (st.state == "done") finishLogin()
+    }
+
+    private fun cancelLogin(id: String) {
+        loginGen++
+        login = null
+        App.io.execute { runCatching { api.cancelLogin(id) } }
+    }
+
+    /* ---------------- messaging gateways ---------------- */
+
+    fun loadGateways() = run({ api.gateways() }) { gateways = it }
+
+    fun gatewaysState() = HostGatewaysState(view, gateways, busy, error)
+
+    private fun applyingGateways(job: () -> HostGateways, toast: Int? = null) = run(job) { g ->
+        gateways = g
+        toast?.let { act.toast(act.getString(it)) }
+    }
+
+    fun gatewaysActions(nav: (HostPage?) -> Unit) = HostGatewaysActions(
+        back = { nav(null) },
+        saveSecrets = { id, secrets -> applyingGateways({ api.gatewaySecrets(id, secrets) }, R.string.gw_saved) },
+        setEnabled = { id, on -> applyingGateways({ api.gatewayEnable(id, on) }) },
+        pair = { id -> applyingGateways({ api.gatewayPair(id) }) },
+        unpair = { id -> applyingGateways({ api.gatewayUnpair(id) }, R.string.gw_unpaired) },
+        remove = { g ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.gw_remove_q, g.name), act.getString(R.string.gw_remove), true) {
+                applyingGateways({ api.gatewayForget(g.id) }, R.string.gw_removed)
+            })
+        },
+        retry = ::loadGateways,
+    )
+
+    /* ---------------- memory ---------------- */
+
+    fun loadMemory() = run({ api.memory() }) { memory = it }
+
+    fun memoryState() = HostMemoryState(view, memory, busy, error)
+
+    private fun applyingMemory(job: () -> HostMemory, toast: Boolean = true) = run(job) { m ->
+        memory = m
+        if (toast) act.toast(act.getString(R.string.saved))
+    }
+
+    fun memoryActions(nav: (HostPage?) -> Unit) = HostMemoryActions(
+        back = { nav(null) },
+        setEnabled = { on -> applyingMemory({ api.setMemoryEnabled(on) }) },
+        setAgentWrites = { v -> applyingMemory({ api.setMemoryAgentWrites(v) }) },
+        setMaxTokens = { n -> applyingMemory({ api.setMemoryMaxTokens(n) }) },
+        saveNotes = { scope, notes -> applyingMemory({ api.saveMemoryNotes(scope, notes) }) },
+        retry = ::loadMemory,
+    )
 }

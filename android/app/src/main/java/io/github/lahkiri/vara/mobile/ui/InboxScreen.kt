@@ -26,11 +26,12 @@ import io.github.lahkiri.vara.mobile.R
 
 /** Everything waiting for you, from every session on every engine, in one place (spec §5.2 screen 3). */
 @Composable
-fun InboxScreen(items: List<InboxItem>, onOpen: (InboxItem) -> Unit, onDecide: (InboxItem, Boolean) -> Unit) {
+fun InboxScreen(items: List<InboxItem>, onOpen: (InboxItem) -> Unit, onDecide: (InboxItem, Boolean, ApprovalDecision) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Text(stringResource(R.string.needs_you), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp))
             Text(stringResource(R.string.inbox_sub), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp))
+            if (items.isNotEmpty()) Text(stringResource(R.string.ap_waiting_count, items.size), style = MaterialTheme.typography.labelLarge, color = Vara.colors.waiting, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         }
         if (items.isEmpty()) item { EmptyState(VIcons.Check, stringResource(R.string.needs_nothing), stringResource(R.string.needs_nothing_body)) }
         items(items, key = { it.sessionKey + (it.approval?.id ?: it.question?.id ?: "") }) { it ->
@@ -44,7 +45,7 @@ fun InboxScreen(items: List<InboxItem>, onOpen: (InboxItem) -> Unit, onDecide: (
                     Text(it.sessionTitle, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text(stringResource(R.string.open), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
-                if (it.approval != null) ApprovalCard(it.approval, onDecide = { yes -> onDecide(it, yes) })
+                if (it.approval != null) ApprovalCard(it.approval, onDecide = { yes, decision -> onDecide(it, yes, decision) })
                 if (it.question != null) Surface(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(MaterialTheme.shapes.medium).clickable { onOpen(it) },
                     shape = MaterialTheme.shapes.medium,

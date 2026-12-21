@@ -320,6 +320,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
             onPause={() => void run(() => post('/pause'))}
             onStop={() => void run(() => post('/stop'), t('stopped'))}
             onCancelAgents={cancelAgents}
+            onForgetRule={isOwner ? (ruleId) => void run(() => api('DELETE', `/api/sessions/${encodeURIComponent(id)}/approval-rules/${encodeURIComponent(ruleId)}`), t('saved')) : undefined}
             tools={isOwner && skills.data && mcp.data ? { skills: skills.data, servers: mcp.data.servers, onToggle: (kind, name, enabled) => void run(() => post('/toggle', { kind, name, enabled })) } : undefined}
           />,
           wb.sideSlot,
@@ -438,7 +439,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
               <p>{t('outside_why')}</p>
             </details>
           ) : null}
-          {isOwner ? <Approvals items={view.pendingApprovals} onAnswer={(aid, approved) => void run(() => post(`/approvals/${encodeURIComponent(aid)}`, { approved }))} /> : null}
+          {isOwner ? <Approvals items={view.pendingApprovals} onAnswer={(aid, approved, decision) => void run(() => post(`/approvals/${encodeURIComponent(aid)}`, { approved, decision }))} /> : null}
           <div className="composer-wrap">
             <Composer
               key={id}

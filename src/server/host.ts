@@ -1,7 +1,8 @@
 import { disabledFeatures } from './features.js'
 import { tooWide, listDir, rawFile, readText, searchTree, type TreeEntry } from './file-tree.js'
 import { sameClient, type ClientInfo } from '../core/surfaces.js'
-import type { EngineEvent, PermissionMode, Session } from '../core/types.js'
+import type { ApprovalDecision, ApprovalRequest, ApprovalRule, EngineEvent, PermissionMode, Session } from '../core/types.js'
+import { approvalRules, folderKey, forgetApprovalRule, validateApprovalDecision } from '../core/approval-rules.js'
 import { PERMISSION_MODES } from '../core/types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
@@ -75,8 +76,8 @@ export interface InboxItem {
   /** The event's number in that session's log. */
   seq?: number
   event:
-    | { type: 'approval_request'; request: { id: string; action: string; title: string; detail: string; at: string; expiresAt?: string } }
-    | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean }
+    | { type: 'approval_request'; request: ApprovalRequest }
+    | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean; waitedMs?: number; decision?: ApprovalDecision; editedDetail?: string; autoRule?: boolean }
     | { type: 'question'; question: { id: string; text: string; at: string } }
     | { type: 'question_answered'; id: string }
     | { type: 'state'; state: string; reason?: string }
@@ -119,6 +120,36 @@ export interface HostOptions {
   hostStatus?: () => import('../core/systeminfo.js').HostStatus | undefined
 }
 
+/** The inline proof receipt: decisions, evidence and the check, in one place a client can draw in the chat. */
+export interface ProofReceipt {
+  state: string
+  /** Completed only: the command that checked the work, or null = done on the agent's own report. */
+  checkedBy?: string | null
+  verified: number
+  requirements: number
+  evidence: { total: number; ok: number; failed: number; latest?: { at: string; kind: string; ok: boolean; command?: string; exitCode?: number; files?: string[] } }
+  /** Approvals still waiting for an answer. */
+  waiting: number
+  decisions: Array<{
+    id: string
+    action: string
+    title: string
+    approved: boolean
+    by?: string
+    at: string
+    decidedAt: string
+    waitedMs: number
+    scope: string
+    duration: string
+    ruleKind: string
+    rulePattern: string
+    editedDetail?: string
+    autoRule?: boolean
+    expired?: boolean
+  }>
+  updatedAt: string
+}
+
 /** A session as a client may see it: no reasoning blocks, everything scrubbed. */
 export interface SessionView {
   id: string
@@ -152,8 +183,15 @@ export interface SessionView {
   outsideDetail?: string
   /** This chat runs without the folder's own files (not trusted as they are now): which ones (owner only). */
   projectOff?: string[]
-  /** Changes the agent asked to make to itself, waiting for the owner's yes or no. */
-  pendingApprovals: Array<{ id: string; action: string; title: string; detail: string; at?: string; expiresAt?: string }>
+  /** Changes the agent asked to make to itself, waiting for the owner's yes or no (owner only). */
+  pendingApprovals: ApprovalRequest[]
+  /** Remembered approval choices that apply here: this chat's, this folder's, and everywhere (owner only). */
+  approvalRules?: ApprovalRule[]
+  /**
+   * The proof receipt shown in the chat itself, not only in a side panel: what was decided, what evidence
+   * backs the work, and whether a command checked it. Decisions are owner only.
+   */
+  proofReceipt?: ProofReceipt
   /** The agent's `ask_user` question waiting for the next message. */
   pendingQuestion?: { id: string; text: string; at: string }
   plan: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
@@ -168,6 +206,22 @@ export interface SessionView {
 
 function refOf(s: Pick<Session, 'id' | 'participant' | 'shared'>): SessionRef {
   return { id: s.id, ...(s.participant ? { participantId: s.participant.id } : {}), shared: s.shared === true }
+}
+
+/** An approval request as a client may see it: everything scrubbed, card grammar included. */
+function approvalView(r: ApprovalRequest): ApprovalRequest {
+  return {
+    id: r.id,
+    action: r.action,
+    title: scrubAll(r.title),
+    detail: scrubAll(r.detail),
+    at: r.at,
+    ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}),
+    ...(r.folder ? { folder: r.folder } : {}),
+    ...(r.alwaysAsk ? { alwaysAsk: true } : {}),
+    ...(r.editable ? { editable: true, ...(r.editLabel ? { editLabel: r.editLabel } : {}), ...(r.editValue !== undefined ? { editValue: scrubAll(r.editValue) } : {}) } : {}),
+    rule: r.rule ? { kind: r.rule.kind, pattern: scrubAll(r.rule.pattern) } : { kind: 'exact', pattern: scrubAll(r.detail).slice(0, 500) },
+  }
 }
 
 /**
@@ -486,7 +540,7 @@ export class VaraHost {
     for (const live of this.live.values()) {
       const s = live.session
       const title = cleanTitle(scrubAll(s.config.objective))
-      for (const r of s.pendingApprovals ?? []) out.push({ sessionId: s.id, title, at: r.at, event: { type: 'approval_request', request: { id: r.id, action: r.action, title: scrubAll(r.title), detail: scrubAll(r.detail), at: r.at, ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}) } } })
+      for (const r of s.pendingApprovals ?? []) out.push({ sessionId: s.id, title, at: r.at, event: { type: 'approval_request', request: approvalView(r) } })
       if (s.pendingQuestion) out.push({ sessionId: s.id, title, at: s.pendingQuestion.at, event: { type: 'question', question: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } })
     }
     return out.sort((a, b) => a.at.localeCompare(b.at))
@@ -636,7 +690,16 @@ export class VaraHost {
       disabledMcp: s.config.disabledMcp ?? [],
       // The same rule as the engine's: a guest's own session gets no kept agents.
       agents: agentChips(allAgents(s.participant ? {} : this.opts.config().swarm.roles, s.config.agents)),
-      pendingApprovals: p.kind === 'owner' ? (s.pendingApprovals ?? []).map((r) => ({ id: r.id, action: r.action, title: scrubAll(r.title), detail: scrubAll(r.detail), at: r.at, ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}) })) : [],
+      pendingApprovals: p.kind === 'owner' ? (s.pendingApprovals ?? []).map(approvalView) : [],
+      ...(p.kind === 'owner'
+        ? {
+            approvalRules: [
+              ...(s.approvalRules ?? []),
+              ...approvalRules().filter((r) => r.scope === 'all' || r.folder === folderKey(s.config.cwd)),
+            ].map((r) => ({ ...r, pattern: scrubAll(r.pattern) })),
+          }
+        : {}),
+      proofReceipt: this.proofReceipt(s, p),
       ...(s.pendingQuestion ? { pendingQuestion: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } : {}),
       plan: latestPlan(s.transcript) ?? [],
       requirements: (s.activeRequirements ?? []).map((r) => cleanTitle(scrubAll(r))),
@@ -662,6 +725,56 @@ export class VaraHost {
           ...(m.toolCallId ? { toolCallId: m.toolCallId } : {}),
           at: m.at,
         })),
+    }
+  }
+
+  /** The inline proof receipt for this session (decisions owner only; the check and evidence counts for all). */
+  private proofReceipt(s: Session, p: Principal): ProofReceipt {
+    const latest = s.evidence[s.evidence.length - 1]
+    return {
+      state: s.state,
+      ...(s.state === 'completed' ? { checkedBy: s.completionClaim?.checkedBy ? scrubAll(s.completionClaim.checkedBy) : null } : {}),
+      verified: s.state === 'completed' ? (s.completionClaim?.verifiedRequirements ?? []).length : 0,
+      requirements: (s.activeRequirements ?? []).length,
+      evidence: {
+        total: s.evidence.length,
+        ok: s.evidence.filter((e) => e.ok).length,
+        failed: s.evidence.filter((e) => !e.ok).length,
+        ...(latest
+          ? {
+              latest: {
+                at: latest.at,
+                kind: latest.kind,
+                ok: latest.ok,
+                ...(latest.command ? { command: scrubAll(latest.command) } : {}),
+                ...(latest.exitCode !== undefined ? { exitCode: latest.exitCode } : {}),
+                ...(latest.files?.length ? { files: latest.files.slice(0, 10) } : {}),
+              },
+            }
+          : {}),
+      },
+      waiting: (s.pendingApprovals ?? []).length,
+      decisions:
+        p.kind === 'owner'
+          ? (s.approvalDecisions ?? []).slice(-10).map((d) => ({
+              id: d.id,
+              action: d.action,
+              title: scrubAll(d.title),
+              approved: d.approved,
+              ...(d.by ? { by: d.by } : {}),
+              at: d.at,
+              decidedAt: d.decidedAt,
+              waitedMs: d.waitedMs,
+              scope: d.scope,
+              duration: d.duration,
+              ruleKind: d.ruleKind,
+              rulePattern: scrubAll(d.rulePattern),
+              ...(d.editedDetail ? { editedDetail: scrubAll(d.editedDetail) } : {}),
+              ...(d.autoRule ? { autoRule: true } : {}),
+              ...(d.expired ? { expired: true } : {}),
+            }))
+          : [],
+      updatedAt: s.updatedAt,
     }
   }
 
@@ -841,8 +954,8 @@ export class VaraHost {
     return { ok: true, value: true }
   }
 
-  /** An image attached to a session, for the people who can read that session. */
-  async attachment(p: Principal, id: string, file: string): Promise<Result<{ mime: string; bytes: Buffer }>> {
+  /** A file attached to a session, for the people who can read that session. Only images serve inline. */
+  async attachment(p: Principal, id: string, file: string): Promise<Result<{ mime: string; bytes: Buffer; inline: boolean }>> {
     const live = await this.load(id)
     if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
     const a = await readAttachment(live.session.id, file)
@@ -1303,13 +1416,22 @@ export class VaraHost {
   }
 
   /** Owner: answer a change the agent asked to make to itself. */
-  async resolveApproval(p: Principal, id: string, approvalId: string, approved: boolean, by?: string): Promise<Result<true>> {
+  async resolveApproval(p: Principal, id: string, approvalId: string, approved: boolean, by?: string, decision?: ApprovalDecision): Promise<Result<true>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
+    // A card answer that does not fit the request (a remembered rule for a private file, an edit where none is
+    // offered, a rule that does not match) is refused as said, never silently turned into a plain yes.
+    if (decision) {
+      const req = (live.session.pendingApprovals ?? []).find((r) => r.id === approvalId)
+      if (req) {
+        const why = validateApprovalDecision(req, decision)
+        if (why) return fail(400, why)
+      }
+    }
     // The first answer wins; a second one (another device, a late tap) is told it was already decided.
-    if (!live.runner.resolveApproval(approvalId, approved, undefined, by ?? (p.kind === 'owner' ? 'owner' : p.name))) {
+    if (!live.runner.resolveApproval(approvalId, approved, undefined, by ?? (p.kind === 'owner' ? 'owner' : p.name), decision)) {
       const done = sessionLog(id).recent().reverse().find((r) => r.event.type === 'approval_resolved' && r.event.id === approvalId)
       // The same answer from the same device again (a retry after a lost reply) is not a conflict.
       if (done && done.event.approved === approved && !done.event.expired && (done.event.by ?? 'owner') === (by ?? (p.kind === 'owner' ? 'owner' : p.name))) return { ok: true, value: true }
@@ -1317,6 +1439,21 @@ export class VaraHost {
       return fail(404, 'no such request')
     }
     return { ok: true, value: true }
+  }
+
+  /** Owner: forget one remembered approval choice (this chat's, this folder's, or an everywhere rule). */
+  async forgetApprovalRule(p: Principal, id: string, ruleId: string): Promise<Result<true>> {
+    const d = authorize(p, 'admin')
+    if (!d.ok) return fail(403, d.reason)
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    const kept = (live.session.approvalRules ?? []).filter((r) => r.id !== ruleId)
+    if (kept.length !== (live.session.approvalRules ?? []).length) {
+      live.session.approvalRules = kept
+      await saveSession(live.session)
+      return { ok: true, value: true }
+    }
+    return forgetApprovalRule(ruleId) ? { ok: true, value: true } : fail(404, 'no such rule')
   }
 
   /** End a session for good (the terminal's /stop, without quitting the host). */
@@ -1427,9 +1564,9 @@ function isDir(path: string): boolean {
 function inboxEvent(e: HostEvent): InboxItem['event'] | null {
   switch (e.type) {
     case 'approval_request':
-      return { type: 'approval_request', request: { id: e.request.id, action: e.request.action, title: scrubAll(e.request.title), detail: scrubAll(e.request.detail), at: e.request.at, ...(e.request.expiresAt ? { expiresAt: e.request.expiresAt } : {}) } }
+      return { type: 'approval_request', request: approvalView(e.request) }
     case 'approval_resolved':
-      return { type: 'approval_resolved', id: e.id, approved: e.approved, ...(e.by ? { by: e.by } : {}), ...(e.expired ? { expired: true } : {}) }
+      return { type: 'approval_resolved', id: e.id, approved: e.approved, ...(e.by ? { by: e.by } : {}), ...(e.expired ? { expired: true } : {}), ...(e.waitedMs !== undefined ? { waitedMs: e.waitedMs } : {}), ...(e.decision ? { decision: { ...e.decision, rulePattern: scrubAll(e.decision.rulePattern), ...(e.decision.editedDetail ? { editedDetail: scrubAll(e.decision.editedDetail) } : {}) } } : {}), ...(e.editedDetail ? { editedDetail: scrubAll(e.editedDetail) } : {}), ...(e.autoRule ? { autoRule: true } : {}) }
     case 'question':
       return { type: 'question', question: { id: e.question.id, text: scrubAll(e.question.text), at: e.question.at } }
     case 'question_answered':

@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { hiddenPath } from './secret-files.js'
 import { privacyOf, type PrivacyContext } from './private-access.js'
+import { attachmentsDir, isAttachmentId } from '../core/attachments.js'
+import { basename } from 'node:path'
 import { sendsOut } from './untrusted.js'
 
 /**
@@ -37,7 +39,7 @@ function words(command: string): string[] {
 }
 
 /** Why the command reaches outside the chat's folder, or null. */
-export function shellReach(command: string, cwd: string): string | null {
+export function shellReach(command: string, cwd: string, sessionId?: string): string | null {
   if (HOME_WORD.test(command)) return 'it names your home folder'
   // In sh, `cd` alone goes to the home folder and `cd -` back to wherever the shell was (cmd's `cd` only prints).
   if (process.platform !== 'win32' && /(^|[;&|(]\s*)cd(\s+-)?\s*($|[;&|)])/.test(command)) return "it leaves this chat's folder"
@@ -49,6 +51,9 @@ export function shellReach(command: string, cwd: string): string | null {
     if (!pathish) continue
     const abs = resolve(cwd, w)
     if (within(cwd, abs)) continue
+    // A file the user attached to this session, named by its exact stored path: the agent is
+    // meant to inspect it (unzip, probe a video). Only that folder, only plain attachment ids.
+    if (sessionId && resolve(attachmentsDir(sessionId), basename(abs)) === abs && isAttachmentId(basename(abs))) continue
     if (systemOk(abs)) continue
     // Only what exists (a pattern like "/api/users" in a grep is not a place on this machine).
     let probe = abs
@@ -64,31 +69,74 @@ export function shellReach(command: string, cwd: string): string | null {
   return null
 }
 
-/** Null when the command may run, else the refusal. Asks a person when the owner's privacy setting says ask. */
-export async function shellReachGate(command: string, cwd: string, ctx: PrivacyContext): Promise<string | null> {
+/** What a gate decided: a refusal, or the command as approved (the person may have edited it on the card). */
+export interface GateResult {
+  refusal: string | null
+  command: string
+}
+
+/**
+ * Null refusal when the command may run, else the refusal. Asks a person when the owner's privacy setting says
+ * ask. The card offers editing the command; an edited command goes back through every gate (tools/permissions.ts
+ * `approveShellCommand`), so an edit can never slip past a check the original passed.
+ */
+export async function shellReachGate(
+  command: string,
+  cwd: string,
+  ctx: PrivacyContext,
+  opts: { alreadyApproved?: boolean } = {},
+): Promise<GateResult> {
   const policy = privacyOf(ctx)
-  if (policy === 'open') return null
-  const why = shellReach(command, cwd)
-  if (!why) return null
-  if (ctx.guest) return `Refused: this command ${why}. A guest's agent works only inside the chat's folder.`
-  if (policy === 'block') return `Refused: this command ${why}. The owner keeps the agent inside the chat's folder and away from private files (Settings → Agent → Private files). Do not try another way.`
-  if (!ctx.approvePrivate) return `Refused: this command ${why}, and nobody is here to allow it. Do not try another way; ask the user.`
-  const answer = await ctx.approvePrivate({ action: 'shell_reach', title: `Run a command that ${why}`, detail: command })
-  if (answer.approved) return null
-  return `The user did not allow this command${answer.note ? ` (${answer.note})` : ''}. Do not try another way to reach it.`
+  if (policy === 'open') return { refusal: null, command }
+  const why = shellReach(command, cwd, ctx.sessionId)
+  if (!why) return { refusal: null, command }
+  if (ctx.guest) return { refusal: `Refused: this command ${why}. A guest's agent works only inside the chat's folder.`, command }
+  if (policy === 'block')
+    return {
+      refusal: `Refused: this command ${why}. The owner keeps the agent inside the chat's folder and away from private files (Settings → Agent → Private files). Do not try another way.`,
+      command,
+    }
+  if (opts.alreadyApproved) return { refusal: null, command }
+  if (!ctx.approvePrivate) return { refusal: `Refused: this command ${why}, and nobody is here to allow it. Do not try another way; ask the user.`, command }
+  const answer = await ctx.approvePrivate({
+    action: 'shell_reach',
+    title: `Run a command that ${why}`,
+    detail: command,
+    editable: true,
+    editLabel: 'Command',
+    rulePattern: command,
+  })
+  if (answer.approved) return { refusal: null, command: answer.editedDetail ?? command }
+  return { refusal: `The user did not allow this command${answer.note ? ` (${answer.note})` : ''}. Do not try another way to reach it.`, command }
 }
 
 /**
  * After the chat read outside text (security/untrusted.ts), a command that sends data to another machine needs a
- * person's yes — bypass mode does not give it, a headless run is refused. Null when the command may run.
+ * person's yes — bypass mode does not give it, a headless run is refused. Null refusal when the command may run.
  */
-export async function sendOutGate(command: string, ctx: PrivacyContext & { outsideBy?: () => string | null }): Promise<string | null> {
+export async function sendOutGate(
+  command: string,
+  ctx: PrivacyContext & { outsideBy?: () => string | null },
+  opts: { alreadyApproved?: boolean } = {},
+): Promise<GateResult> {
   const by = ctx.outsideBy?.()
-  if (!by) return null
+  if (!by) return { refusal: null, command }
   const why = sendsOut(command)
-  if (!why) return null
-  if (!ctx.approvePrivate) return `Refused: this command ${why}, and this chat has read ${by}; nobody is here to allow it. Outside text can try to make the agent send your files or keys away. Ask the user.`
-  const answer = await ctx.approvePrivate({ action: 'send_out', title: `Run a command that ${why} — this chat read ${by}`.slice(0, 300), detail: command })
-  if (answer.approved) return null
-  return `The user did not allow this command${answer.note ? ` (${answer.note})` : ''}. Do not try another way to send it.`
+  if (!why) return { refusal: null, command }
+  if (opts.alreadyApproved) return { refusal: null, command }
+  if (!ctx.approvePrivate)
+    return {
+      refusal: `Refused: this command ${why}, and this chat has read ${by}; nobody is here to allow it. Outside text can try to make the agent send your files or keys away. Ask the user.`,
+      command,
+    }
+  const answer = await ctx.approvePrivate({
+    action: 'send_out',
+    title: `Run a command that ${why} — this chat read ${by}`.slice(0, 300),
+    detail: command,
+    editable: true,
+    editLabel: 'Command',
+    rulePattern: command,
+  })
+  if (answer.approved) return { refusal: null, command: answer.editedDetail ?? command }
+  return { refusal: `The user did not allow this command${answer.note ? ` (${answer.note})` : ''}. Do not try another way to send it.`, command }
 }

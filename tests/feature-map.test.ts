@@ -40,7 +40,8 @@ describe('the agent knows what VARA can do (vara_system topic "features")', () =
   it("says where to change it on the person's own screen, in their language", () => {
     expect(row(featureMap(cfg(), { surface: 'pc-web', lang: 'ar' }), 'memory').change).toBe('الإعدادات ← الذاكرة')
     expect(row(featureMap(cfg(), { surface: 'tui', lang: 'en' }), 'memory').change).toBe('/memory')
-    expect(row(featureMap(cfg(), { surface: 'android-app', lang: 'en' }), 'memory').change).toContain('not in the app yet')
+    expect(row(featureMap(cfg(), { surface: 'android-app', lang: 'en' }), 'memory').change).toBe('Settings → Your computer and phone Linux → Memory')
+    expect(row(featureMap(cfg(), { surface: 'android-app', lang: 'en' }), 'gateways').change).toBe('Settings → Your computer and phone Linux → Gateways')
   })
 
   it('is a vara_system topic, named in the tool and in the prompt', async () => {

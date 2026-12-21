@@ -41,6 +41,7 @@ export function attachedOf(section: string): { images: Array<{ id: string; name:
   for (const m of section.matchAll(/<image id="([a-f0-9]{16}\.(?:png|jpg|gif|webp))"(?: name="([^"<>]{0,120})")?\/>/g)) images.push({ id: m[1]!, name: m[2] ?? 'image' })
   const files: string[] = []
   for (const m of section.matchAll(/<file (?:name|path)="([^"]{1,200})"/g)) files.push(m[1]!)
+  for (const m of section.matchAll(/<attachment id="[a-f0-9]{16}\.[a-z0-9]{1,10}"(?: name="([^"<>]{0,120})")?/g)) files.push(m[1] ?? 'file')
   return { images, files }
 }
 

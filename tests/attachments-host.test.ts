@@ -112,13 +112,13 @@ describe('web attachments', () => {
     expect(msgs.find((m) => m.content.includes('cannot view images'))).toBeTruthy()
   })
 
-  it('text files are inlined, a refused file says why, and an upload can be used once', async () => {
+  it('text files are inlined, binary files are stored, and an upload can be used once', async () => {
     const t = await setup('gpt-4o')
     const txt = await t.call('/api/uploads', t.ownerToken, { raw: Buffer.from('line one\nline two'), name: 'notes.txt' })
     expect(txt.body).toMatchObject({ kind: 'text' })
     const bad = await t.call('/api/uploads', t.ownerToken, { raw: Buffer.from('MZ\u0000\u0000'), name: 'tool.exe' })
-    expect(bad.status).toBe(400)
-    expect(bad.body.error).toContain('not an image')
+    expect(bad.status).toBe(200)
+    expect(bad.body).toMatchObject({ kind: 'binary' })
     const created = await t.call('/api/sessions', t.ownerToken, { json: { message: 'summarise', attachments: [txt.body.id] } })
     await t.waitIdle(created.body.id)
     expect(t.provider.requests[0]!.messages.map((m) => m.content).join('\n')).toContain('line two')
@@ -126,6 +126,34 @@ describe('web attachments', () => {
     expect(again.status).toBe(400)
     const huge = await t.call('/api/uploads', t.ownerToken, { raw: Buffer.alloc(9 * 1024 * 1024, 1), name: 'huge.bin' })
     expect([400, 413]).toContain(huge.status)
+  })
+
+  it('zip and video uploads are stored in the session and the model gets the tool path, not media', async () => {
+    const t = await setup('gpt-4o')
+    const zip = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), Buffer.alloc(60, 7)])
+    const mp4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.alloc(60, 3)])
+    const z = await t.call('/api/uploads', t.ownerToken, { raw: zip, name: 'code.zip' })
+    const v = await t.call('/api/uploads', t.ownerToken, { raw: mp4, name: 'clip.mp4' })
+    expect(z.body).toMatchObject({ kind: 'binary', mime: 'application/zip' })
+    expect(v.body).toMatchObject({ kind: 'binary', mime: 'video/mp4' })
+    const created = await t.call('/api/sessions', t.ownerToken, { json: { message: 'describe this', attachments: [z.body.id, v.body.id] } })
+    expect(created.status).toBe(200)
+    const sid = created.body.id as string
+    await t.waitIdle(sid)
+    const sent = t.provider.requests[0]!.messages.map((m) => m.content).join('\n')
+    expect(sent).toContain('saved at')
+    expect(sent).toContain('attachments')
+    expect(sent).toContain('not sent to you as media')
+    expect(t.provider.requests[0]!.messages.some((m) => m.images?.length)).toBe(false)
+    const view = await t.call(`/api/sessions/${sid}`, t.ownerToken)
+    const userMsg = view.body.transcript.find((m: any) => m.role === 'user').content as string
+    const ids = [...userMsg.matchAll(/<attachment id="([^"]+)"/g)].map((m) => m[1])
+    expect(ids).toHaveLength(2)
+    const dl = await t.call(`/api/sessions/${sid}/attachments/${ids[0]}`, t.ownerToken)
+    expect(dl.status).toBe(200)
+    expect(dl.headers.get('content-type')).toBe('application/octet-stream')
+    expect(dl.headers.get('content-disposition')).toContain('attachment')
+    expect(Buffer.compare(dl.body, zip)).toBe(0)
   })
 
   it('guests: a viewer cannot upload, a participant can, and typed markers cannot forge an image', async () => {

@@ -3,7 +3,7 @@ import { buildProvider } from '../runtime.js'
 import { addJob, getJob, listJobs, readLog, removeJob, updateJob, nextAfter, type Job } from './store.js'
 import { runJob, tick } from './run.js'
 
-export const SCHEDULE_USAGE = `vara schedule — recurring headless runs (off until you enable it; only you, at this machine, can add or run jobs)
+export const SCHEDULE_USAGE = `vara schedule — recurring headless runs (off until you enable it; only you can add or run jobs, here or from your paired phone)
 
   vara schedule enable | disable            turn the feature on or off (config: schedule.enabled)
   vara schedule add "<spec>" "<prompt>" [--cwd <dir>] [--name <n>] [--build]

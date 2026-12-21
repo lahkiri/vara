@@ -49,15 +49,15 @@ export function sameClient(a: ClientInfo | undefined, b: ClientInfo | undefined)
 }
 
 /** Things a person may want to change, which the agent may have to point them to. */
-export type Place = 'otherChats' | 'models' | 'permissions' | 'mode' | 'limits' | 'connectors' | 'secrets' | 'skills' | 'mcp' | 'memory' | 'team'
-export const PLACES: readonly Place[] = ['otherChats', 'models', 'permissions', 'mode', 'limits', 'connectors', 'secrets', 'skills', 'mcp', 'memory', 'team']
+export type Place = 'otherChats' | 'models' | 'permissions' | 'mode' | 'limits' | 'connectors' | 'secrets' | 'skills' | 'mcp' | 'memory' | 'team' | 'workspaces' | 'schedule' | 'gateways'
+export const PLACES: readonly Place[] = ['otherChats', 'models', 'permissions', 'mode', 'limits', 'connectors', 'secrets', 'skills', 'mcp', 'memory', 'team', 'workspaces', 'schedule', 'gateways']
 
 interface Words {
   en: string
   ar: string
 }
 
-/** The browser's own pages (also what the phone's "advanced" web interface shows). */
+/** The browser's own pages. There is no web interface inside the phone app. */
 const WEB: Record<Place, Words> = {
   otherChats: { en: 'Settings → Agent → Other chats', ar: 'الإعدادات ← الوكيل ← المحادثات الأخرى' },
   models: { en: 'Settings → Models', ar: 'الإعدادات ← النماذج' },
@@ -70,6 +70,9 @@ const WEB: Record<Place, Words> = {
   mcp: { en: 'Settings → MCP', ar: 'الإعدادات ← MCP' },
   memory: { en: 'Settings → Memory', ar: 'الإعدادات ← الذاكرة' },
   team: { en: 'Team (in the sidebar)', ar: 'الفريق (في الشريط الجانبي)' },
+  workspaces: { en: 'the workspace picker above the session list', ar: 'منتقي مساحة العمل أعلى قائمة الجلسات' },
+  schedule: { en: 'Scheduling in the VARA app (Settings → Settings on your computer), or `vara schedule` in a terminal — there is no scheduling page in the browser', ar: 'الجدولة في تطبيق VARA (الإعدادات ← إعدادات حاسوبك)، أو `vara schedule` في الطرفية — لا صفحة جدولة في المتصفح' },
+  gateways: { en: 'Settings → Gateways', ar: 'الإعدادات ← البوابات' },
 }
 
 const TUI: Record<Place, Words> = {
@@ -84,15 +87,30 @@ const TUI: Record<Place, Words> = {
   mcp: { en: '/mcp', ar: '‏/mcp' },
   memory: { en: '/memory', ar: '‏/memory' },
   team: { en: '`vara ui` → Team (the browser)', ar: '`vara ui` ← الفريق (في المتصفح)' },
+  workspaces: { en: '`vara ui` → the workspace picker above the session list (the browser)', ar: '`vara ui` ← منتقي مساحة العمل أعلى قائمة الجلسات (في المتصفح)' },
+  schedule: { en: '`vara schedule`', ar: '`vara schedule`' },
+  gateways: { en: '`vara gateway`', ar: '`vara gateway`' },
 }
 
 /**
- * What the Android app shows natively today. A place missing here is not in the app: the agent says so and
- * gives the real alternative (the advanced web interface of the phone's Linux, or the computer).
+ * What the Android app shows natively today: every place below is a native screen of the app, for the paired
+ * computer and for phone Linux alike. There is no web interface inside the app.
  */
 const APP: Partial<Record<Place, Words>> = {
+  otherChats: { en: 'Settings → Your computer and phone Linux → Agent settings → Other chats', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← إعدادات الوكيل ← المحادثات الأخرى' },
+  models: { en: 'Settings → Your computer and phone Linux → Models and providers', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← النماذج والمزوّدون' },
+  limits: { en: 'Settings → Your computer and phone Linux → Agent settings (task and goal budgets)', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← إعدادات الوكيل (حدود المهمة والهدف)' },
+  connectors: { en: 'Settings → Your computer and phone Linux → Connectors', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← الموصلات' },
+  secrets: { en: 'Settings → Your computer and phone Linux → Connectors (each connector asks for its key)', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← الموصلات (كل موصل يطلب مفتاحه)' },
+  memory: { en: 'Settings → Your computer and phone Linux → Memory', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← الذاكرة' },
+  gateways: { en: 'Settings → Your computer and phone Linux → Gateways', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← البوابات' },
+  team: { en: 'Settings → Settings on your computer (or phone Linux) → Team and guests', ar: 'الإعدادات ← إعدادات حاسوبك (أو لينكس الهاتف) ← الفريق والضيوف' },
+  workspaces: { en: 'Settings → Settings on your computer (or phone Linux) → Workspaces', ar: 'الإعدادات ← إعدادات حاسوبك (أو لينكس الهاتف) ← مساحات العمل' },
+  schedule: { en: 'Settings → Settings on your computer (or phone Linux) → Scheduling', ar: 'الإعدادات ← إعدادات حاسوبك (أو لينكس الهاتف) ← الجدولة' },
   permissions: { en: 'the permissions chip at the top of this chat', ar: 'شارة الصلاحيات أعلى هذه المحادثة' },
   mode: { en: 'the mode chip at the top of this chat', ar: 'شارة الوضع أعلى هذه المحادثة' },
+  skills: { en: 'Settings → Your computer and phone Linux → Skills', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← المهارات' },
+  mcp: { en: 'Settings → Your computer and phone Linux → MCP servers', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← خوادم MCP' },
 }
 
 /** The app's screens, as named in the app (Arabic and English). */
@@ -103,13 +121,12 @@ export const APP_SCREENS: Words[] = [
   { en: 'Settings → Agent on this phone → Model and key', ar: 'الإعدادات ← الوكيل على هذا الهاتف ← الموديل والمفتاح' },
   { en: 'Settings → Agent on this phone → Spending limit per session', ar: 'الإعدادات ← الوكيل على هذا الهاتف ← حد الإنفاق لكل جلسة' },
   { en: 'Settings → Linux on this phone', ar: 'الإعدادات ← لينكس على هذا الهاتف' },
+  { en: 'Settings → Your computer and phone Linux → models and providers, agent settings, skills, MCP servers, memory, connectors, gateways, workspaces, team and guests, scheduling', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← النماذج والمزوّدون، إعدادات الوكيل، المهارات، خوادم MCP، الذاكرة، الموصلات، البوابات، مساحات العمل، الفريق والضيوف، الجدولة' },
   { en: 'Settings → Updates', ar: 'الإعدادات ← التحديثات' },
   { en: 'Settings → Language and look', ar: 'الإعدادات ← اللغة والمظهر' },
   { en: 'Settings → Spending and history', ar: 'الإعدادات ← الإنفاق والسجل' },
   { en: 'in a chat: the mode and permissions chips at the top, Files, Stop', ar: 'داخل المحادثة: شارتا الوضع والصلاحيات في الأعلى، والملفات، والإيقاف' },
 ]
-
-const ADVANCED: Words = { en: 'Settings → Linux on this phone → Open VARA web interface (advanced)', ar: 'الإعدادات ← لينكس على هذا الهاتف ← افتح واجهة VARA على الويب (متقدم)' }
 
 const lang = (c: ClientInfo | undefined): 'ar' | 'en' => c?.lang ?? 'en'
 
@@ -125,9 +142,7 @@ export function whereIs(place: Place, client: ClientInfo | undefined, rt: Runtim
   if (s === 'android-app') {
     const here = APP[place]
     if (here) return here[l]
-    if (place === 'models' && rt === 'android-linux') return l === 'ar' ? `${APP_SCREENS[3]!.ar} (يُشارك مع لينكس عند تشغيله)، أو ${ADVANCED.ar} ← ${WEB.models.ar}` : `${APP_SCREENS[3]!.en} (shared with Linux when it starts), or ${ADVANCED.en} → ${WEB.models.en}`
-    if (rt === 'android-linux') return l === 'ar' ? `ليست في التطبيق بعد. البديل: ${ADVANCED.ar} ← ${WEB[place].ar}` : `not in the app yet. Instead: ${ADVANCED.en} → ${WEB[place].en}`
-    return l === 'ar' ? `ليست في التطبيق بعد. البديل: من متصفح الحاسوب الذي يشغّل VARA: ${WEB[place].ar}` : `not in the app yet. Instead: in the browser of the computer that runs VARA: ${WEB[place].en}`
+    return l === 'ar' ? `ليست في التطبيق بعد. البديل: من متصفح الجهاز الذي يشغّل VARA: ${WEB[place].ar}` : `not in the app yet. Instead: in the browser of the machine that runs VARA: ${WEB[place].en}`
   }
   // Headless runs and chat gateways have no screens of their own: the owner changes things where VARA runs.
   return l === 'ar' ? `على الجهاز الذي يشغّل VARA: ${WEB[place].ar} في المتصفح، أو ${TUI[place].ar} في الطرفية` : `on the machine that runs VARA: ${WEB[place].en} in the browser, or ${TUI[place].en} in the terminal`

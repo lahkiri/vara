@@ -38,6 +38,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -73,12 +75,13 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.lahkiri.vara.mobile.PickedFile
 import io.github.lahkiri.vara.mobile.R
 
 class ChatActions(
     val back: () -> Unit,
-    val send: (String) -> Unit,
-    val decide: (approvalId: String, approve: Boolean) -> Unit,
+    val send: (String, List<PickedFile>) -> Unit,
+    val decide: (approvalId: String, approve: Boolean, decision: ApprovalDecision) -> Unit,
     val pause: () -> Unit,
     val stop: () -> Unit,
     val moveToComputer: () -> Unit = {},
@@ -167,12 +170,18 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                             is ChatItem.Assistant -> AssistantText(item)
                             is ChatItem.Tool -> ToolStep(item)
                             is ChatItem.Notice -> NoticeLine(item)
+                            is ChatItem.Proof -> ProofReceipt(item)
                         }
                     }
                 }
                 if (thinking) item(key = "thinking") { ThinkingDots(stringResource(R.string.thinking)) }
             }
-            for (ap in s.approvals) ApprovalCard(ap, onDecide = { yes -> a.decide(ap.id, yes) })
+            if (s.approvals.isNotEmpty()) Text(
+                stringResource(R.string.ap_waiting_count, s.approvals.size),
+                style = MaterialTheme.typography.labelLarge, color = Vara.colors.waiting,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+            for (ap in s.approvals) ApprovalCard(ap, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) })
             s.question?.let { QuestionCard(it) }
             if (s.movedTo == null) Composer(s, a, initialDraft)
         }
@@ -288,11 +297,35 @@ private fun NoticeLine(n: ChatItem.Notice) {
 
 /**
  * The decision card. It shows the exact action — the command or the file and change — in full and scrollable,
- * never cut short, so the choice is made on what will run, not on a summary.
+ * never cut short, so the choice is made on what will run, not on a summary. The answer carries its scope,
+ * duration and matching rule, and the action can be edited first where that is offered; a waiting counter
+ * ticks from when it was asked until it is answered or declined on its own.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ApprovalCard(ap: Approval, onDecide: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, modifier: Modifier = Modifier) {
     val w = Vara.colors.waiting
+    var scope by rememberSaveable(ap.id) { mutableStateOf("action") }
+    var duration by rememberSaveable(ap.id) { mutableStateOf("once") }
+    var kind by rememberSaveable(ap.id) { mutableStateOf(ap.ruleKind) }
+    var pattern by rememberSaveable(ap.id) { mutableStateOf(ap.rulePattern) }
+    var patternTouched by rememberSaveable(ap.id) { mutableStateOf(false) }
+    var editing by rememberSaveable(ap.id) { mutableStateOf(false) }
+    var edited by rememberSaveable(ap.id) { mutableStateOf(ap.editValue ?: ap.detail) }
+    var now by remember(ap.id) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(ap.id) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val decision = ApprovalDecision(
+        scope = scope, duration = duration, ruleKind = kind,
+        rulePattern = if (!patternTouched && editing && ap.editable && kind == "exact") edited.take(500) else pattern,
+        editedDetail = if (editing && ap.editable) edited else null,
+    )
+    val covers = ruleCovers(ap, decision)
+    val canAnswer = covers && (!editing || edited.isNotBlank())
     Surface(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         shape = MaterialTheme.shapes.medium,
@@ -303,18 +336,153 @@ fun ApprovalCard(ap: Approval, onDecide: (Boolean) -> Unit, modifier: Modifier =
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(VIcons.Shield, null, tint = w, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.approval_title), style = MaterialTheme.typography.titleSmall, color = w)
+                Text(stringResource(R.string.approval_title), style = MaterialTheme.typography.titleSmall, color = w, modifier = Modifier.weight(1f))
+                val at = ap.at?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+                if (at != null) Text(
+                    stringResource(R.string.ap_waited, formatWait(now - at)),
+                    style = MaterialTheme.typography.labelMedium, color = w,
+                )
             }
             Text(ap.title, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), modifier = Modifier.padding(top = 8.dp))
             if (ap.detail.isNotBlank()) {
                 Box(Modifier.padding(top = 8.dp).heightIn(max = 200.dp).verticalScroll(rememberScrollState())) { CodeBlock(ap.detail) }
                 Text(stringResource(R.string.approval_length, ap.detail.length), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
             }
-            if (ap.expiresAt != null) Text(stringResource(R.string.approval_expires, shortTime(ap.expiresAt)), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { onDecide(false) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.decline)) }
-                Button(onClick = { onDecide(true) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text(stringResource(R.string.approve)) }
+            if (ap.expiresAt != null) {
+                val exp = runCatching { java.time.Instant.parse(ap.expiresAt).toEpochMilli() }.getOrNull()
+                Text(
+                    if (exp != null) stringResource(R.string.ap_expires_in, formatWait(exp - now)) else stringResource(R.string.approval_expires, shortTime(ap.expiresAt)),
+                    style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp),
+                )
             }
+            if (ap.alwaysAsk) {
+                Text(stringResource(R.string.ap_always_ask), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 8.dp))
+            } else {
+                ApprovalChoice(
+                    stringResource(R.string.ap_scope), scope,
+                    listOf(
+                        "action" to stringResource(R.string.ap_scope_action),
+                        "session" to stringResource(R.string.ap_scope_session),
+                    ) + (if (ap.folder != null) listOf("folder" to stringResource(R.string.ap_scope_folder)) else emptyList()) +
+                        listOf("all" to stringResource(R.string.ap_scope_all)),
+                ) { scope = it; duration = if (it == "action") "once" else if (duration == "once") "hour" else duration }
+                if (ap.folder != null && scope == "folder") Text(ap.folder, style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr), color = Vara.colors.muted)
+                ApprovalChoice(
+                    stringResource(R.string.ap_duration), duration,
+                    listOf(
+                        "once" to stringResource(R.string.ap_duration_once),
+                        "hour" to stringResource(R.string.ap_duration_hour),
+                        "day" to stringResource(R.string.ap_duration_day),
+                        "always" to stringResource(R.string.ap_duration_always),
+                    ),
+                    enabled = { id -> if (scope == "action") id == "once" else id != "once" },
+                ) { duration = it }
+                if (scope != "action") {
+                    ApprovalChoice(
+                        stringResource(R.string.ap_rule), kind,
+                        listOf(
+                            "exact" to stringResource(R.string.ap_rule_exact),
+                            "prefix" to stringResource(R.string.ap_rule_prefix),
+                            "action" to stringResource(R.string.ap_rule_action),
+                        ),
+                    ) { kind = it; patternTouched = true; if (it == "action") pattern = ap.tool ?: ap.rulePattern }
+                    if (kind != "action") TextField(
+                        value = decision.rulePattern,
+                        onValueChange = { pattern = it; patternTouched = true },
+                        singleLine = false,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr, fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                    Text(
+                        stringResource(if (covers) R.string.ap_rule_help else R.string.ap_rule_mismatch),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (covers) Vara.colors.muted else Vara.colors.failed,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+            if (ap.editable) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Checkbox(checked = editing, onCheckedChange = { editing = it })
+                    Text(
+                        stringResource(R.string.ap_edit_before) + (ap.editLabel?.let {
+                            " (" + when (it) {
+                                "Command" -> stringResource(R.string.edit_command)
+                                "Content" -> stringResource(R.string.edit_content)
+                                "New text" -> stringResource(R.string.edit_new_text)
+                                "Address" -> stringResource(R.string.edit_address)
+                                "Note" -> stringResource(R.string.edit_note)
+                                else -> it
+                            } + ")"
+                        } ?: ""),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (editing) {
+                    TextField(
+                        value = edited,
+                        onValueChange = { edited = it },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content, fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                    )
+                    Text(stringResource(R.string.ap_edit_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { onDecide(false, decision) }, enabled = canAnswer, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.decline)) }
+                Button(onClick = { onDecide(true, decision) }, enabled = canAnswer, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text(stringResource(R.string.approve)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ApprovalChoice(
+    label: String,
+    value: String,
+    options: List<Pair<String, String>>,
+    enabled: (String) -> Boolean = { true },
+    onPick: (String) -> Unit,
+) {
+    Column(Modifier.padding(top = 10.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = Vara.colors.muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+            for ((id, text) in options) FilterChip(
+                selected = value == id,
+                onClick = { onPick(id) },
+                enabled = enabled(id),
+                label = { Text(text, style = MaterialTheme.typography.labelMedium) },
+            )
+        }
+    }
+}
+
+/** The proof receipt in the chat: the check, the evidence and the decisions, without opening another screen. */
+@Composable
+private fun ProofReceipt(item: ChatItem.Proof) {
+    val c = when (item.ok) {
+        true -> Vara.colors.done
+        false -> Vara.colors.waiting
+        null -> Vara.colors.muted
+    }
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, c.copy(alpha = 0.55f)),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(VIcons.Shield, null, tint = c, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(stringResource(R.string.pf_title), style = MaterialTheme.typography.titleSmall, color = c)
+            }
+            for (line in item.lines) Text(
+                Md.isolate(line),
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                modifier = Modifier.padding(top = 5.dp),
+            )
         }
     }
 }
@@ -342,6 +510,7 @@ private fun QuestionCard(q: Question) {
 @Composable
 private fun Composer(s: ChatState, a: ChatActions, initial: String) {
     var draft by rememberSaveable { mutableStateOf(initial) }
+    var picks by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
             // Wraps onto a second line rather than cutting the model to one letter ("d…").
@@ -362,6 +531,7 @@ private fun Composer(s: ChatState, a: ChatActions, initial: String) {
             // "@" lists your agents; a tap puts "@Name " in the box (the host hands the request to that agent).
             val called = Mentions.suggestions(draft, s.agents)
             if (called.isNotEmpty()) AgentHints(called) { draft = Mentions.pick(draft, it) }
+            AttachmentRow(picks, { picks = it }, Modifier.fillMaxWidth().padding(bottom = 6.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 TextField(
                     value = draft,
@@ -379,7 +549,7 @@ private fun Composer(s: ChatState, a: ChatActions, initial: String) {
                 )
                 Spacer(Modifier.width(8.dp))
                 val c = placeColor(s.place)
-                val ready = draft.isNotBlank()
+                val ready = draft.isNotBlank() || picks.isNotEmpty()
                 when {
                     // A message typed while the agent works still goes (it is queued); an empty box means "stop".
                     s.running && !ready -> IconButton(
@@ -387,7 +557,7 @@ private fun Composer(s: ChatState, a: ChatActions, initial: String) {
                         modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).border(1.5.dp, c, CircleShape),
                     ) { Box(Modifier.size(14.dp).background(c, RoundedCornerShape(3.dp))) }
                     else -> IconButton(
-                        onClick = { if (ready) { a.send(Slash.expand(draft.trim(), s.skills)); draft = "" } },
+                        onClick = { if (ready) { a.send(if (draft.isBlank()) "" else Slash.expand(draft.trim(), s.skills), picks); draft = ""; picks = emptyList() } },
                         enabled = ready,
                         modifier = Modifier.size(48.dp).background(if (ready) c else c.copy(alpha = 0.25f), CircleShape),
                     ) { Icon(VIcons.Send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.surface) }

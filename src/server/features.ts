@@ -4,7 +4,7 @@
  * sense there. The host enforces it (the routes answer 403, the tool is not offered) and tells the web interface, which
  * hides what is off. Unknown names are ignored.
  */
-export const FEATURES = ['team', 'gateways', 'tunnel', 'desktop', 'browser', 'providers', 'mcp', 'connectors', 'folder', 'subagents', 'goals', 'expert', 'workspaces'] as const
+export const FEATURES = ['team', 'gateways', 'tunnel', 'desktop', 'browser', 'providers', 'mcp', 'connectors', 'folder', 'subagents', 'goals', 'expert', 'workspaces', 'schedule'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /**
@@ -17,7 +17,8 @@ export type Feature = (typeof FEATURES)[number]
  * Spend and simplicity: `subagents`: the `delegate` tool (parallel sub-agents multiply model calls). `goals`: the
  * long-running goal kind (sessions become tasks). `expert`: the expert controls of the web interface (model, mode
  * and thinking pickers, costs in money, settings beyond language, shortcuts, raw tool names), for a simple hosted UI.
- * `workspaces`: grouping chats into workspaces with shared instructions.
+ * `workspaces`: grouping chats into workspaces with shared instructions. `schedule`: recurring headless runs
+ * (the app's Scheduling screen and `vara schedule`); off means the manage routes refuse and nothing is added.
  */
 export function disabledFeatures(env: NodeJS.ProcessEnv = process.env): Set<Feature> {
   const out = new Set<Feature>()

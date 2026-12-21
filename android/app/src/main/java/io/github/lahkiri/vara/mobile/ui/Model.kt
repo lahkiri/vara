@@ -29,7 +29,50 @@ data class Approval(
     val detail: String,
     val expiresAt: String?,
     val tool: String? = null,
+    /** When it was asked (the waiting counter counts from here). */
+    val at: String? = null,
+    /** The folder scope `folder` would mean; null on this phone (no folder choice there). */
+    val folder: String? = null,
+    /** Must be answered by a person every time: scope is locked to this action. */
+    val alwaysAsk: Boolean = false,
+    val editable: Boolean = false,
+    val editLabel: String? = null,
+    val editValue: String? = null,
+    val ruleKind: String = "exact",
+    val rulePattern: String = detail,
 )
+
+/** The full grammar of an approval card answer: scope, duration, matching rule, and an optional edit. */
+data class ApprovalDecision(
+    val scope: String = "action",
+    val duration: String = "once",
+    val ruleKind: String = "exact",
+    val rulePattern: String = "",
+    val editedDetail: String? = null,
+)
+
+/** A waiting time as a counter: 0:07, 12:34, 1:02:03. */
+fun formatWait(ms: Long): String {
+    val s = maxOf(0L, ms / 1000)
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val sec = s % 60
+    val mm = if (h > 0) m.toString().padStart(2, '0') else m.toString()
+    return (if (h > 0) "$h:" else "") + mm + ":" + sec.toString().padStart(2, '0')
+}
+
+/** Does the chosen rule cover the action as it would run (edited text included)? Mirrors the host's check. */
+fun ruleCovers(ap: Approval, d: ApprovalDecision): Boolean {
+    if (d.scope == "action" || d.ruleKind == "action") return true
+    val pattern = d.rulePattern.trim()
+    if (pattern.isEmpty()) return false
+    if (d.ruleKind == "prefix" && pattern.length < 3) return false
+    val value = if (d.editedDetail != null && ap.editable) d.editedDetail else ap.rulePattern
+    if (d.ruleKind == "exact") return pattern == value
+    if (!value.startsWith(pattern)) return false
+    val next = value.getOrNull(pattern.length)
+    return next == null || next.isWhitespace() || next in ";&|"
+}
 
 data class Question(val id: String, val text: String)
 
@@ -41,6 +84,8 @@ sealed interface ChatItem {
     data class Tool(override val key: String, val name: String, val summary: String, val status: String, val output: String = "") : ChatItem
     /** tone: "info", "good", "warn", "bad". */
     data class Notice(override val key: String, val text: String, val tone: String = "info") : ChatItem
+    /** The proof receipt in the chat: lines already in the app's language; [ok] colours the mark. */
+    data class Proof(override val key: String, val lines: List<String>, val ok: Boolean? = null) : ChatItem
 }
 
 data class ChatState(

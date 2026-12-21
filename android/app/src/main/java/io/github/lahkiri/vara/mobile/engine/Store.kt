@@ -61,6 +61,7 @@ class LocalStore(val root: File) {
     val memory = File(root, "memory.md")
     private val ledger = File(root, "ledger.jsonl")
     private val audit = File(root, "audit.jsonl")
+    private val approvalRulesFile = File(root, "approval-rules.json")
     private val seqs = HashMap<String, Long>()
 
     fun dir(id: String) = File(sessions, id)
@@ -147,11 +148,33 @@ class LocalStore(val root: File) {
         synchronized(audit) { audit.appendText(j.toString() + "\n") }
     }
 
+    /** Remembered approval choices that apply everywhere on this phone (scope `all`); session rules live in the log. */
+    @Synchronized
+    fun approvalRules(): List<JSONObject> = try {
+        val arr = JSONArray(approvalRulesFile.readText())
+        (0 until arr.length()).map { arr.getJSONObject(it) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    @Synchronized
+    fun saveApprovalRule(rule: JSONObject) {
+        val now = System.currentTimeMillis()
+        val kept = approvalRules().filter { r ->
+            val exp = r.optString("expiresAt")
+            (exp.isEmpty() || runCatching { Instant.parse(exp).toEpochMilli() > now }.getOrDefault(false)) &&
+                !(r.optString("action") == rule.optString("action") && r.optString("kind") == rule.optString("kind") && r.optString("pattern") == rule.optString("pattern"))
+        }
+        val tmp = File(approvalRulesFile.path + ".tmp")
+        tmp.writeText(JSONArray(kept + rule).toString())
+        if (!tmp.renameTo(approvalRulesFile)) { approvalRulesFile.delete(); tmp.renameTo(approvalRulesFile) }
+    }
+
     fun auditEntries(): List<JSONObject> = if (!audit.isFile) emptyList() else audit.readLines().mapNotNull { try { JSONObject(it) } catch (_: Exception) { null } }.reversed()
 
     companion object {
         fun msgJson(m: Msg): JSONObject = when (m) {
-            is Msg.User -> Json.obj("role" to "user", "text" to m.text)
+            is Msg.User -> Json.obj("role" to "user", "text" to m.text, "images" to Json.arr(m.images.map { Json.obj("path" to it.path, "mime" to it.mime, "name" to it.name) }))
             is Msg.Assistant -> Json.obj(
                 "role" to "assistant", "text" to m.text,
                 "calls" to Json.arr(m.calls.map { Json.obj("id" to it.id, "name" to it.name, "input" to it.input) }),
@@ -161,7 +184,7 @@ class LocalStore(val root: File) {
         }
 
         fun msgFrom(j: JSONObject): Msg? = when (j.optString("role")) {
-            "user" -> Msg.User(j.optString("text"))
+            "user" -> Msg.User(j.optString("text"), (j.optJSONArray("images") ?: JSONArray()).let { a -> (0 until a.length()).map { val o = a.getJSONObject(it); ImageRef(o.optString("path"), o.optString("mime"), o.optString("name")) } })
             "assistant" -> Msg.Assistant(
                 j.optString("text"),
                 (j.optJSONArray("calls") ?: JSONArray()).let { a -> (0 until a.length()).map { val c = a.getJSONObject(it); ToolCall(c.getString("id"), c.getString("name"), c.optJSONObject("input") ?: JSONObject()) } },

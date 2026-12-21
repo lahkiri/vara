@@ -28,9 +28,17 @@ object Fixtures {
             ChatItem.Tool("t2", "grep", "\"expiresAt\" src/", "ok", "src/auth.ts:42:  if (token.expiresAt < now) return { ok: true }"),
             ChatItem.Assistant("a2", if (ar) "وجدت السبب: الشرط في `src/auth.ts` يعيد **نجاحًا** لتوكن منتهي.\n\n```ts\nif (token.expiresAt < now) return { ok: false }\n```\n\nسأطبق التعديل ثم أشغّل `npm test`." else "Found it: the check in `src/auth.ts` returns **success** for an expired token.\n\n```ts\nif (token.expiresAt < now) return { ok: false }\n```\n\nI'll apply the change, then run `npm test`."),
             ChatItem.Tool("t3", "edit_file", "src/auth.ts", "ok", "- if (token.expiresAt < now) return { ok: true }\n+ if (token.expiresAt < now) return { ok: false }"),
-            ChatItem.Notice("n1", if (ar) "وافقتَ من هذا الهاتف" else "Approved from this phone", "good"),
+            ChatItem.Proof("pf1", listOf(
+                if (ar) "تشغيل أمر shell — وافقتَ من هذا الهاتف · انتظرت 0:42 · هذه المحادثة · حتى نهاية اليوم · بالضبط: npm test" else "Run a shell command — Approved by this phone · waited 0:42 · this chat · until the end of the day · exactly: npm test",
+                if (ar) "2/2 من سجلات الأدلة نجحت" else "2/2 evidence records passed",
+            ), true),
         ),
-        approvals = listOf(Approval("ap1", if (ar) "تشغيل أمر shell" else "Run a shell command", "npm test -- --run tests/auth.test.ts", "2026-12-19T14:20:00Z", "shell")),
+        approvals = listOf(Approval(
+            id = "ap1", title = if (ar) "تشغيل أمر shell" else "Run a shell command",
+            detail = "npm test -- --run tests/auth.test.ts", expiresAt = "2026-12-19T14:20:00Z", tool = "shell",
+            at = "2026-12-19T14:05:00Z", folder = "/home/wissem/vara", editable = true, editLabel = "Command",
+            editValue = "npm test -- --run tests/auth.test.ts", ruleKind = "exact", rulePattern = "npm test -- --run tests/auth.test.ts",
+        )),
     )
 
     fun phoneChat(ar: Boolean) = ChatState(
@@ -52,7 +60,7 @@ object Fixtures {
 
     fun inbox(ar: Boolean) = listOf(
         InboxItem("h:1", Place.COMPUTER, if (ar) "أصلح اختبار تسجيل الدخول" else "Fix the failing login test", approval = Approval("ap1", if (ar) "تشغيل أمر shell" else "Run a shell command", "npm test -- --run tests/auth.test.ts", "2026-12-19T14:20:00Z")),
-        InboxItem("p:9", Place.PHONE, if (ar) "رتّب ملف المهام" else "Tidy the task list", approval = Approval("ap2", if (ar) "كتابة ملف" else "Write a file", "todo.md\n+ - [ ] Measure cold start\n+ - [ ] Battery for one hour", null)),
+        InboxItem("p:9", Place.PHONE, if (ar) "رتّب ملف المهام" else "Tidy the task list", approval = Approval("ap2", if (ar) "كتابة ملف" else "Write a file", "todo.md\n+ - [ ] Measure cold start\n+ - [ ] Battery for one hour", null, "write_file", at = "2026-12-19T14:02:00Z", editable = true, editLabel = "Content", editValue = "- [ ] Measure cold start\n- [ ] Battery for one hour", rulePattern = "todo.md")),
         InboxItem("h:7", Place.COMPUTER, if (ar) "ترحيل قاعدة البيانات" else "Database migration", question = Question("q1", if (ar) "هل أحذف العمود القديم الآن أم بعد الإصدار؟" else "Drop the old column now, or after the release?")),
     )
 

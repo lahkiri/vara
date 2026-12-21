@@ -111,6 +111,7 @@ async function act(driver: DesktopDriver, args: Args, ctx: ToolContext): Promise
       action: 'desktop.control',
       title: 'Let the agent control this computer\'s screen, mouse and keyboard?',
       detail: `It will take screenshots and click and type like a person (${driver.name}). It will not enter passwords or act in password managers, banks or sign-in windows. Pause or stop the session to cut it off at once.`,
+      rulePattern: 'desktop.control',
     })
     if (!a.approved) return { ok: false, output: `the user did not allow desktop control${a.note ? `: ${a.note}` : ''}` }
     st.approved = true

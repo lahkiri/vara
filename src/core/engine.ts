@@ -23,7 +23,8 @@ import type { ModelMessage, Provider } from '../llm/provider.js'
 import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
-import type { ApprovalRequest, ModelCallRecord } from './types.js'
+import type { ApprovalAnswer, ApprovalAsk, ApprovalDecision, ApprovalDecisionRecord, ApprovalRequest, ModelCallRecord } from './types.js'
+import { matchApprovalRule, onceDecision, rememberApprovalRule, ruleFromDecision, validateApprovalDecision } from './approval-rules.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
 import { authorize, shellApprovalFor } from '../tools/permissions.js'
 import { cleanHidden, OUTSIDE_TOOLS, outsideWords, type OutsideKind } from '../security/untrusted.js'
@@ -250,7 +251,7 @@ export class Engine {
   private cancelledTasks = new Set<string>()
   private swarmCancelled = false
   /** Approvals waiting for the user: id → how to answer. */
-  private approvals = new Map<string, (a: { approved: boolean; note?: string; by?: string }) => void>()
+  private approvals = new Map<string, (a: ApprovalAnswer & { decision: ApprovalDecision }) => void>()
   /** Files already read in full: path → mtime + the tool call that holds the content. */
   private readCache = new Map<string, { mtimeMs: number; callId: string }>()
   /** What the current run is about; decides prompt, tools and when a turn ends. */
@@ -332,10 +333,46 @@ export class Engine {
    * Ask the user to approve a change to the agent's own setup. The run waits
    * (state `waiting_user`) until someone answers; stopping the run declines it.
    */
-  private requestApproval(req: { action: string; title: string; detail: string }, opts: { human?: boolean } = {}): Promise<{ approved: boolean; note?: string }> {
+  private requestApproval(req: ApprovalAsk, opts: { human?: boolean } = {}): Promise<ApprovalAnswer> {
     // bypass: the owner chose that nothing asks — except what must always come from a person (`human`: private files).
     // The step is still in the transcript as the tool call it is.
     if (this.session.config.permissions === 'bypass' && !opts.human) return Promise.resolve({ approved: true, note: 'bypass mode' })
+    const detail = scrubAll(req.detail).slice(0, 20_000)
+    const matchValue = scrubAll(req.rulePattern ?? (req.detail.length <= 500 ? req.detail : req.title)).slice(0, 500)
+    // A remembered choice (scope/duration/rule from an earlier card) decides without asking again. Never for
+    // human-only approvals, never for a guest's turn, never inside a sub-agent.
+    if (!opts.human && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
+      const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue)
+      if (rule) {
+        const approved = rule.effect === 'allow'
+        const decision: ApprovalDecision = { scope: rule.scope, duration: rule.duration, ruleKind: rule.kind, rulePattern: rule.pattern }
+        const at = new Date().toISOString()
+        const record: ApprovalDecisionRecord = {
+          id: randomUUID().slice(0, 8),
+          action: req.action,
+          title: scrubAll(req.title),
+          detail: detail.slice(0, 2_000),
+          approved,
+          by: 'rule',
+          at,
+          decidedAt: at,
+          waitedMs: 0,
+          ...decision,
+          autoRule: true,
+        }
+        this.recordApprovalDecision(record)
+        this.emit({ type: 'approval_resolved', id: record.id, approved, by: 'rule', waitedMs: 0, decision, autoRule: true })
+        void this.save().catch(() => {})
+        return Promise.resolve({
+          approved,
+          by: 'rule',
+          decision,
+          note: approved
+            ? `allowed by your remembered rule (${rule.scope}, ${rule.kind}: ${rule.pattern})`
+            : `declined by your remembered rule (${rule.scope}, ${rule.kind}: ${rule.pattern})`,
+        })
+      }
+    }
     if (!this.options.interactive || this.depth > 0) return Promise.resolve({ approved: false, note: 'nobody is here to approve' })
     // Nobody answering is a "no", after a while: the agent never waits forever (0 = wait as long as the run lives).
     const timeoutMs = Math.max(0, this.options.approvalTimeoutMs?.() ?? 15 * 60_000)
@@ -344,9 +381,13 @@ export class Engine {
       id: randomUUID().slice(0, 8),
       action: req.action,
       title: scrubAll(req.title),
-      detail: scrubAll(req.detail).slice(0, 20_000),
+      detail,
       at: at.toISOString(),
       ...(timeoutMs ? { expiresAt: new Date(at.getTime() + timeoutMs).toISOString() } : {}),
+      folder: this.session.config.cwd,
+      ...(opts.human ? { alwaysAsk: true } : {}),
+      ...(req.editable ? { editable: true, ...(req.editLabel ? { editLabel: req.editLabel } : {}), ...(req.editValue !== undefined ? { editValue: scrubAll(req.editValue).slice(0, 20_000) } : {}) } : {}),
+      rule: { kind: 'exact', pattern: matchValue },
     }
     this.session.pendingApprovals = [...(this.session.pendingApprovals ?? []), request]
     this.setState('waiting_user', `Approval needed: ${request.title}`)
@@ -363,18 +404,87 @@ export class Engine {
         this.approvals.delete(request.id)
         this.session.pendingApprovals = (this.session.pendingApprovals ?? []).filter((r) => r.id !== request.id)
         if (this.session.state === 'waiting_user') this.setState('running')
-        this.emit({ type: 'approval_resolved', id: request.id, approved: a.approved, ...(a.by ? { by: a.by } : {}), ...(a.by === 'timeout' ? { expired: true } : {}) })
-        resolve({ approved: a.approved, ...(a.note ? { note: a.note } : {}) })
+        const decidedAt = new Date()
+        const waitedMs = Math.max(0, decidedAt.getTime() - at.getTime())
+        const edited = a.editedDetail !== undefined && a.editedDetail !== (req.editValue ?? req.detail) ? a.editedDetail : undefined
+        const record: ApprovalDecisionRecord = {
+          id: request.id,
+          action: request.action,
+          title: request.title,
+          detail: request.detail.slice(0, 2_000),
+          approved: a.approved,
+          ...(a.by ? { by: a.by } : {}),
+          at: request.at,
+          decidedAt: decidedAt.toISOString(),
+          waitedMs,
+          ...a.decision,
+          rulePattern: scrubAll(a.decision.rulePattern).slice(0, 500),
+          ...(edited !== undefined ? { editedDetail: scrubAll(edited).slice(0, 2_000) } : {}),
+          ...(a.by === 'timeout' ? { expired: true } : {}),
+        }
+        this.recordApprovalDecision(record)
+        // Remember the choice where the card said: this chat, this folder, or everywhere.
+        const rule = a.approved || a.by !== 'timeout' && a.by !== 'stop' ? ruleFromDecision(a.decision, request, a.approved, a.by, decidedAt) : null
+        if (rule && !request.alwaysAsk) {
+          if (rule.scope === 'session') {
+            const kept = (this.session.approvalRules ?? []).filter(
+              (r) => !(r.action === rule.action && r.kind === rule.kind && r.pattern === rule.pattern),
+            )
+            this.session.approvalRules = [...kept, rule].slice(-100)
+          } else {
+            try {
+              rememberApprovalRule(rule)
+            } catch {
+              /* a rule that could not be saved must not lose the answer itself */
+            }
+          }
+        }
+        this.emit({
+          type: 'approval_resolved',
+          id: request.id,
+          approved: a.approved,
+          ...(a.by ? { by: a.by } : {}),
+          ...(a.by === 'timeout' ? { expired: true } : {}),
+          waitedMs,
+          decision: { ...a.decision, rulePattern: record.rulePattern },
+          ...(edited !== undefined ? { editedDetail: record.editedDetail } : {}),
+        })
+        void this.save().catch(() => {})
+        resolve({
+          approved: a.approved,
+          ...(a.note ? { note: a.note } : {}),
+          ...(a.by ? { by: a.by } : {}),
+          decision: a.decision,
+          ...(edited !== undefined ? { editedDetail: edited } : {}),
+        })
       })
     })
   }
 
-  /** Answer a pending approval. Returns false when there is no such request (already answered). */
-  /** Answer a waiting approval. `by` names who decided (shown to every client). False when nothing is waiting under that id. */
-  resolveApproval(id: string, approved: boolean, note?: string, by?: string): boolean {
+  /** Keep the last decisions for the proof receipt (newest last). */
+  private recordApprovalDecision(record: ApprovalDecisionRecord): void {
+    this.session.approvalDecisions = [...(this.session.approvalDecisions ?? []), record].slice(-100)
+  }
+
+  /**
+   * Answer a waiting approval. `by` names who decided (shown to every client); `decision` is the card's
+   * scope/duration/rule/edit (absent = this action only). False when nothing is waiting under that id, or
+   * when the decision does not fit the request (the host turns that into a 400 before calling).
+   */
+  resolveApproval(id: string, approved: boolean, note?: string, by?: string, decision?: ApprovalDecision): boolean {
     const answer = this.approvals.get(id)
     if (!answer) return false
-    answer({ approved, ...(note ? { note } : {}), ...(by ? { by } : {}) })
+    const request = (this.session.pendingApprovals ?? []).find((r) => r.id === id)
+    const full: ApprovalDecision = decision ?? (request ? onceDecision(request) : { scope: 'action', duration: 'once', ruleKind: 'exact', rulePattern: '' })
+    if (request && validateApprovalDecision(request, full)) return false
+    const editedDetail = approved && full.editedDetail !== undefined ? full.editedDetail : undefined
+    answer({
+      approved,
+      ...(note ? { note } : {}),
+      ...(by ? { by } : {}),
+      decision: full,
+      ...(editedDetail !== undefined ? { editedDetail } : {}),
+    })
     return true
   }
 
@@ -490,7 +600,7 @@ export class Engine {
   }
 
   /** An approval after outside text names it, and always needs a person (bypass does not answer it). */
-  private guardedApproval(r: { action: string; title: string; detail: string }): Promise<{ approved: boolean; note?: string }> {
+  private guardedApproval(r: ApprovalAsk): Promise<ApprovalAnswer> {
     const by = this.session.guestTurn ? `a message from ${this.session.guestTurn.name} (a guest)` : this.session.taint?.by
     if (!by) return this.requestApproval(r)
     return this.requestApproval({ ...r, title: `${r.title} — asked after this chat read ${by}`.slice(0, 300) }, { human: true })
@@ -509,15 +619,15 @@ export class Engine {
       env: guestTurn ? this.guestEnv : this.env,
       allowPublish: !guestTurn && (this.session.config.allowPublish || this.session.config.permissions === 'bypass'),
       ...(this.options.modePolicy?.() ? { modePolicy: this.options.modePolicy() } : {}),
-      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.guardedApproval(r) } : {}),
+      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: ApprovalAsk) => this.guardedApproval(r) } : {}),
       // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
       shellApproval: guestTurn && shell === 'off' ? 'risky' : shell,
       ...(this.session.projectOff ? { projectOff: true } : {}),
       outsideBy: () => (guestTurn ? `a message from ${guestTurn.name} (a guest)` : this.session.taint?.by ?? null),
-      ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
+      ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: ApprovalAsk) => this.requestApproval(r) } : {}),
       // Private files: hidden from listings; opening one asks a person every time (bypass does not answer it).
       privacy: this.session.participant || guestTurn ? 'block' : (this.options.privacy?.() ?? 'ask'),
-      ...(this.options.interactive && this.depth === 0 && !this.session.participant ? { approvePrivate: (r: { action: string; title: string; detail: string }) => this.requestApproval(r, { human: true }) } : {}),
+      ...(this.options.interactive && this.depth === 0 && !this.session.participant ? { approvePrivate: (r: ApprovalAsk) => this.requestApproval(r, { human: true }) } : {}),
       skills: this.skills,
       outputs: this.outputStore,
       smartRead: this.options.costSettings?.().smartRead ?? false,

@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.lahkiri.vara.mobile.PickedFile
 import io.github.lahkiri.vara.mobile.R
 
 enum class Filter { ALL, PHONE, COMPUTER, NEEDS }
@@ -70,7 +72,7 @@ fun HomeScreen(
     onNew: () -> Unit,
     onHost: () -> Unit,
     onRefresh: () -> Unit,
-    onStart: (Place, String) -> Unit = { _, _ -> },
+    onStart: (Place, String, List<PickedFile>) -> Unit = { _, _, _ -> },
 ) {
     val shown = s.sessions.filter {
         when (s.filter) {
@@ -134,8 +136,9 @@ private fun Greeting(s: HomeState) {
  * mode. The tune button opens the full form (mode, workspace).
  */
 @Composable
-private fun StartBar(s: HomeState, onStart: (Place, String) -> Unit, onOptions: () -> Unit) {
+private fun StartBar(s: HomeState, onStart: (Place, String, List<PickedFile>) -> Unit, onOptions: () -> Unit) {
     var draft by rememberSaveable { mutableStateOf("") }
+    var picks by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     var place by rememberSaveable { mutableStateOf(s.startPlace) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
@@ -145,6 +148,7 @@ private fun StartBar(s: HomeState, onStart: (Place, String) -> Unit, onOptions: 
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onOptions) { Icon(VIcons.Tune, stringResource(R.string.home_options), tint = Vara.colors.muted) }
             }
+            AttachmentRow(picks, { picks = it }, Modifier.fillMaxWidth().padding(top = 6.dp))
             Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp)) {
                 TextField(
                     value = draft,
@@ -162,9 +166,9 @@ private fun StartBar(s: HomeState, onStart: (Place, String) -> Unit, onOptions: 
                 )
                 Spacer(Modifier.width(8.dp))
                 val c = placeColor(place)
-                val ready = draft.isNotBlank()
+                val ready = draft.isNotBlank() || picks.isNotEmpty()
                 IconButton(
-                    onClick = { if (ready) { onStart(place, draft.trim()); draft = "" } },
+                    onClick = { if (ready) { onStart(place, draft.trim(), picks); draft = ""; picks = emptyList() } },
                     enabled = ready,
                     modifier = Modifier.size(52.dp).background(if (ready) c else c.copy(alpha = 0.25f), CircleShape),
                 ) { Icon(VIcons.Send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.surface) }

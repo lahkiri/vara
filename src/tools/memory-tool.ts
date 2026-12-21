@@ -43,7 +43,7 @@ export function makeMemoryTool(settings: () => MemorySettings): Tool<Args> {
       }
       if (cfg.agentWrites === 'off') return { ok: false, output: 'The owner set memory to read-only for the agent. Tell the user what you would have noted instead.' }
       const scope = args.scope ?? 'project'
-      const text = (args.text ?? '').replace(/\s+/g, ' ').trim()
+      let text = (args.text ?? '').replace(/\s+/g, ' ').trim()
       if (args.action !== 'remove' && !text) return { ok: false, output: 'text is required.' }
       if (args.action !== 'add' && !args.index) return { ok: false, output: 'index is required (see view).' }
       // After outside text (a page, an MCP reply, a guest) a note could carry its orders into every later chat: ask.
@@ -51,8 +51,10 @@ export function makeMemoryTool(settings: () => MemorySettings): Tool<Args> {
         if (!ctx.approve) return { ok: false, output: 'This run has nobody to approve a memory change, so it was not saved.' }
         const what = args.action === 'remove' ? `forget note ${args.index}` : args.action === 'replace' ? `change note ${args.index} to: ${text}` : `remember: ${text}`
         const where = scope === 'session' ? 'this chat' : scope
-        const a = await ctx.approve({ action: 'memory', title: `Memory (${where}): ${what}`.slice(0, 200), detail: what })
+        const a = await ctx.approve({ action: 'memory', title: `Memory (${where}): ${what}`.slice(0, 200), detail: what, rulePattern: what, ...(args.action !== 'remove' ? { editable: true, editLabel: 'Note', editValue: text } : {}) })
         if (!a.approved) return { ok: false, output: `The user declined the memory change.${a.note ? ` Note: ${a.note}` : ''} Do not retry.` }
+        if (a.editedDetail !== undefined) text = a.editedDetail.replace(/\s+/g, ' ').trim()
+        if (args.action !== 'remove' && !text) return { ok: false, output: 'The edited note is empty; nothing was saved.' }
       }
       try {
         // A note VARA writes after the owner's yes keeps the folder trusted (unless the chat read outside text).
