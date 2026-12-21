@@ -154,8 +154,12 @@ export const ghTool: Tool<{ args: string; write?: boolean }> = {
     const by = ctx.outsideBy?.()
     if (by && ghWrites(args.args)) {
       if (!ctx.approvePrivate) return { ok: false, output: `Refused: this GitHub call writes, and this chat has read ${by}; nobody is here to allow it. Ask the user.` }
-      const a = await ctx.approvePrivate({ action: 'send_out', title: `Run gh ${args.args.split(/\s+/).slice(0, 3).join(' ')} — this chat read ${by}`.slice(0, 300), detail: `gh ${args.args}` })
+      const a = await ctx.approvePrivate({ action: 'send_out', title: `Run gh ${args.args.split(/\s+/).slice(0, 3).join(' ')} — this chat read ${by}`.slice(0, 300), detail: `gh ${args.args}`, editable: true, editLabel: 'gh arguments', editValue: args.args, rulePattern: `gh ${args.args}` })
       if (!a.approved) return { ok: false, output: `The user did not allow this GitHub call${a.note ? ` (${a.note})` : ''}. Do not try another way to send it.` }
+      if (a.editedDetail !== undefined) {
+        if (ghWrites(a.editedDetail) && !ctx.allowPublish) return { ok: false, output: 'The edited gh call writes, and publishing is disabled for this session; it was not run.' }
+        args = { ...args, args: a.editedDetail.trim() }
+      }
     }
     return new Promise((resolvePromise) => {
       const child = spawn('gh', args.args.split(/\s+/), {

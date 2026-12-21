@@ -29,7 +29,7 @@ class AgentService : Service() {
             return START_NOT_STICKY
         }
         Thread({
-            rt.runTurn(id, text, intent.getStringExtra("clientMsgId"))
+            rt.runTurn(id, text, intent.getStringExtra("clientMsgId"), intent.getStringExtra("images"))
             App.main.post { if (rt.runningCount() == 0) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } }
         }, "vara-agent-$id").start()
         // Not restarted by the system with a lost message: a killed turn is reported as interrupted instead.

@@ -250,6 +250,10 @@ export interface Session {
   }
   /** Approvals the agent is waiting on right now (cleared when the run ends). */
   pendingApprovals?: ApprovalRequest[]
+  /** Remembered approval choices for THIS chat only (scope `session` on the card). */
+  approvalRules?: ApprovalRule[]
+  /** The last approval decisions, for the proof receipt (newest last, capped by the engine). */
+  approvalDecisions?: ApprovalDecisionRecord[]
   /**
    * This chat has read outside text (a web page, search results, an MCP server, another chat, a guest's message).
    * From then on changes to VARA itself, publishing and sending data out need a person's yes (security/untrusted.ts).
@@ -285,6 +289,89 @@ export interface Session {
   lastProgressTurn: number
 }
 
+/** Where a remembered approval choice applies. `action` = this one only, nothing is remembered. */
+export type ApprovalScope = 'action' | 'session' | 'folder' | 'all'
+/** How long a remembered choice lasts. `always` = until it is forgotten; a session rule still ends with its chat. */
+export type ApprovalDuration = 'once' | 'hour' | 'day' | 'always'
+/** How a remembered rule matches later requests of the same action. */
+export type ApprovalRuleKind = 'exact' | 'prefix' | 'action'
+
+/** The full grammar of an approval card answer: scope, duration, matching rule, and an optional edit. */
+export interface ApprovalDecision {
+  scope: ApprovalScope
+  duration: ApprovalDuration
+  ruleKind: ApprovalRuleKind
+  /** What the rule matches (the exact command, a command prefix, or the action name). */
+  rulePattern: string
+  /** The edited action text (only where the card offers editing; the edited text is what runs). */
+  editedDetail?: string
+}
+
+/** A remembered approval choice. Session rules live on the session; folder/all rules in `approval-rules.json`. */
+export interface ApprovalRule {
+  id: string
+  action: string
+  effect: 'allow' | 'deny'
+  scope: Exclude<ApprovalScope, 'action'>
+  duration: Exclude<ApprovalDuration, 'once'>
+  kind: ApprovalRuleKind
+  pattern: string
+  /** Folder scope only: the folder the rule belongs to. */
+  folder?: string
+  createdAt: string
+  /** Absent = until forgotten (duration `always`). */
+  expiresAt?: string
+  by?: string
+}
+
+/** One decided approval, kept for the proof receipt. Detail and pattern are secret-scrubbed. */
+export interface ApprovalDecisionRecord {
+  id: string
+  action: string
+  title: string
+  detail: string
+  approved: boolean
+  by?: string
+  /** When it was asked, and when it was decided. */
+  at: string
+  decidedAt: string
+  waitedMs: number
+  scope: ApprovalScope
+  duration: ApprovalDuration
+  ruleKind: ApprovalRuleKind
+  rulePattern: string
+  /** The person edited the action before approving; this scrubbed text is what ran. */
+  editedDetail?: string
+  /** Decided by a remembered rule, without asking again. */
+  autoRule?: boolean
+  expired?: boolean
+}
+
+/** What a tool asks the engine to put on an approval card. */
+export interface ApprovalAsk {
+  action: string
+  title: string
+  detail: string
+  /** The card offers editing the detail, and the caller runs the edited text instead. */
+  editable?: boolean
+  /** What the edit box is called, e.g. `Command`. */
+  editLabel?: string
+  /** What the edit box starts with (default: the detail). The caller runs the edited text. */
+  editValue?: string
+  /** The value a remembered rule matches (default: the detail, or the title when the detail is long). */
+  rulePattern?: string
+}
+
+/** What the caller of an approval gets back. */
+export interface ApprovalAnswer {
+  approved: boolean
+  note?: string
+  by?: string
+  decision?: ApprovalDecision
+  /** Set when the person edited the action: run this instead of the original detail. */
+  editedDetail?: string
+}
+
 /** A change the agent asked to make to its own setup, waiting for the user's yes or no. */
 export interface ApprovalRequest {
   id: string
@@ -296,6 +383,20 @@ export interface ApprovalRequest {
   at: string
   /** When it is declined on its own if nobody answers (absent: waits as long as the run lives). */
   expiresAt?: string
+  /** The folder this chat works in: what scope `folder` would mean. */
+  folder?: string
+  /**
+   * True when this must be answered by a person every time (private files, sending out after outside text,
+   * trusting a folder): the card locks scope to this action only and no rule is ever saved or applied.
+   */
+  alwaysAsk?: boolean
+  /** The card offers editing, and the edited text is what runs. */
+  editable?: boolean
+  editLabel?: string
+  /** What the edit box starts with (absent = the detail). */
+  editValue?: string
+  /** The rule the card starts with; the person may widen or narrow it before answering. */
+  rule: { kind: ApprovalRuleKind; pattern: string }
 }
 
 /** The question the agent asked with `ask_user`, waiting for the user's next message. */
@@ -396,8 +497,22 @@ export type EngineEvent =
   | { type: 'outside_read'; by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string }
   /** This run goes on without the folder's own instructions, skills and memory (not trusted as it is now). */
   | { type: 'project_untrusted'; files: string[]; reason: 'guest' | 'declined' | 'nobody' }
-  /** `by`: who decided (a person, a device, or `timeout` when nobody answered in time). */
-  | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean }
+  /**
+   * `by`: who decided (a person, a device, `timeout` when nobody answered in time, or `rule` when a remembered
+   * choice decided without asking). `decision` is the card's scope/duration/rule; `editedDetail` (scrubbed) is
+   * what ran when the person edited the action first.
+   */
+  | {
+      type: 'approval_resolved'
+      id: string
+      approved: boolean
+      by?: string
+      expired?: boolean
+      waitedMs?: number
+      decision?: ApprovalDecision
+      editedDetail?: string
+      autoRule?: boolean
+    }
   /** The agent asked the user something (`ask_user`); every client shows it, gateways included. */
   | { type: 'question'; question: PendingQuestion }
   /** The user's next message answered the pending question. */

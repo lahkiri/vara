@@ -50,6 +50,7 @@ export interface HostFeatures {
   subagents?: boolean
   goals?: boolean
   workspaces?: boolean
+  schedule?: boolean
   /** false: the simple hosted interface (no model, mode or cost controls; one short settings page). */
   expert?: boolean
 }
@@ -106,11 +107,79 @@ export interface TranscriptItem {
   at: string
 }
 
+export type ApprovalScope = 'action' | 'session' | 'folder' | 'all'
+export type ApprovalDuration = 'once' | 'hour' | 'day' | 'always'
+export type ApprovalRuleKind = 'exact' | 'prefix' | 'action'
+
+/** The full grammar of an approval card answer. */
+export interface ApprovalDecision {
+  scope: ApprovalScope
+  duration: ApprovalDuration
+  ruleKind: ApprovalRuleKind
+  rulePattern: string
+  editedDetail?: string
+}
+
 export interface PendingApproval {
   id: string
   action: string
   title: string
   detail: string
+  at?: string
+  expiresAt?: string
+  folder?: string
+  /** Must be answered by a person every time: scope is locked to this action. */
+  alwaysAsk?: boolean
+  editable?: boolean
+  editLabel?: string
+  editValue?: string
+  rule?: { kind: ApprovalRuleKind; pattern: string }
+}
+
+export interface ApprovalRuleView {
+  id: string
+  action: string
+  effect: 'allow' | 'deny'
+  scope: 'session' | 'folder' | 'all'
+  duration: 'hour' | 'day' | 'always'
+  kind: ApprovalRuleKind
+  pattern: string
+  folder?: string
+  createdAt: string
+  expiresAt?: string
+  by?: string
+}
+
+export interface ProofReceipt {
+  state: string
+  checkedBy?: string | null
+  verified: number
+  requirements: number
+  evidence: {
+    total: number
+    ok: number
+    failed: number
+    latest?: { at: string; kind: string; ok: boolean; command?: string; exitCode?: number; files?: string[] }
+  }
+  waiting: number
+  decisions: Array<{
+    id: string
+    action: string
+    title: string
+    approved: boolean
+    by?: string
+    at: string
+    decidedAt: string
+    waitedMs: number
+    scope: string
+    duration: string
+    ruleKind: string
+    rulePattern: string
+    editedDetail?: string
+    autoRule?: boolean
+    expired?: boolean
+  }>
+  updatedAt: string
 }
 
 export interface SessionView {
@@ -141,6 +210,8 @@ export interface SessionView {
   /** This chat runs without the folder's own files (not trusted as they are now). */
   projectOff?: string[]
   pendingApprovals: PendingApproval[]
+  approvalRules?: ApprovalRuleView[]
+  proofReceipt?: ProofReceipt
   plan?: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
   requirements: string[]
   verified: string[]
@@ -199,6 +270,8 @@ export interface Overview {
 export interface CreatedInvite {
   id: string
   expiresAt: string
+  /** The link as a QR code: rows of '1' (dark) and '0'. The phone app draws it; the browser makes its own. */
+  qr?: string[]
   token: string
   link: string
   grant: Grant

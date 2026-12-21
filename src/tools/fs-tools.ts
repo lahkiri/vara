@@ -7,6 +7,8 @@ import { outlineOf } from '../core/repomap.js'
 import { checkpoint, noteSeen, staleReason } from './file-guard.js'
 import { fuzzyReplace } from './fuzzy-edit.js'
 import { staysInside } from './real-path.js'
+import { attachmentsDir, isAttachmentId } from '../core/attachments.js'
+import { basename } from 'node:path'
 
 const MAX_READ_BYTES = 200_000
 /** A file longer than this, read without a range, comes back as an outline + its first lines (the model asks for slices). */
@@ -20,6 +22,10 @@ export const OUTLINE_MARK = '[outline mode:'
 async function resolveInside(ctx: ToolContext, p: string, verb: 'read' | 'change' | 'delete'): Promise<{ path: string } | { error: string }> {
   const abs = resolve(ctx.cwd, p)
   if (!staysInside(ctx.cwd, abs)) {
+    // One narrow exception: reading a file the user attached to THIS session, by its exact
+    // stored path (the message names it). Read-only, this session only, plain attachment ids only.
+    const dir = attachmentsDir(ctx.sessionId)
+    if (verb === 'read' && resolve(dir, basename(abs)) === abs && isAttachmentId(basename(abs)) && staysInside(dir, abs)) return { path: abs }
     return { error: `Path escapes the working directory: ${p}` }
   }
   const refused = await privateGate(relative(ctx.cwd, abs), ctx, verb)

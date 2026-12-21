@@ -22,7 +22,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
   it('reads a comma list, ignores unknown names and case', () => {
     expect([...disabledFeatures({ VARA_DISABLE: ' Team, gateways ,nonsense,' })].sort()).toEqual(['gateways', 'team'])
     expect(disabledFeatures({}).size).toBe(0)
-    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true, workspaces: true })
+    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true, workspaces: true, schedule: true })
   })
 
   describe('on a running host', () => {
@@ -56,7 +56,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
     it('tells the web interface which features are off', async () => {
       const me = await call('/api/me')
       expect(me.status).toBe(200)
-      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true, workspaces: true })
+      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true, workspaces: true, schedule: true })
     })
 
     it('names the project only to hosted (simple) interfaces', async () => {
@@ -107,7 +107,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
     const token = newOwnerToken()
     // A stand-in manager: anything that reaches it answers 200, so a 403 can only come from the feature check in front.
     const manager = { route: async () => ({ ok: true as const, value: { reached: true } }) } as never
-    const server = await startServer({ host, ownerToken: token, port: 0, manager, disabled: new Set(['providers', 'mcp', 'connectors', 'folder']) })
+    const server = await startServer({ host, ownerToken: token, port: 0, manager, disabled: new Set(['providers', 'mcp', 'connectors', 'folder', 'schedule']) })
     const call = async (path: string, init: RequestInit = {}) => {
       const res = await fetch(`http://127.0.0.1:${server.port}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } })
       const text = await res.text()
@@ -122,6 +122,8 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
         ['/api/manage/connectors', {}],
         ['/api/folder', { method: 'POST', body: JSON.stringify({ path: tmpdir() }) }],
         ['/api/folder/browse', {}],
+        ['/api/manage/schedule', {}],
+        ['/api/manage/schedule/jobs', { method: 'POST', body: JSON.stringify({ spec: 'every 1h', prompt: 'x' }) }],
       ] as Array<[string, RequestInit]>) {
         const r = await call(path, init)
         expect(r.status, `${init.method ?? 'GET'} ${path}`).toBe(403)

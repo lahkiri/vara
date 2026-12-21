@@ -81,9 +81,20 @@ export const PRESETS: Record<GrantPreset, Grant> = {
   },
 }
 
-export function presetGrant(preset: GrantPreset, overrides: Partial<Grant> = {}): Grant {
+/**
+ * A change to a grant. The caps and the expiry may be `null`: that clears them (no cap / no expiry).
+ * Absent means "keep what is there" — without the explicit null, emptying a cap field in a form would
+ * silently keep the old cap, because JSON drops `undefined`.
+ */
+export type GrantPatch = Omit<Partial<Grant>, 'maxModelCalls' | 'maxCostUsd' | 'expiresAt'> & {
+  maxModelCalls?: number | null
+  maxCostUsd?: number | null
+  expiresAt?: string | null
+}
+
+export function presetGrant(preset: GrantPreset, overrides: GrantPatch = {}): Grant {
   const base = PRESETS[preset]
-  const merged: Grant = { ...base, allowedModels: [...base.allowedModels], ...overrides }
+  const merged = { ...base, allowedModels: [...base.allowedModels], ...overrides } as Grant
   if (Object.keys(overrides).length) merged.preset = overrides.preset ?? 'custom'
   return normalizeGrant(merged)
 }
@@ -95,6 +106,7 @@ export function normalizeGrant(g: Grant): Grant {
   if (out.mode === 'plan') out.canChangeMode = false // plan is the ceiling: nothing to switch to
   if (out.maxModelCalls !== undefined && !(out.maxModelCalls > 0)) delete out.maxModelCalls
   if (out.maxCostUsd !== undefined && !(out.maxCostUsd > 0)) delete out.maxCostUsd
+  if (!out.expiresAt) delete out.expiresAt
   return out
 }
 
@@ -379,11 +391,11 @@ export class AccessStore {
   }
 
   /** Change what a guest may do — effective on their very next request. */
-  updateGrant(id: string, patch: Partial<Grant>): Grant | null {
+  updateGrant(id: string, patch: GrantPatch): Grant | null {
     this.refresh()
     const g = this.data.guests.find((x) => x.id === id && !x.revoked)
     if (!g) return null
-    g.grant = normalizeGrant({ ...g.grant, ...patch, preset: 'custom' })
+    g.grant = normalizeGrant({ ...g.grant, ...patch, preset: 'custom' } as Grant)
     this.save()
     return g.grant
   }

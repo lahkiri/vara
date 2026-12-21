@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import io.github.lahkiri.vara.mobile.PickedFile
 import io.github.lahkiri.vara.mobile.R
 
 data class Workspace(val id: String, val name: String)
@@ -74,7 +76,7 @@ data class NewSessionState(
 
 class NewSessionActions(
     val back: () -> Unit,
-    val start: (place: Place, mode: String, text: String, workspaceId: String?) -> Unit,
+    val start: (place: Place, mode: String, text: String, workspaceId: String?, picks: List<PickedFile>) -> Unit,
     val setUpPhone: () -> Unit,
     val pair: () -> Unit,
     val installLinux: () -> Unit = {},
@@ -96,7 +98,8 @@ fun NewSessionScreen(s: NewSessionState, a: NewSessionActions) {
     var mode by rememberSaveable { mutableStateOf("build") }
     var text by rememberSaveable { mutableStateOf("") }
     var ws by rememberSaveable { mutableStateOf<String?>(null) }
-    val canStart = text.isNotBlank() && !s.busy && ((place == Place.PHONE && s.phoneReady) || (place != Place.PHONE && s.computer != null))
+    var picks by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
+    val canStart = (text.isNotBlank() || picks.isNotEmpty()) && !s.busy && ((place == Place.PHONE && s.phoneReady) || (place != Place.PHONE && s.computer != null))
     val linuxFull = s.linux.running && (s.linux.hasModel || s.phoneReady)
     val phoneBody = when {
         linuxFull -> stringResource(R.string.ns_phone_linux_body)
@@ -151,9 +154,10 @@ fun NewSessionScreen(s: NewSessionState, a: NewSessionActions) {
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                 shape = MaterialTheme.shapes.medium,
             )
+            AttachmentRow(picks, { picks = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
             if (s.error != null) Banner(s.error, "bad", VIcons.Warning, Modifier.padding(top = 8.dp))
             Button(
-                onClick = { a.start(place, mode, text.trim(), ws) },
+                onClick = { a.start(place, mode, text.trim(), ws, picks) },
                 enabled = canStart,
                 modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
             ) { Text(stringResource(if (place == Place.PHONE) (if (linuxFull) R.string.ns_start_linux else R.string.ns_start_phone) else R.string.ns_start_computer)) }

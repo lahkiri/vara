@@ -48,6 +48,28 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         throw HttpError(status, msg)
     }
 
+    /** Upload one attachment's raw bytes to the Linux VARA; returns the upload id for the message. */
+    fun upload(name: String, bytes: ByteArray): String {
+        val c = URL("$base/api/uploads").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 4000
+            c.readTimeout = 60_000
+            c.doOutput = true
+            c.setRequestProperty("content-type", "application/octet-stream")
+            c.setRequestProperty("x-file-name", java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20"))
+            c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
+            c.setRequestProperty("authorization", "Bearer ${token()}")
+            c.outputStream.use { it.write(bytes) }
+            val status = c.responseCode
+            val text = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            if (status >= 400) throw Refused(status, runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "HTTP $status")
+            return JSONObject(text).getString("id")
+        } finally {
+            c.disconnect()
+        }
+    }
+
     fun sessions(): JSONArray = JSONArray(call("GET", "/api/sessions"))
     fun approvals(): JSONArray = JSONArray(call("GET", "/api/approvals"))
 

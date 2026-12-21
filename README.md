@@ -184,7 +184,7 @@ In any message, `@src/app.ts` attaches that file (inside the working folder only
 | `vara connectors [list\|add <id>\|remove <id>]` | Ready-made connectors (GitHub, Notion, Sentry, Supabase…); tokens go to the vault |
 | `vara eval --offline` · `vara eval --provider <name> --yes` | Measure the cost engine ON vs OFF on small coding tasks: pass rate, tokens, cost, time → JSON + Markdown report ([docs/EVAL.md](docs/EVAL.md)) |
 | `vara memory [list\|add\|edit\|remove]` · `vara skills [proposals\|show\|approve\|reject]` | Memory notes · skills the agent proposed (off until enabled; nothing installs until you approve) |
-| `vara schedule [enable\|add\|list\|run\|logs\|tick\|daemon…]` | Recurring headless runs on an interval or cron spec — off by default, read-only unless `--build`, local owner only |
+| `vara schedule [enable\|add\|list\|run\|logs\|tick\|daemon…]` | Recurring headless runs on an interval or cron spec — off by default, read-only unless `--build`, owner only (CLI or phone app) |
 | `vara doctor [--server] [--offline]` · `vara --version` · `vara help [command]` | Check the install, including one tiny request that proves the provider accepts your key (`--offline`: skip it; `--server`: also a service setup) · print the version · every command by group, or all the flags of one |
 
 `VARA_HOME` overrides the data folder (default `~/.vara`).
@@ -202,7 +202,7 @@ vara guests                                     # who joined, what they use · v
 
 **Files, images and the running app**
 
-- **Attach:** drag a file onto the message box, paste a screenshot, or click the paper-clip (terminal: `/attach <file>`, `@path`, or drag onto the terminal). Images are sent as images to models that can see them (otherwise the agent is only told one was attached); text files up to 120 KB and PDFs (text only) are attached as text. 6 files per message, images up to 5 MB.
+- **Attach:** drag a file onto the message box, paste a screenshot, or click the paper-clip (terminal: `/attach <file>`, `@path`, or drag onto the terminal; phone app: the clip in every composer — phone, phone-Linux and computer sessions, and when starting one). Images are sent as images to models that can see them (otherwise the agent is only told one was attached); text files up to 120 KB and PDFs with readable text are attached as text. Any other file — video, zip, binary, a scanned PDF — is stored in the session's attachments folder and the agent gets its exact path for its tools (unzip, probe, extract); it is **not** sent to the model as media, so the agent must not claim to have seen or heard it unless a tool read it. Limits: 6 files per message, 8 MB per file, images up to 5 MB. On the phone's light engine the file is stored in the session folder the same way, but there is no shell there: it can list/read text, not unzip or play video — continue on Linux or the computer for that.
 - **Live preview:** ask the agent to start your dev server (or `/preview start npm run dev`); the app appears in the bottom panel's *Preview* tab. The server must read the `PORT` variable. Owner only.
 - **Public link:** `vara ui --share` (needs `cloudflared` or `ssh`; `--share-via`, `--share-minutes N`, `--share-preset`). It prints a read-only invite on a public address and closes when the time is up or you stop the host. **Anyone with an invite can reach this host from the internet, through a third-party tunnel provider. A guest with Build power runs commands on your machine — keep guests on Plan unless you trust them completely.**
 

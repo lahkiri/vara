@@ -89,14 +89,14 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       what: 'Runs that start by themselves at set times (headless, nobody approves, so risky steps are refused).',
       state: cfg.schedule.enabled ? `on (up to ${cfg.schedule.maxJobs} jobs)` : 'off',
       agentTools: [],
-      change: `${host}: \`vara schedule\` in a terminal`,
+      change: `${at('schedule')} (the owner only; jobs run while that VARA host runs)`,
     },
     {
       feature: 'gateways',
       what: 'Talking to VARA from Telegram, Discord or Slack; each one is paired to the owner and can be removed.',
       state: `telegram ${onOff(cfg.gateway.telegram.enabled)}, discord ${onOff(cfg.gateway.discord.enabled)}, slack ${onOff(cfg.gateway.slack.enabled)}`,
       agentTools: [],
-      change: `${host}: Settings → Gateways (or \`vara gateway\`)`,
+      change: at('gateways'),
     },
     {
       feature: 'team',
@@ -104,6 +104,13 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       state: 'see Team for invites and guests',
       agentTools: [],
       change: at('team'),
+    },
+    {
+      feature: 'workspaces',
+      what: 'Named groups of chats, each with instructions every chat in it follows and, if set, a folder its new chats work in. Deleting one keeps its chats.',
+      state: 'see Workspaces for the list',
+      agentTools: [],
+      change: at('workspaces'),
     },
     {
       feature: 'phone',

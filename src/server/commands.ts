@@ -30,6 +30,7 @@ import { hostedLock } from '../config/hosted.js'
 import { DeviceStore, rememberDays } from './devices.js'
 import { createHash } from 'node:crypto'
 import { disabledFeatures } from './features.js'
+import { runJob, tick } from '../schedule/run.js'
 
 /** Stands in until the owner adds a provider in the browser; every request says what to do. */
 function noProvider(): Provider {
@@ -202,6 +203,8 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   const gateway = hostGateway(host, () => config, (l) => say(l))
   const manager = new Manager({
     gateway,
+    // The app's Scheduling screen runs a job with the config and provider this host has right now.
+    scheduleRun: (job) => runJob(job, config, provider),
     config: () => config,
     apply: applyConfig,
     hub,
@@ -342,6 +345,27 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   // Telegram: starts now if it is switched on and has a token; the settings screens can change that while running.
   if (!disabled.has('gateways')) await gateway.reconcile().catch((e: Error) => say(`gateway: ${e.message}`))
 
+  // Scheduled jobs run while this host runs (the app's Scheduling screen and `vara schedule` share the
+  // same job list): check every 30 seconds, one pass at a time. A job that came due while the host was
+  // stopped runs once when it returns, never once per missed time. Without a working model the due
+  // jobs wait instead of failing and moving their next time.
+  let scheduleTicking = false
+  const scheduleTick = (): void => {
+    if (scheduleTicking || disabled.has('schedule') || !config.schedule.enabled || !providerReady) return
+    scheduleTicking = true
+    void tick(config, async () => provider)
+      .then((ran) => {
+        for (const r of ran) say(`schedule: ${r.job}: ${r.ok ? 'ok' : 'failed'} — ${r.note}`)
+      })
+      .catch((e: Error) => say(`schedule: ${e.message}`))
+      .finally(() => {
+        scheduleTicking = false
+      })
+  }
+  const scheduleTimer = setInterval(scheduleTick, 30_000)
+  scheduleTimer.unref()
+  scheduleTick()
+
   const shutdown = makeShutdown({
     log: logger,
     steps: [
@@ -359,6 +383,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
       { name: 'close the public link', run: () => sharing?.stop() },
       { name: 'stop accepting connections', run: () => server.close() },
       { name: 'stop the messaging gateways', run: () => gateway.stop() },
+      { name: 'stop the scheduler', run: () => clearInterval(scheduleTimer) },
       { name: 'close MCP servers', run: () => hub.closeAll() },
     ],
   })

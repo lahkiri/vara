@@ -121,7 +121,7 @@ async function approveOrigin(url: string, policy: OriginPolicy, ctx: ToolContext
   if (v.kind === 'deny') return v.reason
   const host = hostOf(url) ?? url
   if (!ctx.approve) return `${v.reason}, and nobody is here to approve it`
-  const a = await ctx.approve({ action: 'browser.origin', title: `Let the agent browse ${host}?`, detail: `The agent wants to open ${url}. Pages are read in an isolated browser; passwords and payments are never entered by the agent.` })
+  const a = await ctx.approve({ action: 'browser.origin', title: `Let the agent browse ${host}?`, detail: `The agent wants to open ${url}. Pages are read in an isolated browser; passwords and payments are never entered by the agent.`, rulePattern: host })
   if (!a.approved) return `the user did not approve ${host}${a.note ? `: ${a.note}` : ''}`
   policy.allow(host)
   return null

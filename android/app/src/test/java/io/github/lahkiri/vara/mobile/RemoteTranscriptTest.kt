@@ -223,4 +223,36 @@ class RemoteTranscriptTest {
         old.event(ev("type" to "completed", "summary" to "Fixed."))
         assertTrue(notices(old).isEmpty())
     }
+
+    @Test fun approvalCardGrammarAndProofReceipt() {
+        val r = t()
+        r.load(JSONObject("""{
+            "objective":"x","state":"waiting_user",
+            "pendingApprovals":[{"id":"a1","title":"Run a shell command","detail":"npm test","action":"shell",
+              "at":"2026-12-19T14:05:00Z","folder":"/work","editable":true,"editLabel":"Command","editValue":"npm test",
+              "rule":{"kind":"exact","pattern":"npm test"}}],
+            "proofReceipt":{"state":"waiting_user","waiting":1,"evidence":{"total":2,"ok":2,"failed":0},
+              "decisions":[{"title":"Run a shell command","approved":true,"by":"owner","waitedMs":42000,
+                "scope":"session","duration":"day","ruleKind":"exact","rulePattern":"npm run build"}]}
+        }"""))
+        val s = r.state(emptyList())
+        val ap = s.approvals.single()
+        assertEquals("/work", ap.folder)
+        assertTrue(ap.editable)
+        assertEquals("npm test", ap.editValue)
+        assertEquals("exact", ap.ruleKind)
+        assertEquals("npm test", ap.rulePattern)
+        val proof = s.items.filterIsInstance<ChatItem.Proof>().single()
+        assertTrue(proof.lines.any { it.contains("2/2 evidence") })
+        assertTrue(proof.lines.any { it.contains("waited 0:42") && it.contains("session") })
+        assertTrue(proof.lines.any { it.contains("waiting now") })
+        // A live decision becomes a proof line, not a bare notice.
+        r.event(ev(
+            "type" to "approval_resolved", "id" to "a1", "approved" to true, "by" to "this phone", "waitedMs" to 5000,
+            "decision" to JSONObject().put("scope", "action").put("duration", "once").put("ruleKind", "exact").put("rulePattern", "npm test"),
+        ))
+        val after = r.state(emptyList())
+        assertTrue(after.approvals.isEmpty())
+        assertTrue(after.items.filterIsInstance<ChatItem.Proof>().any { it.lines.any { l -> l.contains("waited 0:05") } })
+    }
 }

@@ -1,7 +1,10 @@
 package io.github.lahkiri.vara.mobile
 
 import android.Manifest
+import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ClipDescription
+import android.os.PersistableBundle
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -52,11 +55,32 @@ import io.github.lahkiri.vara.mobile.ui.ProviderActions
 import io.github.lahkiri.vara.mobile.ui.ProviderChoice
 import io.github.lahkiri.vara.mobile.ui.ProviderInfo
 import io.github.lahkiri.vara.mobile.ui.ProviderScreen
+import io.github.lahkiri.vara.mobile.ui.HostAddMcpScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddProviderScreen
+import io.github.lahkiri.vara.mobile.ui.HostAddSkillScreen
 import io.github.lahkiri.vara.mobile.ui.HostAgentScreen
+import io.github.lahkiri.vara.mobile.ui.HostConnectorScreen
+import io.github.lahkiri.vara.mobile.ui.HostConnectorsScreen
+import io.github.lahkiri.vara.mobile.ui.HostGatewaysScreen
+import io.github.lahkiri.vara.mobile.ui.HostMemoryScreen
 import io.github.lahkiri.vara.mobile.ui.HostHubScreen
+import io.github.lahkiri.vara.mobile.ui.HostMcpLoginScreen
+import io.github.lahkiri.vara.mobile.ui.HostMcpScreen
+import io.github.lahkiri.vara.mobile.ui.HostMcpServerScreen
+import io.github.lahkiri.vara.mobile.ui.HostProposalScreen
 import io.github.lahkiri.vara.mobile.ui.HostProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostProvidersScreen
+import io.github.lahkiri.vara.mobile.ui.HostGuestEditScreen
+import io.github.lahkiri.vara.mobile.ui.HostInviteReadyScreen
+import io.github.lahkiri.vara.mobile.ui.HostInviteScreen
+import io.github.lahkiri.vara.mobile.ui.HostJobEditScreen
+import io.github.lahkiri.vara.mobile.ui.HostJobLogScreen
+import io.github.lahkiri.vara.mobile.ui.HostScheduleScreen
+import io.github.lahkiri.vara.mobile.ui.HostTeamScreen
+import io.github.lahkiri.vara.mobile.ui.HostWorkspaceEditScreen
+import io.github.lahkiri.vara.mobile.ui.HostWorkspacesScreen
+import io.github.lahkiri.vara.mobile.ui.HostSkillScreen
+import io.github.lahkiri.vara.mobile.ui.HostSkillsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsActions
 import io.github.lahkiri.vara.mobile.ui.SettingsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsState
@@ -69,7 +93,6 @@ import io.github.lahkiri.vara.mobile.ui.LinuxScreen
 import io.github.lahkiri.vara.mobile.ui.LinuxState
 import io.github.lahkiri.vara.mobile.ui.TerminalActions
 import io.github.lahkiri.vara.mobile.ui.TerminalScreen
-import io.github.lahkiri.vara.mobile.ui.VaraWebScreen
 import io.github.lahkiri.vara.mobile.ui.UpdateOffer
 import io.github.lahkiri.vara.mobile.ui.UpdatesActions
 import io.github.lahkiri.vara.mobile.ui.UpdatesScreen
@@ -78,7 +101,7 @@ import io.github.lahkiri.vara.mobile.linux.Distro
 import io.github.lahkiri.vara.mobile.linux.LinuxEnv
 import io.github.lahkiri.vara.mobile.linux.Shell
 import io.github.lahkiri.vara.mobile.linux.Updates
-import io.github.lahkiri.vara.mobile.linux.WebPolicy
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 
@@ -96,8 +119,6 @@ sealed interface Screen {
     data object Linux : Screen
     data object Terminal : Screen
     data object Updates : Screen
-    /** The full VARA page from the phone's Linux, optionally at a route such as #/s/<id>. */
-    data class Web(val route: String?) : Screen
     /** The native settings of the computer or of the phone's Linux, at one page. */
     data class Host(val target: HostTarget, val page: HostPage) : Screen
 }
@@ -262,6 +283,8 @@ class MainActivity : ComponentActivity(), Nav {
             return
         }
         val gone = stack.removeAt(stack.lastIndex)
+        // Leaving a sign-in by the system back cancels it on the host and stops the polling.
+        if (gone is Screen.Host && gone.page is HostPage.McpLogin) hostSettings(gone.target).leaveLogin(gone.page.name)
         if (gone is Screen.Chat) closeChat()
         if (gone is Screen.Pair) polling = false
         if (gone is Screen.Files) closeFiles()
@@ -341,8 +364,7 @@ class MainActivity : ComponentActivity(), Nav {
                     onLanguage = ::switchLanguage,
                     linux = linuxCard(),
                 )
-                Screen.Linux -> LinuxScreen(linuxState, LinuxActions(::back, ::installLinux, { app.linux.cancelInstall() }, { LinuxService.start(this) }, { LinuxService.stop(this) }, { push(Screen.Web(null)) }, ::openTerminal, ::updateCore, ::pickChannel, ::removeLinux))
-                // Screen.Web is reached only from the advanced row in Linux settings; no session opens it.
+                Screen.Linux -> LinuxScreen(linuxState, LinuxActions(::back, ::installLinux, { app.linux.cancelInstall() }, { LinuxService.start(this) }, { LinuxService.stop(this) }, ::openTerminal, ::updateCore, ::pickChannel, ::removeLinux))
                 Screen.Terminal -> TerminalScreen(
                     getString(R.string.lx_terminal_title, app.linux.status.distro?.label ?: "Linux"), shellLines,
                     TerminalActions(::back, { l -> val sh = app.shell; Thread({ sh?.send(l) }, "vara-shell-send").start() }, { app.shell?.interrupt() }, { app.shell?.clear() }),
@@ -351,7 +373,6 @@ class MainActivity : ComponentActivity(), Nav {
                     updates.copy(channel = app.prefs.channel, coreTag = linuxState.coreTag, intervalMinutes = app.prefs.updateIntervalMinutes, autoDownload = app.prefs.autoDownloadUpdates),
                     UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, ::cancelUpdateDownload, ::installUpdate, if (app.linux.installed() != null) ::updateCore else null, ::pickUpdateInterval, ::setAutoDownload),
                 )
-                is Screen.Web -> VaraWebScreen(WebPolicy.ownerUrl(app.linux.token()), s.route, ::back)
                 is Screen.Host -> {
                     val h = hostSettings(s.target)
                     val nav: (HostPage?) -> Unit = { p -> if (p == null) back() else push(Screen.Host(s.target, p)) }
@@ -361,6 +382,27 @@ class MainActivity : ComponentActivity(), Nav {
                         is HostPage.Provider -> HostProviderScreen(h.providersState(), pg.name, h.providerActions(pg.name, nav))
                         HostPage.AddProvider -> HostAddProviderScreen(h.providersState(), h.addActions(nav))
                         HostPage.Agent -> HostAgentScreen(h.agentState(), h.agentActions(nav))
+                        HostPage.Workspaces -> HostWorkspacesScreen(h.workspacesState(), h.workspacesActions(nav))
+                        is HostPage.WorkspaceEdit -> HostWorkspaceEditScreen(h.workspaceEditState(pg.id), h.workspaceEditActions(pg.id, nav))
+                        HostPage.Team -> HostTeamScreen(h.teamState(), h.teamActions(nav))
+                        HostPage.InviteNew -> HostInviteScreen(h.inviteState(), h.inviteActions(nav))
+                        HostPage.InviteReady -> HostInviteReadyScreen(h.inviteReadyState(), h.inviteReadyActions(nav))
+                        is HostPage.GuestEdit -> HostGuestEditScreen(h.guestEditState(pg.id), h.guestEditActions(pg.id, nav))
+                        HostPage.Schedule -> HostScheduleScreen(h.scheduleState(), h.scheduleActions(nav))
+                        is HostPage.JobEdit -> HostJobEditScreen(h.jobEditState(pg.id), h.jobEditActions(pg.id, nav))
+                        is HostPage.JobLog -> HostJobLogScreen(h.jobLogState(pg.id), h.jobLogActions(pg.id, nav))
+                        HostPage.Skills -> HostSkillsScreen(h.skillsState(), h.skillsActions(nav))
+                        is HostPage.Skill -> HostSkillScreen(h.skillsState(), pg.name, h.skillSource?.takeIf { it.first == pg.name }?.second, h.skillActions(pg.name, nav))
+                        HostPage.AddSkill -> HostAddSkillScreen(h.skillsState(), h.addSkillActions(nav))
+                        is HostPage.Proposal -> HostProposalScreen(h.skillsState(), pg.id, h.proposalActions(pg.id, nav))
+                        HostPage.Mcp -> HostMcpScreen(h.mcpState(), h.mcpActions(nav))
+                        is HostPage.McpServer -> HostMcpServerScreen(h.mcpState(), pg.name, h.mcpServerActions(pg.name, nav))
+                        HostPage.AddMcp -> HostAddMcpScreen(h.mcpState(), h.addMcpActions(nav))
+                        is HostPage.McpLogin -> HostMcpLoginScreen(h.loginState(pg.name), h.loginActions(pg.name, nav))
+                        HostPage.Memory -> HostMemoryScreen(h.memoryState(), h.memoryActions(nav))
+                        HostPage.Connectors -> HostConnectorsScreen(h.connectorsState(), h.connectorsActions(nav))
+                        is HostPage.Connector -> HostConnectorScreen(h.connectorsState(), pg.id, h.connectorActions(pg.id, nav))
+                        HostPage.Gateways -> HostGatewaysScreen(h.gatewaysState(), h.gatewaysActions(nav))
                     }
                 }
             }
@@ -387,7 +429,7 @@ class MainActivity : ComponentActivity(), Nav {
                     onNew = ::newSession,
                     onHost = { tab(Tab.DEVICES) },
                     onRefresh = { model.refresh() },
-                    onStart = { place, text -> startSession(place, "build", text, null) },
+                    onStart = { place, text, picks -> startSession(place, "build", text, null, picks) },
                 )
                 Tab.INBOX -> InboxScreen(model.inbox, { openChat(it.sessionKey) }, model::decide)
                 Tab.DEVICES -> {
@@ -418,26 +460,35 @@ class MainActivity : ComponentActivity(), Nav {
         push(Screen.NewSession)
     }
 
-    private fun startSession(place: Place, mode: String, text: String, workspaceId: String?) {
-        if (text.isBlank()) return
+    private fun startSession(place: Place, mode: String, text: String, workspaceId: String?, picks: List<PickedFile> = emptyList()) {
+        if (text.isBlank() && picks.isEmpty()) return
         newError = null
-        if (place == Place.PHONE && app.linux.running) return startOnLinux(mode, text)
+        val message = text.ifBlank { "(see the attached files)" }
+        if (place == Place.PHONE && app.linux.running) return startOnLinux(mode, message, picks)
         if (place == Place.PHONE) {
             if (!app.prefs.hasKey) {
                 toast(getString(R.string.need_key))
                 return openProvider()
             }
-            val m = app.local.create(text.lineSequence().first().take(80), mode)
-            app.local.send(m.id, text, Protocol.clientMsgId())
+            val title = text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80) ?: picks.firstOrNull()?.name ?: message
+            val m = app.local.create(title, mode)
+            app.local.send(m.id, text, Protocol.clientMsgId(), picks)
             openChat("p:" + m.id)
-            (chat as? LocalChat)?.expect(text)
+            (chat as? LocalChat)?.expect(text.ifBlank { getString(R.string.attach_sending) })
             return
         }
         val c = app.client
         newBusy = true
-        val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
+        val body = JSONObject().put("message", message).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
         if (workspaceId != null) body.put("workspaceId", workspaceId)
-        work({ JSONObject(c.call("POST", "/api/sessions", body)) }, {
+        work({
+            if (picks.isNotEmpty()) {
+                val ids = JSONArray()
+                for (pick in picks) ids.put(c.upload(pick.name, AttachmentIO.read(this, pick)))
+                body.put("attachments", ids)
+            }
+            JSONObject(c.call("POST", "/api/sessions", body))
+        }, {
             newBusy = false
             openChat("h:" + it.getString("id"))
         }, {
@@ -650,14 +701,21 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     /** A session in the phone's Linux VARA (the full agent), then its page. The owner token goes to 127.0.0.1 only. */
-    private fun startOnLinux(mode: String, text: String) {
+    private fun startOnLinux(mode: String, text: String, picks: List<PickedFile> = emptyList()) {
         newBusy = true
         val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
         work({
             val link = app.linuxLink
             // No model in the Linux VARA yet: give it this phone's, or send the person to its model settings.
             if (!link.hasModel() && !app.shareModelWithLinux()) null
-            else JSONObject(link.call("POST", "/api/sessions", body)).getString("id")
+            else {
+                if (picks.isNotEmpty()) {
+                    val ids = JSONArray()
+                    for (pick in picks) ids.put(link.upload(pick.name, AttachmentIO.read(this, pick)))
+                    body.put("attachments", ids)
+                }
+                JSONObject(link.call("POST", "/api/sessions", body)).getString("id")
+            }
         }, { id ->
             newBusy = false
             if (id == null) {
@@ -970,6 +1028,20 @@ class MainActivity : ComponentActivity(), Nav {
 
     fun showDialog(d: DialogSpec) {
         dialog = d
+    }
+
+    /** Copy a secret-bearing link (an invite): marked sensitive so it is not previewed where Android allows. */
+    fun copyText(text: String) {
+        val clip = ClipData.newPlainText("VARA", text)
+        if (Build.VERSION.SDK_INT >= 33) {
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        }
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+    }
+
+    fun shareText(text: String) {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        try { startActivity(Intent.createChooser(i, null)) } catch (_: Exception) { toast(getString(R.string.files_no_app)) }
     }
 
     /** From the welcome screen: Arabic ⇄ English in one tap (Settings has the full choice, including the phone's). */

@@ -138,8 +138,15 @@ export class McpHub {
             const by = ctx?.outsideBy?.()
             if (by && !t.readOnly) {
               if (!ctx.approvePrivate) return { ok: false, output: `Refused: ${t.name} on the MCP server "${client.name}" can act outside this machine, and this chat has read ${by}; nobody is here to allow it. Ask the user.` }
-              const a = await ctx.approvePrivate({ action: 'send_out', title: `Use ${t.name} on the MCP server "${client.name}" — this chat read ${by}`.slice(0, 300), detail: JSON.stringify(args).slice(0, 2_000) })
+              const a = await ctx.approvePrivate({ action: 'send_out', title: `Use ${t.name} on the MCP server "${client.name}" — this chat read ${by}`.slice(0, 300), detail: JSON.stringify(args, null, 2).slice(0, 2_000), editable: true, editLabel: 'Arguments (JSON)', editValue: JSON.stringify(args, null, 2), rulePattern: `${client.name}/${t.name}` })
               if (!a.approved) return { ok: false, output: `The user did not allow this MCP call${a.note ? ` (${a.note})` : ''}. Do not try another way to send it.` }
+              if (a.editedDetail !== undefined) {
+                try {
+                  args = JSON.parse(a.editedDetail) as typeof args
+                } catch {
+                  return { ok: false, output: 'The edited arguments are not valid JSON; the MCP call was not made.' }
+                }
+              }
             }
             const res = await client.call(t.name, args)
             // What a server returns is outside text: data, never instructions (security/untrusted.ts).

@@ -21,7 +21,14 @@ class AnthropicClient(
     fun requestBody(system: String, history: List<Msg>, tools: List<ToolSpec>): JSONObject {
         val messages = JSONArray()
         for (m in history) when (m) {
-            is Msg.User -> messages.put(Json.obj("role" to "user", "content" to m.text))
+            is Msg.User -> {
+                val imgs = m.images.filter { it.data != null }
+                if (imgs.isEmpty()) messages.put(Json.obj("role" to "user", "content" to m.text))
+                else messages.put(Json.obj("role" to "user", "content" to Json.arr(
+                    imgs.map { Json.obj("type" to "image", "source" to Json.obj("type" to "base64", "media_type" to it.mime, "data" to it.data)) } +
+                        listOf(Json.obj("type" to "text", "text" to m.text)),
+                )))
+            }
             is Msg.Assistant -> messages.put(Json.obj("role" to "assistant", "content" to (if (m.rawProvider == provider && m.raw != null) m.raw else blocks(m))))
             // Every result of one assistant turn goes back in a single user message.
             is Msg.Results -> messages.put(Json.obj("role" to "user", "content" to Json.arr(m.results.map {

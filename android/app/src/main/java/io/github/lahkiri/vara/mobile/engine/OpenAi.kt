@@ -18,7 +18,14 @@ class OpenAiClient(
     fun requestBody(system: String, history: List<Msg>, tools: List<ToolSpec>): JSONObject {
         val messages = JSONArray().put(Json.obj("role" to "system", "content" to system))
         for (m in history) when (m) {
-            is Msg.User -> messages.put(Json.obj("role" to "user", "content" to m.text))
+            is Msg.User -> {
+                val imgs = m.images.filter { it.data != null }
+                if (imgs.isEmpty()) messages.put(Json.obj("role" to "user", "content" to m.text))
+                else messages.put(Json.obj("role" to "user", "content" to Json.arr(
+                    listOf(Json.obj("type" to "text", "text" to m.text)) +
+                        imgs.map { Json.obj("type" to "image_url", "image_url" to Json.obj("url" to "data:${it.mime};base64,${it.data}")) },
+                )))
+            }
             is Msg.Assistant -> messages.put(Json.obj("role" to "assistant", "content" to m.text.ifEmpty { null }).apply {
                 if (m.calls.isNotEmpty()) put("tool_calls", Json.arr(m.calls.map {
                     Json.obj("id" to it.id, "type" to "function", "function" to Json.obj("name" to it.name, "arguments" to it.input.toString()))

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Mode } from '../core/types.js'
+import type { ApprovalAnswer, ApprovalAsk, Mode } from '../core/types.js'
 import type { ModePolicy } from '../core/modes.js'
 import type { AdminPort } from '../core/selfmanage.js'
 
@@ -21,17 +21,17 @@ export interface ToolContext {
   /** The folder's own instructions, skills and memory are not used in this run (security/project-trust.ts). */
   projectOff?: boolean
   /** Ask a person (private files, and sending out after outside text). Never answered by bypass mode; absent = refused. */
-  approvePrivate?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
+  approvePrivate?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
   /** Restrictions of the session's custom mode (only ever narrows plan/build). */
   modePolicy?: ModePolicy
   /** Changes to the agent's own setup. Absent = the agent may not manage itself here. */
   admin?: AdminPort
   /** Ask the user to approve a change. Absent or refusing = denied: nothing is ever silent. */
-  approve?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
+  approve?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
   /** When a shell command needs the owner's yes (agent.shellApproval). Absent = risky. */
   shellApproval?: 'risky' | 'all' | 'off'
   /** Ask the person watching to allow one command. Absent (headless, guest, sub-agent) = nobody to ask = refused. */
-  approveCommand?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
+  approveCommand?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
   /** Long files read without a range come back as an outline (default on). */
   smartRead?: boolean
   /** Full text of tool outputs that were shortened (for the `tool_output` tool). */

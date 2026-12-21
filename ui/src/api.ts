@@ -56,7 +56,8 @@ export const onUnauthorized = (fn: () => void): (() => void) => {
 export interface UploadInfo {
   id: string
   name: string
-  kind: 'image' | 'text'
+  kind: 'image' | 'text' | 'binary'
+  mime?: string
   size: number
   note?: string
 }

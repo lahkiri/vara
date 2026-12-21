@@ -1,5 +1,5 @@
 import { sessionLog, type LogEvent } from './event-log.js'
-import type { EngineEvent, FollowUp, Session } from './types.js'
+import type { ApprovalDecision, EngineEvent, FollowUp, Session } from './types.js'
 import { Engine, type EngineOptions } from './engine.js'
 import type { Provider } from '../llm/provider.js'
 import { loadSession, saveSession } from './store.js'
@@ -54,8 +54,8 @@ export class SessionRunner {
   }
 
   /** Answer an approval the agent is waiting on. */
-  resolveApproval(id: string, approved: boolean, note?: string, by?: string): boolean {
-    return this.engine?.resolveApproval(id, approved, note, by) ?? false
+  resolveApproval(id: string, approved: boolean, note?: string, by?: string, decision?: ApprovalDecision): boolean {
+    return this.engine?.resolveApproval(id, approved, note, by, decision) ?? false
   }
 
   /** Cancel one running sub-agent (by its task id) or, with no id, the whole swarm. False when none is running. */

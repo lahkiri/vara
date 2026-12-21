@@ -13,8 +13,11 @@ data class ToolCall(val id: String, val name: String, val input: JSONObject, val
 data class ToolOutcome(val id: String, val name: String, val content: String, val isError: Boolean)
 
 /** One entry of the conversation the model sees, in a provider-neutral shape. */
+/** An image attached to a user message: stored in the session folder; [data] (base64) is filled in only for the model call. */
+data class ImageRef(val path: String, val mime: String, val name: String, val data: String? = null)
+
 sealed interface Msg {
-    data class User(val text: String) : Msg
+    data class User(val text: String, val images: List<ImageRef> = emptyList()) : Msg
     /** `raw` is the provider's own content array when it must be sent back unchanged (Anthropic thinking blocks). */
     data class Assistant(val text: String, val calls: List<ToolCall>, val raw: JSONArray? = null, val rawProvider: String? = null) : Msg
     data class Results(val results: List<ToolOutcome>) : Msg

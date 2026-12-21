@@ -4,7 +4,8 @@ import { parseClientHeader } from '../core/surfaces.js'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
 import type { AddressInfo } from 'node:net'
-import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
+import qrcode from 'qrcode-generator'
+import { PRESETS, presetGrant, type GrantPatch, type GrantPreset, type Principal } from './access.js'
 import { brandPage, featureMap, hostLang, hostedHints } from './features.js'
 import { taskCaps } from '../config/hosted.js'
 import type { DeviceStore } from './devices.js'
@@ -34,7 +35,7 @@ import { previews } from '../preview/manager.js'
 /** Bumped when a change would break an app built for the previous one (VARA Mobile checks it after pairing). */
 export const PROTOCOL_VERSION = 1
 /** What this host offers apps, so an older app can hide what a host lacks and the reverse. */
-export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes'] as const
+export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes', 'approval-grammar', 'proof-receipt'] as const
 /** A client's own request id, when it sent a valid-looking one (the host checks it). */
 const clientIdOf = (body: Record<string, unknown>): { clientMsgId?: string } => (typeof body['clientMsgId'] === 'string' ? { clientMsgId: body['clientMsgId'].slice(0, 80) } : {})
 
@@ -475,7 +476,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (b && c === 'attachments' && parts[4] && method === 'GET') {
         const r = await host.attachment(p, b, parts[4])
         if (!r.ok) return json(res, r.status, { error: r.error })
-        res.writeHead(200, { 'content-type': r.value.mime, 'content-length': r.value.bytes.length, 'content-disposition': 'inline' })
+        res.writeHead(200, { 'content-type': r.value.mime, 'content-length': r.value.bytes.length, 'content-disposition': r.value.inline ? 'inline' : `attachment; filename="${parts[4]}"` })
         return void res.end(r.value.bytes)
       }
       if (b && c === 'pause' && method === 'POST') return reply(await host.pause(p, b))
@@ -530,7 +531,22 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if ((body['kind'] !== 'skill' && body['kind'] !== 'mcp') || typeof body['name'] !== 'string' || typeof body['enabled'] !== 'boolean') return json(res, 400, { error: 'kind (skill|mcp), name and enabled are required' })
         return reply(await host.setToggle(p, b, body['kind'], str(body['name'], 80), body['enabled']))
       }
-      if (b && c === 'approvals' && parts[4] && method === 'POST') return reply(await host.resolveApproval(p, b, parts[4], (await readBody(req))['approved'] === true, who.paired?.name))
+      if (b && c === 'approvals' && parts[4] && method === 'POST') {
+        const body = await readBody(req)
+        const d = body['decision'] as Record<string, unknown> | undefined
+        const decision =
+          d && typeof d === 'object'
+            ? {
+                scope: str(d['scope'], 20) as never,
+                duration: str(d['duration'], 20) as never,
+                ruleKind: str(d['ruleKind'], 20) as never,
+                rulePattern: str(d['rulePattern'], 500),
+                ...(typeof d['editedDetail'] === 'string' ? { editedDetail: d['editedDetail'].slice(0, 20_000) } : {}),
+              }
+            : undefined
+        return reply(await host.resolveApproval(p, b, parts[4], body['approved'] === true, who.paired?.name, decision))
+      }
+      if (b && c === 'approval-rules' && parts[4] && method === 'DELETE') return reply(await host.forgetApprovalRule(p, b, parts[4]))
       if (b && c === 'agents' && parts[4] === 'cancel' && method === 'POST') {
         const task = (await readBody(req))['id']
         return reply(await host.cancelAgents(p, b, typeof task === 'string' && task ? str(task, 40) : undefined))
@@ -590,6 +606,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     /* ---- owner management: providers, models, settings, skills, MCP ---- */
     if (a === 'manage') {
       if (parts[2] === 'gateways' && off('gateways')) return json(res, 403, { error: OFF_MESSAGE })
+      if (parts[2] === 'schedule' && off('schedule')) return json(res, 403, { error: OFF_MESSAGE })
       if ((parts[2] === 'mcp' && off('mcp')) || (parts[2] === 'connectors' && off('connectors'))) return json(res, 403, { error: OFF_MESSAGE })
       if (parts[2] === 'providers' && method !== 'GET' && off('providers')) return json(res, 403, { error: OFF_MESSAGE })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
@@ -609,6 +626,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const body = await readBody(req)
         const preset = (str(body['preset'], 20) || 'participant') as GrantPreset
         if (!(preset in PRESETS)) return json(res, 400, { error: `preset must be one of ${Object.keys(PRESETS).join(', ')}` })
+        const problem = grantProblem(body['grant'])
+        if (problem) return json(res, 400, { error: problem })
         const grant = presetGrant(preset, sanitizeGrant(body['grant']))
         const ttlMin = typeof body['ttlMinutes'] === 'number' && body['ttlMinutes'] > 0 ? Math.min(body['ttlMinutes'], 60 * 24 * 30) : 24 * 60
         const invite = host.access.createInvite(grant, {
@@ -616,12 +635,17 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           ttlMs: ttlMin * 60_000,
           maxUses: typeof body['maxUses'] === 'number' ? Math.max(1, Math.min(100, Math.floor(body['maxUses']))) : 1,
         })
-        return json(res, 200, { id: invite.id, expiresAt: invite.expiresAt, token: invite.token, link: `${opts.publicUrl?.() ?? origin(req)}/join/${invite.token}`, grant })
+        const link = `${opts.publicUrl?.() ?? origin(req)}/join/${invite.token}`
+        // The QR as rows of 1/0, so the phone app can draw it without a QR library of its own.
+        return json(res, 200, { id: invite.id, expiresAt: invite.expiresAt, token: invite.token, link, qr: qrRows(link), grant })
       }
       if (b === 'invites' && c && method === 'DELETE') return json(res, host.access.revokeInvite(c) ? 200 : 404, { ok: true })
       if (b === 'guests' && method === 'GET') return json(res, 200, host.access.listGuests())
       if (b === 'guests' && c && method === 'PATCH') {
-        const grant = host.access.updateGrant(c, sanitizeGrant((await readBody(req))['grant']))
+        const raw = (await readBody(req))['grant']
+        const problem = grantProblem(raw)
+        if (problem) return json(res, 400, { error: problem })
+        const grant = host.access.updateGrant(c, sanitizeGrant(raw))
         if (!grant) return json(res, 404, { error: 'no such guest' })
         return json(res, 200, grant)
       }
@@ -756,19 +780,56 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   }
 }
 
-/** Only known grant fields, with the right types — an owner's typo must not corrupt the file. */
-export function sanitizeGrant(raw: unknown): Partial<Grant> {
+/**
+ * What is wrong with a grant the owner sent, or null. A cap of 0 or less is refused, never read as
+ * "no cap": emptying the field (null) is how a cap is removed, and a typed 0 must not widen access.
+ */
+export function grantProblem(raw: unknown): string | null {
+  if (raw === undefined) return null
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'grant must be an object'
+  const r = raw as Record<string, unknown>
+  if ('maxModelCalls' in r && r['maxModelCalls'] !== null) {
+    const v = r['maxModelCalls']
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 10_000_000) return 'Max model calls: a whole number of 1 or more, or empty for no limit.'
+  }
+  if ('maxCostUsd' in r && r['maxCostUsd'] !== null) {
+    const v = r['maxCostUsd']
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > 1_000_000) return 'Max cost: an amount above 0, or empty for no limit.'
+  }
+  if ('expiresAt' in r && r['expiresAt'] !== null && (typeof r['expiresAt'] !== 'string' || Number.isNaN(Date.parse(r['expiresAt'])))) return 'Expiry: a date and time, or empty for none.'
+  if ('allowedModels' in r && !Array.isArray(r['allowedModels'])) return 'Allowed models: a list of model ids.'
+  return null
+}
+
+/** Only known grant fields, with the right types — an owner's typo must not corrupt the file. Null clears a cap/expiry. */
+export function sanitizeGrant(raw: unknown): GrantPatch {
   if (!raw || typeof raw !== 'object') return {}
   const r = raw as Record<string, unknown>
-  const out: Partial<Grant> = {}
+  const out: GrantPatch = {}
   for (const k of ['watch', 'sendShared', 'ownSession', 'canChangeMode', 'canInterrupt'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean
   if (r['mode'] === 'plan' || r['mode'] === 'build') out.mode = r['mode']
   if (r['modelPolicy'] === 'locked' || r['modelPolicy'] === 'list' || r['modelPolicy'] === 'any') out.modelPolicy = r['modelPolicy']
-  if (Array.isArray(r['allowedModels'])) out.allowedModels = r['allowedModels'].filter((m): m is string => typeof m === 'string').slice(0, 50)
-  if (typeof r['maxModelCalls'] === 'number') out.maxModelCalls = Math.floor(r['maxModelCalls'])
-  if (typeof r['maxCostUsd'] === 'number') out.maxCostUsd = r['maxCostUsd']
-  if (typeof r['expiresAt'] === 'string' && !Number.isNaN(Date.parse(r['expiresAt']))) out.expiresAt = r['expiresAt']
+  if (Array.isArray(r['allowedModels'])) out.allowedModels = r['allowedModels'].filter((m): m is string => typeof m === 'string').map((m) => m.trim().slice(0, 200)).filter(Boolean).slice(0, 50)
+  if (r['maxModelCalls'] === null) out.maxModelCalls = null
+  else if (typeof r['maxModelCalls'] === 'number') out.maxModelCalls = Math.floor(r['maxModelCalls'])
+  if (r['maxCostUsd'] === null) out.maxCostUsd = null
+  else if (typeof r['maxCostUsd'] === 'number') out.maxCostUsd = r['maxCostUsd']
+  if (r['expiresAt'] === null) out.expiresAt = null
+  else if (typeof r['expiresAt'] === 'string' && !Number.isNaN(Date.parse(r['expiresAt']))) out.expiresAt = r['expiresAt']
   return out
+}
+
+/** A QR code as rows of '1' (dark) and '0', without the quiet zone — the app draws it and adds its own margin. */
+export function qrRows(text: string): string[] {
+  try {
+    const q = qrcode(0, 'M')
+    q.addData(text)
+    q.make()
+    const n = q.getModuleCount()
+    return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => (q.isDark(r, c) ? '1' : '0')).join(''))
+  } catch {
+    return []
+  }
 }
 
 const PLACEHOLDER_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>VARA</title><meta name="viewport" content="width=device-width,initial-scale=1"></head>

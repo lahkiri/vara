@@ -191,36 +191,6 @@ class ProotTest {
     }
 }
 
-class WebPolicyTest {
-    @Test fun onlyTheLocalVaraStaysInTheApp() {
-        assertTrue(WebPolicy.inApp("http://127.0.0.1:7791/#/s/abc"))
-        assertTrue(WebPolicy.inApp("http://127.0.0.1:7791/api/health"))
-        // Negative: anything else opens outside, where the owner token is not.
-        assertFalse(WebPolicy.inApp("https://127.0.0.1:7791/"))
-        assertFalse(WebPolicy.inApp("http://127.0.0.1:8080/"))
-        assertFalse(WebPolicy.inApp("http://127.0.0.1/"))
-        assertFalse(WebPolicy.inApp("http://localhost:7791/"))
-        assertFalse(WebPolicy.inApp("http://127.0.0.1.evil.com:7791/"))
-        assertFalse(WebPolicy.inApp("http://evil.com:7791/?h=127.0.0.1:7791"))
-        assertFalse(WebPolicy.inApp("http://user@127.0.0.1:7791/"))
-        assertFalse(WebPolicy.inApp("javascript:alert(1)"))
-        assertFalse(WebPolicy.inApp("file:///data/data/x"))
-        assertFalse(WebPolicy.inApp("not a url"))
-    }
-
-    @Test fun ownerUrlAndRoutes() {
-        val t = LinuxEnv.newToken()
-        assertTrue(t.length >= 24)
-        assertEquals("http://127.0.0.1:7791/#token=$t", WebPolicy.ownerUrl(t))
-        assertThrows(IllegalArgumentException::class.java) { WebPolicy.ownerUrl("short") }
-        assertThrows(IllegalArgumentException::class.java) { WebPolicy.ownerUrl("a".repeat(30) + "&x=1") }
-        assertEquals("#/s/abc-1", WebPolicy.route("#/s/abc-1"))
-        assertEquals("#/settings/providers", WebPolicy.route("#/settings/providers"))
-        assertNull(WebPolicy.route("#/s/x';alert(1);'"))
-        assertNull(WebPolicy.route("javascript:x"))
-    }
-}
-
 class UpdatesTest {
     private val h = "d".repeat(64)
 

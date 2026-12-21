@@ -310,7 +310,7 @@ const ConfigSchema = z.object({
     .default({}),
   /** Small notes that survive between sessions (core/memory.ts). Off until you turn it on. */
   memory: MemorySchema.default({}),
-  /** Recurring headless runs (schedule/). Off until you turn it on; only you (the local owner) can add or run jobs. */
+  /** Recurring headless runs (schedule/). Off until you turn it on; only you, the owner, can add or run jobs (CLI or paired phone). */
   schedule: ScheduleSchema.default({}),
   /** Talk to VARA from a messaging app. Off until you turn it on and pair one chat (see docs/GATEWAY.md). */
   gateway: z

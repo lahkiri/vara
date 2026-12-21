@@ -331,6 +331,31 @@ table.data td.actions { white-space: nowrap; text-align: end; }
 .approval-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
 .approval-detail { max-height: 220px; overflow: auto; margin: 0; padding: 8px 10px; background: var(--surface); border-radius: var(--radius-sm); font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.approvals-count { font-size: 12px; color: var(--warn, var(--muted)); font-weight: 600; }
+.approval-wait { margin-inline-start: auto; font-size: 12px; color: var(--warn, var(--muted)); white-space: nowrap; }
+.approval-choice { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.approval-choice-label { font-size: 12px; color: var(--muted); min-width: 7em; }
+.approval-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.approval-seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.approval-seg button.on { background: var(--surface); color: var(--text); font-weight: 600; }
+.approval-seg button:disabled { opacity: 0.45; cursor: default; }
+.approval-rule { display: grid; gap: 6px; }
+.approval-pattern, .approval-editbox { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-family: var(--mono, monospace); font-size: 13px; }
+.approval-note { margin: 0; font-size: 12px; color: var(--muted); }
+.approval-edit { display: grid; gap: 6px; }
+.approval-edit-toggle { display: inline-flex; gap: 7px; align-items: center; font-size: 13px; cursor: pointer; }
+.approval-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12px; }
+.approval-rules li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.proof-receipt { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; background: var(--surface-2); margin-block: 8px; }
+.proof-receipt header { display: flex; gap: 7px; align-items: center; }
+.proof-receipt h4 { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.proof-receipt p { margin: 0; font-size: 13px; }
+.proof-waiting { margin-inline-start: auto; font-size: 12px; color: var(--warn, var(--muted)); font-weight: 600; }
+.proof-ok { color: var(--ok, var(--text)); }
+.proof-warn { color: var(--warn, var(--text)); }
+.proof-decisions { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 13px; }
+.proof-decisions li { display: flex; gap: 8px; align-items: flex-start; }
+.proof-pattern { display: block; font-size: 12px; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
 .limit-cell { display: inline-flex; align-items: center; gap: 10px; }
 .ws-picker { display: flex; gap: 6px; align-items: center; padding: 4px 8px 6px; }
 .ws-picker select { flex: 1; min-width: 0; }
