@@ -50,6 +50,7 @@ export interface HostFeatures {
   subagents?: boolean
   goals?: boolean
   workspaces?: boolean
+  schedule?: boolean
   /** false: the simple hosted interface (no model, mode or cost controls; one short settings page). */
   expert?: boolean
 }
@@ -199,6 +200,8 @@ export interface Overview {
 export interface CreatedInvite {
   id: string
   expiresAt: string
+  /** The link as a QR code: rows of '1' (dark) and '0'. The phone app draws it; the browser makes its own. */
+  qr?: string[]
   token: string
   link: string
   grant: Grant

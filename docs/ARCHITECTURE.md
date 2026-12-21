@@ -40,7 +40,7 @@ A **deep** document: how everything works and why it was designed that way. To j
 | MCP | `src/mcp/*` | Model Context Protocol client (stdio + HTTP) and server hub |
 | Skills | `src/core/skills.ts`, `builtin-skills.ts` | Discover and index `SKILL.md` playbooks |
 | Memory · proposals | `src/core/memory.ts`, `proposals.ts`, `tools/memory-tool.ts`, `tools/proposal-tool.ts` | Notes that persist between sessions (token-budgeted, secrets refused); skills the agent proposes (the owner approves) — [AUTOMATION.md](AUTOMATION.md) |
-| Schedule | `src/schedule/*` | `vara schedule`: interval / cron specs, job store, headless runs with a log (off by default, local owner only) |
+| Schedule | `src/schedule/*` | `vara schedule`: interval / cron specs, job store, headless runs with a log (off by default, owner only: CLI or the phone app; the running host ticks due jobs) |
 | Runner | `src/core/runner.ts`, `runner-factory.ts` | Engine lifecycle across pauses; the one place that wires a session to provider, skills, budgets, MCP |
 | Models | `src/llm/*` | HTTP/SSE, normalisation, pricing, model discovery |
 | Security | `src/security/*` | Secret encryption and output scrubbing |

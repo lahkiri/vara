@@ -7,7 +7,7 @@ import { nextRun, parseSpec } from './spec.js'
 
 /**
  * Scheduled jobs live in one small JSON file in VARA_HOME, written only by the local `vara schedule` command
- * (there is no web route and no agent tool for it: only the person at this machine can add or run a job).
+ * (there is no browser page and no agent tool for it: only the owner can add or run a job, at this machine or from a paired phone).
  */
 
 export interface Job {

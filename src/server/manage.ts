@@ -1,5 +1,5 @@
 import type { GatewayControl } from '../gateway/controller.js'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import type { McpServerConfig } from '../mcp/client.js'
 import { MCP_PRESETS, type McpHub } from '../mcp/hub.js'
@@ -40,6 +40,10 @@ import { listChanges, markUndone, reverted, undoProblem } from '../core/self-cha
 import { applyCostPatch, costBoard } from './cost-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
 import { forgetProject, scanFindings, trustedProjects } from '../security/project-trust.js'
+import { addJob, getJob, listJobs, nextAfter, readLog, removeJob, updateJob, type Job } from '../schedule/store.js'
+import { parseSpec } from '../schedule/spec.js'
+import { tooWide } from '../security/wide-folders.js'
+import { resolve } from 'node:path'
 
 export type MResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 409 | 502; error: string }
 const bad = (error: string, status: 400 | 404 | 409 | 502 = 400): { ok: false; status: 400 | 404 | 409 | 502; error: string } => ({ ok: false, status, error })
@@ -64,6 +68,12 @@ export interface ManagerDeps {
   mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]>
   /** Messaging gateways (Telegram). Absent where they are not offered. */
   gateway?: GatewayControl
+  /**
+   * Run one scheduled job now, with this host's current config and provider. Absent where the host
+   * cannot run jobs (the screen then says so instead of pretending). The job's own mark/log are the
+   * runner's (schedule/run.ts); the manager only starts it and refuses a second run of the same job.
+   */
+  scheduleRun?: (job: Job) => Promise<{ ok: boolean; note: string }>
 }
 
 const MODEL_RE = /^[\w.:/@+\-[\] ]{1,200}$/
@@ -1034,6 +1044,179 @@ export class Manager {
     return good(await this.proposals())
   }
 
+
+  /* ---------------- scheduling (recurring headless runs) ---------------- */
+
+  /** Jobs this process started from the screen and has not seen finish: a second Run now is refused. */
+  private scheduleRunning = new Set<string>()
+
+  private jobView(j: Job): unknown {
+    const cfg = this.d.config().schedule
+    const fresh = !!j.runningSince && Date.now() - new Date(j.runningSince).getTime() < (cfg.maxRunMinutes + 5) * 60_000
+    return { ...j, running: fresh || this.scheduleRunning.has(j.id) }
+  }
+
+  /** The whole Scheduling screen: the switches and limits, and every job with its next and last run. */
+  schedule(): unknown {
+    const cfg = this.d.config().schedule
+    return {
+      enabled: cfg.enabled,
+      maxJobs: cfg.maxJobs,
+      maxRunMinutes: cfg.maxRunMinutes,
+      minIntervalMinutes: cfg.minIntervalMinutes,
+      canRun: !!this.d.scheduleRun,
+      jobs: listJobs().map((j) => this.jobView(j)),
+    }
+  }
+
+  /** Turn scheduling on/off and change its limits. The answer is what really applied (a hosted lock may keep the old). */
+  async patchSchedule(body: Record<string, unknown>): Promise<MResult<unknown>> {
+    const patch: Partial<VaraConfig['schedule']> = {}
+    if (typeof body['enabled'] === 'boolean') patch.enabled = body['enabled']
+    const limits: Array<['maxJobs' | 'maxRunMinutes' | 'minIntervalMinutes', number, number, string]> = [
+      ['maxJobs', 1, 50, 'Most jobs: a whole number from 1 to 50.'],
+      ['maxRunMinutes', 1, 240, 'Longest run: a whole number of minutes from 1 to 240.'],
+      ['minIntervalMinutes', 1, 1440, 'Shortest interval: a whole number of minutes from 1 to 1440.'],
+    ]
+    for (const [k, lo, hi, msg] of limits) {
+      if (!(k in body)) continue
+      const v = int(body[k], lo, hi)
+      if (v === undefined) return bad(msg)
+      patch[k] = v
+    }
+    if (!Object.keys(patch).length) return bad('Nothing to change.')
+    const r = await this.guard(() => this.update((c) => ({ ...c, schedule: { ...c.schedule, ...patch } })))
+    return r.ok ? good(this.schedule()) : r
+  }
+
+  /** A job folder from the screen: empty = this host's folder; a home/root/system folder is refused, not silently moved. */
+  private jobFolder(raw: unknown): string | { error: string } {
+    const typed = text(raw, 1000)
+    const folder = typed ? resolve(typed) : this.d.cwd
+    if (!existsSync(folder) || !statSync(folder).isDirectory()) return { error: `Folder not found: ${folder}` }
+    if (tooWide(folder)) return { error: 'That is a home, root or system folder: VARA never works there. Choose a project folder.' }
+    return folder
+  }
+
+  async addScheduleJob(body: Record<string, unknown>): Promise<MResult<unknown>> {
+    const cfg = this.d.config().schedule
+    if (!cfg.enabled) return bad('Scheduling is off. Turn it on first, then add the job.')
+    const folder = this.jobFolder(body['cwd'])
+    if (typeof folder !== 'string') return bad(folder.error)
+    const mode = body['mode'] === 'build' ? 'build' : body['mode'] === undefined || body['mode'] === 'plan' ? 'plan' : null
+    if (!mode) return bad('Mode: plan (read-only) or build.')
+    const r = await this.guard(async () =>
+      addJob(
+        {
+          spec: text(body['spec'], 100),
+          prompt: typeof body['prompt'] === 'string' ? body['prompt'] : '',
+          cwd: folder,
+          ...(text(body['name'], 40) ? { name: text(body['name'], 40) } : {}),
+          mode,
+        },
+        cfg,
+      ),
+    )
+    return r.ok ? good(this.schedule()) : r
+  }
+
+  /** Edit one job (name, spec, prompt, folder, mode, paused). A changed spec or a resume sets the next run from now. */
+  async patchScheduleJob(id: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
+    const job = getJob(id)
+    if (!job || job.id !== id) return bad('No such job.', 404)
+    const cfg = this.d.config().schedule
+    const running = (this.jobView(job) as { running: boolean }).running
+    const patch: Partial<Job> = {}
+    try {
+      if ('name' in body) {
+        const name = text(body['name'], 40)
+        if (!name) return bad('Give the job a name.')
+        if (listJobs().some((j) => j.id !== id && j.name === name)) return bad(`A job named "${name}" exists.`)
+        patch.name = name
+      }
+      if ('spec' in body) {
+        const spec = parseSpec(text(body['spec'], 100), cfg.minIntervalMinutes)
+        patch.spec = spec.text
+      }
+      if ('prompt' in body) {
+        const prompt = typeof body['prompt'] === 'string' ? body['prompt'].trim() : ''
+        if (!prompt) return bad('A job needs a prompt.')
+        if (prompt.length > 4000) return bad('The prompt is limited to 4000 characters.')
+        if (scrubSystem(prompt) !== prompt) return bad('The prompt contains something that looks like a secret. Store it with `vara secret set` instead and describe where to find it.')
+        patch.prompt = prompt
+      }
+      if ('cwd' in body) {
+        const folder = this.jobFolder(body['cwd'])
+        if (typeof folder !== 'string') return bad(folder.error)
+        patch.cwd = folder
+      }
+      if ('mode' in body) {
+        if (body['mode'] !== 'plan' && body['mode'] !== 'build') return bad('Mode: plan (read-only) or build.')
+        patch.mode = body['mode']
+      }
+      if ('paused' in body) {
+        if (typeof body['paused'] !== 'boolean') return bad('Paused: on or off.')
+        patch.paused = body['paused']
+      }
+    } catch (err) {
+      return bad(scrubAll((err as Error).message))
+    }
+    if (!Object.keys(patch).length) return bad('Nothing to change.')
+    // Pausing a running job is fine (it stops the next run, not this one); changing what it runs is not.
+    const onlyPause = Object.keys(patch).every((k) => k === 'paused')
+    if (running && !onlyPause) return bad('This job is running now. Wait for it to finish, then change it.', 409)
+    const next: Job = { ...job, ...patch }
+    if ((patch.spec !== undefined && patch.spec !== job.spec) || (patch.paused === false && job.paused)) {
+      patch.nextAt = nextAfter(next, new Date()).toISOString()
+    }
+    updateJob(id, patch)
+    return good(this.schedule())
+  }
+
+  async removeScheduleJob(id: string): Promise<MResult<unknown>> {
+    const job = getJob(id)
+    if (!job || job.id !== id) return bad('No such job.', 404)
+    if ((this.jobView(job) as { running: boolean }).running) return bad('This job is running now. Wait for it to finish, then remove it.', 409)
+    removeJob(id)
+    return good(this.schedule())
+  }
+
+  /**
+   * Start one job now, in the background: a run can take minutes, so the screen is answered at once and
+   * shows the job as running until its log and last result land. Nobody approves a scheduled run, so
+   * whatever needs a yes is refused, exactly as on its schedule.
+   */
+  async runScheduleJob(id: string): Promise<MResult<unknown>> {
+    const job = getJob(id)
+    if (!job || job.id !== id) return bad('No such job.', 404)
+    if (!this.d.config().schedule.enabled) return bad('Scheduling is off. Turn it on first, then run the job.')
+    if (!this.d.scheduleRun) return bad('This VARA cannot run jobs from here. Run it with `vara schedule run ' + job.name + '` in a terminal on that machine.', 409)
+    if ((this.jobView(job) as { running: boolean }).running) return bad('This job is already running.', 409)
+    this.scheduleRunning.add(id)
+    const started = new Date().toISOString()
+    updateJob(id, { runningSince: started, lastStartedAt: started })
+    const fresh = getJob(id) ?? job
+    void this.d
+      .scheduleRun(fresh)
+      .catch((err: Error) => {
+        // The runner records its own failures; this is only for a runner that never got going.
+        const cur = getJob(id)
+        if (cur?.runningSince === started) updateJob(id, { runningSince: undefined as unknown as string, lastFinishedAt: new Date().toISOString(), lastStatus: 'failed', lastNote: scrubAll(err.message).slice(0, 300) })
+      })
+      .finally(() => {
+        this.scheduleRunning.delete(id)
+        // The runner clears its own mark; if it never did (it died before recording), do not leave the job "running" for good.
+        if (getJob(id)?.runningSince === started) updateJob(id, { runningSince: undefined as unknown as string })
+      })
+    return good(this.schedule())
+  }
+
+  scheduleLog(id: string): MResult<unknown> {
+    const job = getJob(id)
+    if (!job || job.id !== id) return bad('No such job.', 404)
+    return good({ id: job.id, name: job.name, log: scrubAll(readLog(job.id)) })
+  }
+
   /* ---------------- routing ---------------- */
 
   /** `parts` = path segments after /api/manage. */
@@ -1146,6 +1329,16 @@ export class Manager {
       }
       if (b && c === 'login' && d === 'code' && method === 'POST') return this.loginCode(dec(b), body)
       if (b && c === 'logout' && method === 'POST') return this.logout(dec(b))
+    }
+
+    if (a === 'schedule') {
+      if (!b && method === 'GET') return good(this.schedule())
+      if (!b && method === 'PATCH') return this.patchSchedule(body)
+      if (b === 'jobs' && !c && method === 'POST') return this.addScheduleJob(body)
+      if (b === 'jobs' && c && !d && method === 'PATCH') return this.patchScheduleJob(dec(c), body)
+      if (b === 'jobs' && c && !d && method === 'DELETE') return this.removeScheduleJob(dec(c))
+      if (b === 'jobs' && c && d === 'run' && method === 'POST') return this.runScheduleJob(dec(c))
+      if (b === 'jobs' && c && d === 'log' && method === 'GET') return this.scheduleLog(dec(c))
     }
     return bad('not found', 404)
   }

@@ -201,7 +201,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     private val pc = HostView(io.github.lahkiri.vara.mobile.HostTarget.COMPUTER, "Wissem-PC")
     private val provState get() = HostProvidersState(pc, hostProviders, "claude-haiku-5-5")
 
-    @Test fun hostHub() = shot { HostHubScreen(HostHubState(pc, "claude-opus-5-5"), HostHubActions({}, {}, {}, {})) }
+    @Test fun hostHub() = shot { HostHubScreen(HostHubState(pc, "claude-opus-5-5"), HostHubActions({}, {}, {}, {}, {}, {}, {})) }
     @Test fun hostProviders() = shot { HostProvidersScreen(provState, HostProvidersActions({}, {}, {}, {})) }
     @Test fun hostProvider() = shot { HostProviderScreen(provState, "anthropic", HostProviderActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }
     @Test fun hostProviderNoKey() = shot { HostProviderScreen(provState.copy(error = if (ar) "يشغّل Wissem-PC نسخة أقدم من VARA بلا هذه الشاشة. حدّث VARA هناك ثم حاول مرة أخرى." else "Wissem-PC runs an older VARA without this screen. Update VARA there, then try again."), "openrouter", HostProviderActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }
@@ -218,6 +218,57 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             HostAgentActions({}, {}, {}),
         )
     }
+
+    private val hostWorkspaces = listOf(
+        io.github.lahkiri.vara.mobile.HostWorkspace("w1", if (ar) "متجر وسام" else "Wissem shop", if (ar) "كن مختصرًا. شغّل الاختبارات قبل أي تغيير." else "Be brief. Run the tests before any change.", "/home/wissem/shop", 6, "2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z"),
+        io.github.lahkiri.vara.mobile.HostWorkspace("w2", if (ar) "دروس الرياضيات" else "Maths lessons", if (ar) "اشرح خطوة بخطوة" else "Explain step by step", "", 12, "2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z"),
+    )
+    private val guestGrant = io.github.lahkiri.vara.mobile.HostGrant(
+        "custom", true, true, true, "list", listOf("claude-haiku-5-5"), "build", true, false, 200, 5.0, null,
+    )
+    private val hostTeam = io.github.lahkiri.vara.mobile.HostTeam(
+        listOf(
+            io.github.lahkiri.vara.mobile.HostGuest("g1", if (ar) "سارة" else "Sara", guestGrant, "2026-12-01T10:00:00Z", "2026-12-20T18:40:00Z", 4, 1, 25, 0.42),
+            io.github.lahkiri.vara.mobile.HostGuest("g2", if (ar) "عمر" else "Omar", io.github.lahkiri.vara.mobile.presetGrant("viewer"), "2026-12-01T10:00:00Z", "2026-12-19T09:15:00Z", 1, 0, 3, null),
+        ),
+        listOf(io.github.lahkiri.vara.mobile.HostInvite("i1", if (ar) "دعوة ليلى" else "For Layla", io.github.lahkiri.vara.mobile.presetGrant("participant"), "2026-12-22T10:00:00Z", 0, 1)),
+        "claude-opus-5-5", listOf("claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-5-5"),
+    )
+    private val hostSchedule = io.github.lahkiri.vara.mobile.HostSchedule(
+        true, 10, 20, 5, true,
+        listOf(
+            io.github.lahkiri.vara.mobile.HostJob("j1", if (ar) "فحص الصباح" else "Morning check", "0 8 * * *", if (ar) "شغّل الاختبارات ولخّص ما فشل" else "Run the tests and summarise what failed", "/home/wissem/shop", "plan", false, true, "2026-12-01T10:00:00Z", "2026-12-22T08:00:00Z", "2026-12-21T08:00:00Z", "2026-12-21T08:03:00Z", "failed", if (ar) "فشل اختباران" else "2 tests failed"),
+            io.github.lahkiri.vara.mobile.HostJob("j2", if (ar) "تقرير الليل" else "Night report", "every 1d", if (ar) "لخّص تغييرات اليوم" else "Summarise today's changes", "/home/wissem/shop", "build", true, false, "2026-12-01T10:00:00Z", "2026-12-22T22:00:00Z", null, null, null, null),
+        ),
+    )
+
+    @Test fun hostWorkspaces() = shot { HostWorkspacesScreen(HostWorkspacesState(pc, hostWorkspaces), HostWorkspacesActions({}, {}, {})) }
+    @Test fun hostWorkspaceEdit() = shot { HostWorkspaceEditScreen(HostWorkspaceEditState(pc, hostWorkspaces[0], false), HostWorkspaceEditActions({}, { _, _, _ -> }, {}, {})) }
+    @Test fun hostTeam() = shot { HostTeamScreen(HostTeamState(pc, hostTeam), HostTeamActions({}, {}, {}, {}, {}, {})) }
+    @Test fun hostInviteNew() = shot { HostInviteScreen(HostInviteState(pc, hostTeam), HostInviteActions({}, { _, _, _, _, _ -> }, {})) }
+    @Test fun hostGuestEdit() = shot { HostGuestEditScreen(HostGuestEditState(pc, hostTeam.guests[0], hostTeam.models, hostTeam.currentModel), HostGuestEditActions({}, {}, {})) }
+    @Test fun hostInviteReady() = shot {
+        val qr = listOf(
+            "1111111010101111111", "1000001001011000001", "1011101001001011101", "1011101001011011101",
+            "1011101000101011101", "1000001001011000001", "1111111010101111111", "0000000001000000000",
+            "1010101100110101010", "0101010011001010101", "1100110101010011001", "0011001010101100110",
+            "0000000010100000000", "1111111001011111111", "1000001000101000001", "1011101011001011101",
+            "1011101001011011101", "1000001001001000001", "1111111010101111111",
+        )
+        HostInviteReadyScreen(
+            HostInviteReadyState(pc, io.github.lahkiri.vara.mobile.HostCreatedInvite("i9", "2026-12-22T10:00:00Z", "http://192.168.1.20:7777/#join=abc123", qr, io.github.lahkiri.vara.mobile.presetGrant("participant"))),
+            HostInviteReadyActions({}, {}, {}),
+        )
+    }
+    @Test fun hostSchedule() = shot { HostScheduleScreen(HostScheduleState(pc, hostSchedule), HostScheduleActions({}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {})) }
+    @Test fun hostJobEdit() = shot { HostJobEditScreen(HostJobEditState(pc, hostSchedule.jobs[1], false), HostJobEditActions({}, { _, _, _, _, _ -> }, {})) }
+    @Test fun hostJobLog() = shot {
+        HostJobLogScreen(
+            HostJobLogState(pc, hostSchedule.jobs[0], "2026-12-21T08:00:00Z started (plan)\nRunning npm test in /home/wissem/shop\n2 tests failed: cart total, login redirect\nfinished: failed"),
+            HostJobLogActions({}, {}),
+        )
+    }
+
     @Test fun hostAddProvider() = shot { HostAddProviderScreen(provState, HostAddActions({}, { _, _ -> }, { _, _, _, _, _ -> })) }
 
     /** A model's tables: a real grid up to three columns, one card per row when wider; never raw pipes. */

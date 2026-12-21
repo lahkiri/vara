@@ -77,7 +77,7 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
       { name: 'gateway', usage: 'vara gateway', summary: 'talk to VARA from Telegram, Discord or Slack', details: ['vara gateway [list] | <telegram|discord|slack> setup | pair | unpair | status'] },
       { name: 'skills', usage: 'vara skills', summary: 'review the skills the agent proposed', details: ['vara skills [proposals | show <id> | approve <id> | reject <id>]'] },
       { name: 'memory', usage: 'vara memory', summary: 'notes kept between sessions (off by default)', details: ['vara memory [list | add | edit | remove]', '', 'Off until config.memory.enabled is true.'] },
-      { name: 'schedule', usage: 'vara schedule', summary: 'repeat a run on a schedule (off by default)', details: ['vara schedule [add | list | run | logs | tick | daemon …]', '', 'Local owner only.'] },
+      { name: 'schedule', usage: 'vara schedule', summary: 'repeat a run on a schedule (off by default)', details: ['vara schedule [add | list | run | logs | tick | daemon …]', '', 'Owner only, here or from your paired phone.'] },
     ],
   },
   {

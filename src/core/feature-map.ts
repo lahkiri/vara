@@ -89,7 +89,7 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       what: 'Runs that start by themselves at set times (headless, nobody approves, so risky steps are refused).',
       state: cfg.schedule.enabled ? `on (up to ${cfg.schedule.maxJobs} jobs)` : 'off',
       agentTools: [],
-      change: `${host}: \`vara schedule\` in a terminal`,
+      change: `${at('schedule')} (the owner only; jobs run while that VARA host runs)`,
     },
     {
       feature: 'gateways',
@@ -104,6 +104,13 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       state: 'see Team for invites and guests',
       agentTools: [],
       change: at('team'),
+    },
+    {
+      feature: 'workspaces',
+      what: 'Named groups of chats, each with instructions every chat in it follows and, if set, a folder its new chats work in. Deleting one keeps its chats.',
+      state: 'see Workspaces for the list',
+      agentTools: [],
+      change: at('workspaces'),
     },
     {
       feature: 'phone',

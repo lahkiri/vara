@@ -49,8 +49,8 @@ export function sameClient(a: ClientInfo | undefined, b: ClientInfo | undefined)
 }
 
 /** Things a person may want to change, which the agent may have to point them to. */
-export type Place = 'otherChats' | 'models' | 'permissions' | 'mode' | 'limits' | 'connectors' | 'secrets' | 'skills' | 'mcp' | 'memory' | 'team'
-export const PLACES: readonly Place[] = ['otherChats', 'models', 'permissions', 'mode', 'limits', 'connectors', 'secrets', 'skills', 'mcp', 'memory', 'team']
+export type Place = 'otherChats' | 'models' | 'permissions' | 'mode' | 'limits' | 'connectors' | 'secrets' | 'skills' | 'mcp' | 'memory' | 'team' | 'workspaces' | 'schedule'
+export const PLACES: readonly Place[] = ['otherChats', 'models', 'permissions', 'mode', 'limits', 'connectors', 'secrets', 'skills', 'mcp', 'memory', 'team', 'workspaces', 'schedule']
 
 interface Words {
   en: string
@@ -70,6 +70,8 @@ const WEB: Record<Place, Words> = {
   mcp: { en: 'Settings → MCP', ar: 'الإعدادات ← MCP' },
   memory: { en: 'Settings → Memory', ar: 'الإعدادات ← الذاكرة' },
   team: { en: 'Team (in the sidebar)', ar: 'الفريق (في الشريط الجانبي)' },
+  workspaces: { en: 'the workspace picker above the session list', ar: 'منتقي مساحة العمل أعلى قائمة الجلسات' },
+  schedule: { en: 'Scheduling in the VARA app (Settings → Settings on your computer), or `vara schedule` in a terminal — there is no scheduling page in the browser', ar: 'الجدولة في تطبيق VARA (الإعدادات ← إعدادات حاسوبك)، أو `vara schedule` في الطرفية — لا صفحة جدولة في المتصفح' },
 }
 
 const TUI: Record<Place, Words> = {
@@ -84,6 +86,8 @@ const TUI: Record<Place, Words> = {
   mcp: { en: '/mcp', ar: '‏/mcp' },
   memory: { en: '/memory', ar: '‏/memory' },
   team: { en: '`vara ui` → Team (the browser)', ar: '`vara ui` ← الفريق (في المتصفح)' },
+  workspaces: { en: '`vara ui` → the workspace picker above the session list (the browser)', ar: '`vara ui` ← منتقي مساحة العمل أعلى قائمة الجلسات (في المتصفح)' },
+  schedule: { en: '`vara schedule`', ar: '`vara schedule`' },
 }
 
 /**
@@ -91,6 +95,9 @@ const TUI: Record<Place, Words> = {
  * gives the real alternative (the advanced web interface of the phone's Linux, or the computer).
  */
 const APP: Partial<Record<Place, Words>> = {
+  team: { en: 'Settings → Settings on your computer (or phone Linux) → Team and guests', ar: 'الإعدادات ← إعدادات حاسوبك (أو لينكس الهاتف) ← الفريق والضيوف' },
+  workspaces: { en: 'Settings → Settings on your computer (or phone Linux) → Workspaces', ar: 'الإعدادات ← إعدادات حاسوبك (أو لينكس الهاتف) ← مساحات العمل' },
+  schedule: { en: 'Settings → Settings on your computer (or phone Linux) → Scheduling', ar: 'الإعدادات ← إعدادات حاسوبك (أو لينكس الهاتف) ← الجدولة' },
   permissions: { en: 'the permissions chip at the top of this chat', ar: 'شارة الصلاحيات أعلى هذه المحادثة' },
   mode: { en: 'the mode chip at the top of this chat', ar: 'شارة الوضع أعلى هذه المحادثة' },
 }
@@ -103,6 +110,7 @@ export const APP_SCREENS: Words[] = [
   { en: 'Settings → Agent on this phone → Model and key', ar: 'الإعدادات ← الوكيل على هذا الهاتف ← الموديل والمفتاح' },
   { en: 'Settings → Agent on this phone → Spending limit per session', ar: 'الإعدادات ← الوكيل على هذا الهاتف ← حد الإنفاق لكل جلسة' },
   { en: 'Settings → Linux on this phone', ar: 'الإعدادات ← لينكس على هذا الهاتف' },
+  { en: 'Settings → Settings on your computer / phone Linux → models and providers, agent settings, workspaces, team and guests, scheduling', ar: 'الإعدادات ← إعدادات حاسوبك / لينكس الهاتف ← النماذج والمزوّدون، إعدادات الوكيل، مساحات العمل، الفريق والضيوف، الجدولة' },
   { en: 'Settings → Updates', ar: 'الإعدادات ← التحديثات' },
   { en: 'Settings → Language and look', ar: 'الإعدادات ← اللغة والمظهر' },
   { en: 'Settings → Spending and history', ar: 'الإعدادات ← الإنفاق والسجل' },

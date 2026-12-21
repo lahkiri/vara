@@ -52,7 +52,7 @@ fun hostName(h: HostView): String = if (h.target == HostTarget.LINUX) stringReso
 
 /** Busy line under the bar and the host's refusal, said plainly. Shared by every settings screen of a host. */
 @Composable
-private fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
+internal fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (error != null) Banner(error, "bad", VIcons.Warning, action = retry?.let { r -> { TextButton(onClick = r) { Text(stringResource(R.string.retry)) } } })
 }
@@ -61,7 +61,7 @@ private fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
 
 data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: String? = null)
 
-class HostHubActions(val back: () -> Unit, val models: () -> Unit, val agent: () -> Unit, val retry: () -> Unit)
+class HostHubActions(val back: () -> Unit, val models: () -> Unit, val agent: () -> Unit, val workspaces: () -> Unit, val team: () -> Unit, val schedule: () -> Unit, val retry: () -> Unit)
 
 /**
  * Settings of the computer (or of the phone's Linux), drawn natively. The same settings as that VARA's browser
@@ -86,6 +86,26 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
                         stringResource(R.string.hs_agent_settings),
                         subtitle = stringResource(R.string.hs_agent_sub),
                         icon = VIcons.Tune, onClick = a.agent,
+                    )
+                }
+            }
+            item { SectionLabel(stringResource(R.string.hs_people)) }
+            item {
+                Group {
+                    ListRow(
+                        stringResource(R.string.hs_workspaces),
+                        subtitle = stringResource(R.string.hs_workspaces_sub),
+                        icon = VIcons.Folder, onClick = a.workspaces,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_team),
+                        subtitle = stringResource(R.string.hs_team_sub),
+                        icon = VIcons.People, onClick = a.team,
+                    )
+                    ListRow(
+                        stringResource(R.string.hs_schedule),
+                        subtitle = stringResource(R.string.hs_schedule_sub),
+                        icon = VIcons.History, onClick = a.schedule,
                     )
                 }
             }
@@ -336,7 +356,7 @@ private fun agentPatch(key: String, value: Any): org.json.JSONObject =
     org.json.JSONObject().put("agent", org.json.JSONObject().put(key, value))
 
 @Composable
-private fun SettingRow(title: String, help: String, control: @Composable () -> Unit) {
+internal fun SettingRow(title: String, help: String, control: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         Text(help, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
@@ -345,7 +365,7 @@ private fun SettingRow(title: String, help: String, control: @Composable () -> U
 }
 
 @Composable
-private fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
@@ -358,7 +378,7 @@ private fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Bo
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChoiceRow(title: String, help: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean, onPick: (String) -> Unit) {
+internal fun ChoiceRow(title: String, help: String, options: List<Pair<String, String>>, selected: String, enabled: Boolean, onPick: (String) -> Unit) {
     SettingRow(title, help) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((value, label) in options) FilterChip(selected = selected == value, onClick = { if (value != selected) onPick(value) }, enabled = enabled, label = { Text(label) })
@@ -368,7 +388,7 @@ private fun ChoiceRow(title: String, help: String, options: List<Pair<String, St
 
 /** A text or number value with its own Save, shown only once it differs — the phone's commit-on-blur. */
 @Composable
-private fun CommitRow(title: String, help: String, value: String, placeholder: String, number: Boolean, enabled: Boolean, onSave: (String) -> Unit) {
+internal fun CommitRow(title: String, help: String, value: String, placeholder: String, number: Boolean, enabled: Boolean, onSave: (String) -> Unit) {
     var text by rememberSaveable(value) { mutableStateOf(value) }
     SettingRow(title, help) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

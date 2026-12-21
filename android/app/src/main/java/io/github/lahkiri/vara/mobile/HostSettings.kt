@@ -13,7 +13,25 @@ import io.github.lahkiri.vara.mobile.ui.HostHubState
 import io.github.lahkiri.vara.mobile.ui.HostProviderActions
 import io.github.lahkiri.vara.mobile.ui.HostProvidersActions
 import io.github.lahkiri.vara.mobile.ui.HostProvidersState
+import io.github.lahkiri.vara.mobile.ui.HostGuestEditActions
+import io.github.lahkiri.vara.mobile.ui.HostGuestEditState
+import io.github.lahkiri.vara.mobile.ui.HostInviteActions
+import io.github.lahkiri.vara.mobile.ui.HostInviteReadyActions
+import io.github.lahkiri.vara.mobile.ui.HostInviteReadyState
+import io.github.lahkiri.vara.mobile.ui.HostInviteState
+import io.github.lahkiri.vara.mobile.ui.HostJobEditActions
+import io.github.lahkiri.vara.mobile.ui.HostJobEditState
+import io.github.lahkiri.vara.mobile.ui.HostJobLogActions
+import io.github.lahkiri.vara.mobile.ui.HostJobLogState
+import io.github.lahkiri.vara.mobile.ui.HostScheduleActions
+import io.github.lahkiri.vara.mobile.ui.HostScheduleState
+import io.github.lahkiri.vara.mobile.ui.HostTeamActions
+import io.github.lahkiri.vara.mobile.ui.HostTeamState
 import io.github.lahkiri.vara.mobile.ui.HostView
+import io.github.lahkiri.vara.mobile.ui.HostWorkspaceEditActions
+import io.github.lahkiri.vara.mobile.ui.HostWorkspaceEditState
+import io.github.lahkiri.vara.mobile.ui.HostWorkspacesActions
+import io.github.lahkiri.vara.mobile.ui.HostWorkspacesState
 
 /** Where a host settings screen is: the hub, the provider list, one provider, or adding one. */
 sealed interface HostPage {
@@ -22,6 +40,15 @@ sealed interface HostPage {
     data class Provider(val name: String) : HostPage
     data object AddProvider : HostPage
     data object Agent : HostPage
+    data object Workspaces : HostPage
+    data class WorkspaceEdit(val id: String?) : HostPage
+    data object Team : HostPage
+    data object InviteNew : HostPage
+    data object InviteReady : HostPage
+    data class GuestEdit(val id: String) : HostPage
+    data object Schedule : HostPage
+    data class JobEdit(val id: String?) : HostPage
+    data class JobLog(val id: String) : HostPage
 }
 
 /**
@@ -35,6 +62,16 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     var cheap by mutableStateOf("")
         private set
     var agent by mutableStateOf<HostAgentSettings?>(null)
+        private set
+    var workspaces by mutableStateOf<List<HostWorkspace>?>(null)
+        private set
+    var team by mutableStateOf<HostTeam?>(null)
+        private set
+    var createdInvite by mutableStateOf<HostCreatedInvite?>(null)
+        private set
+    var schedule by mutableStateOf<HostSchedule?>(null)
+        private set
+    var jobLog by mutableStateOf<String?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -95,7 +132,13 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     fun hubState() = HostHubState(view, providers?.activeModel?.ifBlank { null }, busy, error)
     fun providersState() = HostProvidersState(view, providers, cheap, busy, error)
 
-    fun hubActions(nav: (HostPage?) -> Unit) = HostHubActions({ nav(null) }, { nav(HostPage.Providers) }, { loadAgent(); nav(HostPage.Agent) }, ::load)
+    fun hubActions(nav: (HostPage?) -> Unit) = HostHubActions(
+        { nav(null) }, { nav(HostPage.Providers) }, { loadAgent(); nav(HostPage.Agent) },
+        { loadWorkspaces(); nav(HostPage.Workspaces) },
+        { loadTeam(); nav(HostPage.Team) },
+        { loadSchedule(); nav(HostPage.Schedule) },
+        ::load,
+    )
 
     fun agentState() = HostAgentState(view, agent, busy, error)
 
@@ -187,4 +230,146 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
             body = act.getString(R.string.pr_ctx_help),
         ))
     }
+
+    /* ---------------- workspaces ---------------- */
+
+    fun loadWorkspaces() = run({ api.workspaces() }) { workspaces = it }
+
+    fun workspacesState() = HostWorkspacesState(view, workspaces, busy, error)
+    fun workspacesActions(nav: (HostPage?) -> Unit) = HostWorkspacesActions(
+        { nav(null) }, { id -> error = null; nav(HostPage.WorkspaceEdit(id)) }, ::loadWorkspaces,
+    )
+
+    fun workspaceEditState(id: String?) = HostWorkspaceEditState(
+        view, workspaces?.firstOrNull { it.id == id }, id == null, busy, error,
+    )
+
+    fun workspaceEditActions(id: String?, nav: (HostPage?) -> Unit) = HostWorkspaceEditActions(
+        back = { nav(null) },
+        save = { n, ins, folder ->
+            run({ if (id == null) api.createWorkspace(n, ins, folder) else api.updateWorkspace(id, n, ins, folder); api.workspaces() }) {
+                workspaces = it; act.toast(act.getString(R.string.ws_saved)); nav(null)
+            }
+        },
+        delete = {
+            val w = workspaces?.firstOrNull { it.id == id }
+            if (id != null && w != null) act.showDialog(DialogSpec.Confirm(act.getString(R.string.ws_delete_q, w.name), act.getString(R.string.ws_delete), true) {
+                run({ api.deleteWorkspace(id); api.workspaces() }) { workspaces = it; act.toast(act.getString(R.string.ws_deleted)); nav(null) }
+            })
+        },
+        retry = ::loadWorkspaces,
+    )
+
+    /* ---------------- team and guests ---------------- */
+
+    fun loadTeam() = run({ api.team() }) { team = it }
+
+    fun teamState() = HostTeamState(view, team, busy, error)
+    fun teamActions(nav: (HostPage?) -> Unit) = HostTeamActions(
+        back = { nav(null) },
+        create = { error = null; nav(HostPage.InviteNew) },
+        edit = { g -> error = null; nav(HostPage.GuestEdit(g.id)) },
+        revokeGuest = { g ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.tm_revoke_guest_q, g.name), act.getString(R.string.tm_revoke), true) {
+                run({ api.revokeGuest(g.id); api.team() }) { team = it; act.toast(act.getString(R.string.tm_revoked)) }
+            })
+        },
+        revokeInvite = { i ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.tm_revoke_invite_q), act.getString(R.string.tm_revoke), true) {
+                run({ api.revokeInvite(i.id); api.team() }) { team = it; act.toast(act.getString(R.string.tm_invite_revoked)) }
+            })
+        },
+        retry = ::loadTeam,
+    )
+
+    fun inviteState() = HostInviteState(view, team, busy, error)
+    fun inviteActions(nav: (HostPage?) -> Unit) = HostInviteActions(
+        back = { nav(null) },
+        create = { preset, label, hours, uses, grant ->
+            run({ api.createInvite(preset, label, hours * 60, uses, grantOverrides(presetGrant(preset), grant)) }) { created ->
+                createdInvite = created
+                nav(HostPage.InviteReady)
+                // The new invite joins the open list behind this screen; the link itself stays here.
+                run({ api.team() }) { team = it }
+            }
+        },
+        retry = ::loadTeam,
+    )
+
+    fun inviteReadyState() = HostInviteReadyState(view, createdInvite, busy, error)
+    fun inviteReadyActions(nav: (HostPage?) -> Unit) = HostInviteReadyActions(
+        // Back past the form as well: the invite is made, there is nothing to redo there.
+        back = { nav(null); nav(null) },
+        copy = { link -> act.copyText(link); act.toast(act.getString(R.string.tm_copied)) },
+        share = { link -> act.shareText(link) },
+    )
+
+    fun guestEditState(id: String) = HostGuestEditState(
+        view, team?.guests?.firstOrNull { it.id == id }, team?.models.orEmpty(), team?.currentModel.orEmpty(), busy, error,
+    )
+
+    fun guestEditActions(id: String, nav: (HostPage?) -> Unit) = HostGuestEditActions(
+        back = { nav(null) },
+        save = { grant ->
+            run({ api.updateGuest(id, grant); api.team() }) { team = it; act.toast(act.getString(R.string.tm_guest_saved)); nav(null) }
+        },
+        retry = ::loadTeam,
+    )
+
+    /* ---------------- scheduling ---------------- */
+
+    fun loadSchedule() = run({ api.schedule() }) { schedule = it }
+
+    fun scheduleState() = HostScheduleState(view, schedule, busy, error)
+    fun scheduleActions(nav: (HostPage?) -> Unit) = HostScheduleActions(
+        back = { nav(null) },
+        patch = { body -> run({ api.patchSchedule(body) }) { schedule = it; act.toast(act.getString(R.string.saved)) } },
+        add = { error = null; nav(HostPage.JobEdit(null)) },
+        edit = { j -> error = null; nav(HostPage.JobEdit(j.id)) },
+        run = { j ->
+            val go = { run({ api.runJob(j.id) }) { schedule = it; act.toast(act.getString(R.string.sc_run_started)) } }
+            if (j.mode == "build") act.showDialog(DialogSpec.Confirm(act.getString(R.string.sc_run_build_q, j.name, shownName), act.getString(R.string.sc_run_now), true) { go() })
+            else go()
+        },
+        pause = { j, paused ->
+            run({ api.updateJob(j.id, org.json.JSONObject().put("paused", paused)) }) { schedule = it }
+        },
+        log = { j -> jobLog = null; error = null; loadJobLog(j.id); nav(HostPage.JobLog(j.id)) },
+        remove = { j ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.sc_remove_q, j.name), act.getString(R.string.sc_remove), true) {
+                run({ api.removeJob(j.id) }) { schedule = it; act.toast(act.getString(R.string.sc_removed)) }
+            })
+        },
+        retry = ::loadSchedule,
+    )
+
+    fun jobEditState(id: String?) = HostJobEditState(
+        view, schedule?.jobs?.firstOrNull { it.id == id }, id == null, busy, error,
+    )
+
+    fun jobEditActions(id: String?, nav: (HostPage?) -> Unit) = HostJobEditActions(
+        back = { nav(null) },
+        save = { n, spec, prompt, cwd, mode ->
+            val job: () -> HostSchedule = if (id == null) {
+                { api.addJob(n, spec, prompt, cwd, mode) }
+            } else {
+                {
+                    api.updateJob(
+                        id,
+                        org.json.JSONObject().put("name", n).put("spec", spec).put("prompt", prompt).put("cwd", cwd).put("mode", mode),
+                    )
+                }
+            }
+            run(job) { schedule = it; act.toast(act.getString(R.string.sc_saved)); nav(null) }
+        },
+        retry = ::loadSchedule,
+    )
+
+    fun loadJobLog(id: String) = run({ api.jobLog(id) }) { jobLog = it }
+
+    fun jobLogState(id: String) = HostJobLogState(
+        view, schedule?.jobs?.firstOrNull { it.id == id }, jobLog, busy, error,
+    )
+
+    fun jobLogActions(id: String, nav: (HostPage?) -> Unit) = HostJobLogActions({ nav(null) }, { loadJobLog(id) })
 }

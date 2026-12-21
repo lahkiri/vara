@@ -1,7 +1,10 @@
 package io.github.lahkiri.vara.mobile
 
 import android.Manifest
+import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ClipDescription
+import android.os.PersistableBundle
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -57,6 +60,15 @@ import io.github.lahkiri.vara.mobile.ui.HostAgentScreen
 import io.github.lahkiri.vara.mobile.ui.HostHubScreen
 import io.github.lahkiri.vara.mobile.ui.HostProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostProvidersScreen
+import io.github.lahkiri.vara.mobile.ui.HostGuestEditScreen
+import io.github.lahkiri.vara.mobile.ui.HostInviteReadyScreen
+import io.github.lahkiri.vara.mobile.ui.HostInviteScreen
+import io.github.lahkiri.vara.mobile.ui.HostJobEditScreen
+import io.github.lahkiri.vara.mobile.ui.HostJobLogScreen
+import io.github.lahkiri.vara.mobile.ui.HostScheduleScreen
+import io.github.lahkiri.vara.mobile.ui.HostTeamScreen
+import io.github.lahkiri.vara.mobile.ui.HostWorkspaceEditScreen
+import io.github.lahkiri.vara.mobile.ui.HostWorkspacesScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsActions
 import io.github.lahkiri.vara.mobile.ui.SettingsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsState
@@ -334,6 +346,15 @@ class MainActivity : ComponentActivity(), Nav {
                         is HostPage.Provider -> HostProviderScreen(h.providersState(), pg.name, h.providerActions(pg.name, nav))
                         HostPage.AddProvider -> HostAddProviderScreen(h.providersState(), h.addActions(nav))
                         HostPage.Agent -> HostAgentScreen(h.agentState(), h.agentActions(nav))
+                        HostPage.Workspaces -> HostWorkspacesScreen(h.workspacesState(), h.workspacesActions(nav))
+                        is HostPage.WorkspaceEdit -> HostWorkspaceEditScreen(h.workspaceEditState(pg.id), h.workspaceEditActions(pg.id, nav))
+                        HostPage.Team -> HostTeamScreen(h.teamState(), h.teamActions(nav))
+                        HostPage.InviteNew -> HostInviteScreen(h.inviteState(), h.inviteActions(nav))
+                        HostPage.InviteReady -> HostInviteReadyScreen(h.inviteReadyState(), h.inviteReadyActions(nav))
+                        is HostPage.GuestEdit -> HostGuestEditScreen(h.guestEditState(pg.id), h.guestEditActions(pg.id, nav))
+                        HostPage.Schedule -> HostScheduleScreen(h.scheduleState(), h.scheduleActions(nav))
+                        is HostPage.JobEdit -> HostJobEditScreen(h.jobEditState(pg.id), h.jobEditActions(pg.id, nav))
+                        is HostPage.JobLog -> HostJobLogScreen(h.jobLogState(pg.id), h.jobLogActions(pg.id, nav))
                     }
                 }
             }
@@ -878,6 +899,20 @@ class MainActivity : ComponentActivity(), Nav {
 
     fun showDialog(d: DialogSpec) {
         dialog = d
+    }
+
+    /** Copy a secret-bearing link (an invite): marked sensitive so it is not previewed where Android allows. */
+    fun copyText(text: String) {
+        val clip = ClipData.newPlainText("VARA", text)
+        if (Build.VERSION.SDK_INT >= 33) {
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        }
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+    }
+
+    fun shareText(text: String) {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        try { startActivity(Intent.createChooser(i, null)) } catch (_: Exception) { toast(getString(R.string.files_no_app)) }
     }
 
     /** From the welcome screen: Arabic ⇄ English in one tap (Settings has the full choice, including the phone's). */

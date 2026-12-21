@@ -20,7 +20,8 @@ export function grantOverrides(base: Grant, next: Grant): Partial<Grant> {
   const out: Partial<Grant> = {}
   for (const k of Object.keys(next) as Array<keyof Grant>) {
     if (k === 'preset') continue
-    if (JSON.stringify(next[k]) !== JSON.stringify(base[k])) (out as Record<string, unknown>)[k] = next[k]
+    // A cap emptied in the form is `undefined`, which JSON would drop (keeping the old cap): send null to clear it.
+    if (JSON.stringify(next[k]) !== JSON.stringify(base[k])) (out as Record<string, unknown>)[k] = next[k] ?? null
   }
   return out
 }
@@ -192,7 +193,7 @@ function EditDialog({ guest, models, onClose, onSaved }: { guest: GuestRecord; m
   const [error, setError] = useState<string | null>(null)
   const save = async (): Promise<void> => {
     try {
-      await api('PATCH', `/api/admin/guests/${guest.id}`, { grant })
+      await api('PATCH', `/api/admin/guests/${guest.id}`, { grant: { ...grant, maxModelCalls: grant.maxModelCalls ?? null, maxCostUsd: grant.maxCostUsd ?? null } })
       onSaved()
       onClose()
     } catch (e) {
