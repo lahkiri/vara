@@ -556,7 +556,8 @@ export class Engine {
   /**
    * The folder's own instructions, skills and memory reach the prompt only once the owner trusted the folder as it is
    * now (security/project-trust.ts). Untrusted: the owner watching is asked once; in bypass mode the owner's choice
-   * already answers yes (also headless, also after an earlier no in this chat). Otherwise a no, a guest's chat or a
+   * already answers yes (also headless, also after an earlier no in this chat) — for this chat only: bypass is a
+   * choice about one session, so it leaves nothing behind that other chats would act on. Otherwise a no, a guest's chat or a
    * run with nobody to ask goes on without them and says so. Sub-agents take the parent's answer.
    */
   private async checkProjectTrust(): Promise<void> {
@@ -583,7 +584,6 @@ export class Engine {
     }
     if (this.session.participant || this.session.guestTurn) return off('guest')
     if (this.ownerBypass()) {
-      trustProject(this.session.config.cwd, t.hash)
       delete this.session.projectOff
       delete this.session.projectDeclined
       fresh()
