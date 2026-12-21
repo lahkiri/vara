@@ -399,7 +399,7 @@ export interface ApprovalRequest {
   /** What the edit box starts with (absent = the detail). */
   editValue?: string
   /** The rule the card starts with; the person may widen or narrow it before answering. */
-  rule: { kind: ApprovalRuleKind; pattern: string }
+  rule: { kind: ApprovalRuleKind; pattern: string; partial?: true }
 }
 
 /** The question the agent asked with `ask_user`, waiting for the user's next message. */

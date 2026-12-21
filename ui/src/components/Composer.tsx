@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, uploadFile, type UploadInfo } from '../api'
 import { useToast } from './toast'
 import { matchCommands, parseSlash, type Cmd } from '../commands'
-import { useT } from '../i18n'
+import { LangContext, useT } from '../i18n'
 import { Button, Icon } from './ui'
 import { AgentTag } from './MyAgents'
 import type { AgentColor } from '../types'
@@ -79,6 +79,8 @@ export function Composer({
   onUnknownCommand?: (name: string) => void
 }) {
   const t = useT()
+  const { lang } = useContext(LangContext)
+  const menuId = useId()
   const toast = useToast()
   const [picks, setPicks] = useState<Array<UploadInfo | { id: string; name: string; pending: true }>>([])
   const [over, setOver] = useState(false)
@@ -250,10 +252,10 @@ export function Composer({
         </div>
       ) : null}
       {open ? (
-        <ul className="menu" role="listbox" aria-label={mentionQuery !== null ? t('c_files') : t('c_commands')}>
+        <ul className="menu" role="listbox" id={menuId} aria-label={mentionQuery !== null ? t('c_files') : t('c_commands')}>
           {menu.map((m, i) => (
             <li key={m.key} role="presentation">
-              <button role="option" aria-selected={i === sel} className={`menu-item${i === sel ? ' on' : ''}`} onMouseDown={(e) => (e.preventDefault(), choose(m))} onMouseMove={() => setSel(i)}>
+              <button role="option" id={`${menuId}-${i}`} tabIndex={-1} aria-selected={i === sel} className={`menu-item${i === sel ? ' on' : ''}`} onMouseDown={(e) => (e.preventDefault(), choose(m))} onMouseMove={() => setSel(i)}>
                 {m.color ? (
                   <AgentTag name={m.label.slice(1)} color={m.color} />
                 ) : (
@@ -271,11 +273,14 @@ export function Composer({
         ref={ref}
         value={text}
         rows={big ? 3 : 1}
-        dir="auto"
+        // Empty, the box reads in the interface's direction (the hint is Arabic then); with text, in the text's own.
+        dir={text ? 'auto' : lang === 'ar' ? 'rtl' : 'ltr'}
         disabled={disabled}
         placeholder={placeholder ?? t('placeholder')}
         aria-label={placeholder ?? t('placeholder')}
-        aria-expanded={open}
+        aria-autocomplete="list"
+        aria-controls={open ? menuId : undefined}
+        aria-activedescendant={open ? `${menuId}-${sel}` : undefined}
         onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => {

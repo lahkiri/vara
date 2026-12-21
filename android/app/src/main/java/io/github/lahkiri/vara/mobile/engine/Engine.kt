@@ -30,8 +30,10 @@ fun localRuleMatches(rule: JSONObject, action: String, value: String): Boolean {
     return when (rule.optString("kind")) {
         "action" -> true
         "prefix" -> {
+            // More arguments, never a second command: the same rule as the host's (src/core/approval-rules.ts).
             val pattern = rule.optString("pattern")
-            pattern.length >= 3 && value.startsWith(pattern) && (value.getOrNull(pattern.length)?.let { it.isWhitespace() || it in ";&|" } ?: true)
+            val rest = if (value.startsWith(pattern)) value.substring(pattern.length) else return false
+            pattern.length >= 3 && (rest.isEmpty() || (rest[0].isWhitespace() && !Regex("[;&|<>`\\r\\n]|\\$\\(").containsMatchIn(rest)))
         }
         else -> rule.optString("pattern") == value
     }

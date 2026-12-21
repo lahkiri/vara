@@ -209,7 +209,7 @@
     <string name="inbox_sub">الموافقات والأسئلة من كل الجلسات، على هذا الهاتف وعلى حاسوبك.</string>
     <string name="inbox_answer_in_chat">افتح الجلسة لتجيب.</string>
     <string name="mode_plan">تخطيط</string>
-    <string name="mode_build">بناء</string>
+    <string name="mode_build">تنفيذ</string>
     <string name="mode_plan_help">قراءة وتفكير فقط: لا يستطيع الوكيل تغيير أي ملف.</string>
     <string name="mode_build_help">يمكن للوكيل تغيير الملفات، وكل تغيير ينتظر موافقتك أولًا.</string>
     <string name="more">المزيد</string>
@@ -588,7 +588,7 @@
     <string name="ag_auto">فهم كل رسالة</string>
     <string name="ag_auto_help">المحادثة تُجاب، والسؤال يُجاب بالقراءة فقط، والمهمة أو الهدف يأخذان عملاً كاملاً. إيقافه: كل رسالة تُنفّذ بالنوع الذي تختاره.</string>
     <string name="ag_mode">الوضع الافتراضي</string>
-    <string name="ag_mode_help">التخطيط يقرأ فقط. البناء يستطيع تعديل الملفات وتشغيل الأوامر.</string>
+    <string name="ag_mode_help">التخطيط يقرأ فقط. التنفيذ يستطيع تعديل الملفات وتشغيل الأوامر.</string>
     <string name="ag_mode_plan">تخطيط (قراءة فقط)</string>
     <string name="ag_mode_build">تنفيذ</string>
     <string name="ag_ask">الاستئذان قبل الأوامر</string>

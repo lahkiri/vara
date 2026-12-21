@@ -272,7 +272,7 @@ select {
   .tool-head { padding-inline: 12px; }
   .tool-sum { font-size: 12px; }
 }
-@media (hover: none) { .tab-x { opacity: .8; } .si-split { opacity: 1; } }
+@media (hover: none) { .tab-x { opacity: .8; } .si-split { opacity: 1; } .si-row:has(.si-split) .session-item { padding-inline-end: 30px; } }
 @media (min-width: 1600px) {
   .chat { width: min(860px, 100%); }
   .md p, .md li { max-width: 72ch; }

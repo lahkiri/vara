@@ -27,6 +27,12 @@ const FORBIDDEN_COMMANDS = /\b(rm\s+-rf\s+\/(\s|$)|rm\s+-rf\s+~|mkfs|\bdd\s+[^|;
 /** Paths that are never a reasonable target for `rm` or `find -delete`: the root, the home folder, or everything in them. */
 const WHOLE_TREE = /^(\/|\/\*|~|~\/|~\/\*|\$\{?HOME\}?|\$\{?HOME\}?\/|\$\{?HOME\}?\/\*|--no-preserve-root)$/
 
+/** Folders the whole machine or every account lives in. Deleting one of them entirely is never the task; a path inside may be. */
+const SYSTEM_TREE = /^(\/(bin|boot|dev|etc|home|lib|lib32|lib64|opt|proc|root|sbin|srv|sys|usr|var|Applications|Library|System|Users)|[a-zA-Z]:[\\/](Windows|Users|Program Files))(\/|\\|\/\*|\\\*)?$/
+
+/** Everything in the current folder, as an `rm` argument. */
+const EVERYTHING_HERE = /^(\*|\.|\.\/|\.\/\*)$/
+
 /** Split a command line into its simple commands (`a && b; c | d`), then into words without quotes. */
 function simpleCommands(command: string): string[][] {
   return command
@@ -35,14 +41,24 @@ function simpleCommands(command: string): string[][] {
     .filter((words) => words.length > 0)
 }
 
-/** `rm … /`, `rm -rf ~`, `rm -r "$HOME"`, `find / -delete` and the like: aimed at the whole machine or the whole home folder. */
+/** `rm … /`, `rm -rf ~`, `rm -rf /etc`, `cd / && rm -rf *`, `chmod -R 777 /`, `find / -delete` and the like: aimed at the whole machine or the whole home folder. */
 function wipesWholeTree(command: string): boolean {
+  const wide = (a: string): boolean => WHOLE_TREE.test(a) || SYSTEM_TREE.test(a)
+  // Where an earlier `cd` in this command left the shell, when that is the root, home or a system folder.
+  let atWide = false
   for (const words of simpleCommands(command)) {
+    if (words[0] === 'cd') {
+      atWide = words.length === 1 || wide(words[1]!)
+      continue
+    }
+    const perm = words.findIndex((w) => w === 'chmod' || w === 'chown')
+    if (perm >= 0 && words.slice(perm + 1).some((a) => /^-[a-zA-Z]*R|^--recursive$/.test(a)) && words.slice(perm + 1).some(wide)) return true
     const at = words.findIndex((w) => w === 'rm' || w === 'find')
     if (at < 0) continue
     const args = words.slice(at + 1)
-    if (words[at] === 'rm' && args.some((a) => WHOLE_TREE.test(a))) return true
-    if (words[at] === 'find' && WHOLE_TREE.test(args[0] ?? '') && args.some((a) => a === '-delete' || a === '-exec')) return true
+    if (words[at] === 'rm' && args.some(wide)) return true
+    if (words[at] === 'rm' && atWide && args.some((a) => EVERYTHING_HERE.test(a))) return true
+    if (words[at] === 'find' && wide(args[0] ?? '') && args.some((a) => a === '-delete' || a === '-exec')) return true
   }
   return false
 }
@@ -59,15 +75,22 @@ const RISKY_COMMANDS: Array<[RegExp, string]> = [
   [/\bgit\s+reset\s+[^;&|]*--hard\b/, 'throws away uncommitted changes'],
   [/\bgit\s+clean\s+[^;&|]*-[a-zA-Z]*f/, 'deletes files git does not track'],
   [/\bgit\s+(checkout|restore)\s+([^;&|]*\s)?(--\s+)?\.(\s|$)/, 'throws away uncommitted changes'],
+  [/\bgit\s+(checkout|switch)\s+([^;&|]*\s)?(-f|--force|--discard-changes)(\s|$)/, 'throws away uncommitted changes'],
+  [/\bgit\b[^;&|]*\spush\b[^;&|]*\s(\+[\w./-]+|:[\w./-]+|--delete|-d|--mirror|--prune)(\s|:|$)/, 'rewrites or deletes branches on the remote'],
   [/\bgit\s+(stash\s+(drop|clear)|branch\s+[^;&|]*-D\b)/, 'deletes saved work'],
   [/\bgit\b[^;&|]*\spush\b[^;&|]*(\s--force\b|\s-f\b|\s--force-with-lease\b)/, 'rewrites history on the remote'],
   [/(^|[\s;&|(])(sudo|doas|su\s+-c)\s/, 'runs as administrator'],
   [/\b(chmod|chown)\s+[^;&|]*-[a-zA-Z]*R/, 'changes permissions on a whole tree'],
   [/\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^;&]*\|\s*(sudo\s+)?(sh|bash|zsh|iex|Invoke-Expression|python3?|node)\b/i, 'runs a script straight from the internet'],
+  // The same without a pipe: `bash <(curl …)`, `sh -c "$(curl …)"`, `eval "$(wget …)"`, and `curl -o x.sh … && sh x.sh`.
+  [/(\b(sh|bash|zsh|source|eval)\b|(^|[\s;&|])\.)\s[^;&|]*(<\(|\$\(|`)\s*(curl|wget)\b/, 'runs a script straight from the internet'],
+  [/\b(curl|wget)\b[^;&|\n]*\s-[a-zA-Z]*[oO]\s*["']?([\w./-]+)["']?[^\n]*?(&&|;|\n)[\s\S]*?((\b(sh|bash|zsh|source|python3?|node)|(^|\s)\.)\s+(\.\/)?\2|(^|[\s;&])\.\/\2)(\s|;|&|$)/, 'runs a script straight from the internet'],
+  [/(^|[\s;&|(])(shred|dropdb|userdel|deluser|groupdel)\s|\bcrontab\s+([^;&|]*\s)?-r\b/, 'deletes something that cannot be brought back'],
+  [/\b(iptables|ip6tables|nft)\s+(-F|--flush|flush)\b|\bufw\s+(disable|reset)\b/, 'turns the firewall off'],
   [/\b(kill\s+-(9|KILL)|pkill|killall|taskkill\s+[^;&|]*\/[fF])\b/, 'stops other programs'],
   [/\b(shutdown|reboot|poweroff|halt)\b|\bsystemctl\s+(stop|disable|mask|restart|poweroff|reboot)\b/, 'stops services or the machine'],
   [/\bdocker\s+(system\s+prune|volume\s+(rm|prune)|rm\s|rmi\s|compose\s+down\s+[^;&|]*-v\b)/, 'deletes containers, images or volumes'],
-  [/\b(drop\s+(table|database|schema)|truncate\s+table)\b/i, 'deletes database data'],
+  [/\b(drop\s+(table|database|schema)|truncate\s+table)\b|\bdelete\s+from\s+[\w."`]+\s*(;|["']|$)/i, 'deletes database data'],
 ]
 
 export type ShellApproval = 'risky' | 'all' | 'off'

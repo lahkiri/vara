@@ -70,8 +70,9 @@ fun ruleCovers(ap: Approval, d: ApprovalDecision): Boolean {
     val value = if (d.editedDetail != null && ap.editable) d.editedDetail else ap.rulePattern
     if (d.ruleKind == "exact") return pattern == value
     if (!value.startsWith(pattern)) return false
-    val next = value.getOrNull(pattern.length)
-    return next == null || next.isWhitespace() || next in ";&|"
+    // More arguments, never a second command after `;`, `&&`, a pipe, a redirect or `$(…)`.
+    val rest = value.substring(pattern.length)
+    return rest.isEmpty() || (rest[0].isWhitespace() && !Regex("[;&|<>`\\r\\n]|\\$\\(").containsMatchIn(rest))
 }
 
 data class Question(val id: String, val text: String)

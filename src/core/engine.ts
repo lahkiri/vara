@@ -24,7 +24,7 @@ import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
 import type { ApprovalAnswer, ApprovalAsk, ApprovalDecision, ApprovalDecisionRecord, ApprovalRequest, ModelCallRecord } from './types.js'
-import { matchApprovalRule, onceDecision, rememberApprovalRule, ruleFromDecision, validateApprovalDecision } from './approval-rules.js'
+import { matchApprovalRule, onceDecision, rememberApprovalRule, RULE_VALUE_MAX, ruleFromDecision, validateApprovalDecision, wholeValue } from './approval-rules.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
 import { authorize, shellApprovalFor } from '../tools/permissions.js'
 import { cleanHidden, OUTSIDE_TOOLS, outsideWords, type OutsideKind } from '../security/untrusted.js'
@@ -349,11 +349,13 @@ export class Engine {
     // in the other modes). The step is still in the transcript as the tool call it is.
     if (this.ownerBypass()) return Promise.resolve({ approved: true, note: 'bypass mode' })
     const detail = scrubAll(req.detail).slice(0, 20_000)
-    const matchValue = scrubAll(req.rulePattern ?? (req.detail.length <= 500 ? req.detail : req.title)).slice(0, 500)
+    const matchValue = scrubAll(req.rulePattern ?? (req.detail.length <= RULE_VALUE_MAX ? req.detail : req.title)).slice(0, RULE_VALUE_MAX)
+    // Cut or scrubbed text can stand for more than one action: no exact or prefix rule answers for it.
+    const whole = wholeValue(req.rulePattern ?? req.detail)
     // A remembered choice (scope/duration/rule from an earlier card) decides without asking again. Never for
     // human-only approvals, never for a guest's turn, never inside a sub-agent.
     if (!opts.human && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
-      const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue)
+      const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue, Date.now(), whole)
       if (rule) {
         const approved = rule.effect === 'allow'
         const decision: ApprovalDecision = { scope: rule.scope, duration: rule.duration, ruleKind: rule.kind, rulePattern: rule.pattern }
@@ -398,7 +400,7 @@ export class Engine {
       folder: this.session.config.cwd,
       ...(opts.human ? { alwaysAsk: true } : {}),
       ...(req.editable ? { editable: true, ...(req.editLabel ? { editLabel: req.editLabel } : {}), ...(req.editValue !== undefined ? { editValue: scrubAll(req.editValue).slice(0, 20_000) } : {}) } : {}),
-      rule: { kind: 'exact', pattern: matchValue },
+      rule: { kind: 'exact', pattern: matchValue, ...(whole ? {} : { partial: true }) },
     }
     this.session.pendingApprovals = [...(this.session.pendingApprovals ?? []), request]
     this.setState('waiting_user', `Approval needed: ${request.title}`)

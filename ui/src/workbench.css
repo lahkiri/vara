@@ -38,6 +38,7 @@ body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; }
 .tabbar > .icon-btn { align-self: center; }
 .tabs { display: flex; align-items: stretch; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
+.tabs-list { display: flex; align-items: stretch; min-width: 0; }
 .tab { position: relative; display: flex; align-items: center; gap: 8px; flex: 0 1 200px; min-width: 104px; max-width: 220px; padding-inline: 12px 4px; color: var(--muted); cursor: pointer; border-inline-end: 1px solid var(--border); white-space: nowrap; user-select: none; }
 .tab:hover { color: var(--text); background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .tab.on { background: var(--surface); color: var(--text); }
