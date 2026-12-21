@@ -60,7 +60,6 @@ fun hostName(h: HostView): String = if (h.target == HostTarget.LINUX) stringReso
 /** Busy line under the bar and the host's refusal, said plainly. Shared by every settings screen of a host. */
 @Composable
 internal fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
-fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (error != null) Banner(error, "bad", VIcons.Warning, action = retry?.let { r -> { TextButton(onClick = r) { Text(stringResource(R.string.retry)) } } })
 }
@@ -413,7 +412,6 @@ internal fun SettingRow(title: String, help: String, control: @Composable () -> 
 
 @Composable
 internal fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
