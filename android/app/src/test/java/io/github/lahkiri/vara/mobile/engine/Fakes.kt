@@ -25,11 +25,11 @@ fun call(name: String, vararg kv: Pair<String, Any>) = ToolCall("tu_" + name + k
 fun calls(vararg c: ToolCall) = ModelTurn("", c.toList(), "tool_use", Usage(100, 20))
 fun say(t: String) = ModelTurn(t, emptyList(), "end_turn", Usage(100, 20))
 
-class FixedApprover(var answer: Boolean?) : Approver {
+class FixedApprover(var answer: Boolean?, var decision: LocalApprovalDecision = LocalApprovalDecision()) : Approver {
     val asked = ArrayList<String>()
-    override fun await(sessionId: String, approvalId: String, timeoutMs: Long, cancelled: () -> Boolean): Boolean? {
+    override fun await(sessionId: String, approvalId: String, timeoutMs: Long, cancelled: () -> Boolean): LocalApprovalAnswer {
         asked += approvalId
-        return answer
+        return LocalApprovalAnswer(answer, decision)
     }
 }
 

@@ -257,8 +257,7 @@ class ManageApiTest {
         api.runJob("j1")
         api.removeJob("j1")
         r.answer = """{"id":"j1","name":"Morning check","log":"started\nok"}"""
-        assertEquals("started
-ok", api.jobLog("j1"))
+        assertEquals("started\nok", api.jobLog("j1"))
         assertEquals(
             listOf(
                 "GET /api/manage/schedule", "PATCH /api/manage/schedule", "POST /api/manage/schedule/jobs",

@@ -714,7 +714,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     fun connectorActions(id: String, nav: (HostPage?) -> Unit): HostConnectorActions {
         val name = connectors?.firstOrNull { it.id == id }?.name ?: id
         return HostConnectorActions(
-            back = { if (login?.connectorId == id) cancelLogin(id); nav(null) },
+            back = { if (login?.connectorId == id) cancelConnectorLogin(id); nav(null) },
             connect = { secrets -> applyingConnectors({ api.addConnector(id, secrets) }, R.string.cn_connected) },
             replaceKeys = { secrets -> applyingConnectors({ api.connectorSecrets(id, secrets) }, R.string.cn_key_saved) },
             setEnabled = { on -> applyingConnectors({ api.setConnectorEnabled(id, on) }) },
@@ -726,7 +726,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
             signIn = { startLogin(id) },
             openSignIn = { login?.let { openInBrowser(it.authUrl) } },
             submitPasted = { pasted -> submitLoginCode(id, pasted) },
-            cancelSignIn = { cancelLogin(id) },
+            cancelSignIn = { cancelConnectorLogin(id) },
             signOut = {
                 act.showDialog(DialogSpec.Confirm(act.getString(R.string.cn_signout_q, name), act.getString(R.string.cn_signout), false) {
                     applyingConnectors({ api.logoutConnector(id) }, R.string.cn_signedout)
@@ -786,7 +786,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         else if (st.state == "done") finishLogin()
     }
 
-    private fun cancelLogin(id: String) {
+    private fun cancelConnectorLogin(id: String) {
         loginGen++
         login = null
         App.io.execute { runCatching { api.cancelLogin(id) } }
