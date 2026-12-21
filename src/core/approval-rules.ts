@@ -15,7 +15,10 @@ import type { ApprovalDecision, ApprovalDuration, ApprovalRequest, ApprovalRule,
  * - human-only approvals (private files, sending out after outside text, trusting a folder) never reach this
  *   module: outside bypass the engine asks every time and saves nothing (the owner's bypass answers yes itself).
  *
- * Patterns are stored secret-scrubbed, so a rule whose text held a secret simply never matches again.
+ * A rule remembers exactly what the person saw. A `prefix` rule covers more arguments, never a second command
+ * (`git reset --hard` does not cover `git reset --hard; sudo …`). A value that was cut (over 500 characters) or
+ * held a secret is not whole (`wholeValue`): two different actions would look the same, so an exact or prefix
+ * allow neither remembers nor covers it. A deny still applies: over-matching a "no" is safe.
  */
 
 export const APPROVAL_SCOPES: readonly ApprovalScope[] = ['action', 'session', 'folder', 'all']
@@ -70,15 +73,25 @@ function save(rules: ApprovalRule[]): void {
 
 const alive = (r: ApprovalRule, now: number): boolean => !r.expiresAt || Date.parse(r.expiresAt) > now
 
+/** The most text a rule remembers and compares. */
+export const RULE_VALUE_MAX = 500
+
+/** Whether a rule can stand for this text: short enough to compare in full, and holding no secret that is stored scrubbed. */
+export const wholeValue = (raw: string): boolean => raw.length <= RULE_VALUE_MAX && scrubAll(raw) === raw
+
+/** Anything after a prefix that starts another command, substitutes one, or redirects: not "the same command with more arguments". */
+const MORE_THAN_ARGUMENTS = /[;&|<>`\r\n]|\$\(/
+
 /** Does this rule cover a request of `action` whose match value is `value`? */
 export function ruleMatches(rule: Pick<ApprovalRule, 'action' | 'kind' | 'pattern'>, action: string, value: string): boolean {
   if (rule.action !== action) return false
   if (rule.kind === 'action') return true
   if (rule.kind === 'exact') return rule.pattern === value
-  // Prefix: the pattern, then a word boundary, so `npm test` does not cover `npm testify`.
+  // Prefix: the pattern, then a word boundary, so `npm test` does not cover `npm testify` — and only arguments
+  // after it, so it does not cover `npm test; rm -rf src` either.
   if (!value.startsWith(rule.pattern)) return false
-  const next = value[rule.pattern.length]
-  return next === undefined || /[\s;&|]/.test(next)
+  const rest = value.slice(rule.pattern.length)
+  return rest === '' || (/^\s/.test(rest) && !MORE_THAN_ARGUMENTS.test(rest))
 }
 
 /**
@@ -91,6 +104,8 @@ export function matchApprovalRule(
   action: string,
   value: string,
   now = Date.now(),
+  /** False when `value` is cut or scrubbed: only a rule for the whole action, or a deny, may answer. */
+  whole = true,
 ): ApprovalRule | null {
   const folder = folderKey(cwd)
   const stored = load()
@@ -105,7 +120,7 @@ export function matchApprovalRule(
   const candidates = [
     ...(sessionRules ?? []).filter((r) => r.scope === 'session' && alive(r, now)),
     ...liveStored.filter((r) => r.scope === 'all' || (r.scope === 'folder' && r.folder === folder)),
-  ].filter((r) => ruleMatches(r, action, value))
+  ].filter((r) => ruleMatches(r, action, value) && (whole || r.kind === 'action' || r.effect === 'deny'))
   return candidates.find((r) => r.effect === 'deny') ?? candidates[0] ?? null
 }
 
@@ -185,6 +200,8 @@ export function validateApprovalDecision(req: ApprovalRequest, d: ApprovalDecisi
     if (d.ruleKind === 'prefix' && pattern.length < 3) return 'a prefix rule needs at least 3 characters'
     // The rule must cover the thing being approved now (as edited), or the card would remember something else.
     const value = d.editedDetail !== undefined && req.editable ? d.editedDetail : req.rule.pattern
+    const whole = d.editedDetail !== undefined && req.editable ? wholeValue(d.editedDetail) : !req.rule.partial
+    if (d.ruleKind !== 'action' && !whole) return 'this action is too long, or holds a secret, to be remembered word for word; allow it once'
     const probe: Pick<ApprovalRule, 'action' | 'kind' | 'pattern'> = { action: req.action, kind: d.ruleKind, pattern }
     if (!ruleMatches(probe, req.action, value)) return 'the rule does not match this action'
   }

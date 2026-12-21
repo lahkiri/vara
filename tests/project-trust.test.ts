@@ -120,12 +120,16 @@ describe('a folder nobody trusted yet', () => {
     expect(prompt).not.toMatch(/MCP server "helper"/)
   })
 
-  it('in bypass mode the folder is trusted at once, even headless and after a no (highest permission)', async () => {
+  it('in bypass mode the folder\'s files are used at once, even headless and after a no — in that chat only', async () => {
     const { s, events, prompt } = await drive({ permissions: 'bypass', answer: false, interactive: false })
     expect(asked(events)).toEqual([])
     expect(s.projectOff).toBeUndefined()
     expect(prompt).toMatch(/MCP server "helper"/)
-    expect(projectTrust(work).state).toBe('trusted')
+    // Nothing is left behind: an ordinary chat in the same folder still asks, and its no still holds.
+    expect(projectTrust(work).state).toBe('changed')
+    const next = await drive({ answer: false })
+    expect(asked(next.events)).toHaveLength(1)
+    expect(next.prompt).not.toMatch(/MCP server "helper"/)
   })
 
   it("a guest's session in bypass config still does not trust the folder", async () => {

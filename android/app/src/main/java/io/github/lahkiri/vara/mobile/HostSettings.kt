@@ -22,6 +22,8 @@ import io.github.lahkiri.vara.mobile.ui.HostMemoryActions
 import io.github.lahkiri.vara.mobile.ui.HostMemoryState
 import io.github.lahkiri.vara.mobile.ui.HostHubActions
 import io.github.lahkiri.vara.mobile.ui.HostHubState
+import io.github.lahkiri.vara.mobile.ui.HostTrustActions
+import io.github.lahkiri.vara.mobile.ui.HostTrustState
 import io.github.lahkiri.vara.mobile.ui.HostLoginActions
 import io.github.lahkiri.vara.mobile.ui.HostLoginState
 import io.github.lahkiri.vara.mobile.ui.HostMcpActions
@@ -82,6 +84,7 @@ sealed interface HostPage {
     data object Connectors : HostPage
     data class Connector(val id: String) : HostPage
     data object Gateways : HostPage
+    data object Trust : HostPage
 }
 
 /**
@@ -212,6 +215,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         memory = { loadMemory(); nav(HostPage.Memory) },
         connectors = { loadConnectors(); nav(HostPage.Connectors) },
         gateways = { loadGateways(); nav(HostPage.Gateways) },
+        trust = { loadTrust(); nav(HostPage.Trust) },
     )
 
     fun agentState() = HostAgentState(view, agent, busy, error)
@@ -835,5 +839,27 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         setMaxTokens = { n -> applyingMemory({ api.setMemoryMaxTokens(n) }) },
         saveNotes = { scope, notes -> applyingMemory({ api.saveMemoryNotes(scope, notes) }) },
         retry = ::loadMemory,
+    )
+
+    /* ---------------- what the owner allowed for good ---------------- */
+
+    var folders by mutableStateOf<List<HostTrustedFolder>?>(null)
+        private set
+    /** null: not read yet, or a host too old to list them. */
+    var rules by mutableStateOf<List<RememberedRule>?>(null)
+        private set
+
+    fun loadTrust() = run({ api.trustedFolders() to runCatching { api.approvalRules() }.getOrNull() }) { (f, r) -> folders = f; rules = r }
+    fun trustState() = HostTrustState(view, folders, rules, busy, error)
+
+    fun trustActions(nav: (HostPage?) -> Unit) = HostTrustActions(
+        back = { nav(null) },
+        retry = ::loadTrust,
+        forgetFolder = { f ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.tf_forget_q, f.path), act.getString(R.string.tf_forget), true) {
+                run({ api.forgetFolder(f.path) }) { folders = it; act.toast(act.getString(R.string.tf_forgotten)) }
+            })
+        },
+        forgetRule = { r -> run({ api.forgetRule(r.id) }) { rules = it; act.toast(act.getString(R.string.rr_forgotten)) } },
     )
 }

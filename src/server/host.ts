@@ -220,7 +220,7 @@ function approvalView(r: ApprovalRequest): ApprovalRequest {
     ...(r.folder ? { folder: r.folder } : {}),
     ...(r.alwaysAsk ? { alwaysAsk: true } : {}),
     ...(r.editable ? { editable: true, ...(r.editLabel ? { editLabel: r.editLabel } : {}), ...(r.editValue !== undefined ? { editValue: scrubAll(r.editValue) } : {}) } : {}),
-    rule: r.rule ? { kind: r.rule.kind, pattern: scrubAll(r.rule.pattern) } : { kind: 'exact', pattern: scrubAll(r.detail).slice(0, 500) },
+    rule: r.rule ? { kind: r.rule.kind, pattern: scrubAll(r.rule.pattern), ...(r.rule.partial ? { partial: true } : {}) } : { kind: 'exact', pattern: scrubAll(r.detail).slice(0, 500) },
   }
 }
 

@@ -133,7 +133,7 @@ export interface PendingApproval {
   editable?: boolean
   editLabel?: string
   editValue?: string
-  rule?: { kind: ApprovalRuleKind; pattern: string }
+  rule?: { kind: ApprovalRuleKind; pattern: string; partial?: true }
 }
 
 export interface ApprovalRuleView {

@@ -1,18 +1,22 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { useT } from '../i18n'
 import type { SettingsState } from '../types'
 import { useAct } from './toast'
-import { Switch } from './ui'
+import { RowLabelContext, Switch } from './ui'
 
 export function Row({ label, help, children }: { label: ReactNode; help?: ReactNode; children: ReactNode }) {
+  const id = useId()
   return (
     <div className="srow">
       <div className="srow-label">
-        <strong>{label}</strong>
+        <strong id={id}>{label}</strong>
         {help ? <span className="muted">{help}</span> : null}
       </div>
-      <div className="srow-control">{children}</div>
+      <div className="srow-control">
+        {/* The control inside is named by the row: "Tasks per call", not just "On" or nothing. */}
+        <RowLabelContext.Provider value={id}>{children}</RowLabelContext.Provider>
+      </div>
     </div>
   )
 }
@@ -21,6 +25,7 @@ export function Row({ label, help, children }: { label: ReactNode; help?: ReactN
 function Commit({ value, onCommit, kind = 'text', unit, list, placeholder }: { value: string; onCommit: (v: string) => Promise<boolean>; kind?: 'text' | 'number'; unit?: string; list?: string; placeholder?: string }) {
   const [v, setV] = useState(value)
   const [bad, setBad] = useState(false)
+  const row = useContext(RowLabelContext)
   useEffect(() => setV(value), [value])
   const go = async (): Promise<void> => {
     if (v === value) return
@@ -40,6 +45,7 @@ function Commit({ value, onCommit, kind = 'text', unit, list, placeholder }: { v
         list={list}
         placeholder={placeholder}
         aria-invalid={bad || undefined}
+        aria-labelledby={row}
         className={kind === 'number' ? 'num' : undefined}
       />
       {unit ? <span className="muted">{unit}</span> : null}

@@ -162,6 +162,18 @@ class HostContractTest {
         after = api.removeProvider("contract-lab")
         assertTrue(after.providers.none { it.name == "contract-lab" })
 
+        // What the owner allowed for good: nothing on a fresh host, and taking back what is not there is the host's own refusal.
+        assertEquals(emptyList<HostTrustedFolder>(), api.trustedFolders())
+        assertEquals(emptyList<RememberedRule>(), api.approvalRules())
+        for (take in listOf({ api.forgetFolder("/no/such/folder") }, { api.forgetRule("nope") })) {
+            try {
+                take()
+                throw AssertionError("took back something that was never there")
+            } catch (e: HttpError) {
+                assertEquals(ManageProblem.REFUSED, manageFailure(e).problem)
+            }
+        }
+
         ownerCall(client, "DELETE", "/api/devices/${cfg.deviceId}")
         try {
             client.forgetToken()

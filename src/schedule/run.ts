@@ -6,7 +6,7 @@ import { createSession, CreateSessionInput } from '../core/session.js'
 import { saveSession } from '../core/store.js'
 import { scrubAll } from '../security/redact.js'
 import { internalSecretNames } from '../security/shell-env.js'
-import { appendLog, dueJobs, nextAfter, updateJob, type Job } from './store.js'
+import { appendLog, claimJob, dueJobs, nextAfter, updateJob, type Job } from './store.js'
 
 /**
  * Runs one scheduled job headlessly: a normal task session in the job's folder, no approver (so anything that
@@ -71,7 +71,11 @@ export async function tick(config: VaraConfig, provider: () => Promise<Provider>
   if (!config.schedule.enabled) return []
   const results: Array<{ job: string; ok: boolean; note: string }> = []
   for (const job of dueJobs(now, config.schedule.maxRunMinutes)) {
-    const r = await runJob(job, config, await provider(), now)
+    // The time this job really starts: a pass can be long, and an old mark would read as a run that died.
+    const at = new Date(Math.max(now.getTime(), Date.now()))
+    const model = await provider()
+    if (!claimJob(job.id, at, config.schedule.maxRunMinutes)) continue
+    const r = await runJob(job, config, model, at)
     results.push({ job: job.name, ...r })
   }
   return results

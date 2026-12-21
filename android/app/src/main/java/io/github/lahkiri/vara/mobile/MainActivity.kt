@@ -64,6 +64,8 @@ import io.github.lahkiri.vara.mobile.ui.HostConnectorsScreen
 import io.github.lahkiri.vara.mobile.ui.HostGatewaysScreen
 import io.github.lahkiri.vara.mobile.ui.HostMemoryScreen
 import io.github.lahkiri.vara.mobile.ui.HostHubScreen
+import io.github.lahkiri.vara.mobile.ui.HostTrustScreen
+import io.github.lahkiri.vara.mobile.ui.PhoneRulesScreen
 import io.github.lahkiri.vara.mobile.ui.HostMcpLoginScreen
 import io.github.lahkiri.vara.mobile.ui.HostMcpScreen
 import io.github.lahkiri.vara.mobile.ui.HostMcpServerScreen
@@ -119,6 +121,8 @@ sealed interface Screen {
     data object Linux : Screen
     data object Terminal : Screen
     data object Updates : Screen
+    /** Approval choices kept on this phone. */
+    data object Rules : Screen
     /** The native settings of the computer or of the phone's Linux, at one page. */
     data class Host(val target: HostTarget, val page: HostPage) : Screen
 }
@@ -214,6 +218,7 @@ class MainActivity : ComponentActivity(), Nav {
 
     override fun onResume() {
         super.onResume()
+        lastCrash = Crash.summary()
         InboxService.start(this)
         model.refresh()
         // The update watcher, foreground half: quietly, at the interval chosen in Settings → Updates (the
@@ -369,6 +374,7 @@ class MainActivity : ComponentActivity(), Nav {
                     getString(R.string.lx_terminal_title, app.linux.status.distro?.label ?: "Linux"), shellLines,
                     TerminalActions(::back, { l -> val sh = app.shell; Thread({ sh?.send(l) }, "vara-shell-send").start() }, { app.shell?.interrupt() }, { app.shell?.clear() }),
                 )
+                Screen.Rules -> PhoneRulesScreen(phoneRules, ::back) { r -> if (app.local.store.forgetApprovalRule(r.id)) toast(getString(R.string.rr_forgotten)); phoneRules = readPhoneRules() }
                 Screen.Updates -> UpdatesScreen(
                     updates.copy(channel = app.prefs.channel, coreTag = linuxState.coreTag, intervalMinutes = app.prefs.updateIntervalMinutes, autoDownload = app.prefs.autoDownloadUpdates),
                     UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, ::cancelUpdateDownload, ::installUpdate, if (app.linux.installed() != null) ::updateCore else null, ::pickUpdateInterval, ::setAutoDownload),
@@ -402,6 +408,7 @@ class MainActivity : ComponentActivity(), Nav {
                         HostPage.Memory -> HostMemoryScreen(h.memoryState(), h.memoryActions(nav))
                         HostPage.Connectors -> HostConnectorsScreen(h.connectorsState(), h.connectorsActions(nav))
                         is HostPage.Connector -> HostConnectorScreen(h.connectorsState(), pg.id, h.connectorActions(pg.id, nav))
+                        HostPage.Trust -> HostTrustScreen(h.trustState(), h.trustActions(nav))
                         HostPage.Gateways -> HostGatewaysScreen(h.gatewaysState(), h.gatewaysActions(nav))
                     }
                 }
@@ -440,15 +447,34 @@ class MainActivity : ComponentActivity(), Nav {
                     )
                 }
                 Tab.SETTINGS -> SettingsScreen(
-                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary(), computerName = if (app.prefs.paired) computerName() else null),
+                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary(), computerName = if (app.prefs.paired) computerName() else null, lastCrash = lastCrash),
                     SettingsActions(
                         ::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline, ::openLinux, ::openUpdates,
                         computer = if (app.prefs.paired) ({ openHost(HostTarget.COMPUTER) }) else null,
                         linuxSettings = if (app.linux.installed() != null) ({ openHost(HostTarget.LINUX) }) else null,
+                        rules = { phoneRules = readPhoneRules(); push(Screen.Rules) },
+                        crash = ::showCrash,
                     ),
                 )
             }
         }
+    }
+
+    // ---- what this phone remembers, and why it last closed ----
+
+    private var phoneRules by mutableStateOf<List<RememberedRule>>(emptyList())
+    private var lastCrash by mutableStateOf<String?>(null)
+
+    private fun readPhoneRules(): List<RememberedRule> = app.local.store.activeApprovalRules().map(ManageParse::rule)
+
+    /** The newest crash: read it first (it can name a file or an address), then share or delete it. Nothing is sent by itself. */
+    private fun showCrash() {
+        val text = Crash.all().firstOrNull()?.second ?: return
+        showDialog(DialogSpec.Choice(
+            getString(R.string.set_last_crash), listOf(getString(R.string.crash_share), getString(R.string.crash_delete)), -1,
+            { i -> if (i == 0) shareText(text) else { Crash.clear(); lastCrash = null } },
+            getString(R.string.crash_body) + "\n\n\u2068" + text.take(1500) + "\u2069",
+        ))
     }
 
     // ---- new session ----

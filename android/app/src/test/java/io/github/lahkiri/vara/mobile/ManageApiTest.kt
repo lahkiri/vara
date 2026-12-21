@@ -536,4 +536,24 @@ class ManageApiTest {
         assertEquals("Ships on Fridays", notes.getJSONArray("notes").getString(1))
         assertEquals("session", JSONObject(r.calls[6].third!!).getString("scope"))
     }
+
+    @Test fun whatTheOwnerAllowedForGoodIsReadAndTakenBack() {
+        val calls = mutableListOf<Triple<String, String, String?>>()
+        val api = ManageApi(HostTarget.COMPUTER) { m, p, b ->
+            calls += Triple(m, p, b?.toString())
+            if ("trusted" in p) """{"folders":[{"path":"/home/w/app","at":"2026-12-20T10:00:00.000Z","files":["AGENTS.md"],"current":false}]}"""
+            else """{"rules":[{"id":"a1","action":"shell","effect":"allow","scope":"folder","duration":"always","kind":"prefix","pattern":"npm test","folder":"/home/w/app","createdAt":"2026-12-20T10:00:00.000Z"},{"id":"a2","action":"shell","effect":"deny","scope":"all","duration":"day","kind":"exact","pattern":"git push","createdAt":"x","expiresAt":"2026-12-22T10:00:00.000Z"}]}"""
+        }
+        assertEquals(HostTrustedFolder("/home/w/app", listOf("AGENTS.md"), "2026-12-20T10:00:00.000Z", false), api.trustedFolders().single())
+        api.forgetFolder("/home/w/app")
+        val rules = api.approvalRules()
+        assertEquals(RememberedRule("a1", "shell", "allow", "folder", "always", "prefix", "npm test", "/home/w/app", null), rules[0])
+        assertEquals(null, rules[1].folder)
+        assertEquals("2026-12-22T10:00:00.000Z", rules[1].expiresAt)
+        api.forgetRule("a1")
+        assertEquals(
+            listOf("GET /api/manage/trusted-folders", "POST /api/manage/trusted-folders/forget", "GET /api/manage/approval-rules", "DELETE /api/manage/approval-rules/a1"),
+            calls.map { "${it.first} ${it.second}" },
+        )
+    }
 }

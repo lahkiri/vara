@@ -12,7 +12,10 @@ import { useToast } from './toast'
 import { Button, Icon, PermissionSelect, StateBadge } from './ui'
 import { modelDisplay, modelOptions, Picker } from './Picker'
 
-const SUGGESTIONS = ['Explain how this project is organised', 'Find and fix the failing tests', 'Review my latest changes', 'Keep the build green and tell me when it breaks']
+const SUGGESTIONS = {
+  en: ['Explain how this project is organised', 'Find and fix the failing tests', 'Review my latest changes', 'Keep the build green and tell me when it breaks'],
+  ar: ['اشرح لي كيف نُظّم هذا المشروع', 'اعثر على الاختبارات الفاشلة وأصلحها', 'راجع آخر تغييراتي', 'أبقِ البناء سليمًا وأخبرني إذا تعطّل'],
+}
 
 /** The start screen: type anything, nothing else is required. */
 export function Home({ me, models, sessions, commands, go, onOpen, onToggleSidebar, workspace }: { me: Me; models: ModelsInfo | null; sessions: SessionSummary[]; commands: Cmd[]; go: (r: Route) => void; onOpen: (id: string) => void; onToggleSidebar: () => void; /** New chats start in this workspace. */ workspace?: Workspace }) {
@@ -37,7 +40,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
   const simple = isSimple(me)
   const { lang } = useContext(LangContext)
   const hw = homeWords(lang)
-  const suggestions = simple ? hw.suggestions : SUGGESTIONS
+  const suggestions = simple ? hw.suggestions : SUGGESTIONS[lang]
 
   const create = async (message: string, attachments: string[] = []): Promise<void> => {
     setError(null)

@@ -981,4 +981,24 @@
     <string name="mc_signin_done">Signed in to %1$s</string>
     <string name="mc_signin_cancel">Cancel sign-in</string>
     <string name="mc_no_browser">No browser on this phone can open the sign-in page.</string>
+    <string name="hs_trust">Trust and remembered approvals</string>
+    <string name="hs_trust_sub">What the agent no longer asks about, and how to take it back</string>
+    <string name="rr_title">Remembered approvals</string>
+    <string name="rr_row_body">Choices this phone keeps instead of asking again</string>
+    <string name="rr_help">Choices kept beyond one chat. Forget one and the next such action asks again.</string>
+    <string name="rr_empty">Nothing is remembered: every action that needs a yes asks.</string>
+    <string name="rr_allow">Allowed</string>
+    <string name="rr_deny">Declined</string>
+    <string name="rr_until">until %1$s</string>
+    <string name="rr_forgotten">Forgotten: the next one asks again</string>
+    <string name="tf_title">Trusted folders</string>
+    <string name="tf_help">Folders whose own AGENTS.md, VARA.md or CLAUDE.md, .vara/skills and .vara/memory.md the agent uses. VARA asks before using them, and again when they change.</string>
+    <string name="tf_empty">No folder yet.</string>
+    <string name="tf_changed">Changed since: asks again</string>
+    <string name="tf_forget">Forget</string>
+    <string name="tf_forget_q">Forget %1$s? The next chat there asks again before using its own files.</string>
+    <string name="tf_forgotten">Forgotten: the next chat there asks again</string>
+    <string name="crash_share">Share the report</string>
+    <string name="crash_delete">Delete it</string>
+    <string name="crash_body">The app wrote this when it closed by itself. It stays on this phone unless you share it. Read it first: it can name a file or an address.</string>
 </resources>

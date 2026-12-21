@@ -4,7 +4,7 @@ import { LangContext, useT, type Lang } from '../i18n'
 import { useResource } from '../hooks'
 import { usePrefs } from '../prefs'
 import { ACCENT_IDS, DENSITY_IDS, FONTS, THEMES, applyAccent, applyDensity, applyFont, savedAccent, savedDensity, savedFont, type AccentId, type DensityId, type Theme } from '../theme'
-import type { AgentRow, ChangeRow, TrustedFolder, Grant, McpState, Me, MemoryState, ModeRow, ProposalRow, ProvidersState, SettingsState, SkillRow } from '../types'
+import type { AgentRow, ApprovalRuleView, ChangeRow, TrustedFolder, Grant, McpState, Me, MemoryState, ModeRow, ProposalRow, ProvidersState, SettingsState, SkillRow } from '../types'
 import { AgentPanel, Row } from './Agent'
 import { ConnectorsPanel, type ConnectorRow } from './Connectors'
 import { GatewaysPanel, type GatewayState } from './Gateways'
@@ -17,6 +17,7 @@ import { ModesPanel } from './Modes'
 import { MyAgentsPanel } from './MyAgents'
 import { ChangesPanel } from './Changes'
 import { TrustedFoldersPanel } from './TrustedFolders'
+import { RememberedRulesPanel } from './RememberedRules'
 import { DevicesPanel, type DevicesState } from './Devices'
 import { Icon, Switch } from './ui'
 
@@ -195,6 +196,7 @@ export function Settings({ me, tab, onTab, theme, onTheme, onToggleSidebar }: { 
   const myAgents = useResource<AgentRow[]>(owner && active === 'agent' ? '/api/manage/agents' : null)
   const changes = useResource<ChangeRow[]>(owner && active === 'agent' ? '/api/manage/changes' : null)
   const trusted = useResource<{ folders: TrustedFolder[] }>(owner && active === 'agent' ? '/api/manage/trusted-folders' : null)
+  const remembered = useResource<{ rules: ApprovalRuleView[] }>(owner && active === 'agent' ? '/api/manage/approval-rules' : null)
   const skills = useResource<SkillRow[]>(owner && active === 'skills' ? '/api/manage/skills' : null)
   const memory = useResource<MemoryState>(owner && active === 'memory' ? '/api/manage/memory' : null)
   const proposals = useResource<ProposalRow[]>(owner && active === 'skills' ? '/api/manage/skill-proposals' : null)
@@ -231,6 +233,7 @@ export function Settings({ me, tab, onTab, theme, onTheme, onToggleSidebar }: { 
               <MyAgentsPanel rows={myAgents.data} set={myAgents.set} />
               <ModesPanel modes={modes.data} set={modes.set} />
               <ChangesPanel rows={changes.data} set={changes.set} />
+              <RememberedRulesPanel rows={remembered.data?.rules ?? null} set={(rules) => remembered.set({ rules })} />
               <TrustedFoldersPanel rows={trusted.data?.folders ?? null} set={(folders) => trusted.set({ folders })} />
             </>
           ) : null}

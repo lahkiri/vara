@@ -8,7 +8,7 @@ const phone = css.slice(css.lastIndexOf('/* ---------- tabs never hide off-scree
 
 describe('web layout on a narrow screen', () => {
   it('the details panel tabs wrap instead of running off the edge', () => {
-    expect(phone).toMatch(/\.panel-tabs \{[^}]*flex-wrap: wrap;[^}]*overflow: visible;/)
+    expect(phone).toMatch(/\.panel-tablist \{[^}]*flex-wrap: wrap;[^}]*overflow: visible;/)
   })
 
   it('settings sections wrap as chips on a phone', () => {

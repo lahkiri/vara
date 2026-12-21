@@ -27,9 +27,13 @@ export function ruleCovers(r: PendingApproval, d: ApprovalDecision): boolean {
   const pattern = d.rulePattern.trim()
   if (!pattern) return false
   if (d.ruleKind === 'prefix' && pattern.length < 3) return false
-  const value = d.editedDetail !== undefined && r.editable ? d.editedDetail : (r.rule?.pattern ?? r.detail)
+  const edited = d.editedDetail !== undefined && r.editable
+  // Cut, or holding a secret: it cannot be compared word for word, so it cannot be remembered that way.
+  if (edited ? d.editedDetail!.length > 500 : r.rule?.partial) return false
+  const value = edited ? d.editedDetail! : (r.rule?.pattern ?? r.detail)
   if (d.ruleKind === 'exact') return pattern === value
   if (!value.startsWith(pattern)) return false
-  const next = value[pattern.length]
-  return next === undefined || /[\s;&|]/.test(next)
+  // More arguments, never a second command after `;`, `&&`, a pipe, a redirect or `$(…)`.
+  const rest = value.slice(pattern.length)
+  return rest === '' || (/^\s/.test(rest) && !/[;&|<>`\r\n]|\$\(/.test(rest))
 }

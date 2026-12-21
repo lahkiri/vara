@@ -56,12 +56,11 @@ function Proof({ view, insights, onForgetRule }: { view: SessionView; insights: 
   return (
     <>
       {view.proofReceipt ? <ProofReceipt receipt={view.proofReceipt} /> : null}
-      {view.approvalRules ? (
+      {view.approvalRules?.length ? (
         <section>
           <h3>
             {t('ap_rules')} <span className="count">{view.approvalRules.length}</span>
           </h3>
-          {view.approvalRules.length ? (
             <ul className="approval-rules">
               {view.approvalRules.map((r) => (
                 <li key={r.id}>
@@ -75,9 +74,6 @@ function Proof({ view, insights, onForgetRule }: { view: SessionView; insights: 
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="muted">{t('ap_rulesNone')}</p>
-          )}
         </section>
       ) : null}
       {view.plan?.length ? (
@@ -94,7 +90,8 @@ function Proof({ view, insights, onForgetRule }: { view: SessionView; insights: 
         </section>
       ) : null}
 
-      {view.state === 'completed' && view.checkedBy !== undefined ? (
+      {/* The receipt above already says who checked the work; this line is for a host that sends no receipt. */}
+      {!view.proofReceipt && view.state === 'completed' && view.checkedBy !== undefined ? (
         <p className={`verify-note ${view.checkedBy ? 'is-ok' : 'is-warn'}`} role="note">
           <Icon name={view.checkedBy ? 'check' : 'shield'} size={14} />
           {view.checkedBy ? (
@@ -133,7 +130,7 @@ function Proof({ view, insights, onForgetRule }: { view: SessionView; insights: 
           <ol className="evidence">
             {[...insights.evidence].reverse().map((e, i) => (
               <li key={`${e.at}-${i}`} className={e.ok ? 'ok' : 'bad'}>
-                <span className="ev-mark" aria-label={e.ok ? t('ok') : t('failed')}>
+                <span className="ev-mark" role="img" aria-label={e.ok ? t('ok') : t('failed')}>
                   <Icon name={e.ok ? 'check' : 'x'} size={12} />
                 </span>
                 <div className="ev-main">
@@ -328,7 +325,8 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
   }
   return (
     <div className="panel">
-      <div className="panel-tabs" role="tablist" aria-label={t('details')} onKeyDown={onKey}>
+      <div className="panel-tabs">
+        <div className="panel-tablist" role="tablist" aria-label={t('details')} onKeyDown={onKey}>
         {tabs.map(([id, label]) => (
           <button key={id} role="tab" id={`ptab-${id}`} aria-controls={`ppane-${id}`} aria-selected={cur === id} tabIndex={cur === id ? 0 : -1} className={cur === id ? 'on' : ''} onClick={() => onTab(id)}>
             {simple && id === 'cost' ? (lang === 'ar' ? 'الاستهلاك' : 'Usage') : t(label)}
@@ -336,6 +334,7 @@ export function Panel({ view, insights, tab, onTab, owner, tools, swarm, swarmLi
             {id === 'agents' && agentsN ? <span className={`count${live ? ' count-live' : ''}`}>{agentsN}</span> : null}
           </button>
         ))}
+        </div>
         {onClose ? (
           <button className="icon-btn panel-close" onClick={onClose} aria-label={t('close')} title={t('close')}>
             <Icon name="x" size={16} />

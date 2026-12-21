@@ -241,7 +241,7 @@ object LocalViews {
                     val t = items[i] as ChatItem.Tool
                     items[i] = t.copy(status = e.optString("status"), output = e.optString("output"))
                 }
-                "approval_request" -> requested[e.getString("id")] = Approval(
+                "approval_request" -> if (e.optString("id").isNotEmpty()) requested[e.getString("id")] = Approval(
                     id = e.getString("id"),
                     title = approvalTitle(c, e.optString("tool"), e.optString("title")),
                     detail = e.optString("detail"),

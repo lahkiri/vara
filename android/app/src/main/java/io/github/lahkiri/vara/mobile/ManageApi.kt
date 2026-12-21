@@ -338,8 +338,23 @@ data class HostSchedule(
     val canRun: Boolean, val jobs: List<HostJob>,
 )
 
+/* ---------------- what the owner allowed for good ---------------- */
+
+/** A folder whose own instructions, skills and memory the owner trusted. `current` false: its files changed since. */
+data class HostTrustedFolder(val path: String, val files: List<String>, val at: String, val current: Boolean)
+
+/** A remembered approval choice: [effect] allow|deny, [scope] folder|all, [kind] exact|prefix|action. */
+data class RememberedRule(val id: String, val action: String, val effect: String, val scope: String, val duration: String, val kind: String, val pattern: String, val folder: String?, val expiresAt: String?)
+
 /** Pure JSON → data, tested on the computer against the host's real answers. */
 object ManageParse {
+    fun trustedFolders(o: JSONObject): List<HostTrustedFolder> = o.optJSONArray("folders").objects().map {
+        HostTrustedFolder(it.str("path"), it.optJSONArray("files").strings(), it.str("at"), it.optBoolean("current", true))
+    }
+
+    fun rule(r: JSONObject): RememberedRule = RememberedRule(r.str("id"), r.str("action"), r.str("effect"), r.str("scope"), r.str("duration"), r.str("kind"), r.str("pattern"), r.strOrNull("folder"), r.strOrNull("expiresAt"))
+    fun rules(o: JSONObject): List<RememberedRule> = o.optJSONArray("rules").objects().map(::rule)
+
     private fun JSONObject.str(k: String): String = optString(k, "").takeUnless { isNull(k) } ?: ""
     private fun JSONObject.strOrNull(k: String): String? = if (has(k) && !isNull(k)) optString(k).ifBlank { null } else null
     private fun JSONObject.longOrNull(k: String): Long? = if (has(k) && !isNull(k)) optLong(k).takeIf { it > 0 } else null
@@ -833,4 +848,13 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
         putMemory(JSONObject().put("scope", scope).put("notes", JSONArray(notes)))
     fun saveSessionNotes(sessionId: String, notes: List<String>): HostMemory =
         putMemory(sessionId, JSONObject().put("scope", "session").put("notes", JSONArray(notes)))
+
+    /* ---------------- what the owner allowed for good ---------------- */
+
+    fun trustedFolders(): List<HostTrustedFolder> = ManageParse.trustedFolders(obj("GET", "/trusted-folders"))
+    /** The next chat in that folder asks again before using its own files. */
+    fun forgetFolder(path: String): List<HostTrustedFolder> = ManageParse.trustedFolders(obj("POST", "/trusted-folders/forget", JSONObject().put("path", path)))
+    fun approvalRules(): List<RememberedRule> = ManageParse.rules(obj("GET", "/approval-rules"))
+    /** The next such action asks again. */
+    fun forgetRule(id: String): List<RememberedRule> = ManageParse.rules(obj("DELETE", "/approval-rules/${enc(id)}"))
 }

@@ -40,6 +40,7 @@ import { listChanges, markUndone, reverted, undoProblem } from '../core/self-cha
 import { applyCostPatch, costBoard } from './cost-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
 import { forgetProject, scanFindings, trustedProjects } from '../security/project-trust.js'
+import { approvalRules, forgetApprovalRule } from '../core/approval-rules.js'
 import { addJob, getJob, listJobs, nextAfter, readLog, removeJob, updateJob, type Job } from '../schedule/store.js'
 import { parseSpec } from '../schedule/spec.js'
 import { tooWide } from '../security/wide-folders.js'
@@ -1292,6 +1293,12 @@ export class Manager {
         const path = typeof body['path'] === 'string' ? body['path'] : ''
         return forgetProject(path) ? good({ folders: trustedProjects() }) : { ok: false, status: 404, error: 'that folder is not in the list' }
       }
+    }
+    // Remembered approval choices that outlive one chat (core/approval-rules.ts): a "forever" must be findable again.
+    if (a === 'approval-rules') {
+      const rules = (): unknown => ({ rules: approvalRules().map((r) => ({ ...r, pattern: scrubAll(r.pattern) })) })
+      if (!b && method === 'GET') return good(rules())
+      if (b && !c && method === 'DELETE') return forgetApprovalRule(dec(b)) ? good(rules()) : { ok: false, status: 404, error: 'that choice is not in the list' }
     }
     if (a === 'changes') {
       if (!b && method === 'GET') return good(this.changes())

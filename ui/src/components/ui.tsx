@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useT, type Key } from '../i18n'
 import { Picker, type PickerOption } from './Picker'
 import { PERMISSION_MODES } from '../types'
@@ -79,14 +79,19 @@ export function Button({
   )
 }
 
+/** The id of the settings row's title, so the control inside it can be named by it. */
+export const RowLabelContext = createContext<string | undefined>(undefined)
+
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; disabled?: boolean }) {
+  const row = useContext(RowLabelContext)
+  const own = useId()
   return (
     <label className={`switch${disabled ? ' is-disabled' : ''}`}>
-      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} aria-labelledby={row ? `${row} ${own}` : undefined} onChange={(e) => onChange(e.target.checked)} />
       <span className="switch-track" aria-hidden="true">
         <span className="switch-thumb" />
       </span>
-      <span className="switch-label">{label}</span>
+      <span className="switch-label" id={own}>{label}</span>
     </label>
   )
 }

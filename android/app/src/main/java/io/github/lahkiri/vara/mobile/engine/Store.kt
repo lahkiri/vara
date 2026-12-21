@@ -124,8 +124,8 @@ class LocalStore(val root: File) {
 
     private fun lastSeq(id: String): Long = events(id).lastOrNull()?.optLong("seq") ?: 0
 
-    /** The conversation the model sees, rebuilt from the log. */
-    fun conversation(id: String): List<Msg> = events(id).filter { it.optString("type") == "msg" }.mapNotNull { msgFrom(it.getJSONObject("msg")) }
+    /** The conversation the model sees, rebuilt from the log. A line this build cannot read is skipped, like a torn one. */
+    fun conversation(id: String): List<Msg> = events(id).filter { it.optString("type") == "msg" }.mapNotNull { e -> e.optJSONObject("msg")?.let(::msgFrom) }
 
     fun delete(id: String) {
         dir(id).deleteRecursively()
@@ -170,6 +170,24 @@ class LocalStore(val root: File) {
         if (!tmp.renameTo(approvalRulesFile)) { approvalRulesFile.delete(); tmp.renameTo(approvalRulesFile) }
     }
 
+    /** The choices still in force (an expired one is not offered to forget). */
+    fun activeApprovalRules(now: Long = System.currentTimeMillis()): List<JSONObject> = approvalRules().filter { r ->
+        val exp = r.optString("expiresAt")
+        exp.isEmpty() || runCatching { Instant.parse(exp).toEpochMilli() > now }.getOrDefault(false)
+    }
+
+    /** Forget one choice: the next such action on this phone asks again. False when it is not there. */
+    @Synchronized
+    fun forgetApprovalRule(id: String): Boolean {
+        val all = approvalRules()
+        val kept = all.filter { it.optString("id") != id }
+        if (kept.size == all.size) return false
+        val tmp = File(approvalRulesFile.path + ".tmp")
+        tmp.writeText(JSONArray(kept).toString())
+        if (!tmp.renameTo(approvalRulesFile)) { approvalRulesFile.delete(); tmp.renameTo(approvalRulesFile) }
+        return true
+    }
+
     fun auditEntries(): List<JSONObject> = if (!audit.isFile) emptyList() else audit.readLines().mapNotNull { try { JSONObject(it) } catch (_: Exception) { null } }.reversed()
 
     companion object {
@@ -183,14 +201,18 @@ class LocalStore(val root: File) {
             is Msg.Results -> Json.obj("role" to "results", "results" to Json.arr(m.results.map { Json.obj("id" to it.id, "name" to it.name, "content" to it.content, "isError" to it.isError) }))
         }
 
+        private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+        /** A tool call or result without an id (or a call without a name) cannot be matched to anything: it is dropped, the rest stays. */
         fun msgFrom(j: JSONObject): Msg? = when (j.optString("role")) {
-            "user" -> Msg.User(j.optString("text"), (j.optJSONArray("images") ?: JSONArray()).let { a -> (0 until a.length()).map { val o = a.getJSONObject(it); ImageRef(o.optString("path"), o.optString("mime"), o.optString("name")) } })
+            "user" -> Msg.User(j.optString("text"), j.optJSONArray("images").objects().map { o -> ImageRef(o.optString("path"), o.optString("mime"), o.optString("name")) })
             "assistant" -> Msg.Assistant(
                 j.optString("text"),
-                (j.optJSONArray("calls") ?: JSONArray()).let { a -> (0 until a.length()).map { val c = a.getJSONObject(it); ToolCall(c.getString("id"), c.getString("name"), c.optJSONObject("input") ?: JSONObject()) } },
+                j.optJSONArray("calls").objects().filter { it.optString("id").isNotEmpty() && it.optString("name").isNotEmpty() }
+                    .map { c -> ToolCall(c.getString("id"), c.getString("name"), c.optJSONObject("input") ?: JSONObject()) },
                 j.optJSONArray("raw"), j.optStr("rawProvider"),
             )
-            "results" -> Msg.Results((j.optJSONArray("results") ?: JSONArray()).let { a -> (0 until a.length()).map { val r = a.getJSONObject(it); ToolOutcome(r.getString("id"), r.optString("name"), r.optString("content"), r.optBoolean("isError")) } })
+            "results" -> Msg.Results(j.optJSONArray("results").objects().filter { it.optString("id").isNotEmpty() }.map { r -> ToolOutcome(r.getString("id"), r.optString("name"), r.optString("content"), r.optBoolean("isError")) })
             else -> null
         }
     }

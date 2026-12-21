@@ -267,10 +267,14 @@ describe('pairing refuses what it must', () => {
     const reader = res.body!.getReader()
     const dec = new TextDecoder()
     let text = ''
+    let pending: ReturnType<typeof reader.read> | null = null // kept across looks at the clock: a read left behind would swallow the next event
     const readUntil = async (needle: string, ms: number): Promise<boolean> => {
       const end = Date.now() + ms
       while (Date.now() < end && !text.includes(needle)) {
-        const r = await Promise.race([reader.read(), new Promise<{ value: undefined; done: false }>((x) => setTimeout(() => x({ value: undefined, done: false }), 100))])
+        pending ??= reader.read()
+        const r = await Promise.race([pending, new Promise<null>((x) => setTimeout(() => x(null), 100))])
+        if (!r) continue
+        pending = null
         if (r.value) text += dec.decode(r.value)
         if (r.done) break
       }

@@ -106,7 +106,8 @@ export function TabBar({
           <Icon name="menu" />
         </button>
       ) : null}
-      <div className="tabs" role="tablist" aria-label={t('wb_tabs')} ref={list}>
+      <div className="tabs" ref={list}>
+        <div className="tabs-list" role="tablist" aria-label={t('wb_tabs')}>
         {tabs.open.map((id) => {
           const active = id === activeId
           const beside = id === tabs.split
@@ -118,6 +119,7 @@ export function TabBar({
               tabIndex={active || (!activeId && id === tabs.open[0]) ? 0 : -1}
               data-tab={id}
               aria-selected={active}
+              aria-keyshortcuts="Delete"
               className={`tab${active ? ' on' : ''}${beside ? ' beside' : ''}${over === id ? ' drop' : ''}`}
               draggable
               onClick={() => onActivate(id)}
@@ -142,20 +144,22 @@ export function TabBar({
                 {titleOf(id)}
               </span>
               {beside ? <span className="tab-tag" title={t('wb_besideTag')}><Icon name="panel" size={12} /></span> : null}
-              <button
+              {/* For the pointer only: a tab may not hold another control. The keyboard closes it with Delete. */}
+              <span
                 className="tab-x"
-                tabIndex={-1}
-                aria-label={`${t('wb_closeTab')}: ${titleOf(id)}`}
+                aria-hidden="true"
+                title={t('wb_closeTab')}
                 onClick={(e) => {
                   e.stopPropagation()
                   onClose(id)
                 }}
               >
                 <Icon name="x" size={13} />
-              </button>
+              </span>
             </div>
           )
         })}
+        </div>
         <button className={`tab-new${homeActive ? ' on' : ''}`} onClick={onNew} aria-label={t('newSession')} title={`${t('newSession')} (Ctrl Shift O)`}>
           <Icon name="plus" size={16} />
         </button>
