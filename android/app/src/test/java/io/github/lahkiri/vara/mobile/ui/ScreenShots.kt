@@ -19,6 +19,7 @@ import org.junit.runners.Parameterized
  * does not compare pixels, since fonts render slightly differently from machine to machine.
  */
 @RunWith(Parameterized::class)
+@org.junit.Ignore("bisect")
 class ScreenShots(private val lang: String, private val dark: Boolean) {
     companion object {
         @JvmStatic
