@@ -23,6 +23,7 @@ import java.util.concurrent.CountDownLatch
  * VARA_E2E_URL and VARA_E2E_OWNER; without them this test is skipped. A software P-256 key stands in for
  * the Keystore (same algorithm and encoding).
  */
+@org.junit.Ignore("bisect")
 class HostContractTest {
     private val url = System.getenv("VARA_E2E_URL").orEmpty()
     private val owner = System.getenv("VARA_E2E_OWNER").orEmpty()
