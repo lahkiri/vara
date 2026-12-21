@@ -118,11 +118,14 @@ object Notify {
     const val ONGOING_ID = 1
     private const val CH_ONGOING = "connection"
     private const val CH_NEEDS = "needs-you"
+    const val UPDATE_ID = 7302
+    private const val CH_UPDATES = "updates"
 
     fun channels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_ONGOING, c.getString(R.string.ch_connection), NotificationManager.IMPORTANCE_MIN))
         nm.createNotificationChannel(NotificationChannel(CH_NEEDS, c.getString(R.string.ch_needs), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_UPDATES, c.getString(R.string.ch_updates), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     private fun openApp(c: Context, sessionId: String?, req: Int): PendingIntent {
@@ -160,6 +163,28 @@ object Notify {
         } catch (_: SecurityException) {
             // Notifications not allowed: the app still shows everything when opened.
         }
+    }
+
+    /** A newer VARA exists; [ready] when it is already downloaded and verified, waiting only for the install tap. */
+    fun update(c: Context, version: String, ready: Boolean) {
+        val i = Intent(c, MainActivity::class.java).putExtra(MainActivity.EXTRA_UPDATES, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val n = Notification.Builder(c, CH_UPDATES)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(c.getString(if (ready) R.string.n_update_ready else R.string.n_update_available, version))
+            .setContentText(c.getString(if (ready) R.string.n_update_ready_body else R.string.n_update_available_body))
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(c, UPDATE_ID, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        try {
+            c.getSystemService(NotificationManager::class.java).notify(UPDATE_ID, n)
+        } catch (_: SecurityException) {
+            // Notifications not allowed: Settings still says a newer version exists.
+        }
+    }
+
+    fun cancelUpdate(c: Context) {
+        c.getSystemService(NotificationManager::class.java).cancel(UPDATE_ID)
     }
 
     fun cancel(c: Context, key: String) {

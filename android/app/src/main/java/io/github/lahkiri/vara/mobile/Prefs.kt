@@ -76,6 +76,29 @@ class Prefs(context: Context) : HostConfig {
     var updateCheckedAt: Long
         get() = p.getLong("updateCheckedAt", 0)
         set(v) = p.edit().putLong("updateCheckedAt", v).apply()
+    /** Minutes between update checks (UpdateSchedule.CHOICES; 0 = off). Replaces the old fixed once-a-day check. */
+    var updateIntervalMinutes: Int
+        get() = UpdateSchedule.normalize(p.getInt("updateIntervalMinutes", UpdateSchedule.DEFAULT_MINUTES))
+        set(v) = p.edit().putInt("updateIntervalMinutes", UpdateSchedule.normalize(v)).apply()
+    /** Download a newer APK as soon as a check finds one (verified by SHA-256; installing still asks). */
+    var autoDownloadUpdates: Boolean
+        get() = p.getBoolean("autoDownloadUpdates", true)
+        set(v) = p.edit().putBoolean("autoDownloadUpdates", v).apply()
+    /** The newer release already downloaded and verified, waiting for the person to install it. */
+    var updateReadyTag: String?
+        get() = p.getString("updateReadyTag", null)
+        set(v) = p.edit().putString("updateReadyTag", v).apply()
+    var updateReadyVersion: String?
+        get() = p.getString("updateReadyVersion", null)
+        set(v) = p.edit().putString("updateReadyVersion", v).apply()
+    /** File name inside AppUpdate.dir. */
+    var updateReadyFile: String?
+        get() = p.getString("updateReadyFile", null)
+        set(v) = p.edit().putString("updateReadyFile", v).apply()
+    /** The last release a notification announced, so each one is announced once, not every check. */
+    var updateNotifiedTag: String?
+        get() = p.getString("updateNotifiedTag", null)
+        set(v) = p.edit().putString("updateNotifiedTag", v).apply()
     /** "stable" or "beta": where the app and the Linux agent look for updates. */
     var channel: String
         get() = p.getString("channel", "stable") ?: "stable"

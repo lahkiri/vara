@@ -160,7 +160,22 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
       show: (c) => (c.updates.channel === 'beta' ? 'Beta' : 'Stable'),
       cycle: (c) => ({ ...c, updates: { ...c.updates, channel: c.updates.channel === 'beta' ? 'stable' : 'beta' } }),
     },
-    toggle('updates', 'Agent', 'Check for updates', 'Once a day VARA asks GitHub if a newer release exists (nothing else is sent) and tells you here. Update with: vara update.', (c) => c.updates.check, (c, v) => ({ ...c, updates: { ...c.updates, check: v } })),
+    toggle('updates', 'Agent', 'Check for updates', 'VARA keeps asking GitHub if a newer release exists (nothing else is sent) and tells you here. Update with: vara update.', (c) => c.updates.check, (c, v) => ({ ...c, updates: { ...c.updates, check: v } })),
+    {
+      id: 'updateInterval',
+      group: 'Agent',
+      label: 'Check interval',
+      help: 'How often VARA looks for a newer release while it runs. The phone app has its own interval (Settings → Updates there), where a found update can also download itself.',
+      kind: 'choice',
+      options: ['5', '15', '30', '60', '180', '360', '720', '1440'],
+      show: (c) => ({ 5: 'Every 5 min', 15: 'Every 15 min', 30: 'Every 30 min', 60: 'Every hour', 180: 'Every 3 hours', 360: 'Every 6 hours', 720: 'Every 12 hours', 1440: 'Once a day' } as Record<number, string>)[c.updates.intervalMinutes] ?? `Every ${c.updates.intervalMinutes} min`,
+      cycle: (c, dir) => {
+        const choices = [5, 15, 30, 60, 180, 360, 720, 1440]
+        const at = choices.indexOf(c.updates.intervalMinutes)
+        const next = choices[((at < 0 ? 3 : at) + dir + choices.length) % choices.length]!
+        return { ...c, updates: { ...c.updates, intervalMinutes: next } }
+      },
+    },
     toggle('webSearch', 'Agent', 'Web search', 'Let the agent search the live internet (from this computer, no paid API needed). Results are untrusted text. Providers and optional Brave/Tavily/Serper keys: docs/WEB-SEARCH.md.', (c) => c.agent.webSearch.enabled, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, enabled: v } } })),
     toggle('webFetch', 'Agent', 'Read web pages', 'Let the agent read one web page as plain text. Private and local addresses are always refused.', (c) => c.agent.webSearch.fetch, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, fetch: v } } })),
     toggle('browser', 'Agent', 'Browser tool', 'Let the agent drive an isolated browser (needs Chrome, Edge or Chromium installed). Sites must be approved; passwords are never typed.', (c) => c.agent.browser, (c, v) => ({ ...c, agent: { ...c.agent, browser: v } })),

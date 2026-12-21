@@ -198,7 +198,7 @@ export async function checkForUpdate(opts: {
   if (!(opts.packaged ?? packagedRoot() !== null)) return null
   const file = opts.cacheFile ?? updateCacheFile()
   const now = opts.now ?? Date.now()
-  const interval = opts.intervalMs ?? 24 * 3_600_000
+  const interval = opts.intervalMs ?? 3_600_000
   let cache: CacheFile | null = null
   try {
     cache = JSON.parse(await readFile(file, 'utf8')) as CacheFile
@@ -211,8 +211,9 @@ export async function checkForUpdate(opts: {
       const r = await latestRelease({ ...opts.deps, timeoutMs: opts.deps?.timeoutMs ?? 4_000 })
       cache = { checkedAt: now, channel, latest: r.version, url: r.url }
     } catch {
-      // Remember the failure for an hour so an offline machine does not retry on every start.
-      cache = { checkedAt: now - interval + 3_600_000, channel, ...(cache?.latest ? { latest: cache.latest, url: cache.url } : {}) }
+      // Remember the failure briefly (an hour, or the interval when it is shorter) so an offline machine
+      // does not retry on every start, and a frequent watcher still recovers soon after the network returns.
+      cache = { checkedAt: now - interval + Math.min(interval, 3_600_000), channel, ...(cache?.latest ? { latest: cache.latest, url: cache.url } : {}) }
     }
     try {
       await mkdir(dirname(file), { recursive: true })

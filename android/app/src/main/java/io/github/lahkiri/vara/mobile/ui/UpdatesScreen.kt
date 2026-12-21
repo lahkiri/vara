@@ -13,9 +13,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
@@ -38,6 +40,9 @@ data class UpdatesState(
     val error: String? = null,
     val coreTag: String? = null,
     val lastChecked: String? = null,
+    /** Minutes between checks (0 = off); see UpdateSchedule. */
+    val intervalMinutes: Int = 15,
+    val autoDownload: Boolean = true,
 )
 
 class UpdatesActions(
@@ -48,6 +53,23 @@ class UpdatesActions(
     val cancel: () -> Unit,
     val install: () -> Unit,
     val updateCore: (() -> Unit)?,
+    val pickInterval: () -> Unit = {},
+    val setAutoDownload: (Boolean) -> Unit = {},
+)
+
+/** The interval as words, shared by the row and the choice dialog. */
+@Composable
+fun updateIntervalLabel(minutes: Int): String = stringResource(
+    when (minutes) {
+        0 -> R.string.up_off
+        15 -> R.string.up_every_15
+        30 -> R.string.up_every_30
+        60 -> R.string.up_every_60
+        180 -> R.string.up_every_180
+        360 -> R.string.up_every_360
+        720 -> R.string.up_every_720
+        else -> R.string.up_every_1440
+    },
 )
 
 /**
@@ -63,7 +85,17 @@ fun UpdatesScreen(s: UpdatesState, a: UpdatesActions) {
                     ListRow(stringResource(R.string.up_installed), subtitle = stringResource(R.string.up_installed_body, s.version, s.code))
                     ListRow(stringResource(R.string.up_channel), subtitle = stringResource(if (s.channel == "beta") R.string.up_beta_body else R.string.up_stable_body), onClick = a.channel,
                         trailing = { Pill(stringResource(if (s.channel == "beta") R.string.up_beta else R.string.up_stable), if (s.channel == "beta") Vara.colors.waiting else Vara.colors.done) })
+                    ListRow(stringResource(R.string.up_interval), subtitle = stringResource(R.string.up_interval_body), onClick = a.pickInterval,
+                        trailing = { Pill(updateIntervalLabel(s.intervalMinutes), if (s.intervalMinutes == 0) Vara.colors.muted else Vara.colors.done) })
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.up_auto_download), style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.up_auto_download_body), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
+                        }
+                        Switch(checked = s.autoDownload, onCheckedChange = a.setAutoDownload, modifier = Modifier.padding(start = 12.dp))
+                    }
                 }
+                Text(stringResource(R.string.up_watcher_note), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             }
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {

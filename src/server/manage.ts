@@ -318,7 +318,7 @@ export class Manager {
       defaultVerifyCommand: c.defaultVerifyCommand,
       allowPublish: c.allowPublish,
       swarm: { maxTasks: c.swarm.maxTasks, maxParallel: c.swarm.maxParallel, maxModelCalls: c.swarm.maxModelCalls, maxCostUsd: c.swarm.maxCostUsd },
-      updates: { check: c.updates.check, channel: c.updates.channel },
+      updates: { check: c.updates.check, channel: c.updates.channel, intervalMinutes: c.updates.intervalMinutes },
       budgets: { task: b('task'), goal: b('goal') },
       context: { windowTokens: c.context.windowTokens ?? null, maxOutputTokens: c.context.maxOutputTokens },
     }
@@ -366,6 +366,8 @@ export class Manager {
         const updates = body['updates'] as Record<string, unknown> | undefined
         if (updates && typeof updates['check'] === 'boolean') n = { ...n, updates: { ...n.updates, check: updates['check'] } }
         if (updates && (updates['channel'] === 'stable' || updates['channel'] === 'beta')) n = { ...n, updates: { ...n.updates, channel: updates['channel'] } }
+        if (updates && typeof updates['intervalMinutes'] === 'number' && Number.isInteger(updates['intervalMinutes']) && updates['intervalMinutes'] >= 5 && updates['intervalMinutes'] <= 1440)
+          n = { ...n, updates: { ...n.updates, intervalMinutes: updates['intervalMinutes'] } }
         const budgets = body['budgets'] as Record<string, Record<string, unknown>> | undefined
         if (budgets) {
           const next = { task: { ...n.budgets.task }, goal: { ...n.budgets.goal } }

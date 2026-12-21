@@ -369,6 +369,25 @@
     <string name="up_trust">يُنزَّل من إصدارات المشروع على GitHub عبر HTTPS ويُطابَق ببصمة SHA-256 الموجودة في update.json للإصدار. ولا يثبّته أندرويد إلا إن كان موقّعًا بنفس مفتاح هذا التطبيق.</string>
     <string name="up_need_permission">اسمح لـ VARA بتثبيت التطبيقات (يسألك أندرويد مرة واحدة)، ثم اضغط «ثبّت» مجددًا.</string>
     <string name="up_bad_file">الملف المنزَّل لا يطابق بصمته المنشورة فحُذف. حاول مجددًا.</string>
+    <string name="up_interval">التحقق من التحديثات</string>
+    <string name="up_interval_body">كل كم يسأل VARA موقع GitHub إن كان هناك بناء أحدث، في الخلفية وأثناء فتح التطبيق.</string>
+    <string name="up_every_15">كل 15 دقيقة</string>
+    <string name="up_every_30">كل 30 دقيقة</string>
+    <string name="up_every_60">كل ساعة</string>
+    <string name="up_every_180">كل 3 ساعات</string>
+    <string name="up_every_360">كل 6 ساعات</string>
+    <string name="up_every_720">كل 12 ساعة</string>
+    <string name="up_every_1440">مرة يوميًا</string>
+    <string name="up_off">إيقاف</string>
+    <string name="up_auto_download">التنزيل تلقائيًا</string>
+    <string name="up_auto_download_body">فور أن يجد الفحص بناءً أحدث، يُنزَّل ويُتحقَّق منه ثم يُعلمك أنه جاهز. التثبيت يسألك دائمًا أولًا.</string>
+    <string name="up_watcher_note">لا يسمح أندرويد لأي تطبيق بالفحص في الخلفية أكثر من مرة كل 15 دقيقة، وقد يؤخر توفير البطارية الفحص أكثر. وأثناء فتح VARA يلتزم بالفاصل الذي اخترته.</string>
+    <string name="set_updates_ready">نُزِّل التحديث: %1$s — اضغط للتثبيت</string>
+    <string name="ch_updates">التحديثات</string>
+    <string name="n_update_available">VARA %1$s متاح</string>
+    <string name="n_update_available_body">اضغط لترى ما الجديد وتنزّله.</string>
+    <string name="n_update_ready">نُزِّل VARA %1$s</string>
+    <string name="n_update_ready_body">تم التحقق منه وهو جاهز. اضغط للتثبيت — سيطلب أندرويد تأكيدك.</string>
     <string name="set_updates_available">تحديث متاح: %1$s</string>
 
     <string name="lx_need_model">اختر نموذجًا وأضف مفتاحه في إعدادات VARA، ثم أرسل رسالتك مجددًا.</string>
@@ -490,7 +509,10 @@
     <string name="ag_swarm_cost">سقف التكلفة (دولار)</string>
     <string name="ag_swarm_cost_help">يتوقف بدء الوكلاء الفرعيين عند بلوغ التكلفة المعروفة هذا الحد. الفارغ = بلا سقف.</string>
     <string name="ag_updates">التحقق من التحديثات</string>
-    <string name="ag_updates_help">مرة يومياً يسأل VARA موقع GitHub إن كان هناك إصدار أحدث.</string>
+    <string name="ag_updates_help">يسأل VARA موقع GitHub إن كان هناك إصدار أحدث، بالفاصل أدناه.</string>
+    <string name="ag_interval">فاصل التحقق</string>
+    <string name="ag_interval_help">كل كم يبحث ذلك الـVARA عن إصدار أحدث أثناء تشغيله. ولتطبيق الهاتف فاصله الخاص في الإعدادات ← التحديثات.</string>
+    <string name="ag_every_5">كل 5 دقائق</string>
     <string name="ag_channel">قناة التحديث</string>
     <string name="ag_channel_help">المستقرة: إصدارات مُختبَرة. التجريبية: كل نسخة تطوير، تتغير كثيراً وقد تتعطل.</string>
     <string name="ag_channel_stable">المستقرة</string>
