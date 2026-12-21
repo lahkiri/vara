@@ -1,9 +1,15 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.NightMode
@@ -19,7 +25,6 @@ import org.junit.runners.Parameterized
  * does not compare pixels, since fonts render slightly differently from machine to machine.
  */
 @RunWith(Parameterized::class)
-@org.junit.Ignore("bisect")
 class ScreenShots(private val lang: String, private val dark: Boolean) {
     companion object {
         @JvmStatic
@@ -41,7 +46,19 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     // The same root the app uses (VaraTheme draws the background and sets the text colour). Wrapping screens in
     // an extra Surface here once hid a bug: text with no colour was black on the dark welcome screen.
-    private fun shot(content: @Composable () -> Unit) = paparazzi.snapshot { VaraTheme(if (dark) "dark" else "light") { content() } }
+    private fun shot(content: @Composable () -> Unit) = paparazzi.snapshot {
+        // ChatScreen embeds the attachment row, whose document launcher needs an ActivityResultRegistryOwner
+        // (the real app gets one from its Activity; a plain render has none and would crash). A no-op registry
+        // keeps the render honest: the pickers are never launched inside a screenshot.
+        val registryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) = Unit
+            }
+        }
+        CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
+            VaraTheme(if (dark) "dark" else "light") { content() }
+        }
+    }
 
     @Test fun textWithNoColourIsReadableOnTheBackground() {
         var seen: androidx.compose.ui.graphics.Color? = null
