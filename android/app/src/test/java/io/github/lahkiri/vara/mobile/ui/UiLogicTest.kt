@@ -59,6 +59,7 @@ class UiLogicTest {
         assertFalse(movingHost(srv.copy(auth = "none"), "https://other.example/mcp"))
         assertFalse(movingHost(srv.copy(kind = "local", target = "npx server"), "npx other"))
         assertFalse(movingHost(srv, "not a url"))
+    }
 
     @Test fun `the waiting counter counts up in minutes and hours`() {
         assertEquals("0:00", formatWait(0))

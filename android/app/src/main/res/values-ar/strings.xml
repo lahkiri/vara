@@ -441,7 +441,7 @@
     <string name="perm_ask_long">اسأل: قبل كل أمر</string>
     <string name="perm_risky_long">الخطرة فقط: يسأل قبل الأوامر التي تغيّر أو تحذف (الافتراضي)</string>
     <string name="perm_auto_long">تلقائي: الأوامر تُنفَّذ دون سؤال</string>
-    <string name="perm_bypass_long">تجاوز: لا شيء يسأل؛ النشر مسموح وكل موافقة تُجاب بنعم</string>
+    <string name="perm_bypass_long">تجاوز — أعلى صلاحية، على مسؤوليتك: لا شيء يسأل ولا ينتظر؛ النشر والملفات الخاصة وتغيير VARA والذاكرة وإرسال أي شيء للخارج بعد نص خارجي، كلها مسموحة فورًا (الضيوف لا يحصلون عليها أبدًا)</string>
     <string name="pair_err_none">لم يُجب أي عنوان. ما قاله كل واحد:</string>
     <string name="pair_err_dns">الاسم غير موجود (DNS): تحقق من الرابط، فالنفق السريع يأخذ عنوانًا جديدًا كلما أعيد تشغيله</string>
     <string name="pair_err_tls">فشل الاتصال الآمن (TLS): استخدم https لرابط النفق وhttp لعنوان IP محلي</string>
@@ -473,7 +473,8 @@
     <string name="files_loading">جارٍ التحميل…</string>
     <string name="steps_count">الخطوات: %1$d</string>
     <string name="steps_failed">فشل: %1$d</string>
-    <string name="chat_outside">قرأت هذه المحادثة نصًا من الخارج: %1$s. نص كهذا قد يحمل أوامر مخفية، لذلك صار تغيير VARA نفسه وإرسال أي شيء للخارج ينتظر موافقتك، حتى في وضع التجاوز.</string>
+    <string name="chat_outside">قرأت هذه المحادثة نصًا من الخارج: %1$s. نص كهذا قد يحمل أوامر مخفية، لذلك صار تغيير VARA نفسه وإرسال أي شيء للخارج ينتظر موافقتك (إلا إذا كانت هذه المحادثة في وضع التجاوز).</string>
+    <string name="chat_outside_bypass">قرأت هذه المحادثة نصًا من الخارج: %1$s، وقد يحمل أوامر مخفية. وهي في وضع التجاوز — أعلى صلاحية، على مسؤوليتك — فلا شيء ينتظر: تغيير VARA والذاكرة وإرسال أي شيء للخارج مسموح فورًا.</string>
     <string name="outside_web">صفحة ويب</string>
     <string name="outside_web_named">صفحة ويب (⁨%1$s⁩)</string>
     <string name="outside_search">نتائج بحث في الويب</string>

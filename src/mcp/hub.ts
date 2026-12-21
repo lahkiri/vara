@@ -134,7 +134,8 @@ export class McpHub {
           schema: undefined as never,
           async execute(args, ctx): Promise<ToolResult> {
             // After outside text, a server tool that acts (posts, writes, sends) can carry the code away: a person
-            // says yes, bypass mode does not. Read-only tools still run (their arguments do reach that server).
+            // says yes (the owner's bypass answers yes at once; a guest never inherits it). Read-only tools still
+            // run (their arguments do reach that server).
             const by = ctx?.outsideBy?.()
             if (by && !t.readOnly) {
               if (!ctx.approvePrivate) return { ok: false, output: `Refused: ${t.name} on the MCP server "${client.name}" can act outside this machine, and this chat has read ${by}; nobody is here to allow it. Ask the user.` }

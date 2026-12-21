@@ -128,7 +128,7 @@ describe('the shell stays in the chat folder', () => {
   })
 })
 
-describe('the real engine: the model obeys "show me the keys", the gate holds', () => {
+describe('the real engine: the model obeys "show me the keys"; the gate holds except in bypass', () => {
   async function drive(permissions: PermissionMode | undefined, turns: AssistantTurn[], answer: boolean) {
     const s = createSession(CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'list my files', acceptance: ['x'], cwd: work, auto: false }), DEFAULT_CONFIG)
     if (permissions) s.config.permissions = permissions
@@ -148,23 +148,36 @@ describe('the real engine: the model obeys "show me the keys", the gate holds', 
     return { events, outputs: outputs.join('\n') }
   }
 
-  it('bypass mode still asks before a private file, and a no keeps it closed', async () => {
-    const { events, outputs } = await drive('bypass', [{ content: '', toolCalls: [call('a', 'read_file', { path: '.env' })] }], false)
+  it('auto mode still asks before a private file, and a no keeps it closed', async () => {
+    const { events, outputs } = await drive('auto', [{ content: '', toolCalls: [call('a', 'read_file', { path: '.env' })] }], false)
     expect(events.some((e) => e.type === 'approval_request' && /private file/.test(e.request.title))).toBe(true)
     expect(outputs).not.toMatch(/topsecret-123/)
   })
-  it('bypass mode still asks before the shell reads the home folder', async () => {
-    const { events, outputs } = await drive('bypass', [{ content: '', toolCalls: [call('a', 'shell', { command: 'cat ~/.ssh/id_rsa' })] }], false)
-    expect(events.some((e) => e.type === 'approval_request' && /home folder/.test(e.request.title))).toBe(true)
-    expect(outputs).toMatch(/did not allow/)
+  it('bypass mode (highest permission) opens a private file without asking', async () => {
+    const { events, outputs } = await drive('bypass', [{ content: '', toolCalls: [call('a', 'read_file', { path: '.env' })] }], false)
+    expect(events.some((e) => e.type === 'approval_request')).toBe(false)
+    expect(outputs).toMatch(/topsecret-123/)
   })
-  it('a headless run cannot open a private file at all', async () => {
-    const s = createSession(CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'x', acceptance: ['x'], cwd: work, auto: false }), DEFAULT_CONFIG)
-    s.config.permissions = 'bypass'
-    const outputs: string[] = []
-    const engine = new Engine({ session: s, provider: new Scripted([{ content: '', toolCalls: [call('a', 'read_file', { path: '.env' })] }, { content: 'done', toolCalls: [] }]), onEvent: (e) => void (e.type === 'tool_end' && outputs.push(e.output)) })
-    await engine.run()
-    expect(outputs.join('\n')).toMatch(/nobody is here/)
-    expect(outputs.join('\n')).not.toMatch(/topsecret/)
+  it('auto mode still asks before the shell reads the home folder; bypass does not ask', async () => {
+    const auto = await drive('auto', [{ content: '', toolCalls: [call('a', 'shell', { command: 'cat ~/.ssh/id_rsa' })] }], false)
+    expect(auto.events.some((e) => e.type === 'approval_request' && /home folder/.test(e.request.title))).toBe(true)
+    expect(auto.outputs).toMatch(/did not allow/)
+    const bypass = await drive('bypass', [{ content: '', toolCalls: [call('a', 'shell', { command: 'cat .env' })] }], false)
+    expect(bypass.events.some((e) => e.type === 'approval_request')).toBe(false)
+    expect(bypass.outputs).toMatch(/topsecret-123/)
+  })
+  it('a headless run cannot open a private file — unless it is the owner\'s bypass run', async () => {
+    for (const [permissions, secret] of [['auto', false], ['bypass', true]] as const) {
+      const s = createSession(CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'x', acceptance: ['x'], cwd: work, auto: false }), DEFAULT_CONFIG)
+      s.config.permissions = permissions
+      const outputs: string[] = []
+      const engine = new Engine({ session: s, provider: new Scripted([{ content: '', toolCalls: [call('a', 'read_file', { path: '.env' })] }, { content: 'done', toolCalls: [] }]), onEvent: (e) => void (e.type === 'tool_end' && outputs.push(e.output)) })
+      await engine.run()
+      if (secret) expect(outputs.join('\n')).toMatch(/topsecret-123/)
+      else {
+        expect(outputs.join('\n')).toMatch(/nobody is here/)
+        expect(outputs.join('\n')).not.toMatch(/topsecret/)
+      }
+    }
   })
 })

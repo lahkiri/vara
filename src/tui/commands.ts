@@ -29,7 +29,7 @@ export const COMMANDS: CommandDef[] = [
   { name: '/sessions', group: 'session', args: '[--all]', description: 'List sessions in this directory' },
   { name: '/resume', group: 'session', args: '<id>', description: 'Switch to a saved session', needsArgs: true },
   { name: '/mode', group: 'agent', args: 'plan|build|<custom>', description: 'Switch the mode (your own modes: config.json → "modes", or Settings in the web UI)', hint: 'Tab' },
-  { name: '/permissions', group: 'agent', args: 'ask|risky|auto|bypass', description: 'How freely the agent acts: ask before every command, only risky ones, never, or bypass (nothing asks)' },
+  { name: '/permissions', group: 'agent', args: 'ask|risky|auto|bypass', description: 'How freely the agent acts: ask before every command, only risky ones, never, or bypass (highest permission: nothing asks, at your own responsibility)' },
   { name: '/kind', group: 'agent', args: 'auto|task|goal', description: 'auto = the agent reads each message; task/goal pins it', hint: 'Ctrl+G' },
   { name: '/providers', group: 'models', description: 'Add providers, fetch models, test them (green = works)' },
   { name: '/provider', group: 'models', args: '<name> [model]', description: 'Switch provider', needsArgs: true },

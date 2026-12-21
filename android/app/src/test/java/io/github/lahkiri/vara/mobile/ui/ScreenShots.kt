@@ -1,9 +1,15 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.NightMode
@@ -40,7 +46,19 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     // The same root the app uses (VaraTheme draws the background and sets the text colour). Wrapping screens in
     // an extra Surface here once hid a bug: text with no colour was black on the dark welcome screen.
-    private fun shot(content: @Composable () -> Unit) = paparazzi.snapshot { VaraTheme(if (dark) "dark" else "light") { content() } }
+    private fun shot(content: @Composable () -> Unit) = paparazzi.snapshot {
+        // ChatScreen embeds the attachment row, whose document launcher needs an ActivityResultRegistryOwner
+        // (the real app gets one from its Activity; a plain render has none and would crash). A no-op registry
+        // keeps the render honest: the pickers are never launched inside a screenshot.
+        val registryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) = Unit
+            }
+        }
+        CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
+            VaraTheme(if (dark) "dark" else "light") { content() }
+        }
+    }
 
     @Test fun textWithNoColourIsReadableOnTheBackground() {
         var seen: androidx.compose.ui.graphics.Color? = null
@@ -78,7 +96,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
                     ChatItem.Tool("t2", "git", "git status --short", "failed", "not a git repository"),
                 ),
             ),
-            ChatActions({}, {}, { _, _, _ -> }, {}, {}, setPermissions = {}),
+            ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, setPermissions = {}),
         )
     }
 
@@ -112,7 +130,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     @Test fun computerChatPermissions() = shot {
         ChatScreen(
             Fixtures.phoneChat(ar).copy(place = Place.COMPUTER, permissions = "bypass", model = "claude-sonnet-5-5", running = false, approvals = emptyList(), canMoveToComputer = false, canContinueHere = true, shared = true, budgetUsd = null),
-            ChatActions({}, {}, { _, _, _ -> }, {}, {}, setPermissions = {}),
+            ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, setPermissions = {}),
         )
     }
 
@@ -120,7 +138,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     @Test fun computerChatLongModel() = shot {
         ChatScreen(
             Fixtures.phoneChat(ar).copy(place = Place.COMPUTER, mode = "build", permissions = "risky", model = "deepseek/deepseek-v4.1-flash-1214-free", costUsd = null, tokens = 12_340, running = true, approvals = emptyList(), canMoveToComputer = false, canContinueHere = true, shared = true, budgetUsd = null),
-            ChatActions({}, {}, { _, _, _ -> }, {}, {}, setPermissions = {}, pickModel = {}),
+            ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, setPermissions = {}, pickModel = {}),
         )
     }
 
@@ -136,7 +154,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     }
 
     @Test fun chatThinking() = shot {
-        ChatScreen(Fixtures.phoneChat(ar).copy(running = true, approvals = emptyList(), items = listOf(ChatItem.User("u", if (ar) "مرحبا" else "Hello")), budgetUsd = -1.0), ChatActions({}, {}, { _, _, _ -> }, {}, {}, setLimit = {}, pickModel = {}))
+        ChatScreen(Fixtures.phoneChat(ar).copy(running = true, approvals = emptyList(), items = listOf(ChatItem.User("u", if (ar) "مرحبا" else "Hello")), budgetUsd = -1.0), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, setLimit = {}, pickModel = {}))
     }
 
     @Test fun limitDialog() = shot {
@@ -151,7 +169,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         AppShell(Tab.SESSIONS, 0, {}) { HomeScreen(HomeState(emptyList()), {}, {}, {}, {}, {}) }
     }
 
-    @Test fun chatComputer() = shot { ChatScreen(Fixtures.chat(ar), ChatActions({}, {}, { _, _, _ -> }, {}, {})) }
+    @Test fun chatComputer() = shot { ChatScreen(Fixtures.chat(ar), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {})) }
 
     /** "/" in the box lists the host's skills (names stay left to right in Arabic). */
     @Test fun chatSkillsBySlash() = shot {
@@ -159,7 +177,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             io.github.lahkiri.vara.mobile.SkillHint("review", if (ar) "راجع التغييرات قبل الدمج" else "Review the changes before merging"),
             io.github.lahkiri.vara.mobile.SkillHint("release-notes", if (ar) "اكتب ملاحظات الإصدار من السجل" else "Write release notes from the log"),
         )
-        ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), skills = skills), ChatActions({}, {}, { _, _, _ -> }, {}, {}), initialDraft = "/")
+        ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), skills = skills), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}), initialDraft = "/")
     }
 
     /** "@" lists your agents in their colours; "@Name" in a message shows as its coloured tag. */
@@ -169,12 +187,12 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             io.github.lahkiri.vara.mobile.AgentHint("Scribe", "pink", if (ar) "يكتب ملاحظات الإصدار" else "Writes the release notes", chatOnly = true),
         )
         val asked = ChatItem.User("ag", if (ar) "@Audit ماذا تغيّر في src/cart.js؟" else "@Audit what changed in src/cart.js?")
-        ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), agents = agents, items = Fixtures.chat(ar).items + asked), ChatActions({}, {}, { _, _, _ -> }, {}, {}), initialDraft = "@")
+        ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), agents = agents, items = Fixtures.chat(ar).items + asked), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}), initialDraft = "@")
     }
 
     /** A chat that read a web page: the guard is said at the top (host: security/untrusted.ts). */
-    @Test fun chatOutsideText() = shot { ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), outside = io.github.lahkiri.vara.mobile.Outside("web", "docs.example.com", "a web page (docs.example.com)")), ChatActions({}, {}, { _, _, _ -> }, {}, {})) }
-    @Test fun chatUntrustedFolder() = shot { ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), projectOff = listOf("AGENTS.md", ".vara/skills/deploy/SKILL.md")), ChatActions({}, {}, { _, _, _ -> }, {}, {}, trustFolder = {})) }
+    @Test fun chatOutsideText() = shot { ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), outside = io.github.lahkiri.vara.mobile.Outside("web", "docs.example.com", "a web page (docs.example.com)")), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {})) }
+    @Test fun chatUntrustedFolder() = shot { ChatScreen(Fixtures.chat(ar).copy(approvals = emptyList(), projectOff = listOf("AGENTS.md", ".vara/skills/deploy/SKILL.md")), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, trustFolder = {})) }
 
     /* ---- the computer's own settings, native (B1: models and providers) ---- */
 
@@ -408,9 +426,9 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) { Markdown(md) }
     }
 
-    @Test fun chatPhone() = shot { ChatScreen(Fixtures.phoneChat(ar), ChatActions({}, {}, { _, _, _ -> }, {}, {}, files = {})) }
+    @Test fun chatPhone() = shot { ChatScreen(Fixtures.phoneChat(ar), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, files = {})) }
 
-    @Test fun chatOffline() = shot { ChatScreen(Fixtures.chat(ar).copy(conn = Conn.OFFLINE, copyFrom = "2026-12-19T13:40:00Z", approvals = emptyList(), items = Fixtures.chat(ar).items + ChatItem.User("q", if (ar) "شغّل الاختبارات كلها" else "Run all the tests", queued = true)), ChatActions({}, {}, { _, _, _ -> }, {}, {})) }
+    @Test fun chatOffline() = shot { ChatScreen(Fixtures.chat(ar).copy(conn = Conn.OFFLINE, copyFrom = "2026-12-19T13:40:00Z", approvals = emptyList(), items = Fixtures.chat(ar).items + ChatItem.User("q", if (ar) "شغّل الاختبارات كلها" else "Run all the tests", queued = true)), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {})) }
 
     @Test fun inbox() = shot { AppShell(Tab.INBOX, 3, {}) { InboxScreen(Fixtures.inbox(ar), {}, { _, _, _ -> }) } }
 
@@ -422,7 +440,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun settings() = shot { AppShell(Tab.SETTINGS, 0, {}) { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1, linux = if (ar) "يعمل (Alpine)" else "Running (Alpine)", computerName = "Wissem-PC"), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, computer = {}, linuxSettings = {})) } }
 
-    @Test fun provider() = shot { ProviderScreen(Fixtures.provider, Fixtures.choices, ProviderActions({}, { _, _, _, _, _ -> }, {})) }
+    @Test fun provider() = shot { ProviderScreen(Fixtures.provider, Fixtures.choices, ProviderActions({}, { _, _, _, _ -> }, {})) }
 
     @Test fun pair() = shot { PairScreen(PairState(PairForm(name = "Xiaomi 25028RN03A"), "waiting", if (ar) "اقبل هذا الهاتف على حاسوبك. يعرض مفتاح الهاتف:" else "Accept this phone on your computer. It shows this phone's key:", "Kp4QzR8sW2mN6vX1"), PairActions({}, {}, {}, {})) }
 
@@ -430,7 +448,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun cost() = shot { CostScreen(Fixtures.cost) {} }
 
-    @Test fun chatMoved() = shot { ChatScreen(Fixtures.phoneChat(ar).let { c -> c.copy(state = "moved", movedTo = Place.COMPUTER, canMoveToComputer = false, approvals = emptyList(), running = false, items = c.items.map { if (it is ChatItem.Assistant) it.copy(streaming = false) else it }) }, ChatActions({}, {}, { _, _, _ -> }, {}, {}, files = {})) }
+    @Test fun chatMoved() = shot { ChatScreen(Fixtures.phoneChat(ar).let { c -> c.copy(state = "moved", movedTo = Place.COMPUTER, canMoveToComputer = false, approvals = emptyList(), running = false, items = c.items.map { if (it is ChatItem.Assistant) it.copy(streaming = false) else it }) }, ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, files = {})) }
 
     private val tripFiles = listOf(
         FileEntry("notes", 0, "2026-12-19T13:10:00Z", true, 3),

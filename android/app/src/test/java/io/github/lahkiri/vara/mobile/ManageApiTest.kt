@@ -56,7 +56,7 @@ class ManageApiTest {
         val calls = mutableListOf<Triple<String, String, String?>>()
         var answer = """{"active":{"name":"a","model":"m"},"providers":[],"presets":[]}"""
         val answers = mutableMapOf<String, String>()
-        override fun invoke(m: String, p: String, b: JSONObject?): String { calls += Triple(m, p, b?.toString()); return answers[p] ?: answer }
+        override fun invoke(m: String, p: String, b: JSONObject?): String { calls += Triple(m, p, b?.toString()); return answers["$m $p"] ?: if (m == "GET") answers[p] ?: answer else answer }
     }
 
     @Test fun eachActionCallsTheSameRouteAsTheBrowser() {
@@ -257,8 +257,7 @@ class ManageApiTest {
         api.runJob("j1")
         api.removeJob("j1")
         r.answer = """{"id":"j1","name":"Morning check","log":"started\nok"}"""
-        assertEquals("started
-ok", api.jobLog("j1"))
+        assertEquals("started\nok", api.jobLog("j1"))
         assertEquals(
             listOf(
                 "GET /api/manage/schedule", "PATCH /api/manage/schedule", "POST /api/manage/schedule/jobs",

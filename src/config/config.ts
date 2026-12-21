@@ -179,7 +179,8 @@ export const AgentSchema = z.object({
   shellApproval: z.enum(['risky', 'all', 'off']).default('risky'),
   /**
    * Private files (dot-folders, .env, keys, credentials) and the agent: ask = hidden from listings and searches, and
-   * opening one needs your yes every time (also in auto and bypass mode); block = never; open = like any file.
+   * opening one needs your yes every time (also in auto mode); block = never; open = like any file. The owner's
+   * bypass mode opens them for that session whatever this says (highest permission, their responsibility).
    */
   privacy: z.enum(['ask', 'block', 'open']).default('ask'),
   /** Minutes an approval waits for an answer before it is declined on its own (0 = wait as long as the run lives). */

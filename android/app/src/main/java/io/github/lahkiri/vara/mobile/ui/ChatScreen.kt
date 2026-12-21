@@ -145,13 +145,14 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                 ) { Text(stringResource(R.string.retry), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = a.retry).padding(6.dp)) }
                 s.conn == Conn.CONNECTING -> Banner(stringResource(R.string.chat_connecting), "info", VIcons.Refresh)
             }
-            // After a web page, an MCP reply or a guest's message, the host makes changes to VARA and sending out ask.
+            // After a web page, an MCP reply or a guest's message, the host makes changes to VARA and sending out ask —
+            // except in the owner's bypass mode, where nothing waits (the banner says so).
             if (s.projectOff.isNotEmpty()) {
                 Banner(stringResource(R.string.chat_project_off, s.projectOff.size, s.projectOff.take(3).joinToString(", ")), "warn", VIcons.Shield) {
                     a.trustFolder?.let { trust -> TextButton(onClick = trust) { Text(stringResource(R.string.chat_trust_folder)) } }
                 }
             }
-            s.outside?.let { Banner(stringResource(R.string.chat_outside, outsideName(it)), "warn", VIcons.Shield) }
+            s.outside?.let { Banner(stringResource(if (s.permissions == "bypass") R.string.chat_outside_bypass else R.string.chat_outside, outsideName(it)), "warn", VIcons.Shield) }
             val list = rememberLazyListState()
             val count = s.items.size
             LaunchedEffect(count, s.items.lastOrNull()?.let { (it as? ChatItem.Assistant)?.text?.length }) { if (count > 0) list.scrollToItem(count - 1) }
