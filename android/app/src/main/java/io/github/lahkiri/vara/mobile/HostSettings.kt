@@ -728,7 +728,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
             submitPasted = { pasted -> submitLoginCode(id, pasted) },
             cancelSignIn = { cancelConnectorLogin(id) },
             signOut = {
-                act.showDialog(DialogSpec.Confirm(act.getString(R.string.cn_signout_q, name), act.getString(R.string.cn_signout), false) {
+                act.showDialog(DialogSpec.Confirm(act.getString(R.string.cn_signout_q), act.getString(R.string.cn_signout), false) {
                     applyingConnectors({ api.logoutConnector(id) }, R.string.cn_signedout)
                 })
             },
