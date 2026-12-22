@@ -59,7 +59,7 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.8.
 | --- | --- | --- | --- |
 | `src/core/` | 36 | 8,899 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
 | `src/tools/` | 26 | 3,653 | 34 built-in tools, `authorize()`, the file guard and checkpoints |
-| `src/tui/` | 27 | 6,198 | the full-screen Ink app (44 commands, keymap, themes, side panel) |
+| `src/tui/` | 27 | 6,198 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
 | `src/server/` | 17 | 6,629 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
 | `src/llm/` | 12 | 1,862 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
 | `src/mcp/` | 6 | 1,498 | MCP client (stdio + HTTP), hub, connectors, OAuth |

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Vara" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:colorPrimary">#9C84FF</item>
-        <item name="android:colorAccent">#9C84FF</item>
+        <item name="android:colorPrimary">#ECEDEE</item>
+        <item name="android:colorAccent">#ECEDEE</item>
         <item name="android:windowBackground">@color/vara_bg</item>
         <item name="android:statusBarColor">@color/vara_bg</item>
         <item name="android:navigationBarColor">@color/vara_bg</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
-    <color name="vara_bg">#0C0C0E</color>
+    <color name="vara_bg">#151617</color>
 </resources>

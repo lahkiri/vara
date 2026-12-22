@@ -76,7 +76,7 @@ Sixteen subsystems under `src/`, each a directory with one job:
 | --- | --- | --- |
 | `core/` | 36 / 8,900 | The engine loop, intent routing, the model router, the repo map, compaction, summaries, skills, memory and the sub-agent swarm |
 | `tools/` | 26 / 3,700 | **34** built-in tools and the single `authorize()` gate every call passes through |
-| `tui/` | 27 / 6,200 | The full-screen terminal app: **44** commands, 9 themes, one keymap policy |
+| `tui/` | 27 / 6,200 | The full-screen terminal app: **45** commands, 10 themes, one keymap policy |
 | `server/` | 17 / 6,600 | The host: REST + SSE, invites and guest grants, service mode, tunnels, uploads |
 | `llm/` | 12 / 1,900 | OpenAI-compatible and Anthropic clients written straight on HTTP + SSE, retry, pricing, model discovery |
 | `mcp/` | 6 / 1,500 | MCP client (stdio + HTTP), server hub, **14** ready connectors, OAuth |

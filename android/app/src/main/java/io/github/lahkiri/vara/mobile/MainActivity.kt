@@ -21,7 +21,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.github.lahkiri.vara.mobile.ui.AppShell
+import io.github.lahkiri.vara.mobile.ui.ChangedFile
+import io.github.lahkiri.vara.mobile.ui.ChangesActions
+import io.github.lahkiri.vara.mobile.ui.ChangesScreen
+import io.github.lahkiri.vara.mobile.ui.ChangesState
+import io.github.lahkiri.vara.mobile.ui.HomeActions
+import io.github.lahkiri.vara.mobile.ui.HostPermissionsScreen
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.ui.Modifier
 import io.github.lahkiri.vara.mobile.engine.Budget
 import io.github.lahkiri.vara.mobile.ui.VaraDialog
 import io.github.lahkiri.vara.mobile.ui.DialogSpec
@@ -118,6 +127,7 @@ sealed interface Screen {
     data object Audit : Screen
     data class Files(val sessionId: String) : Screen
     data object Welcome : Screen
+    data class Changes(val key: String) : Screen
     data object Linux : Screen
     data object Terminal : Screen
     data object Updates : Screen
@@ -293,6 +303,7 @@ class MainActivity : ComponentActivity(), Nav {
         if (gone is Screen.Chat) closeChat()
         if (gone is Screen.Pair) polling = false
         if (gone is Screen.Files) closeFiles()
+        if (gone is Screen.Changes) changes = ChangesState(null)
         (top as? Screen.Chat)?.let { if (chat == null) startChat(it.key) }
         model.refresh()
     }
@@ -300,8 +311,9 @@ class MainActivity : ComponentActivity(), Nav {
     override fun openChat(key: String) {
         // One chat at a time: opening another replaces the open one in the stack. Linux sessions ("l:") are
         // native chats like phone and computer sessions; the web interface is never a session screen.
-        while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
+        while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top is Screen.Changes || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
         closeChat()
+        chatDraft = ""
         push(Screen.Chat(key))
         startChat(key)
     }
@@ -329,15 +341,52 @@ class MainActivity : ComponentActivity(), Nav {
         loadFiles(sessionId)
     }
 
+    // ---- the changes of a session ----
+
+    private var changes by mutableStateOf(ChangesState(null))
+    /** Words put in the message box of the chat that opens next ("about this file: …"). */
+    private var chatDraft by mutableStateOf("")
+
+    /** A call to the computer ("h:") or to this phone's Linux ("l:"), for one session. */
+    private fun sessionCall(key: String, method: String, path: String, body: JSONObject? = null): String =
+        "/api/sessions/${key.substring(2)}$path".let { if (key.startsWith("l:")) app.linuxLink.call(method, it, body) else app.client.call(method, it, body) }
+
+    override fun openChanges(key: String) {
+        chatDraft = ""
+        push(Screen.Changes(key))
+        loadChanges(key)
+    }
+
+    private fun loadChanges(key: String) {
+        changes = changes.copy(error = null, busy = true)
+        work({ ChangedFile.list(JSONObject(sessionCall(key, "GET", "/changes"))) }, { changes = ChangesState(it) }, { changes = changes.copy(error = it, busy = false) })
+    }
+
+    private fun changesActions(key: String) = ChangesActions(
+        back = ::back,
+        retry = { loadChanges(key) },
+        undo = { f ->
+            showDialog(DialogSpec.Confirm(getString(R.string.ch_undo_q, f.path.substringAfterLast('/')), getString(R.string.ch_undo_file), true) { undo(key, JSONObject().put("path", f.path)) { loadChanges(key) } })
+        },
+        ask = { f -> chatDraft = getString(R.string.ch_ask_draft, f.path) + " "; back() },
+    )
+
+    fun confirmUndoAll(key: String, done: () -> Unit) =
+        showDialog(DialogSpec.Confirm(getString(R.string.ch_undo_all_q), getString(R.string.ch_undo_all), true) { undo(key, JSONObject().put("all", true), done) })
+
+    private fun undo(key: String, body: JSONObject, done: () -> Unit) = work({ JSONObject(sessionCall(key, "POST", "/undo", body)) }, { r ->
+        val failed = r.optJSONArray("failed")?.length() ?: 0
+        toast(if (failed > 0) getString(R.string.ch_undo_part, failed) else getString(R.string.ch_undone))
+        done()
+    })
+
     override fun openProvider() {
         providerError = null
         push(Screen.Provider)
     }
 
-    private fun tab(t: Tab) {
-        while (stack.size > 1) back()
-        stack[0] = Screen.Tabs(t)
-    }
+    /** Settings, what waits and the connection open over the sessions; Back returns to where you were. */
+    private fun open(t: Tab) = push(Screen.Tabs(t))
 
     // ---- composition ----
 
@@ -348,7 +397,8 @@ class MainActivity : ComponentActivity(), Nav {
             BackHandler(enabled = stack.size > 1) { back() }
             when (val s = top) {
                 is Screen.Tabs -> Tabs(s.tab)
-                is Screen.Chat -> chat?.let { c -> c.state?.let { st -> ChatScreen(st, c.actions(this)) } }
+                is Screen.Chat -> chat?.let { c -> c.state?.let { st -> ChatScreen(st, c.actions(this), chatDraft) } }
+                is Screen.Changes -> ChangesScreen(changes, changesActions(s.key))
                 Screen.NewSession -> {
                     val linux = linuxCard()
                     val phoneReady = model.phoneReady || (linux.running && linux.hasModel)
@@ -408,6 +458,7 @@ class MainActivity : ComponentActivity(), Nav {
                         HostPage.Memory -> HostMemoryScreen(h.memoryState(), h.memoryActions(nav))
                         HostPage.Connectors -> HostConnectorsScreen(h.connectorsState(), h.connectorsActions(nav))
                         is HostPage.Connector -> HostConnectorScreen(h.connectorsState(), pg.id, h.connectorActions(pg.id, nav))
+                        HostPage.Permissions -> HostPermissionsScreen(h.permissionsState(), h.permissionsActions(nav))
                         HostPage.Trust -> HostTrustScreen(h.trustState(), h.trustActions(nav))
                         HostPage.Gateways -> HostGatewaysScreen(h.gatewaysState(), h.gatewaysActions(nav))
                     }
@@ -424,36 +475,35 @@ class MainActivity : ComponentActivity(), Nav {
 
     @Composable
     private fun Tabs(t: Tab) {
-        AppShell(t, model.inbox.size, ::tab) {
+        Box(Modifier.fillMaxSize().systemBarsPadding()) {
             when (t) {
                 Tab.SESSIONS -> HomeScreen(
                     HomeState(
-                        model.sessions, model.filter, model.host, model.phoneReady, LocalDate.now().toString(), model.loading,
-                        startPlace = if (model.phoneReady || app.linux.running || model.host == null) Place.PHONE else Place.COMPUTER,
+                        model.sessions, model.host, model.phoneReady || (app.linux.running && model.linuxHasModel), LocalDate.now().toString(), model.loading,
+                        startPlace = if (model.host == null) Place.PHONE else Place.COMPUTER, waiting = model.inbox.size,
                     ),
-                    onFilter = { model.filter = it },
-                    onOpen = { openChat(it.key) },
-                    onNew = ::newSession,
-                    onHost = { tab(Tab.DEVICES) },
-                    onRefresh = { model.refresh() },
-                    onStart = { place, text, picks -> startSession(place, "build", text, null, picks) },
+                    HomeActions(
+                        open = { openChat(it.key) }, options = ::newSession, refresh = { model.refresh() }, settings = { open(Tab.SETTINGS) }, inbox = { open(Tab.INBOX) },
+                        connect = { push(Screen.Pair) }, addKey = ::openProvider, start = { place, text, picks -> startSession(place, "build", text, null, picks) },
+                    ),
                 )
-                Tab.INBOX -> InboxScreen(model.inbox, { openChat(it.sessionKey) }, model::decide)
+                Tab.INBOX -> InboxScreen(model.inbox, { openChat(it.sessionKey) }, model::decide, ::back)
                 Tab.DEVICES -> {
                     LaunchedEffect(Unit) { model.loadDevices() }
                     DevicesScreen(
-                        DevicesState(model.provider, model.host, model.devices, model.sessions.count { it.place == Place.PHONE }, linuxCard()),
-                        DevicesActions(::openProvider, { push(Screen.Pair) }, ::saveRemote, ::signOut, ::confirmUnpair, { model.refresh(); model.loadDevices() }, ::openLinux),
+                        DevicesState(model.host, model.devices),
+                        DevicesActions({ push(Screen.Pair) }, ::saveRemote, ::signOut, ::confirmUnpair, { model.refresh(); model.loadDevices() }, ::back),
                     )
                 }
                 Tab.SETTINGS -> SettingsScreen(
-                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary(), computerName = if (app.prefs.paired) computerName() else null, lastCrash = lastCrash),
+                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary(), computerName = if (app.prefs.paired) computerName() else null, computerConn = model.host?.conn ?: io.github.lahkiri.vara.mobile.ui.Conn.CONNECTING, lastCrash = lastCrash),
                     SettingsActions(
-                        ::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline, ::openLinux, ::openUpdates,
+                        ::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { model.loadMonth(); push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline, ::openLinux, ::openUpdates,
                         computer = if (app.prefs.paired) ({ openHost(HostTarget.COMPUTER) }) else null,
                         linuxSettings = if (app.linux.installed() != null) ({ openHost(HostTarget.LINUX) }) else null,
                         rules = { phoneRules = readPhoneRules(); push(Screen.Rules) },
                         crash = ::showCrash,
+                        back = ::back, devices = { open(Tab.DEVICES) }, pair = { push(Screen.Pair) },
                     ),
                 )
             }
@@ -533,7 +583,7 @@ class MainActivity : ComponentActivity(), Nav {
         return when {
             readyVersion != null && updates.ready -> getString(R.string.set_updates_ready, readyVersion)
             o != null && o.newer -> getString(R.string.set_updates_available, o.version)
-            else -> "$ch · ${BuildConfig.VERSION_NAME}"
+            else -> "$ch, ${BuildConfig.VERSION_NAME}"
         }
     }
 
@@ -778,7 +828,7 @@ class MainActivity : ComponentActivity(), Nav {
         prefs.provider = provider
         prefs.model = modelId.trim()
         prefs.baseUrl = b
-        app.local.store.auditAdd("Model set: $provider · ${modelId.trim()}" + (if (k != null) " (new key)" else ""), "this phone", if (k != null) "model_key" else "model", "$provider · ${modelId.trim()}")
+        app.local.store.auditAdd("Model set: $provider, ${modelId.trim()}" + (if (k != null) " (new key)" else ""), "this phone", if (k != null) "model_key" else "model", "$provider, ${modelId.trim()}")
         model.touch()
         toast(getString(R.string.saved))
         back()
@@ -1142,7 +1192,7 @@ class MainActivity : ComponentActivity(), Nav {
             "light" -> false
             else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
-        val bg = if (dark) 0xFF0C0C0E.toInt() else 0xFFF6F5FA.toInt()
+        val bg = if (dark) 0xFF151617.toInt() else 0xFFFFFFFF.toInt()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         if (Build.VERSION.SDK_INT >= 30) {

@@ -224,13 +224,37 @@ class RemoteTranscriptTest {
         assertTrue(notices(old).isEmpty())
     }
 
+    /** Opening a session later: each step says how it went, the answer is not lost, and the proof is a card. */
+    @Test fun finishedSessionKeepsOutcomesAnswerAndProof() {
+        val r = t()
+        val done = JSONObject("""{"objective":"x","state":"completed","checkedBy":"npm test","usage":{"costUsd":0.1},"transcript":[
+          {"role":"user","content":"x","at":"2026-12-22T10:00:00Z"},
+          {"role":"assistant","content":"","at":"2026-12-22T10:00:01Z","toolCalls":[{"id":"1","name":"edit_file","arguments":"{\"path\":\"a.ts\",\"oldString\":\"a\",\"newString\":\"b\\nc\"}"},{"id":"2","name":"shell","arguments":"{\"command\":\"npm test\"}"}]},
+          {"role":"tool","toolCallId":"1","content":"[OK] done","at":"2026-12-22T10:00:02Z"},{"role":"tool","toolCallId":"2","content":"[FAIL] 1 failed","at":"2026-12-22T10:00:05Z"},
+          {"role":"assistant","content":"","at":"2026-12-22T10:00:06Z","toolCalls":[{"id":"3","name":"complete","arguments":"{\"summary\":\"Tax is added once.\"}"}]},
+          {"role":"tool","toolCallId":"3","content":"[OK] ","at":"2026-12-22T10:00:07Z"}],
+          "proof":{"proven":1,"total":1,"points":[{"n":1,"text":"Once","proven":true,"files":[],"check":{"state":"passed","command":"npm test"}}]}}""")
+        r.load(done)
+        val items = r.state(emptyList()).items
+        val tools = items.filterIsInstance<ChatItem.Tool>()
+        assertEquals(listOf("ok", "failed"), tools.map { it.status })
+        assertEquals(2 to 1, tools[0].adds to tools[0].dels)
+        assertEquals(4_000L, tools[1].ms)
+        assertEquals("1 failed", tools[1].output)
+        assertEquals("Tax is added once.", items.filterIsInstance<ChatItem.Assistant>().single().text)
+        assertEquals(1, (items.last() as ChatItem.Proof).view!!.proven)
+        // The same view again (the run stopped, the cost was read): still one card.
+        r.refresh(done)
+        assertEquals(1, r.state(emptyList()).items.count { it is ChatItem.Proof })
+    }
+
     @Test fun approvalCardGrammarAndProofReceipt() {
         val r = t()
         r.load(JSONObject("""{
             "objective":"x","state":"waiting_user",
             "pendingApprovals":[{"id":"a1","title":"Run a shell command","detail":"npm test","action":"shell",
               "at":"2026-12-19T14:05:00Z","folder":"/work","editable":true,"editLabel":"Command","editValue":"npm test",
-              "rule":{"kind":"exact","pattern":"npm test"}}],
+              "facts":[{"label":"touches","text":"package.json"}],"rule":{"kind":"exact","pattern":"npm test"}}],
             "proofReceipt":{"state":"waiting_user","waiting":1,"evidence":{"total":2,"ok":2,"failed":0},
               "decisions":[{"title":"Run a shell command","approved":true,"by":"owner","waitedMs":42000,
                 "scope":"session","duration":"day","ruleKind":"exact","rulePattern":"npm run build"}]}
@@ -238,6 +262,8 @@ class RemoteTranscriptTest {
         val s = r.state(emptyList())
         val ap = s.approvals.single()
         assertEquals("/work", ap.folder)
+        assertEquals(listOf(io.github.lahkiri.vara.mobile.ui.ApprovalFact("touches", "package.json")), ap.facts)
+        assertFalse(ap.rulePartial)
         assertTrue(ap.editable)
         assertEquals("npm test", ap.editValue)
         assertEquals("exact", ap.ruleKind)

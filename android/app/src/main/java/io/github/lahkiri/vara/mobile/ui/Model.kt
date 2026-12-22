@@ -21,7 +21,17 @@ data class SessionItem(
     val offlineCopy: Boolean = false,
     /** A phone session that was handed to the computer (or the other way round): where it lives now. */
     val movedTo: Place? = null,
+    /** Points proven, of how many (0 of 0: nothing had to be proven). */
+    val proven: Int = 0,
+    val points: Int = 0,
+    /** What it asks, in the host's words: "Install decimal.js", or the question itself. */
+    val asks: String? = null,
+    /** It was a question or small talk, so "not checked" would be the wrong thing to say. */
+    val chat: Boolean = false,
 )
+
+/** Why an action waits, what it touches and where it connects: said by the host, not by the model. */
+data class ApprovalFact(val label: String, val text: String)
 
 data class Approval(
     val id: String,
@@ -40,6 +50,9 @@ data class Approval(
     val editValue: String? = null,
     val ruleKind: String = "exact",
     val rulePattern: String = detail,
+    val facts: List<ApprovalFact> = emptyList(),
+    /** The rule would not cover all of the action, so "always" cannot be offered. */
+    val rulePartial: Boolean = false,
 )
 
 /** The full grammar of an approval card answer: scope, duration, matching rule, and an optional edit. */
@@ -82,11 +95,11 @@ sealed interface ChatItem {
     data class User(override val key: String, val text: String, val queued: Boolean = false, val author: String? = null) : ChatItem
     data class Assistant(override val key: String, val text: String, val streaming: Boolean = false) : ChatItem
     /** status: "running", "ok", "failed", "denied". */
-    data class Tool(override val key: String, val name: String, val summary: String, val status: String, val output: String = "") : ChatItem
+    data class Tool(override val key: String, val name: String, val summary: String, val status: String, val output: String = "", val adds: Int = 0, val dels: Int = 0, val ms: Long? = null, val startedAt: Long? = null) : ChatItem
     /** tone: "info", "good", "warn", "bad". */
     data class Notice(override val key: String, val text: String, val tone: String = "info") : ChatItem
-    /** The proof receipt in the chat: lines already in the app's language; [ok] colours the mark. */
-    data class Proof(override val key: String, val lines: List<String>, val ok: Boolean? = null) : ChatItem
+    /** What was proven, point by point ([view]), or a line about a decision; lines are already in the app's language. */
+    data class Proof(override val key: String, val lines: List<String>, val ok: Boolean? = null, val view: ProofView? = null) : ChatItem
 }
 
 data class ChatState(
@@ -167,6 +180,11 @@ data class CostSummary(
     val month: Double?,
     val monthPartial: Boolean,
     val rows: List<CostRow>,
+    /** The computer's own limit for the month, when it is in dollars. */
+    val limit: Double? = null,
+    val forecast: Double? = null,
+    /** The last days, oldest first, today last: day of the month and dollars. */
+    val days: List<Pair<Int, Double>> = emptyList(),
 )
 
 /** One file or folder in a session folder; [items] is how many entries a folder holds (-1 for a file). */

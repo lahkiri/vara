@@ -1,6 +1,10 @@
 package io.github.lahkiri.vara.mobile
 
 import io.github.lahkiri.vara.mobile.ui.Approval
+import io.github.lahkiri.vara.mobile.ui.ApprovalFact
+import io.github.lahkiri.vara.mobile.ui.ProofView
+import io.github.lahkiri.vara.mobile.ui.Steps
+import io.github.lahkiri.vara.mobile.ui.ToolRows
 import io.github.lahkiri.vara.mobile.ui.formatWait
 import io.github.lahkiri.vara.mobile.ui.ChatItem
 import io.github.lahkiri.vara.mobile.ui.ChatState
@@ -49,6 +53,10 @@ object RemoteViews {
             s.optInt("unpricedCalls") > 0, s.optString("updatedAt"),
             needsYou = id in needs || s.optString("state") == "waiting_user",
             offlineCopy = mirror.has(id),
+            proven = s.optJSONObject("proof")?.optInt("proven") ?: 0,
+            points = s.optJSONObject("proof")?.optInt("total") ?: 0,
+            asks = s.optJSONObject("asks")?.optString("text")?.ifBlank { null },
+            chat = s.optString("intent") == "chat" || s.optString("intent") == "question",
         )
     }
 }
@@ -92,6 +100,8 @@ fun approvalFromJson(q: JSONObject): Approval {
         editValue = if (q.has("editValue") && !q.isNull("editValue")) q.optString("editValue") else null,
         ruleKind = rule?.optString("kind")?.ifEmpty { null } ?: "exact",
         rulePattern = rule?.optString("pattern") ?: q.optString("detail"),
+        facts = q.optJSONArray("facts")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { f -> ApprovalFact(f.optString("label"), f.optString("text")) } } } ?: emptyList(),
+        rulePartial = rule?.optBoolean("partial") ?: false,
     )
 }
 
@@ -187,6 +197,10 @@ class RemoteTranscript(
         outside = view.optString("outside").ifEmpty { null }?.let { Outside(view.optString("outsideKind"), view.optString("outsideDetail").ifEmpty { null }, it) }
         usage(view)
         val t = view.optJSONArray("transcript") ?: JSONArray()
+        // What each call answered, by its id: "[OK] …" or "[FAIL] …".
+        val answers = HashMap<String, JSONObject>()
+        for (i in 0 until t.length()) t.getJSONObject(i).let { m -> if (m.optString("role") == "tool" && m.optString("toolCallId").isNotEmpty()) answers[m.optString("toolCallId")] = m }
+        val open = state == "running" || state == "waiting_user"
         for (i in 0 until t.length()) {
             val m = t.getJSONObject(i)
             when (m.optString("role")) {
@@ -196,7 +210,23 @@ class RemoteTranscript(
                     val calls = m.optJSONArray("toolCalls")
                     if (calls != null) for (j in 0 until calls.length()) {
                         val call = calls.getJSONObject(j)
-                        items += ChatItem.Tool(k("t"), call.optString("name"), io.github.lahkiri.vara.mobile.ui.ToolRows.detail(call.optString("name"), call.opt("arguments") ?: call.opt("input")), "ok")
+                        val name = call.optString("name")
+                        val args = call.opt("arguments") ?: call.opt("input")
+                        val answer = answers[call.optString("id")]
+                        val text = answer?.optString("content").orEmpty()
+                        if (name == "complete" && !text.startsWith("[FAIL]")) {
+                            // The closing words live in the call itself; said once, even when the model also wrote them out.
+                            val summary = runCatching { (args as? JSONObject ?: JSONObject(args.toString())).optString("summary") }.getOrDefault("")
+                            if (summary.isNotBlank() && items.lastOrNull() !is ChatItem.Assistant) items += ChatItem.Assistant(k("a"), summary)
+                            continue
+                        }
+                        val (adds, dels) = Steps.lines(name, args)
+                        if (answer == null && open) tools[call.optString("id")] = items.size
+                        items += ChatItem.Tool(
+                            k("t"), name, ToolRows.detail(name, args),
+                            if (text.startsWith("[FAIL]")) "failed" else if (answer == null && open && answers.isNotEmpty()) "running" else "ok",
+                            text.removePrefix("[OK]").removePrefix("[FAIL]").trimStart(), adds, dels, between(m.optString("at"), answer?.optString("at").orEmpty()),
+                        )
                     }
                 }
             }
@@ -205,6 +235,7 @@ class RemoteTranscript(
         for (i in 0 until pa.length()) approval(pa.getJSONObject(i))
         view.optJSONObject("pendingQuestion")?.let { question = Question(it.optString("id"), it.optString("text")) }
         val receipt = view.optJSONObject("proofReceipt")
+        if (closing(view)) return
         if (receipt != null) {
             val lines = proofLabel(receipt)
             if (lines.isNotEmpty()) items += ChatItem.Proof(k("pf"), lines, if (state == "completed") !receipt.isNull("checkedBy") && receipt.optString("checkedBy").isNotBlank() else null)
@@ -220,6 +251,24 @@ class RemoteTranscript(
         val by = if (o.isNull("checkedBy")) null else o.optString("checkedBy").ifBlank { null }
         items += ChatItem.Notice(k("v"), checkLabel(by), if (by != null) "good" else "warn")
     }
+
+    /** The proof of a finished session, point by point, as the host judged it. False when the host sent none. */
+    private fun closing(view: JSONObject): Boolean {
+        val proof = if (view.optString("state") == "completed") ProofView.of(view.optJSONObject("proof")) else null
+        if (proof == null) return false
+        val from = items.indexOfLast { it is ChatItem.User } + 1
+        for (i in items.lastIndex downTo from) items[i].let { if ((it is ChatItem.Proof && it.view != null) || (it is ChatItem.Notice && it.key.startsWith("v"))) items.removeAt(i) }
+        items += ChatItem.Proof(k("pf"), emptyList(), proof.proven == proof.total, proof)
+        return true
+    }
+
+    /** After a run stops: what it cost, and what it proved. */
+    fun refresh(view: JSONObject) {
+        usage(view)
+        closing(view)
+    }
+
+    private fun between(from: String, to: String): Long? = runCatching { Instant.parse(to).toEpochMilli() - Instant.parse(from).toEpochMilli() }.getOrNull()?.coerceAtLeast(0)
 
     fun usage(view: JSONObject) {
         // Re-read with the usage: trusting the folder (here or elsewhere) clears it.
@@ -264,11 +313,13 @@ class RemoteTranscript(
             "tool_start" -> {
                 endLive()
                 tools[e.optString("id")] = items.size
-                items += ChatItem.Tool(k("t"), e.optString("name"), io.github.lahkiri.vara.mobile.ui.ToolRows.detail(e.optString("name"), e.opt("args") ?: e.opt("input") ?: e.opt("arguments")), "running")
+                val args = e.opt("args") ?: e.opt("input") ?: e.opt("arguments")
+                val (adds, dels) = Steps.lines(e.optString("name"), args)
+                items += ChatItem.Tool(k("t"), e.optString("name"), ToolRows.detail(e.optString("name"), args), "running", adds = adds, dels = dels, startedAt = System.currentTimeMillis())
             }
             "tool_end" -> tools[e.optString("id")]?.let { i ->
                 val t = items[i] as ChatItem.Tool
-                items[i] = t.copy(status = if (e.optBoolean("ok")) "ok" else "failed", output = e.optString("output").ifEmpty { e.optString("summary") })
+                items[i] = t.copy(status = if (e.optBoolean("ok")) "ok" else "failed", output = e.optString("output").ifEmpty { e.optString("summary") }, ms = t.startedAt?.let { System.currentTimeMillis() - it })
             }
             "state" -> {
                 state = e.optString("state")
@@ -300,7 +351,12 @@ class RemoteTranscript(
             }
             "question" -> e.optJSONObject("question")?.let { question = Question(it.optString("id"), it.optString("text")) }
             "question_answered" -> question = null
-            "completed" -> { endLive(); items += ChatItem.Assistant(k("a"), e.optString("summary")); checked(e) }
+            "completed" -> {
+                endLive()
+                val summary = e.optString("summary")
+                if ((items.lastOrNull { it !is ChatItem.Tool } as? ChatItem.Assistant)?.text?.trim() != summary.trim()) items += ChatItem.Assistant(k("a"), summary)
+                checked(e)
+            }
             "error" -> items += ChatItem.Notice(k("e"), e.optString("message"), "bad")
             "resync" -> return true
         }

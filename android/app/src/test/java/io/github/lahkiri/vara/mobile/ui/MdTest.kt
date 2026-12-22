@@ -41,6 +41,8 @@ class BidiTest {
         assertEquals("عدّل ${L}src/app.ts$P ثم README.md.", Md.isolate("عدّل src/app.ts ثم README.md."))
         assertEquals("الرابط ${L}https://example.com/a?b=1$P، والتكلفة ${L}\$0.02$P", Md.isolate("الرابط https://example.com/a?b=1، والتكلفة \$0.02"))
         assertEquals("الإصدار ${L}0.8.1$P جاهز", Md.isolate("الإصدار 0.8.1 جاهز"))
+        // Seen on a phone: "Redmi A5" read "A5 Redmi" when only its second word was isolated.
+        assertEquals("قياس الأداء على ${L}Redmi A5$P اليوم", Md.isolate("قياس الأداء على Redmi A5 اليوم"))
     }
 
     @Test fun `English text is never touched, so a copied command carries no invisible characters`() {

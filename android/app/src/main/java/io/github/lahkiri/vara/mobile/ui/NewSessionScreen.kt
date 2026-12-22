@@ -1,47 +1,35 @@
 package io.github.lahkiri.vara.mobile.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -85,7 +73,6 @@ class NewSessionActions(
 )
 
 /** A new session starts with where it runs: the place decides the tools and the rules (spec §3.1, §4.4). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewSessionScreen(s: NewSessionState, a: NewSessionActions) {
     val defaultPlace = when {
@@ -107,60 +94,49 @@ fun NewSessionScreen(s: NewSessionState, a: NewSessionActions) {
         s.phoneReady -> stringResource(R.string.ns_phone_body, s.phoneModel?.let(::shortModel) ?: "")
         else -> stringResource(R.string.ns_phone_needs_key)
     }
-    Scaffold(topBar = { VaraTopBar(stringResource(R.string.new_session), onBack = a.back) }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
-            SectionLabel(stringResource(R.string.ns_where))
-            PlaceOption(
-                Place.PHONE, place == Place.PHONE,
-                stringResource(R.string.place_phone),
-                phoneBody,
-                enabled = s.phoneReady,
-                fix = if (!s.phoneReady) ({ TextButton(onClick = a.setUpPhone) { Text(stringResource(R.string.ns_set_up)) } }) else null,
-            ) { place = Place.PHONE }
-            if (!s.linux.running) LinuxCard(s.linux, a)
-            PlaceOption(
-                Place.COMPUTER, place == Place.COMPUTER,
-                s.computer?.name ?: stringResource(R.string.place_computer),
-                if (s.computer != null) stringResource(R.string.ns_computer_body) else stringResource(R.string.ns_computer_needs_pair),
-                enabled = s.computer != null,
-                fix = if (s.computer == null) ({ TextButton(onClick = a.pair) { Text(stringResource(R.string.pair_go)) } }) else null,
-            ) { place = Place.COMPUTER }
-
-            SectionLabel(stringResource(R.string.ns_mode))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                SegmentedButton(selected = mode == "plan", onClick = { mode = "plan" }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text(stringResource(R.string.mode_plan)) }
-                SegmentedButton(selected = mode == "build", onClick = { mode = "build" }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text(stringResource(R.string.mode_build)) }
+    var wsMenu by remember { mutableStateOf(false) }
+    Scaffold(
+        topBar = { VaraTopBar(stringResource(R.string.new_session), onBack = a.back) },
+        bottomBar = {
+            Button(onClick = { a.start(place, mode, text.trim(), ws, picks) }, enabled = canStart, modifier = Modifier.imePadding().fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                Text(if (place == Place.PHONE) stringResource(if (linuxFull) R.string.ns_start_linux else R.string.ns_start_phone) else stringResource(R.string.ns_start_on, s.computer?.name ?: stringResource(R.string.place_computer)))
             }
-            Text(
-                stringResource(if (mode == "plan") R.string.mode_plan_help else R.string.mode_build_help),
-                style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-
-            if (place == Place.COMPUTER && s.workspaces.isNotEmpty()) {
-                SectionLabel(stringResource(R.string.ns_workspace))
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = ws == null, onClick = { ws = null }, label = { Text(stringResource(R.string.ns_no_workspace)) })
-                    for (w in s.workspaces.take(6)) FilterChip(selected = ws == w.id, onClick = { ws = w.id }, label = { Text(w.name) })
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large)) {
+                    TextField(
+                        value = text, onValueChange = { text = it },
+                        placeholder = { Text(stringResource(R.string.new_task_hint), color = Vara.colors.muted) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 130.dp, max = 320.dp),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                        colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
+                    )
+                    Attachments(picks, { picks = it }) { clip -> Box(Modifier.padding(6.dp)) { clip() } }
                 }
             }
+            if (s.error != null) Banner(s.error, "bad", VIcons.Warning)
 
-            SectionLabel(stringResource(R.string.ns_task))
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text(stringResource(R.string.new_task_hint)) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 140.dp),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                shape = MaterialTheme.shapes.medium,
-            )
-            AttachmentRow(picks, { picks = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-            if (s.error != null) Banner(s.error, "bad", VIcons.Warning, Modifier.padding(top = 8.dp))
-            Button(
-                onClick = { a.start(place, mode, text.trim(), ws, picks) },
-                enabled = canStart,
-                modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
-            ) { Text(stringResource(if (place == Place.PHONE) (if (linuxFull) R.string.ns_start_linux else R.string.ns_start_phone) else R.string.ns_start_computer)) }
+            SectionLabel(stringResource(R.string.ns_where))
+            Group {
+                PlaceOption(Place.COMPUTER, place == Place.COMPUTER, s.computer?.name ?: stringResource(R.string.place_computer), stringResource(if (s.computer != null) R.string.ns_computer_body else R.string.ns_computer_needs_pair)) { if (s.computer != null) place = Place.COMPUTER else a.pair() }
+                PlaceOption(Place.PHONE, place == Place.PHONE, stringResource(R.string.place_phone), phoneBody) { if (s.phoneReady) place = Place.PHONE else a.setUpPhone() }
+            }
+            if (place == Place.PHONE && !s.linux.running) LinuxCard(s.linux, a)
+
+            SectionLabel(stringResource(R.string.ns_how))
+            Group {
+                ListRow(stringResource(R.string.ns_mode), subtitle = stringResource(if (mode == "plan") R.string.mode_plan_help else R.string.mode_build_help), value = modeName(mode), onClick = { mode = if (mode == "plan") "build" else "plan" })
+                if (place == Place.COMPUTER && s.workspaces.isNotEmpty()) Box {
+                    ListRow(stringResource(R.string.ns_workspace), value = s.workspaces.firstOrNull { it.id == ws }?.name ?: stringResource(R.string.ns_no_workspace), onClick = { wsMenu = true })
+                    DropdownMenu(expanded = wsMenu, onDismissRequest = { wsMenu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.ns_no_workspace)) }, onClick = { ws = null; wsMenu = false })
+                        for (w in s.workspaces) DropdownMenuItem(text = { Text(w.name) }, onClick = { ws = w.id; wsMenu = false })
+                    }
+                }
+            }
         }
     }
 }
@@ -169,8 +145,9 @@ fun NewSessionScreen(s: NewSessionState, a: NewSessionActions) {
 @Composable
 private fun LinuxCard(l: NewSessionLinux, a: NewSessionActions) {
     SectionLabel(stringResource(R.string.ns_linux_title))
-    Group(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Column(Modifier.padding(14.dp)) {
+    Group {
+        Line()
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             when (l.phase) {
                 "installing" -> {
                     Text(stringResource(R.string.ns_linux_installing, l.step.ifBlank { l.distro ?: "Alpine" }), style = MaterialTheme.typography.bodyMedium)
@@ -194,26 +171,7 @@ private fun LinuxCard(l: NewSessionLinux, a: NewSessionActions) {
     }
 }
 
+/** A place the session can run in. One that is not set up yet leads to setting it up. */
 @Composable
-private fun PlaceOption(place: Place, selected: Boolean, title: String, body: String, enabled: Boolean, fix: (@Composable () -> Unit)?, onClick: () -> Unit) {
-    val c = placeColor(place)
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).clip(MaterialTheme.shapes.medium).clickable(enabled = enabled, onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        color = if (selected && enabled) c.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(if (selected && enabled) 2.dp else 1.dp, if (selected && enabled) c else MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(c.copy(alpha = if (enabled) 0.16f else 0.06f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(placeIcon(place), null, tint = if (enabled) c else Vara.colors.muted, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, color = if (enabled) MaterialTheme.colorScheme.onSurface else Vara.colors.muted)
-                Text(body, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
-                fix?.invoke()
-            }
-            if (enabled) RadioButton(selected = selected, onClick = onClick)
-        }
-    }
-}
+private fun PlaceOption(place: Place, selected: Boolean, title: String, body: String, onClick: () -> Unit) =
+    ListRow(title, subtitle = body, icon = placeIcon(place), onClick = onClick, trailing = { if (selected) Icon(VIcons.Check, stringResource(R.string.ns_chosen), tint = Vara.colors.done, modifier = Modifier.size(20.dp)) })

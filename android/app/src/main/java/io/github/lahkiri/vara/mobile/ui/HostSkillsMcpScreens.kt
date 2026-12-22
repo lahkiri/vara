@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -37,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -212,7 +209,7 @@ private fun SkillEditor(skill: HostSkill, source: String, busy: Boolean, save: (
             text, { text = it.take(100_000) },
             readOnly = !skill.editable,
             minLines = 12, maxLines = 24,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr),
             modifier = Modifier.fillMaxWidth(),
         )
         if (skill.editable) {
@@ -280,7 +277,7 @@ fun HostProposalScreen(s: HostSkillsState, id: String, a: HostProposalActions) {
                     if (p.reason.isNotBlank()) Text(p.reason, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
                     Text(
                         stringResource(if (p.scope == "project") R.string.sk_this_project else R.string.sk_everywhere) +
-                            if (p.replaces != "none") " · " + stringResource(R.string.sk_replaces, skillSourceName(p.replaces)) else "",
+                            if (p.replaces != "none") ", " + stringResource(R.string.sk_replaces, skillSourceName(p.replaces)) else "",
                         style = MaterialTheme.typography.bodySmall, color = if (p.replaces != "none") Vara.colors.waiting else Vara.colors.muted,
                         modifier = Modifier.padding(top = 6.dp),
                     )
@@ -293,7 +290,7 @@ fun HostProposalScreen(s: HostSkillsState, id: String, a: HostProposalActions) {
             item {
                 OutlinedTextField(
                     p.body, {}, readOnly = true, minLines = 10, maxLines = 24,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
@@ -634,7 +631,7 @@ fun HostAddMcpScreen(s: HostMcpState, a: HostAddMcpActions) {
                     OutlinedTextField(
                         input, { input = it.take(2000) }, singleLine = true,
                         label = { Text(stringResource(R.string.mc_input)) },
-                        placeholder = { Text("npx -y @scope/server  ·  https://…") },
+                        placeholder = { Text("npx -y @scope/server ,  https://…") },
                         supportingText = { Text(stringResource(R.string.mc_input_help)) },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),

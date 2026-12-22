@@ -1,5 +1,6 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
@@ -23,6 +24,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -30,14 +34,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ButtonDefaults
@@ -46,7 +49,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,8 +71,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,6 +101,9 @@ class ChatActions(
     val setPermissions: (() -> Unit)? = null,
     /** Trust the chat's folder as it is now (owner only; null where the host cannot). */
     val trustFolder: (() -> Unit)? = null,
+    /** Every change this session made (null: the engine keeps no list). */
+    val changes: (() -> Unit)? = null,
+    val undoAll: (() -> Unit)? = null,
 )
 
 @Composable
@@ -110,11 +115,13 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                 s.title.ifBlank { stringResource(R.string.untitled) },
                 onBack = a.back,
                 subtitle = {
-                    // Where it runs and its state. ("Shared" is not repeated here: the place already says "My computer",
-                    // and a third label was squeezed into one letter per line on a narrow phone.)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 2.dp)) {
-                        PlaceChip(s.place)
-                        StateLabel(if (s.movedTo != null) "moved" else s.state)
+                    // How it stands and where it runs, as one line of words.
+                    val state = if (s.movedTo != null) "moved" else s.state
+                    val proof = (s.items.lastOrNull { it is ChatItem.Proof && it.view != null } as? ChatItem.Proof)?.view?.takeIf { s.state == "completed" }
+                    val chat = s.items.none { it is ChatItem.Tool }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(standingText(state, proof?.proven ?: 0, proof?.total ?: 0, chat), style = MaterialTheme.typography.bodySmall, color = toneColor(toneOf(state, proof?.proven ?: 0, proof?.total ?: 0)), maxLines = 1)
+                        Text(placeName(s.place), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
                     }
                 },
                 actions = {
@@ -122,6 +129,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                         IconButton(onClick = { menu = true }) { Icon(VIcons.More, stringResource(R.string.more)) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (s.running) DropdownMenuItem(text = { Text(stringResource(R.string.pause)) }, leadingIcon = { Icon(VIcons.Pause, null) }, onClick = { menu = false; a.pause() })
+                            a.changes?.let { c -> DropdownMenuItem(text = { Text(stringResource(R.string.ch_title)) }, leadingIcon = { Icon(VIcons.Pencil, null) }, onClick = { menu = false; c() }) }
                             a.files?.let { f -> DropdownMenuItem(text = { Text(stringResource(R.string.files)) }, leadingIcon = { Icon(VIcons.Folder, null) }, onClick = { menu = false; f() }) }
                             if (s.canContinueOnLinux) DropdownMenuItem(text = { Text(stringResource(R.string.continue_on_linux)) }, leadingIcon = { Icon(VIcons.Server, null) }, onClick = { menu = false; a.continueOnLinux() })
                             if (s.canMoveToComputer) DropdownMenuItem(text = { Text(stringResource(R.string.move_to_computer)) }, leadingIcon = { Icon(VIcons.Move, null) }, onClick = { menu = false; a.moveToComputer() })
@@ -162,123 +170,137 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     EmptyState(placeIcon(s.place), stringResource(R.string.chat_empty_title), stringResource(R.string.chat_empty_body))
                 }
-            } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(ToolRows.group(s.items), key = { it.key }) { shown ->
+            } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+                val thread = Steps.build(s.items)
+                itemsIndexed(thread, key = { _, it -> it.key }) { i, shown ->
+                    // The line runs from one step to the next one, and stops where something else begins.
+                    val joined = thread.getOrNull(i + 1).let { it is Steps.Shown.Row || it is Steps.Shown.Folded }
                     when (shown) {
-                        is ToolRows.Shown.Steps -> StepsGroup(shown)
-                        is ToolRows.Shown.One -> when (val item = shown.item) {
-                            is ChatItem.User -> UserBubble(item, s.place, s.agents)
+                        is Steps.Shown.Row -> StepRow(shown.step, joined)
+                        is Steps.Shown.Folded -> FoldedSteps(shown, joined)
+                        is Steps.Shown.One -> when (val item = shown.item) {
+                            is ChatItem.User -> UserMessage(item, s.agents)
                             is ChatItem.Assistant -> AssistantText(item)
-                            is ChatItem.Tool -> ToolStep(item)
+                            is ChatItem.Tool -> Unit // always a step (Steps.build)
                             is ChatItem.Notice -> NoticeLine(item)
-                            is ChatItem.Proof -> ProofReceipt(item)
+                            is ChatItem.Proof -> if (item.view != null) Box(Modifier.padding(vertical = 12.dp)) { ProofCard(item.view, a.changes, a.undoAll.takeIf { item === s.items.lastOrNull { x -> x is ChatItem.Proof && x.view != null } }) } else DecisionLine(item)
                         }
                     }
                 }
                 if (thinking) item(key = "thinking") { ThinkingDots(stringResource(R.string.thinking)) }
             }
-            if (s.approvals.isNotEmpty()) Text(
-                stringResource(R.string.ap_waiting_count, s.approvals.size),
-                style = MaterialTheme.typography.labelLarge, color = Vara.colors.waiting,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-            )
-            for (ap in s.approvals) ApprovalCard(ap, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) })
-            s.question?.let { QuestionCard(it) }
+            // One at a time, the oldest first: a decision is made on what is in front of you.
+            s.approvals.firstOrNull()?.let { ap -> androidx.compose.runtime.key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
+            s.question?.let { QuestionCard(it, if (s.conn == Conn.OFFLINE) null else ({ t -> a.send(t, emptyList()) })) }
             if (s.movedTo == null) Composer(s, a, initialDraft)
         }
     }
 }
 
+/** What the person asked: a quiet card across the thread. */
 @Composable
-private fun UserBubble(m: ChatItem.User, place: Place, agents: List<AgentHint> = emptyList()) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        if (m.author != null) Text(m.author, style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 2.dp, end = 6.dp))
-        Box(
-            Modifier.widthIn(max = 320.dp)
-                .background(Vara.colors.userBubble.copy(alpha = if (m.queued) 0.5f else 1f), RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
-            SelectionContainer { Text(withAgentTags(Md.isolate(m.text), agents), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp, textDirection = TextDirection.Content)) }
-        }
-        if (m.queued) Row(Modifier.padding(top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(VIcons.History, null, tint = Vara.colors.muted, modifier = Modifier.size(12.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.queued), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted)
-        }
+private fun UserMessage(m: ChatItem.User, agents: List<AgentHint> = emptyList()) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium).padding(horizontal = 14.dp, vertical = 11.dp)) {
+        if (m.author != null) Text(m.author, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 2.dp))
+        SelectionContainer { Text(withAgentTags(Md.isolate(m.text), agents), style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = if (m.queued) Vara.colors.soft else MaterialTheme.colorScheme.onSurface) }
+        if (m.queued) Text(stringResource(R.string.queued), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
 @Composable
 private fun AssistantText(m: ChatItem.Assistant) {
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Markdown(m.text + if (m.streaming) " ▍" else "")
     }
 }
 
-/**
- * Two or more steps in a row: one line ("4 steps", running or done), the steps behind a tap. A step that failed
- * or was refused is shown under the line without a tap, so an error never hides in a fold.
- */
+private fun stepIcon(k: Steps.Kind) = when (k) {
+    Steps.Kind.READ -> VIcons.Eye
+    Steps.Kind.FIND -> VIcons.Find
+    Steps.Kind.CHANGE, Steps.Kind.ADD, Steps.Kind.DELETE -> VIcons.Pencil
+    Steps.Kind.RUN -> VIcons.Prompt
+    Steps.Kind.WEB -> VIcons.Globe
+    else -> VIcons.Wrench
+}
+
+/** The line that ties the steps together, with the step's icon on it. */
 @Composable
-private fun StepsGroup(g: ToolRows.Shown.Steps) {
-    var open by rememberSaveable(g.key) { mutableStateOf(false) }
-    val failed = g.failed
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
-                .clickable { open = !open }
-                .semantics { stateDescription = if (open) "open" else "closed" }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(VIcons.Tool, null, tint = Vara.colors.muted, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.steps_count, g.tools.size), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (failed.isNotEmpty()) Text(stringResource(R.string.steps_failed, failed.size), color = Vara.colors.failed, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 8.dp))
-            Text(if (g.running) "…" else if (failed.isEmpty()) "✓" else "", color = if (g.running) MaterialTheme.colorScheme.primary else Vara.colors.done, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 6.dp))
-            Icon(if (open) VIcons.Collapse else VIcons.Expand, null, tint = Vara.colors.muted, modifier = Modifier.size(18.dp))
+private fun OnThread(icon: androidx.compose.ui.graphics.vector.ImageVector, joined: Boolean, tint: Color = Vara.colors.muted, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).let { if (onClick != null) it.clickable(onClick = onClick) else it }) {
+        Column(Modifier.width(18.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = tint, modifier = Modifier.padding(top = 11.dp).size(16.dp))
+            if (joined) Box(Modifier.padding(top = 5.dp).width(1.dp).weight(1f).background(MaterialTheme.colorScheme.outlineVariant))
         }
-        if (open) for (t in g.tools) ToolStep(t) else for (t in failed) ToolStep(t)
+        Column(Modifier.weight(1f).padding(start = 12.dp, top = 7.dp, bottom = 7.dp)) { content() }
     }
 }
 
-/** A step the agent took: one line with a human title and one detail, its outcome, and the output behind a tap. */
+/** A step in plain words: what was done, to what, and how it went. What it printed is behind a tap. */
 @Composable
-private fun ToolStep(t: ChatItem.Tool) {
-    var open by rememberSaveable(t.key) { mutableStateOf(false) }
-    val (c, mark) = when (t.status) {
-        "ok" -> Vara.colors.done to "✓"
-        "failed" -> Vara.colors.failed to "✗"
-        "denied" -> Vara.colors.waiting to "⊘"
-        else -> MaterialTheme.colorScheme.primary to "…"
+private fun StepRow(g: Steps.Step, joined: Boolean) {
+    var open by rememberSaveable(g.key) { mutableStateOf(false) }
+    val first = g.items.first()
+    val failed = g.status == "failed" || g.status == "denied"
+    val names = g.items.map { Steps.name(it.summary) }.filter { it.isNotEmpty() }.distinct()
+    val words = when (g.kind) {
+        Steps.Kind.READ -> if (g.items.size > 1) pluralStringResource(R.plurals.sp_read_n, g.items.size, g.items.size) else stringResource(R.string.sp_read)
+        Steps.Kind.FIND -> stringResource(R.string.sp_find)
+        Steps.Kind.CHANGE -> stringResource(R.string.sp_change)
+        Steps.Kind.ADD -> stringResource(R.string.sp_add)
+        Steps.Kind.DELETE -> stringResource(R.string.sp_delete)
+        Steps.Kind.RUN -> stringResource(R.string.sp_run)
+        Steps.Kind.WEB -> stringResource(R.string.sp_web)
+        Steps.Kind.AGENTS -> stringResource(R.string.sp_agents)
+        Steps.Kind.ASK -> stringResource(R.string.sp_ask)
+        Steps.Kind.TOOL -> ToolRows.title(first.name, LocalLayoutDirection.current == LayoutDirection.Rtl)
     }
-    Column(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
-            .clickable(enabled = t.output.isNotEmpty()) { open = !open }
-            .animateContentSize()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
+    val file = g.kind == Steps.Kind.CHANGE || g.kind == Steps.Kind.ADD || g.kind == Steps.Kind.DELETE
+    val subject = when {
+        g.kind == Steps.Kind.READ && g.items.size > 1 -> names.take(2).joinToString(", ") + if (names.size > 2) " \u2026" else ""
+        file || g.kind == Steps.Kind.READ -> names.firstOrNull() ?: ""
+        g.kind == Steps.Kind.AGENTS || g.kind == Steps.Kind.ASK -> ""
+        else -> first.summary
+    }
+    val tests = g.tests
+    val passed = tests?.passed
+    val broke = tests?.failed
+    OnThread(stepIcon(g.kind), joined, if (failed && tests == null) Vara.colors.failed else Vara.colors.muted, onClick = if (g.output.isNotEmpty()) ({ open = !open }) else null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(VIcons.Tool, null, tint = Vara.colors.muted, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(ToolRows.title(t.name, LocalLayoutDirection.current == LayoutDirection.Rtl), style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.width(8.dp))
+            Text(words, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), maxLines = 1)
             Text(
-                t.summary,
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                fontFamily = FontFamily.Monospace,
-                color = Vara.colors.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                subject,
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr, fontFamily = if (file || g.kind == Steps.Kind.RUN) VaraMono else VaraSans, fontSize = if (file || g.kind == Steps.Kind.RUN) 13.5.sp else 15.sp),
+                color = if (file) MaterialTheme.colorScheme.onSurface else Vara.colors.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 7.dp).weight(1f),
             )
-            Text(mark, color = c, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
-            if (t.output.isNotEmpty()) Icon(if (open) VIcons.Collapse else VIcons.Expand, null, tint = Vara.colors.muted, modifier = Modifier.size(18.dp))
+            when {
+                g.adds > 0 || g.dels > 0 -> Counts(g.adds, g.dels, Modifier.padding(start = 8.dp))
+                g.status == "running" -> Text(stringResource(R.string.sp_running), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.running, modifier = Modifier.padding(start = 8.dp))
+                broke != null -> Text(stringResource(R.string.sp_tests_failed, broke), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.failed, modifier = Modifier.padding(start = 8.dp))
+                passed != null -> Text(stringResource(R.string.sp_tests_passed, passed), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(start = 8.dp))
+                failed -> Text(stringResource(if (g.status == "denied") R.string.sp_denied else R.string.sp_failed), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.failed, modifier = Modifier.padding(start = 8.dp))
+                else -> Text(Steps.took(g.ms), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(start = 8.dp))
+            }
         }
-        if (open) CodeBlock(t.output.take(20_000), Modifier.padding(top = 8.dp).heightIn(max = 360.dp))
+        if (open) CodeBlock(g.output.take(20_000), Modifier.padding(top = 8.dp).heightIn(max = 360.dp))
+        // Why it failed, without a tap: the last lines it printed.
+        else if (failed && tests == null && g.output.isNotBlank()) Text(g.output.trim().lines().takeLast(2).joinToString("\n"), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr, fontFamily = VaraMono), color = Vara.colors.soft, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
     }
+}
+
+/** Many finished steps as one line. A step that failed or was refused stays under it, so an error never hides in a fold. */
+@Composable
+private fun FoldedSteps(g: Steps.Shown.Folded, joined: Boolean) {
+    var open by rememberSaveable(g.key) { mutableStateOf(false) }
+    val shown = if (open) g.steps else g.failed
+    OnThread(if (open) VIcons.Up else VIcons.Eye, joined || shown.isNotEmpty(), onClick = { open = !open }) {
+        Row(Modifier.semantics { stateDescription = if (open) "open" else "closed" }, verticalAlignment = Alignment.CenterVertically) {
+            Text(pluralStringResource(R.plurals.sp_steps, g.count, g.count), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp))
+            Text(if (g.files > 0) pluralStringResource(R.plurals.sp_files, g.files, g.files) else "", style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).weight(1f))
+            Text(Steps.took(g.steps.sumOf { it.ms }), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
+        }
+    }
+    shown.forEachIndexed { i, st -> StepRow(st, joined || i < shown.lastIndex) }
 }
 
 @Composable
@@ -289,7 +311,7 @@ private fun NoticeLine(n: ChatItem.Notice) {
         "bad" -> Vara.colors.failed
         else -> Vara.colors.muted
     }
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Dot(c, 6.dp)
         Spacer(Modifier.width(8.dp))
         Text(Md.isolate(n.text), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = c)
@@ -304,8 +326,8 @@ private fun NoticeLine(n: ChatItem.Notice) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, modifier: Modifier = Modifier) {
-    val w = Vara.colors.waiting
+fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, modifier: Modifier = Modifier, more: Int = 0) {
+    var choices by rememberSaveable(ap.id) { mutableStateOf(false) }
     var scope by rememberSaveable(ap.id) { mutableStateOf("action") }
     var duration by rememberSaveable(ap.id) { mutableStateOf("once") }
     var kind by rememberSaveable(ap.id) { mutableStateOf(ap.ruleKind) }
@@ -327,35 +349,42 @@ fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, mo
     )
     val covers = ruleCovers(ap, decision)
     val canAnswer = covers && (!editing || edited.isNotBlank())
-    Surface(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = androidx.compose.foundation.BorderStroke(1.dp, w.copy(alpha = 0.7f)),
+    val top = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
+    Column(
+        modifier.fillMaxWidth().clip(top).background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, Vara.colors.waiting.copy(alpha = 0.5f), top)
+            .heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(VIcons.Shield, null, tint = w, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.approval_title), style = MaterialTheme.typography.titleSmall, color = w, modifier = Modifier.weight(1f))
-                val at = ap.at?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
-                if (at != null) Text(
-                    stringResource(R.string.ap_waited, formatWait(now - at)),
-                    style = MaterialTheme.typography.labelMedium, color = w,
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.ap_question, Md.isolate(ap.title.trimEnd('?', '\u061f', '.'))), style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), modifier = Modifier.weight(1f))
+            if (more > 0) Text(stringResource(R.string.ap_more, more), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
+        }
+        if (ap.detail.isNotBlank()) Box(Modifier.padding(top = 10.dp).heightIn(max = 200.dp).verticalScroll(rememberScrollState())) { CodeBlock(ap.detail) }
+        for (f in ap.facts) Row(Modifier.padding(top = 8.dp)) {
+            val label = when (f.label) { "why" -> stringResource(R.string.ap_why); "touches" -> stringResource(R.string.ap_touches); "network" -> stringResource(R.string.ap_network); else -> f.label }
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.width(78.dp))
+            Text(Md.isolate(f.text), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, modifier = Modifier.weight(1f))
+        }
+        if (!choices) {
+            Button(onClick = { onDecide(true, ApprovalDecision(ruleKind = ap.ruleKind, rulePattern = ap.rulePattern)) }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text(stringResource(R.string.ap_allow_once)) }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // One tap for this project from now on: the rule the host proposed, forgotten again in the computer's settings.
+                if (ap.folder != null && !ap.alwaysAsk && !ap.rulePartial) OutlinedButton(
+                    onClick = { onDecide(true, ApprovalDecision("folder", "always", ap.ruleKind, ap.rulePattern)) }, modifier = Modifier.weight(1.25f),
+                ) { Text(stringResource(R.string.ap_always_here), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                OutlinedButton(onClick = { onDecide(false, ApprovalDecision(ruleKind = ap.ruleKind, rulePattern = ap.rulePattern)) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.decline)) }
             }
-            Text(ap.title, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), modifier = Modifier.padding(top = 8.dp))
-            if (ap.detail.isNotBlank()) {
-                Box(Modifier.padding(top = 8.dp).heightIn(max = 200.dp).verticalScroll(rememberScrollState())) { CodeBlock(ap.detail) }
-                Text(stringResource(R.string.approval_length, ap.detail.length), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
-            }
-            if (ap.expiresAt != null) {
-                val exp = runCatching { java.time.Instant.parse(ap.expiresAt).toEpochMilli() }.getOrNull()
-                Text(
-                    if (exp != null) stringResource(R.string.ap_expires_in, formatWait(exp - now)) else stringResource(R.string.approval_expires, shortTime(ap.expiresAt)),
-                    style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp),
-                )
-            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val exp = ap.expiresAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+            val at = ap.at?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+            Text(
+                if (exp != null) stringResource(R.string.ap_expires_in, formatWait(exp - now)) else if (at != null) stringResource(R.string.ap_waited, formatWait(now - at)) else "",
+                style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.weight(1f),
+            )
+            if (!ap.alwaysAsk || ap.editable) TextButton(onClick = { choices = !choices }) { Text(stringResource(if (choices) R.string.ap_fewer else R.string.ap_choices), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft) }
+        }
+        if (choices) {
             if (ap.alwaysAsk) {
                 Text(stringResource(R.string.ap_always_ask), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 8.dp))
             } else {
@@ -391,7 +420,7 @@ fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, mo
                         value = decision.rulePattern,
                         onValueChange = { pattern = it; patternTouched = true },
                         singleLine = false,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr, fontFamily = FontFamily.Monospace),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr, fontFamily = VaraMono),
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     )
                     Text(
@@ -423,7 +452,7 @@ fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, mo
                     TextField(
                         value = edited,
                         onValueChange = { edited = it },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content, fontFamily = FontFamily.Monospace),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content, fontFamily = VaraMono),
                         modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
                     )
                     Text(stringResource(R.string.ap_edit_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
@@ -431,7 +460,7 @@ fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, mo
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(onClick = { onDecide(false, decision) }, enabled = canAnswer, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.decline)) }
-                Button(onClick = { onDecide(true, decision) }, enabled = canAnswer, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text(stringResource(R.string.approve)) }
+                Button(onClick = { onDecide(true, decision) }, enabled = canAnswer, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.approve)) }
             }
         }
     }
@@ -459,48 +488,41 @@ private fun ApprovalChoice(
     }
 }
 
-/** The proof receipt in the chat: the check, the evidence and the decisions, without opening another screen. */
+/** A decision made earlier, or the check of a session on an older host: a line or two, never a card. */
 @Composable
-private fun ProofReceipt(item: ChatItem.Proof) {
-    val c = when (item.ok) {
-        true -> Vara.colors.done
-        false -> Vara.colors.waiting
-        null -> Vara.colors.muted
-    }
-    Surface(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = androidx.compose.foundation.BorderStroke(1.dp, c.copy(alpha = 0.55f)),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(VIcons.Shield, null, tint = c, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(7.dp))
-                Text(stringResource(R.string.pf_title), style = MaterialTheme.typography.titleSmall, color = c)
-            }
-            for (line in item.lines) Text(
-                Md.isolate(line),
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                modifier = Modifier.padding(top = 5.dp),
-            )
-        }
+private fun DecisionLine(item: ChatItem.Proof) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        for (line in item.lines) Text(
+            Md.isolate(line),
+            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+            color = if (item.ok == false) Vara.colors.waiting else Vara.colors.muted,
+            modifier = Modifier.padding(top = 2.dp),
+        )
     }
 }
 
+/** A question from the agent, and its answers when it offers some: a tap sends one. */
 @Composable
-private fun QuestionCard(q: Question) {
-    Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer,
+private fun QuestionCard(q: Question, answer: ((String) -> Unit)?) {
+    val (ask, options) = splitQuestion(q.text)
+    val top = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(top).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, Vara.colors.waiting.copy(alpha = 0.5f), top)
+            .heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Text(stringResource(R.string.question_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(Md.isolate(q.text), style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), modifier = Modifier.padding(top = 6.dp))
-            Text(stringResource(R.string.question_how), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f), modifier = Modifier.padding(top = 6.dp))
-        }
+        Text(Md.isolate(ask), style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), modifier = Modifier.padding(horizontal = 20.dp))
+        if (options.isNotEmpty() && answer != null) Column(Modifier.padding(top = 10.dp)) {
+            for (o in options) ListRow(Md.isolate(o), onClick = { answer(o) })
+        } else Text(stringResource(R.string.question_how), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 6.dp))
     }
+}
+
+/** The host sends a question's choices as lines after "Options:"; each one starts with a dash or a number. */
+internal fun splitQuestion(text: String): Pair<String, List<String>> {
+    val at = text.indexOf("\nOptions:")
+    if (at < 0) return text.trim() to emptyList()
+    val options = text.substring(at + 9).lines().map { it.trim().replace(Regex("^(?:[-*\u2022]|\\d+[.)])\\s*"), "") }.filter { it.isNotEmpty() }
+    return text.substring(0, at).trim() to options
 }
 
 /**
@@ -512,57 +534,71 @@ private fun QuestionCard(q: Question) {
 private fun Composer(s: ChatState, a: ChatActions, initial: String) {
     var draft by rememberSaveable { mutableStateOf(initial) }
     var picks by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
-        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
+    val hints = Slash.suggestions(draft, s.skills)
+    val called = Mentions.suggestions(draft, s.agents)
+    val ready = draft.isNotBlank() || picks.isNotEmpty()
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp)) {
+        // "/" lists the skills; a tap puts "/name " in the box, and sending asks the agent to use it.
+        if (hints.isNotEmpty()) SkillHints(hints) { draft = "/${it.name} " }
+        // "@" lists your agents; a tap puts "@Name " in the box (the host hands the request to that agent).
+        if (called.isNotEmpty()) AgentHints(called) { draft = Mentions.pick(draft, it) }
+        WriteBox(
+            draft, { draft = it },
+            stringResource(if (s.question != null) R.string.answer_hint else if (s.conn == Conn.OFFLINE) R.string.message_later else R.string.message_hint),
+            picks, { picks = it },
+            end = {
+                // A message typed while the agent works still goes (it is queued); an empty box means "stop".
+                if (s.running && !ready) SendButton(true, onClick = a.pause, stop = true)
+                else SendButton(ready, onClick = { a.send(if (draft.isBlank()) "" else Slash.expand(draft.trim(), s.skills), picks); draft = ""; picks = emptyList() })
+            },
+        ) {
             // Wraps onto a second line rather than cutting the model to one letter ("d…").
-            FlowRow(
-                Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (s.mode != null) InfoChip(modeName(s.mode), null)
                 if (s.permissions != null) InfoChip(permName(s.permissions), a.setPermissions)
-                if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.widthIn(max = 220.dp))
+                if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.widthIn(max = 200.dp))
                 val limit = limitLabel(s.budgetUsd)
                 InfoChip(costShort(s.costUsd, s.costPartial, s.tokens) + (limit?.let { " / $it" } ?: ""), a.setLimit)
             }
-            // "/" lists the skills; a tap puts "/name " in the box, and sending asks the agent to use it.
-            val hints = Slash.suggestions(draft, s.skills)
-            if (hints.isNotEmpty()) SkillHints(hints) { draft = "/${it.name} " }
-            // "@" lists your agents; a tap puts "@Name " in the box (the host hands the request to that agent).
-            val called = Mentions.suggestions(draft, s.agents)
-            if (called.isNotEmpty()) AgentHints(called) { draft = Mentions.pick(draft, it) }
-            AttachmentRow(picks, { picks = it }, Modifier.fillMaxWidth().padding(bottom = 6.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
-                TextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    placeholder = { Text(stringResource(if (s.question != null) R.string.answer_hint else R.string.message_hint)) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    ),
-                )
+        }
+    }
+}
+
+/** The send button, or the stop button while the agent works and nothing is typed: stopping is where the eye already is. */
+@Composable
+fun SendButton(enabled: Boolean, onClick: () -> Unit, stop: Boolean = false) {
+    val fill = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
+    Box(
+        Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(fill).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (stop) Box(Modifier.size(13.dp).background(MaterialTheme.colorScheme.onPrimary, RoundedCornerShape(2.dp)).semantics { contentDescription = "stop" })
+        else Icon(VIcons.Up, stringResource(R.string.send), tint = if (enabled) MaterialTheme.colorScheme.onPrimary else Vara.colors.muted, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** The box to write in, the same on the home screen and in a session: the text, then the clip, what it runs with, and send. */
+@Composable
+fun WriteBox(
+    draft: String, onDraft: (String) -> Unit, hint: String,
+    picks: List<PickedFile>, onPicks: (List<PickedFile>) -> Unit,
+    end: @Composable () -> Unit,
+    foot: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large).padding(bottom = 10.dp)) {
+        TextField(
+            value = draft, onValueChange = onDraft,
+            placeholder = { Text(hint, color = Vara.colors.muted) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp, max = 180.dp),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
+        )
+        Attachments(picks, onPicks) { clip ->
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                clip()
+                foot()
                 Spacer(Modifier.width(8.dp))
-                val c = placeColor(s.place)
-                val ready = draft.isNotBlank() || picks.isNotEmpty()
-                when {
-                    // A message typed while the agent works still goes (it is queued); an empty box means "stop".
-                    s.running && !ready -> IconButton(
-                        onClick = a.pause,
-                        modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).border(1.5.dp, c, CircleShape),
-                    ) { Box(Modifier.size(14.dp).background(c, RoundedCornerShape(3.dp))) }
-                    else -> IconButton(
-                        onClick = { if (ready) { a.send(if (draft.isBlank()) "" else Slash.expand(draft.trim(), s.skills), picks); draft = ""; picks = emptyList() } },
-                        enabled = ready,
-                        modifier = Modifier.size(48.dp).background(if (ready) c else c.copy(alpha = 0.25f), CircleShape),
-                    ) { Icon(VIcons.Send, stringResource(R.string.send), tint = MaterialTheme.colorScheme.surface) }
-                }
+                end()
             }
         }
     }
@@ -608,7 +644,7 @@ private fun AgentHints(hints: List<AgentHint>, pick: (AgentHint) -> Unit) {
         for (h in hints) {
             Row(Modifier.fillMaxWidth().clickable { pick(h) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 AgentTag(h)
-                val about = listOfNotNull(h.description.ifEmpty { null }, if (h.chatOnly) stringResource(R.string.agent_chat_only) else null).joinToString(" · ")
+                val about = listOfNotNull(h.description.ifEmpty { null }, if (h.chatOnly) stringResource(R.string.agent_chat_only) else null).joinToString(", ")
                 if (about.isNotEmpty()) Text(about, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).weight(1f))
             }
         }
@@ -626,7 +662,7 @@ private fun SkillHints(hints: List<SkillHint>, pick: (SkillHint) -> Unit) {
         for (h in hints) {
             Column(Modifier.fillMaxWidth().clickable { pick(h) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp)) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text("/${h.name}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
+                    Text("/${h.name}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VaraMono), color = MaterialTheme.colorScheme.primary)
                 }
                 if (h.description.isNotEmpty()) Text(h.description, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -634,19 +670,17 @@ private fun SkillHints(hints: List<SkillHint>, pick: (SkillHint) -> Unit) {
     }
 }
 
-/** A small label in the composer's top row; tappable (with a faint outline) when [onClick] is set. */
+/** A quiet label under the message: what it runs with. Brighter, and tappable, when it can be changed. */
 @Composable
 private fun InfoChip(text: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
-    val m = if (onClick != null) {
-        modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)).clickable(onClick = onClick)
-    } else modifier
+    val m = if (onClick != null) modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClick = onClick) else modifier
     Text(
         text,
-        style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Content),
-        color = Vara.colors.muted,
+        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+        color = if (onClick != null) Vara.colors.soft else Vara.colors.muted,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = m.padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = m.padding(horizontal = 6.dp, vertical = 5.dp),
     )
 }
 

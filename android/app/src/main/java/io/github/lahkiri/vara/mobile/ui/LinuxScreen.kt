@@ -18,13 +18,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -41,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDirection
@@ -157,7 +153,7 @@ private fun DistroCard(d: Distro, body: String, enabled: Boolean, install: () ->
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             Text(d.label, style = MaterialTheme.typography.titleMedium)
             Text(body, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
-            FilledTonalButton(onClick = install, enabled = enabled) { Text(stringResource(R.string.lx_install, d.label)) }
+            OutlinedButton(onClick = install, enabled = enabled) { Text(stringResource(R.string.lx_install, d.label)) }
         }
     }
 }
@@ -192,7 +188,7 @@ private fun LogBox(lines: List<String>) {
     if (lines.isEmpty()) return
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(10.dp)) {
-            for (l in lines) Text(l, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
+            for (l in lines) Text(l, fontFamily = VaraMono, fontSize = 11.sp, lineHeight = 14.sp, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
         }
     }
 }
@@ -216,15 +212,15 @@ fun TerminalScreen(title: String, lines: List<String>, a: TerminalActions) {
                 if (lines.isEmpty()) Text(stringResource(R.string.lx_terminal_hint), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(16.dp))
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
                     items(lines) { l ->
-                        Text(l, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp, color = if (l.startsWith("$ ")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
+                        Text(l, fontFamily = VaraMono, fontSize = 12.sp, lineHeight = 16.sp, color = if (l.startsWith("$ ")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     line, { line = it }, singleLine = true, modifier = Modifier.weight(1f),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
-                    placeholder = { Text("npm i -g …", fontFamily = FontFamily.Monospace) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr),
+                    placeholder = { Text("npm i -g …", fontFamily = VaraMono) },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrect = false, imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { if (line.isNotBlank()) { a.send(line); line = "" } }),
                 )

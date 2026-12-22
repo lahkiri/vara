@@ -31,6 +31,16 @@ describe('design tokens', () => {
     }
   })
 
+  it('the app carries the same values (Theme.kt)', () => {
+    const kt = readFileSync('android/app/src/main/java/io/github/lahkiri/vara/mobile/ui/Theme.kt', 'utf8')
+    for (const [name, key] of [['DarkVara', 'dark'], ['LightVara', 'light']] as const) {
+      const block = new RegExp(`val ${name} = VaraColors\\(([\\s\\S]*?)\\n\\)`).exec(kt)![1]!
+      const got = Object.fromEntries([...block.matchAll(/(\w+) = Color\(0xFF([0-9A-F]{6})\)/g)].map((m) => [m[1], `#${m[2]}`]))
+      const t = THEMES[key] as Record<string, string>
+      expect(got, name).toEqual({ soft: t['--text-2'], muted: t['--muted'], running: t['--run'], waiting: t['--warn'], done: t['--ok'], failed: t['--err'], code: t['--bg'], add: t['--add'], addWord: t['--add-w'], del: t['--del'], delWord: t['--del-w'] })
+    }
+  })
+
   it('no stylesheet invents a colour: hex values live in the tokens', () => {
     const allowed = new Set(['tokens.css', 'fonts.css'])
     for (const f of readdirSync('ui/src').filter((n) => n.endsWith('.css') && !allowed.has(n))) {

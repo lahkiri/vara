@@ -22,6 +22,9 @@ import io.github.lahkiri.vara.mobile.ui.HostMemoryActions
 import io.github.lahkiri.vara.mobile.ui.HostMemoryState
 import io.github.lahkiri.vara.mobile.ui.HostHubActions
 import io.github.lahkiri.vara.mobile.ui.HostHubState
+import io.github.lahkiri.vara.mobile.ui.HostPermissions
+import io.github.lahkiri.vara.mobile.ui.HostPermissionsActions
+import io.github.lahkiri.vara.mobile.ui.HostPermissionsState
 import io.github.lahkiri.vara.mobile.ui.HostTrustActions
 import io.github.lahkiri.vara.mobile.ui.HostTrustState
 import io.github.lahkiri.vara.mobile.ui.HostLoginActions
@@ -85,6 +88,7 @@ sealed interface HostPage {
     data class Connector(val id: String) : HostPage
     data object Gateways : HostPage
     data object Trust : HostPage
+    data object Permissions : HostPage
 }
 
 /**
@@ -136,6 +140,8 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     var login by mutableStateOf<HostLoginUi?>(null)
         private set
     private var loginGen = 0
+    var permissions by mutableStateOf<HostPermissions?>(null)
+        private set
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -216,6 +222,18 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         connectors = { loadConnectors(); nav(HostPage.Connectors) },
         gateways = { loadGateways(); nav(HostPage.Gateways) },
         trust = { loadTrust(); nav(HostPage.Trust) },
+        permissions = { loadPermissions(); nav(HostPage.Permissions) },
+    )
+
+    private fun loadPermissions() = run({ api.permissions() }) { permissions = it }
+
+    fun permissionsState() = HostPermissionsState(view, permissions, busy, error)
+
+    fun permissionsActions(nav: (HostPage?) -> Unit) = HostPermissionsActions(
+        back = { nav(null) },
+        preset = { p -> run({ api.setPreset(p) }) { permissions = it } },
+        rule = { k, r -> run({ api.setRule(k, r) }) { permissions = it } },
+        retry = ::loadPermissions,
     )
 
     fun agentState() = HostAgentState(view, agent, busy, error)

@@ -7,8 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,18 +37,17 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lahkiri.vara.mobile.AttachmentIO
-import io.github.lahkiri.vara.mobile.Attachments
+import io.github.lahkiri.vara.mobile.Attachments as Limits
 import io.github.lahkiri.vara.mobile.PickedFile
 import io.github.lahkiri.vara.mobile.R
 
 /**
- * The native attachment row used by every composer (chat, new session, home):
- * a clip button opening Android's document picker — any file, image, video or
- * zip — and one chip per pick with its size and a remove button. Limits are
- * said up front and enforced here and again where the file is read/sent.
+ * Attachments for every place a message is written: a clip button opening Android's document picker (any file, image,
+ * video or zip), handed to [bar] to place in its own row, and one chip per pick above it with its size and a remove
+ * button. Limits are enforced here and again where the file is read and sent.
  */
 @Composable
-fun AttachmentRow(picks: List<PickedFile>, onChange: (List<PickedFile>) -> Unit, modifier: Modifier = Modifier) {
+fun Attachments(picks: List<PickedFile>, onChange: (List<PickedFile>) -> Unit, bar: @Composable (clip: @Composable () -> Unit) -> Unit) {
     val ctx = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
     val tooMany = stringResource(R.string.attach_too_many)
@@ -59,40 +60,29 @@ fun AttachmentRow(picks: List<PickedFile>, onChange: (List<PickedFile>) -> Unit,
             val described = uris.mapNotNull { runCatching { AttachmentIO.describe(ctx, it) }.getOrNull() }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 val next = (picks + described).distinctBy { it.uri }
-                error = when (Attachments.refusal(next)) {
+                error = when (Limits.refusal(next)) {
                     "too_many" -> tooMany
                     "too_big" -> tooBig
                     "empty" -> empty
                     else -> null
                 }
-                if (error == null) onChange(next) else onChange(next.take(Attachments.MAX_COUNT).filter { it.size in 1..Attachments.MAX_BYTES })
+                if (error == null) onChange(next) else onChange(next.take(Limits.MAX_COUNT).filter { it.size in 1..Limits.MAX_BYTES })
             }
         }, "vara-attach-describe").start()
     }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
-            onClick = { launcher.launch(arrayOf("*/*")) },
-            modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
-        ) { Icon(VIcons.Attach, stringResource(R.string.attach), tint = Vara.colors.muted) }
-        Spacer(Modifier.width(8.dp))
-        if (picks.isEmpty()) {
-            Text(
-                error ?: stringResource(R.string.attach_limits),
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                color = if (error != null) Vara.colors.failed else Vara.colors.muted,
-                modifier = Modifier.weight(1f),
-            )
-        } else {
+    Column(Modifier.fillMaxWidth()) {
+        if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.failed, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        if (picks.isNotEmpty()) {
             Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for (p in picks) {
                     Row(
-                        Modifier.clip(RoundedCornerShape(16.dp))
+                        Modifier.clip(RoundedCornerShape(8.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
                             .heightIn(min = 40.dp)
                             .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -107,7 +97,7 @@ fun AttachmentRow(picks: List<PickedFile>, onChange: (List<PickedFile>) -> Unit,
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "${p.name} · ${if (p.size >= 0) Attachments.sizeLabel(p.size) else "?"}",
+                            "${p.name}  ${if (p.size >= 0) Limits.sizeLabel(p.size) else "?"}",
                             style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 180.dp),
@@ -118,7 +108,9 @@ fun AttachmentRow(picks: List<PickedFile>, onChange: (List<PickedFile>) -> Unit,
                     }
                 }
             }
-            if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, modifier = Modifier.padding(start = 8.dp).widthIn(max = 140.dp))
+        }
+        bar {
+            IconButton(onClick = { launcher.launch(arrayOf("*/*")) }, modifier = Modifier.size(44.dp)) { Icon(VIcons.Clip, stringResource(R.string.attach), tint = Vara.colors.soft, modifier = Modifier.size(20.dp)) }
         }
     }
 }

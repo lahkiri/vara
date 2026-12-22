@@ -31,6 +31,7 @@ private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bod
 /** A row whose only action is to take a past "yes" (or "no") back. */
 @Composable
 private fun ForgetRow(title: String, detail: String, busy: Boolean, mark: String? = null, forget: () -> Unit) {
+    Line()
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("\u2068$title\u2069", style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content))
@@ -47,7 +48,7 @@ private fun ruleDetail(r: RememberedRule): String = listOf(
     stringResource(when (r.scope) { "folder" -> R.string.ap_scope_folder; "session" -> R.string.ap_scope_session; else -> R.string.ap_scope_all }) + (r.folder?.let { " \u2068$it\u2069" } ?: ""),
     stringResource(when (r.kind) { "prefix" -> R.string.ap_rule_prefix; "action" -> R.string.ap_rule_action; else -> R.string.ap_rule_exact }),
     r.expiresAt?.let { stringResource(R.string.rr_until, shortTime(it)) } ?: stringResource(R.string.ap_duration_always),
-).joinToString(" · ")
+).joinToString(", ")
 
 @Composable
 fun RuleRows(rules: List<RememberedRule>, busy: Boolean, forget: (RememberedRule) -> Unit) = Group {
@@ -71,7 +72,7 @@ fun HostTrustScreen(s: HostTrustState, a: HostTrustActions) {
                 if (folders.isEmpty()) item { Note(stringResource(R.string.tf_empty)) }
                 else item {
                     Group {
-                        for (f in folders) ForgetRow(f.path, "\u2068${f.files.joinToString(", ")}\u2069 · ${shortTime(f.at)}", s.busy, if (f.current) null else stringResource(R.string.tf_changed)) { a.forgetFolder(f) }
+                        for (f in folders) ForgetRow(f.path, "\u2068${f.files.joinToString(", ")}\u2069, ${shortTime(f.at)}", s.busy, if (f.current) null else stringResource(R.string.tf_changed)) { a.forgetFolder(f) }
                     }
                 }
             }

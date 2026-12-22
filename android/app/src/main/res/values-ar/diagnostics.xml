@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- سلاسل التشخيص، في ملف صغير مستقل حتى تُشحَن سلسلة الانهيار مع ترجمتها في مكان واحد. -->
 <resources>
-    <string name="set_diag">التشخيص</string>
     <string name="set_last_crash">آخر انهيار</string>
 </resources>

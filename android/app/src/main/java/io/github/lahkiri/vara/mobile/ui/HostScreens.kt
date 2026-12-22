@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -82,88 +80,131 @@ class HostHubActions(
     val connectors: () -> Unit = {},
     val gateways: () -> Unit = {},
     val trust: () -> Unit = {},
+    val permissions: () -> Unit = {},
 )
 
 /**
- * Settings of the computer (or of the phone's Linux), drawn natively. The same settings as that VARA's browser
- * page; each change is made by that VARA, which checks it is the owner asking.
+ * Settings of the computer (or of the phone's Linux), drawn natively, in the same groups and under the same names as in
+ * that VARA's browser page and terminal. Each change is made by that VARA, which checks it is the owner asking.
  */
 @Composable
 fun HostHubScreen(s: HostHubState, a: HostHubActions) {
-    val name = hostName(s.host)
-    Scaffold(topBar = { VaraTopBar(stringResource(R.string.hs_title, name), onBack = a.back) }) { pad ->
+    Scaffold(topBar = { VaraTopBar(hostName(s.host), onBack = a.back) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item { HostStatus(s.busy, s.error, a.retry) }
-            item { Text(stringResource(R.string.hs_intro, name), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
             item { SectionLabel(stringResource(R.string.hs_agent)) }
             item {
                 Group {
-                    ListRow(
-                        stringResource(R.string.hs_models),
-                        subtitle = s.defaultModel?.let { stringResource(R.string.hs_models_sub, "\u2068$it\u2069") },
-                        icon = VIcons.Key, onClick = a.models,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_agent_settings),
-                        subtitle = stringResource(R.string.hs_agent_sub),
-                        icon = VIcons.Tune, onClick = a.agent,
-                    )
+                    ListRow(stringResource(R.string.hs_models), subtitle = s.defaultModel?.let { stringResource(R.string.hs_models_sub, "\u2068$it\u2069") }, onClick = a.models)
+                    ListRow(stringResource(R.string.hs_permissions), subtitle = stringResource(R.string.hs_permissions_sub), onClick = a.permissions)
+                    ListRow(stringResource(R.string.hs_agent_settings), subtitle = stringResource(R.string.hs_agent_sub), onClick = a.agent)
+                    ListRow(stringResource(R.string.hs_memory), subtitle = stringResource(R.string.hs_memory_sub), onClick = a.memory)
                     ListRow(
                         stringResource(R.string.hs_skills),
-                        subtitle = stringResource(R.string.hs_skills_sub),
-                        icon = VIcons.File, onClick = a.skills,
-                        trailing = if (s.proposals > 0) ({ Pill(stringResource(R.string.hs_proposed, s.proposals), Vara.colors.waiting) }) else null,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_mcp),
-                        subtitle = stringResource(R.string.hs_mcp_sub),
-                        icon = VIcons.Link, onClick = a.mcp,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_trust),
-                        subtitle = stringResource(R.string.hs_trust_sub),
-                        icon = VIcons.Shield, onClick = a.trust,
+                        subtitle = if (s.proposals > 0) stringResource(R.string.hs_proposed, s.proposals) else stringResource(R.string.hs_skills_sub),
+                        subtitleColor = if (s.proposals > 0) Vara.colors.waiting else null, onClick = a.skills,
                     )
                 }
             }
-            item { SectionLabel(stringResource(R.string.hs_people)) }
+            item { SectionLabel(stringResource(R.string.hs_connections)) }
             item {
                 Group {
-                    ListRow(
-                        stringResource(R.string.hs_workspaces),
-                        subtitle = stringResource(R.string.hs_workspaces_sub),
-                        icon = VIcons.Folder, onClick = a.workspaces,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_team),
-                        subtitle = stringResource(R.string.hs_team_sub),
-                        icon = VIcons.People, onClick = a.team,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_schedule),
-                        subtitle = stringResource(R.string.hs_schedule_sub),
-                        icon = VIcons.History, onClick = a.schedule,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_memory),
-                        subtitle = stringResource(R.string.hs_memory_sub),
-                        icon = VIcons.History, onClick = a.memory,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_connectors),
-                        subtitle = stringResource(R.string.hs_connectors_sub),
-                        icon = VIcons.Link, onClick = a.connectors,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_gateways),
-                        subtitle = stringResource(R.string.hs_gateways_sub),
-                        icon = VIcons.Send, onClick = a.gateways,
-                    )
+                    ListRow(stringResource(R.string.hs_mcp), subtitle = stringResource(R.string.hs_mcp_sub), onClick = a.mcp)
+                    ListRow(stringResource(R.string.hs_connectors), subtitle = stringResource(R.string.hs_connectors_sub), onClick = a.connectors)
+                    ListRow(stringResource(R.string.hs_gateways), subtitle = stringResource(R.string.hs_gateways_sub), onClick = a.gateways)
+                    ListRow(stringResource(R.string.hs_team), subtitle = stringResource(R.string.hs_team_sub), onClick = a.team)
+                    ListRow(stringResource(R.string.hs_workspaces), subtitle = stringResource(R.string.hs_workspaces_sub), onClick = a.workspaces)
+                }
+            }
+            item { SectionLabel(stringResource(R.string.hs_usage)) }
+            item {
+                Group {
+                    ListRow(stringResource(R.string.hs_schedule), subtitle = stringResource(R.string.hs_schedule_sub), onClick = a.schedule)
+                    ListRow(stringResource(R.string.hs_trust), subtitle = stringResource(R.string.hs_trust_sub), onClick = a.trust)
                 }
             }
         }
     }
 }
+
+/* ---------------- permissions ---------------- */
+
+/** What the agent may do without asking, kind by kind (src/security/kinds.ts on the host). */
+val PERMISSION_KINDS = listOf("files", "commands", "risky", "install", "send", "publish", "private", "self")
+
+data class HostPermissions(val rules: Map<String, String>, val preset: String)
+
+data class HostPermissionsState(val host: HostView, val data: HostPermissions?, val busy: Boolean = false, val error: String? = null)
+
+class HostPermissionsActions(val back: () -> Unit, val preset: (String) -> Unit, val rule: (kind: String, rule: String) -> Unit, val retry: () -> Unit)
+
+@Composable
+private fun kindName(k: String): String = stringResource(
+    when (k) {
+        "files" -> R.string.pk_files
+        "commands" -> R.string.pk_commands
+        "risky" -> R.string.pk_risky
+        "install" -> R.string.pk_install
+        "send" -> R.string.pk_send
+        "publish" -> R.string.pk_publish
+        "private" -> R.string.pk_private
+        else -> R.string.pk_self
+    },
+)
+
+@Composable
+private fun ruleName(r: String): String = stringResource(when (r) { "allow" -> R.string.pr_allow; "never" -> R.string.pr_never; else -> R.string.pr_ask })
+
+@Composable
+fun HostPermissionsScreen(s: HostPermissionsState, a: HostPermissionsActions) {
+    Scaffold(topBar = { VaraTopBar(stringResource(R.string.hs_permissions), onBack = a.back) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { HostStatus(s.busy, s.error, a.retry) }
+            val d = s.data ?: return@LazyColumn
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text(stringResource(R.string.pp_intro, hostName(s.host)), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
+                    val cards = listOf(
+                        Triple("careful", R.string.pp_careful, R.string.pp_careful_body), Triple("balanced", R.string.pp_balanced, R.string.pp_balanced_body),
+                        Triple("handsoff", R.string.pp_handsoff, R.string.pp_handsoff_body), Triple("custom", R.string.pp_custom, R.string.pp_custom_body),
+                    )
+                    for (pair in cards.chunked(2)) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for ((id, name, body) in pair) PresetCard(stringResource(name), stringResource(body), d.preset == id, enabled = !s.busy && id != "custom", modifier = Modifier.weight(1f)) { a.preset(id) }
+                    }
+                }
+            }
+            item {
+                Group {
+                    for (k in PERMISSION_KINDS) {
+                        val r = d.rules[k] ?: "ask"
+                        var menu by remember(k) { mutableStateOf(false) }
+                        Box {
+                            ListRow(kindName(k), value = ruleName(r), valueColor = when (r) { "ask" -> Vara.colors.waiting; "never" -> Vara.colors.failed; else -> null }, onClick = if (s.busy) null else ({ menu = true }))
+                            // Changes to VARA itself can be asked about or refused, never allowed ahead of time.
+                            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                for (x in if (k == "self") listOf("ask", "never") else listOf("allow", "ask", "never")) androidx.compose.material3.DropdownMenuItem(text = { Text(ruleName(x)) }, onClick = { menu = false; if (x != r) a.rule(k, x) })
+                            }
+                        }
+                    }
+                }
+            }
+            item { Text(stringResource(R.string.pp_note), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(20.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun PresetCard(name: String, body: String, chosen: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(MaterialTheme.shapes.small).border(if (chosen) 1.5.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+            .clickable(enabled = enabled && !chosen, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
+    ) {
+        Text(name, style = MaterialTheme.typography.titleSmall)
+        Text(body, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
+    }
+}
+
+/* ---------------- models ---------------- */
 
 /* ---------------- providers ---------------- */
 
@@ -191,7 +232,7 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
                 item { Text(stringResource(R.string.pr_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
                 item {
                     Group {
-                        ListRow(stringResource(R.string.pr_main), subtitle = "\u2068${d.activeModel.ifBlank { "—" }}\u2069 · ${d.providers.firstOrNull { it.active }?.label ?: d.activeName}", icon = VIcons.Chat)
+                        ListRow(stringResource(R.string.pr_main), subtitle = "\u2068${d.activeModel.ifBlank { "—" }}\u2069, ${d.providers.firstOrNull { it.active }?.label ?: d.activeName}", icon = VIcons.Chat)
                         ListRow(stringResource(R.string.pr_cheap), subtitle = if (s.cheap.isBlank()) stringResource(R.string.pr_cheap_none) else "\u2068${s.cheap}\u2069", icon = VIcons.Coin)
                     }
                 }
@@ -201,7 +242,7 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
                         for (p in d.providers) {
                             ListRow(
                                 p.label,
-                                subtitle = "${keyText(p)} · ${stringResource(R.string.pr_models_n, p.models.size)}",
+                                subtitle = "${keyText(p)}, ${stringResource(R.string.pr_models_n, p.models.size)}",
                                 icon = VIcons.Server,
                                 iconTint = if (!p.keyless && p.key == "none") Vara.colors.failed else if (p.models.any { it.status == "ok" }) Vara.colors.done else null,
                                 onClick = { a.open(p.name) },
@@ -409,19 +450,21 @@ private fun agentPatch(key: String, value: Any): org.json.JSONObject =
 
 @Composable
 internal fun SettingRow(title: String, help: String, control: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Text(help, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+    Line()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(help, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 10.dp))
         control()
     }
 }
 
 @Composable
 internal fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Line()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(help, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(help, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
@@ -506,10 +549,6 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
                     SwitchRow(stringResource(R.string.ag_auto), stringResource(R.string.ag_auto_help), d.autoIntent, en) { a.patch(agentPatch("autoIntent", it)) }
                     ChoiceRow(stringResource(R.string.ag_mode), stringResource(R.string.ag_mode_help),
                         listOf("plan" to stringResource(R.string.ag_mode_plan), "build" to stringResource(R.string.ag_mode_build)), d.defaultMode, en) { a.patch(agentPatch("defaultMode", it)) }
-                    ChoiceRow(stringResource(R.string.ag_ask), stringResource(R.string.ag_ask_help),
-                        listOf("risky" to stringResource(R.string.ag_ask_risky), "all" to stringResource(R.string.ag_ask_all), "off" to stringResource(R.string.ag_ask_off)), d.shellApproval, en) { a.patch(agentPatch("shellApproval", it)) }
-                    ChoiceRow(stringResource(R.string.ag_privacy), stringResource(R.string.ag_privacy_help),
-                        listOf("ask" to stringResource(R.string.ag_privacy_ask), "block" to stringResource(R.string.ag_privacy_block), "open" to stringResource(R.string.ag_privacy_open)), d.privacy, en) { a.patch(agentPatch("privacy", it)) }
                     ChoiceRow(stringResource(R.string.ag_wait), stringResource(R.string.ag_wait_help),
                         listOf("5" to stringResource(R.string.ag_wait_5), "15" to stringResource(R.string.ag_wait_15), "60" to stringResource(R.string.ag_wait_60), "0" to stringResource(R.string.ag_wait_off)),
                         d.approvalTimeoutMin.toString(), en) { a.patch(agentPatch("approvalTimeoutMin", it.toInt())) }
@@ -529,9 +568,6 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
                         a.patch(org.json.JSONObject().put("agent", org.json.JSONObject().put("webSearch", org.json.JSONObject().put("fetch", it))))
                     }
                     SwitchRow(stringResource(R.string.ag_desktop), stringResource(R.string.ag_desktop_help), d.desktop, en) { a.patch(agentPatch("desktop", it)) }
-                    SwitchRow(stringResource(R.string.ag_publish), stringResource(R.string.ag_publish_help), d.allowPublish, en) {
-                        a.patch(org.json.JSONObject().put("allowPublish", it))
-                    }
                 }
             }
 

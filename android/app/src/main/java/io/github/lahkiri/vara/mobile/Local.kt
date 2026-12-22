@@ -235,11 +235,11 @@ object LocalViews {
                 "text" -> items += ChatItem.Assistant("a$seq", e.optString("text"))
                 "tool_start" -> {
                     tools[e.optString("id")] = items.size
-                    items += ChatItem.Tool("t" + e.optString("id"), e.optString("name"), io.github.lahkiri.vara.mobile.ui.ToolRows.detail(e.optString("name"), e.optString("summary")), "running")
+                    items += ChatItem.Tool("t" + e.optString("id"), e.optString("name"), io.github.lahkiri.vara.mobile.ui.ToolRows.detail(e.optString("name"), e.optString("summary")), "running", startedAt = runCatching { java.time.Instant.parse(e.optString("at")).toEpochMilli() }.getOrNull())
                 }
                 "tool_end" -> tools[e.optString("id")]?.let { i ->
                     val t = items[i] as ChatItem.Tool
-                    items[i] = t.copy(status = e.optString("status"), output = e.optString("output"))
+                    items[i] = t.copy(status = e.optString("status"), output = e.optString("output"), ms = t.startedAt?.let { from -> runCatching { java.time.Instant.parse(e.optString("at")).toEpochMilli() - from }.getOrNull()?.coerceAtLeast(0) })
                 }
                 "approval_request" -> if (e.optString("id").isNotEmpty()) requested[e.getString("id")] = Approval(
                     id = e.getString("id"),
@@ -269,7 +269,7 @@ object LocalViews {
                             R.string.pf_decision, "$title — $who", formatWait(e.optLong("waitedMs")),
                             scopeWord(c, d?.optString("scope") ?: "action"), durationWord(c, d?.optString("duration") ?: "once"),
                             ruleWord(c, d?.optString("ruleKind") ?: "exact") + ": " + e.optString("editedDetail").ifEmpty { d?.optString("rulePattern") ?: "" },
-                        ) + if (e.optString("editedDetail").isNotEmpty()) " · " + c.getString(R.string.ap_edited) else ""
+                        ) + if (e.optString("editedDetail").isNotEmpty()) ", " + c.getString(R.string.ap_edited) else ""
                         items += ChatItem.Proof("r$seq", listOf(line), e.optBoolean("approved"))
                     } else {
                         val text = c.getString(if (e.optBoolean("expired")) R.string.n_expired else if (e.optBoolean("approved")) R.string.approved_by else R.string.declined_by, c.getString(R.string.place_phone))

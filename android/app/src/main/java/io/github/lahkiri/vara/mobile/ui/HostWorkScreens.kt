@@ -19,13 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -44,7 +42,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -131,7 +128,7 @@ fun HostWorkspacesScreen(s: HostWorkspacesState, a: HostWorkspacesActions) {
                                     stringResource(R.string.ws_chats, w.sessions),
                                     w.folder.ifBlank { null }?.let { "\u2068$it\u2069" },
                                     w.instructions.lineSequence().firstOrNull { it.isNotBlank() },
-                                ).joinToString(" · ")
+                                ).joinToString(", ")
                                 ListRow(w.name, subtitle = sub, icon = VIcons.Folder, onClick = { a.open(w.id) })
                             }
                         }
@@ -353,7 +350,7 @@ fun HostTeamScreen(s: HostTeamState, a: HostTeamActions) {
                                         if (g.running > 0) stringResource(R.string.tm_running_n, g.running) else null,
                                         costText,
                                         g.grant.expiresAt?.let { stringResource(R.string.tm_access_ends, whenText(it)) },
-                                    ).joinToString(" · ")
+                                    ).joinToString(", ")
                                     Text(sub, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TextButton(onClick = { a.edit(g) }, enabled = !s.busy) { Text(stringResource(R.string.tm_edit_guest, g.name)) }
@@ -381,7 +378,7 @@ fun HostTeamScreen(s: HostTeamState, a: HostTeamActions) {
                                         }
                                     }
                                     Text(
-                                        stringResource(R.string.tm_uses_left, i.maxUses - i.uses, i.maxUses) + " · " + stringResource(R.string.tm_expires, whenText(i.expiresAt)),
+                                        stringResource(R.string.tm_uses_left, i.maxUses - i.uses, i.maxUses) + ", " + stringResource(R.string.tm_expires, whenText(i.expiresAt)),
                                         style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp),
                                     )
                                     TextButton(onClick = { a.revokeInvite(i) }, enabled = !s.busy) { Text(stringResource(R.string.tm_revoke), color = Vara.colors.failed) }
@@ -627,7 +624,7 @@ fun HostScheduleScreen(s: HostScheduleState, a: HostScheduleActions) {
                                     }
                                 }
                                 Text(
-                                    "\u2068${j.spec}\u2069 · " + stringResource(R.string.sc_next, if (j.paused) "—" else whenText(j.nextAt)),
+                                    "\u2068${j.spec}\u2069, " + stringResource(R.string.sc_next, if (j.paused) "—" else whenText(j.nextAt)),
                                     style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp),
                                 )
                                 Text(j.prompt, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, maxLines = 2, modifier = Modifier.padding(top = 2.dp))
@@ -640,9 +637,9 @@ fun HostScheduleScreen(s: HostScheduleState, a: HostScheduleActions) {
                                             else -> R.string.sc_last_skipped
                                         },
                                     )
-                                    val at = j.lastFinishedAt?.let { " · ${whenText(it)}" }.orEmpty()
+                                    val at = j.lastFinishedAt?.let { ", ${whenText(it)}" }.orEmpty()
                                     Text(
-                                        stringResource(R.string.sc_last, word) + at + (j.lastNote?.let { " · $it" }.orEmpty()),
+                                        stringResource(R.string.sc_last, word) + at + (j.lastNote?.let { ", $it" }.orEmpty()),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (status == "failed") Vara.colors.failed else Vara.colors.muted,
                                         maxLines = 2, modifier = Modifier.padding(top = 2.dp),
@@ -759,7 +756,7 @@ fun HostJobLogScreen(s: HostJobLogState, a: HostJobLogActions) {
                         SelectionContainer {
                             Text(
                                 log,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr),
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                             )
                         }

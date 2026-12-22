@@ -1,52 +1,40 @@
 package io.github.lahkiri.vara.mobile.ui
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.lahkiri.vara.mobile.R
 import java.util.Locale
-
-@Composable
-fun placeColor(p: Place): Color = when (p) {
-    Place.PHONE -> Vara.colors.phone
-    Place.COMPUTER -> Vara.colors.computer
-    Place.SERVER -> Vara.colors.server
-}
 
 fun placeIcon(p: Place): ImageVector = when (p) {
     Place.PHONE -> VIcons.Phone
@@ -63,60 +51,50 @@ fun placeName(p: Place): String = stringResource(
     },
 )
 
-/** "On this phone" / "On my computer": the place, its colour and its shape together, never colour alone. */
-@Composable
-fun PlaceChip(place: Place, modifier: Modifier = Modifier, label: String? = null) {
-    val c = placeColor(place)
-    Row(
-        modifier
-            .background(c.copy(alpha = 0.14f), RoundedCornerShape(50))
-            .padding(start = 8.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(placeIcon(place), null, tint = c, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(5.dp))
-        Text(label ?: placeName(place), style = MaterialTheme.typography.labelMedium, color = c)
-    }
+/** How a session stands, in words and one tone: the same words as the browser and the terminal (ui/src/status.ts). */
+enum class Tone { RUN, WAIT, OK, PART, BAD, IDLE }
+
+fun toneOf(state: String, proven: Int = 0, total: Int = 0): Tone = when (state) {
+    "running" -> Tone.RUN
+    "waiting_user", "paused" -> Tone.WAIT
+    "failed", "interrupted" -> Tone.BAD
+    "completed" -> if (total > 0 && proven == total) Tone.OK else if (proven > 0) Tone.PART else Tone.IDLE
+    else -> Tone.IDLE
 }
 
 @Composable
-fun stateText(state: String): String = stringResource(
-    when (state) {
-        "running" -> R.string.st_running
-        "waiting_user" -> R.string.st_waiting
-        "paused" -> R.string.st_paused
-        "interrupted" -> R.string.st_interrupted
-        "ready", "idle" -> R.string.st_ready
-        "completed" -> R.string.st_completed
-        "failed" -> R.string.st_failed
-        "stopped" -> R.string.st_stopped
-        "moved" -> R.string.st_moved
-        else -> R.string.st_ready
-    },
-)
+fun standingText(state: String, proven: Int = 0, total: Int = 0, chat: Boolean = false): String = when (state) {
+    "running" -> stringResource(R.string.st_running)
+    "waiting_user" -> stringResource(R.string.st_waiting)
+    "paused" -> stringResource(R.string.st_paused)
+    "interrupted" -> stringResource(R.string.st_interrupted)
+    "failed" -> stringResource(R.string.st_failed)
+    "stopped" -> stringResource(R.string.st_stopped)
+    "moved" -> stringResource(R.string.st_moved)
+    "completed" -> when {
+        total > 0 && proven == total -> stringResource(R.string.st_proven, proven, total)
+        proven > 0 -> stringResource(R.string.st_partly, proven, total)
+        chat -> stringResource(R.string.st_answered)
+        else -> stringResource(R.string.st_unchecked)
+    }
+    else -> stringResource(R.string.st_answered)
+}
 
 @Composable
-fun stateColor(state: String): Color = when (state) {
-    "running" -> MaterialTheme.colorScheme.primary
-    "waiting_user" -> Vara.colors.waiting
-    "completed" -> Vara.colors.done
-    "failed" -> Vara.colors.failed
+fun toneColor(t: Tone): Color = when (t) {
+    Tone.RUN -> Vara.colors.running
+    Tone.WAIT -> Vara.colors.waiting
+    Tone.OK -> Vara.colors.done
+    Tone.BAD -> Vara.colors.failed
     else -> Vara.colors.muted
 }
 
-/** A dot and the state's name. The dot breathes while the agent works — the one animation on the list. */
+/** The state as a mark: full where something is settled or waits, a ring while it works or when nothing was proven. */
 @Composable
-fun StateLabel(state: String, modifier: Modifier = Modifier) {
-    val c = stateColor(state)
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        val a = if (state == "running") {
-            val t = rememberInfiniteTransition(label = "pulse")
-            t.animateFloat(1f, 0.3f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a").value
-        } else 1f
-        Box(Modifier.size(8.dp).alpha(a).background(c, CircleShape))
-        Spacer(Modifier.width(6.dp))
-        Text(stateText(state), style = MaterialTheme.typography.labelMedium, color = c)
-    }
+fun ToneMark(t: Tone, size: Dp = 9.dp) {
+    val c = toneColor(t)
+    if (t == Tone.RUN || t == Tone.PART || t == Tone.IDLE) Box(Modifier.size(size).border(1.6.dp, c, CircleShape))
+    else Box(Modifier.size(size).background(c, CircleShape))
 }
 
 /** Unknown cost is never shown as zero; a total missing some prices says "at least". */
@@ -147,10 +125,14 @@ fun tokenCount(n: Long): String = when {
 
 fun money(v: Double): String = if (v != 0.0 && v < 0.01) String.format(Locale.US, "%.4f", v) else String.format(Locale.US, "%.2f", v)
 
+/** A hairline across the screen: rows and sections are parted by it, not by boxes. */
+@Composable
+fun Line(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(1.dp).background(Vara.colors.line))
+
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.titleSmall, color = Vara.colors.muted, modifier = Modifier.weight(1f))
+    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 28.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
 }
@@ -159,12 +141,9 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: (@Compos
 @Composable
 fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
-        }
-        Spacer(Modifier.heightIn(16.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Icon(icon, null, tint = Vara.colors.muted, modifier = Modifier.size(26.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center)
         if (action != null) Box(Modifier.padding(top = 20.dp)) { action() }
     }
 }
@@ -176,24 +155,25 @@ fun Banner(text: String, tone: String = "info", icon: ImageVector? = null, modif
         "warn" -> Vara.colors.waiting
         "bad" -> Vara.colors.failed
         "good" -> Vara.colors.done
-        else -> MaterialTheme.colorScheme.primary
+        else -> Vara.colors.muted
     }
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-            .background(c.copy(alpha = 0.12f), MaterialTheme.shapes.small)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(icon, null, tint = c, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, null, tint = c, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft, modifier = Modifier.weight(1f))
+            action?.invoke()
         }
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-        action?.invoke()
+        Line()
     }
 }
 
-/** A tappable row in a settings-like list: a title, an optional line under it, and whatever sits at the end. */
+/**
+ * A row in a list: a title, an optional line under it, the value it holds, and a chevron when it opens something.
+ * Rows are parted by a hairline above each one.
+ */
 @Composable
 fun ListRow(
     title: String,
@@ -202,70 +182,77 @@ fun ListRow(
     icon: ImageVector? = null,
     iconTint: Color? = null,
     onClick: (() -> Unit)? = null,
+    value: String? = null,
+    valueColor: Color? = null,
+    subtitleColor: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier.fillMaxWidth()
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(icon, null, tint = iconTint ?: Vara.colors.muted, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(16.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        }
-        if (trailing != null) {
-            Spacer(Modifier.width(12.dp))
-            trailing()
+    Column(modifier.fillMaxWidth()) {
+        Line()
+        Row(
+            Modifier.fillMaxWidth()
+                .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(icon, null, tint = iconTint ?: Vara.colors.soft, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(16.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp), color = subtitleColor ?: Vara.colors.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColor ?: Vara.colors.soft, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
+            if (trailing != null) {
+                Spacer(Modifier.width(12.dp))
+                trailing()
+            } else if (onClick != null) Icon(VIcons.Go, null, tint = Vara.colors.muted, modifier = Modifier.padding(start = 10.dp).size(17.dp))
         }
     }
 }
 
-/** A group of rows on one surface. Groups separate topics; rows inside are divided by spacing, not lines. */
+/** Rows that belong together. The line under the last one closes the group. */
 @Composable
 fun Group(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) { Column(Modifier.padding(vertical = 4.dp)) { content() } }
+    Column(modifier.fillMaxWidth()) {
+        content()
+        Line()
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VaraTopBar(title: String, onBack: (() -> Unit)? = null, subtitle: (@Composable () -> Unit)? = null, actions: @Composable () -> Unit = {}) {
-    TopAppBar(
-        title = {
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack != null) 6.dp else 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) IconButton(onClick = onBack) { Icon(VIcons.Go, stringResource(R.string.back), modifier = Modifier.size(22.dp).scale(-1f, 1f)) }
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.invoke()
             }
-        },
-        navigationIcon = {
-            if (onBack != null) IconButton(onClick = onBack) { Icon(VIcons.Back, stringResource(R.string.back)) }
-        },
-        actions = { actions() },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-    )
+            actions()
+        }
+        Line()
+    }
 }
+
+/** The buttons of the app: one filled in the text colour for what the screen is for, the rest quiet. */
+@Composable
+fun Button(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    androidx.compose.material3.Button(onClick, modifier.heightIn(min = 46.dp), enabled, MaterialTheme.shapes.small, content = content)
+
+@Composable
+fun OutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    androidx.compose.material3.Button(
+        onClick, modifier.heightIn(min = 46.dp), enabled, MaterialTheme.shapes.small,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface),
+        content = content,
+    )
 
 @Composable
 fun Pill(text: String, color: Color, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
-    )
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
 @Composable
@@ -279,4 +266,16 @@ fun shortTime(iso: String, today: String? = null): String {
     val day = iso.substring(0, 10)
     val hm = iso.substring(11, 16)
     return if (today != null && day == today) hm else "${iso.substring(5, 10).replace('-', '/')} $hm"
+}
+
+/** How long ago, in the fewest letters: "2m", "3h", "2d"; an older date as "12/19". Empty when the time cannot be read. */
+fun ago(iso: String, now: Long = System.currentTimeMillis()): String {
+    val at = runCatching { java.time.Instant.parse(iso).toEpochMilli() }.getOrNull() ?: return ""
+    val m = maxOf(0L, (now - at) / 60_000)
+    return when {
+        m < 60 -> "${m}m"
+        m < 24 * 60 -> "${m / 60}h"
+        m < 30 * 24 * 60 -> "${m / 1440}d"
+        else -> if (iso.length >= 10) iso.substring(5, 10).replace('-', '/') else ""
+    }
 }

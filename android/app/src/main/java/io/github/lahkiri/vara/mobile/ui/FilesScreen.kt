@@ -26,7 +26,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -188,8 +187,8 @@ private fun FileRow(f: FileEntry, showPath: Boolean, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             // File names are left-to-right text inside a right-to-left screen: isolated, never reordered.
             Text(f.name, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val meta = if (f.dir) stringResource(R.string.files_items, maxOf(f.items, 0)) else "${FileTree.size(f.size)} · ${shortTime(f.modified)}"
-            val sub = if (showPath && f.path.contains('/')) "${FileTree.parent(f.path)}/ · $meta" else meta
+            val meta = if (f.dir) stringResource(R.string.files_items, maxOf(f.items, 0)) else "${FileTree.size(f.size)}, ${shortTime(f.modified)}"
+            val sub = if (showPath && f.path.contains('/')) "${FileTree.parent(f.path)}/, $meta" else meta
             Text(sub, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (f.dir) Icon(VIcons.Chevron, null, tint = Vara.colors.muted, modifier = Modifier.size(18.dp))
@@ -200,7 +199,7 @@ private fun FileRow(f: FileEntry, showPath: Boolean, onClick: () -> Unit) {
 private fun Preview(modifier: Modifier, f: FileEntry, p: FilePreview?, a: FilesActions) {
     Column(modifier.fillMaxSize()) {
         Text(
-            "${FileTree.size(f.size)} · ${shortTime(f.modified)} · ${f.path}",
+            "${FileTree.size(f.size)}, ${shortTime(f.modified)}, ${f.path}",
             style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
             color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
