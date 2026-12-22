@@ -1,0 +1,47 @@
+name: Real runs
+
+# VARA and OpenCode on the same real bugs with the same real model, each run on its own machine. Started by changing
+# bench/2026-12-opencode/request.txt. Only the meter gets the key; the agents see a local address.
+on:
+  push:
+    paths: ['bench/2026-12-opencode/request.txt']
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ matrix.agent }} ${{ matrix.task }} ${{ matrix.rep }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 15
+      matrix:
+        rep: [1, 2, 3]
+        task: [py-interpreter, gemini-tool-calls, long-prompt-cap, doctor-verdict, stop-restart, append-only-state]
+        agent: [vara, opencode]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { ref: v0.9.0, path: vara }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: sudo apt-get install -y -qq ripgrep || (sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep)
+      - name: Build VARA 0.9.0
+        working-directory: vara
+        run: npm ci --no-audit --no-fund && npm run build
+      - run: npm i -g --no-audit --no-fund opencode-ai@1.19.6 && opencode --version
+      - name: Meter
+        env: { DEMO_API_KEY: '${{ secrets.DEMO_API_KEY }}' }
+        run: |
+          nohup node bench/2026-12-opencode/meter.mjs "$RUNNER_TEMP/ledger.jsonl" > "$RUNNER_TEMP/meter.log" 2>&1 &
+          sleep 1; curl -sf http://127.0.0.1:18991/health
+      - name: Run and judge
+        run: node bench/2026-12-opencode/run.mjs ${{ matrix.agent }} ${{ matrix.task }} ${{ matrix.rep }} "$PWD" "$PWD/vara/dist/cli.js" "$RUNNER_TEMP/ledger.jsonl" "$RUNNER_TEMP/out"
+      - run: cp "$RUNNER_TEMP/ledger.jsonl" "$RUNNER_TEMP/out/${{ matrix.agent }}-${{ matrix.task }}-r${{ matrix.rep }}.ledger.jsonl" || true
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'run-${{ matrix.agent }}-${{ matrix.task }}-${{ matrix.rep }}', path: '${{ runner.temp }}/out', if-no-files-found: ignore }
