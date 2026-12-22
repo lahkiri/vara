@@ -1,0 +1,45 @@
+name: Real sessions on every system
+
+# The published VARA, installed with its own installer, has a real session with a real model on Windows, macOS and Linux.
+# Started by changing bench/2026-12-platforms/request.txt.
+on:
+  push:
+    paths: ['bench/2026-12-platforms/request.txt']
+permissions:
+  contents: read
+jobs:
+  session:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest, macos-latest] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright-core@1.49.1
+      - name: Install the published version (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | VARA_VERSION=v0.9.0 sh
+          echo "VARA=$HOME/.local/bin/vara" >> "$GITHUB_ENV"
+      - name: Install the published version (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:VARA_VERSION = 'v0.9.0'; irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 | iex
+          "VARA=$env:LOCALAPPDATA\vara\vara\vara.cmd" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Meter and session
+        shell: bash
+        env: { DEMO_API_KEY: '${{ secrets.DEMO_API_KEY }}' }
+        run: |
+          node bench/2026-12-opencode/meter.mjs "$RUNNER_TEMP/ledger.jsonl" > /dev/null 2>&1 &
+          sleep 2; curl -sf http://127.0.0.1:18991/health; echo
+          mkdir -p out
+          env -u DEMO_API_KEY npx tsx bench/2026-12-platforms/session.ts "$VARA" out
+          cp "$RUNNER_TEMP/ledger.jsonl" out/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'platform-${{ matrix.os }}', path: out }
