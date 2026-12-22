@@ -1,0 +1,58 @@
+[
+ {
+  "t": 105.89,
+  "segment": 0
+ },
+ {
+  "t": 108.39,
+  "what": "home"
+ },
+ {
+  "t": 111.7,
+  "what": "typing"
+ },
+ {
+  "t": 143.22,
+  "what": "typed"
+ },
+ {
+  "t": 148.1,
+  "what": "sent"
+ },
+ {
+  "t": 157.86,
+  "what": "state: Working"
+ },
+ {
+  "t": 276.68,
+  "segment": 1
+ },
+ {
+  "t": 368.61,
+  "what": "state: Proven, 1 of 1"
+ },
+ {
+  "t": 381.75,
+  "what": "proof"
+ },
+ {
+  "t": 389.23,
+  "what": "preview"
+ },
+ {
+  "t": 410.99,
+  "what": "used"
+ },
+ {
+  "t": 420.14,
+  "what": "changes"
+ },
+ {
+  "t": 429.18,
+  "what": "commands"
+ },
+ {
+  "t": 431.18,
+  "what": "end"
+ }
+]
