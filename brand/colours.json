@@ -1,0 +1,7 @@
+{
+  "note": "Colour means something. Never use green, amber, violet or red as decoration.",
+  "ground": "#0E0F10", "surface": "#151617", "surface-2": "#1C1D1F", "surface-3": "#27292B",
+  "text": "#ECEDEE", "text-2": "#ABADB1", "muted": "#8B8E93",
+  "proven-green": "#5CC492", "waiting-amber": "#E7B450", "working-violet": "#A695FF", "failed-red": "#F08790",
+  "light-ground": "#F2F3F3", "light-surface": "#FFFFFF", "light-text": "#17191A"
+}
