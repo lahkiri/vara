@@ -1,6 +1,10 @@
 package io.github.lahkiri.vara.mobile.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -203,8 +207,6 @@ private fun PresetCard(name: String, body: String, chosen: Boolean, enabled: Boo
         Text(body, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
     }
 }
-
-/* ---------------- models ---------------- */
 
 /* ---------------- providers ---------------- */
 

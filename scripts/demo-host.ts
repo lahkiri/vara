@@ -23,7 +23,7 @@ export interface DemoHost {
   stop: () => Promise<void>
   /** For the terminal demo, which runs the main story itself. */
   config: () => VaraConfig
-  teller: Provider
+  teller: Provider & { pace: number }
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))

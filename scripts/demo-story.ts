@@ -212,7 +212,7 @@ const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
 /** Answers as the story says. `pace` slows it down for recordings. */
 export class Storyteller implements Provider {
   id = 'openai' as const
-  constructor(private pace = 0) {}
+  constructor(public pace = 0) {}
   async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
     const signal = (req as { signal?: AbortSignal }).signal
     const all = req.messages.map((m) => m.content).join('\n')
