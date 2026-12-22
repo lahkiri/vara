@@ -16,7 +16,7 @@ describe('cost bench - offline, scripted, measured', () => {
     const [a, b, c, d] = sessions['medium'] as [ArmResult, ArmResult, ArmResult, ArmResult]
     for (const r of sessions['medium']!) expect(r.state).toBe('completed')
     expect(b.weightedTokens).toBeLessThan(a.weightedTokens * 0.9)
-    expect(c.weightedTokens).toBeLessThanOrEqual(b.weightedTokens * 1.001) // no summary needed yet: never worse
+    expect(c.weightedTokens).toBeLessThanOrEqual(b.weightedTokens * 1.002) // no summary needed yet: never worse (command output holds times, so two runs differ by a few tokens)
     // The router moves work off the strong model: dollars drop by far more than tokens.
     expect(d.usd!).toBeLessThan(a.usd! * 0.4)
     // The prefix stays cache-stable: most input is served from cache in every arm.

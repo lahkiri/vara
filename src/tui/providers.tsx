@@ -312,7 +312,11 @@ export function ProviderManager({
     if (c.step === 'name') {
       const name = v.toLowerCase()
       if (!validProviderName(name)) return say('Use lowercase letters, digits, "-" or "_" (e.g. my-llm).', 'err')
-      if (cfgRef.current.providers[name]) return say(`"${name}" already exists.`, 'err')
+      if (cfgRef.current.providers[name]) {
+        // Not a dead end: its own screen is where the key and the models are changed.
+        openProvider(name)
+        return say(`"${name}" is already there. This is its page: change its key or models here.`, 'info')
+      }
       setCustom({ ...c, name, step: 'type' })
       setText('')
       return say('', 'info')

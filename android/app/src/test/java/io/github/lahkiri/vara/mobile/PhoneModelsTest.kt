@@ -61,6 +61,18 @@ class PhoneModelsTest {
         assertNull(p.find("deepseek", "deepseek-chat"))
     }
 
+    @Test fun aSecondTryUnderTheSameNameCorrectsTheProvider() {
+        val p = phone()
+        p.post("/providers", """{"custom":{"name":"mine","type":"openai","baseUrl":"https://wrong.example.com/v1"},"apiKey":"k1"}""")
+        asked.clear()
+        p.post("/providers", """{"custom":{"name":"mine","type":"openai","baseUrl":"https://right.example.com/v1"}}""")
+        assertTrue("the old key is not sent to the new address", asked.isEmpty())
+        val s = p.post("/providers", """{"custom":{"name":"mine","type":"openai","baseUrl":"https://right.example.com/v1"},"apiKey":"k2"}""")
+        assertEquals("Bearer k2", asked.single().second["authorization"])
+        assertEquals("https://right.example.com/v1", s.providers.single().baseUrl)
+        assertThrows(HttpError::class.java) { p.post("/providers", """{"preset":"groq","apiKey":"k"}"""); p.post("/providers", """{"preset":"groq","apiKey":"k"}""") }
+    }
+
     @Test fun aKeyNeverTravelsInTheClear() {
         val p = phone()
         val e = assertThrows(HttpError::class.java) { p.post("/providers", """{"custom":{"name":"home","type":"openai","baseUrl":"http://192.168.1.4:8000/v1"},"apiKey":"k"}""") }

@@ -53,31 +53,31 @@ Design rule: **the interfaces hold no business logic**, and the engine knows not
 
 ### 1.1 What is actually in the tree
 
-The table above is the shape; this is the weight. Counts are a snapshot of v0.8.1 as on the dev branch on 2026-12-22 (`node scripts/size.mjs` prints them), and they are here so a reader can size the project instead of guessing from the README's feature list:
+The table above is the shape; this is the weight. Counts are a snapshot of v0.9.0 on 2026-12-22 (`node scripts/size.mjs` prints them), and they are here so a reader can size the project instead of guessing from the README's feature list:
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
 | `src/core/` | 43 | 9,710 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
 | `src/tools/` | 27 | 3,886 | 34 built-in tools, `authorize()`, the file guard and checkpoints |
-| `src/tui/` | 30 | 6,597 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
-| `src/server/` | 19 | 6,931 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
-| `src/llm/` | 12 | 1,862 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
+| `src/tui/` | 30 | 6,601 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
+| `src/server/` | 19 | 6,946 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/llm/` | 12 | 1,864 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
 | `src/mcp/` | 6 | 1,502 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
 | `src/eval/` | 6 | 1,054 | the measuring harness: 19 tasks, scripted and real providers, report |
 | `src/web/` | 4 | 593 | web search chain, page extraction, provider keys |
 | `src/browser/` | 4 | 486 | DevTools-protocol driver, launch, policy per site |
 | `src/schedule/` | 4 | 510 | cron/interval spec, job store, headless runs |
-| `src/config/` | 5 | 834 | config shape, paths, provider presets, secret refs |
+| `src/config/` | 5 | 861 | config shape, paths, provider presets, secret refs |
 | `src/update/` | 2 | 412 | release fetch, SHA-256, atomic swap, rollback |
 | `src/preview/` | 1 | 365 | the reverse proxy that fronts your dev server |
 | `src/security/` | 11 | 1,123 | the vault (AES-256-GCM) and the scrubber |
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
-| **`src/` total** | **191** | **38,431** | |
-| `ui/src/` | 84 | 15,706 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 82 Kotlin files | 19,525 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,239 lines |
-| `tests/` | 162 test files | 22,928 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| **`src/` total** | **191** | **38,479** | |
+| `ui/src/` | 84 | 15,712 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `android/app/` | 82 Kotlin files | 19,578 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,270 lines |
+| `tests/` | 162 test files | 22,957 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 
