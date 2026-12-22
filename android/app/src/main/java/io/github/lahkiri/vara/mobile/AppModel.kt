@@ -12,7 +12,6 @@ import io.github.lahkiri.vara.mobile.ui.CostRow
 import io.github.lahkiri.vara.mobile.ui.CostSummary
 import io.github.lahkiri.vara.mobile.ui.DeviceItem
 import io.github.lahkiri.vara.mobile.ui.FileEntry
-import io.github.lahkiri.vara.mobile.ui.Filter
 import io.github.lahkiri.vara.mobile.ui.HostInfo
 import io.github.lahkiri.vara.mobile.ui.InboxItem
 import io.github.lahkiri.vara.mobile.ui.Approval
@@ -46,7 +45,7 @@ fun proofDecisionLine(act: MainActivity, d: JSONObject): String {
         scopeWord(act, d.optString("scope").ifEmpty { "action" }), durationWord(act, d.optString("duration").ifEmpty { "once" }),
         ruleWord(act, d.optString("ruleKind").ifEmpty { "exact" }) + ": " + d.optString("editedDetail").ifEmpty { d.optString("rulePattern") },
     )
-    return line + if (d.optString("editedDetail").isNotEmpty()) " · " + act.getString(R.string.ap_edited) else ""
+    return line + if (d.optString("editedDetail").isNotEmpty()) ", " + act.getString(R.string.ap_edited) else ""
 }
 
 /** The host's proof receipt as lines in the app's language. */
@@ -72,6 +71,25 @@ fun proofLines(act: MainActivity, receipt: JSONObject): List<String> {
     if (decisions != null) for (i in decisions.length() - 1 downTo 0) lines += proofDecisionLine(act, decisions.getJSONObject(i))
     if (receipt.optInt("waiting") > 0) lines += act.getString(R.string.pf_waiting_now, receipt.optInt("waiting"))
     return lines
+}
+
+/** `month` of the host's cost board (src/core/usage-meter.ts monthReport). */
+data class HostMonth(val days: List<Double>, val today: Double, val spent: Double, val forecast: Double?, val unpriced: Int, val sessions: List<Pair<String, Double>>, val limit: Double?) {
+    companion object {
+        fun of(board: JSONObject): HostMonth? {
+            val m = board.optJSONObject("month") ?: return null
+            val days = m.optJSONArray("days") ?: JSONArray()
+            val list = m.optJSONArray("sessions") ?: JSONArray()
+            val l = board.optJSONObject("limits")
+            val monthly = l != null && l.optString("unit") == "usd" && l.optJSONObject("window")?.optString("kind") == "month" && l.optDouble("amount", 0.0) > 0
+            return HostMonth(
+                List(days.length()) { days.optDouble(it, 0.0) }, m.optDouble("today", 0.0), m.optDouble("spent", 0.0),
+                if (m.isNull("forecast")) null else m.optDouble("forecast"), m.optInt("unpriced"),
+                List(list.length()) { i -> list.getJSONObject(i).let { x -> x.optString("id") to x.optDouble("usd", 0.0) } },
+                if (monthly) l!!.optDouble("amount") else null,
+            )
+        }
+    }
 }
 
 /**
@@ -100,7 +118,9 @@ class AppModel(private val act: MainActivity) {
     /** Whether the Linux VARA on this phone has a usable model (its own, or one shared from this phone). */
     var linuxHasModel by mutableStateOf(false)
         private set
-    var filter by mutableStateOf(Filter.ALL)
+    /** The computer's own account of the month (null: not asked yet, or a VARA too old to say). */
+    var hostMonth by mutableStateOf<HostMonth?>(null)
+        private set
     /** Bumped when a setting changes, so screens reading [prefs] recompose. */
     var version by mutableStateOf(0)
         private set
@@ -255,6 +275,16 @@ class AppModel(private val act: MainActivity) {
         }
     }
 
+    /** The month as the computer's own meter counts it: each day, the forecast, and the limit it stops at. */
+    fun loadMonth() {
+        if (!prefs.paired) return
+        val c = app.client
+        App.io.execute {
+            val r = runCatching { HostMonth.of(JSONObject(c.call("GET", "/api/manage/cost"))) }.getOrNull()
+            App.main.post { hostMonth = r }
+        }
+    }
+
     /** Approve or decline from the inbox. On the phone it is answered here; on the computer, the host records it. */
     fun decide(item: InboxItem, approve: Boolean, decision: ApprovalDecision) {
         val ap = item.approval ?: return
@@ -295,10 +325,28 @@ class AppModel(private val act: MainActivity) {
             if (s.costUsd == null) pcUnknown = true else { mPc += s.costUsd; if (at == today) dPc += s.costUsd }
             if (s.costPartial) pcUnknown = true
         }
-        val rows = listOf(
-            CostRow(act.getString(R.string.place_phone), Place.PHONE, mPhone, mUnknown, phoneSessions.size),
-            CostRow(act.getString(R.string.place_computer), Place.COMPUTER, if (prefs.paired) mPc else null, pcUnknown, pcN),
-        )
+        val month = hostMonth
+        val phoneDays = DoubleArray(32)
+        val bySession = HashMap<String, Double>()
+        for (e in rt.store.ledgerEntries()) {
+            val at = try { Instant.parse(e.optString("at")).atZone(zone).toLocalDate() } catch (_: Exception) { continue }
+            if (at.year != today.year || at.month != today.month || e.isNull("costUsd")) continue
+            phoneDays[at.dayOfMonth] += e.optDouble("costUsd")
+            bySession.merge(e.optString("session"), e.optDouble("costUsd")) { a, b -> a + b }
+        }
+        val titles = (localSessions + remoteSessions).associate { it.key to it.title }
+        val phoneRows = bySession.map { (id, usd) -> CostRow(titles["p:$id"] ?: act.getString(R.string.untitled), Place.PHONE, usd, false, 1) }
+        val hostRows = if (month != null) month.sessions.map { (id, usd) -> CostRow(titles["h:$id"] ?: id, Place.COMPUTER, usd, false, 1) }
+            else remoteSessions.filter { (it.costUsd ?: 0.0) > 0 && it.updatedAt.startsWith(today.toString().take(7)) }.map { CostRow(it.title, Place.COMPUTER, it.costUsd, it.costPartial, 1) }
+        val rows = (phoneRows + hostRows).sortedByDescending { it.costUsd ?: 0.0 }.take(12)
+        if (month != null) {
+            val from = maxOf(1, today.dayOfMonth - 8)
+            return CostSummary(
+                dPhone + month.today, dUnknown || month.unpriced > 0, mPhone + month.spent, mUnknown || month.unpriced > 0, rows,
+                limit = month.limit, forecast = month.forecast,
+                days = (from..today.dayOfMonth).map { d -> d to phoneDays[d] + (month.days.getOrNull(d - 1) ?: 0.0) },
+            )
+        }
         return CostSummary(dPhone + dPc, dUnknown || pcUnknown, mPhone + mPc, mUnknown || pcUnknown, rows)
     }
 
@@ -358,6 +406,8 @@ interface Nav {
     fun openChat(key: String)
     fun openFiles(sessionId: String)
     fun openProvider()
+    /** Every change a session made; [key] is "h:<id>" or "l:<id>". */
+    fun openChanges(key: String)
 }
 
 /** A session on this phone: rebuilt from its log after each event, with the answer streamed in as it is written. */
@@ -564,7 +614,7 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
         App.io.execute {
             val r = runCatching { JSONObject(c.call("GET", "/api/sessions/$id")) }
             r.onSuccess { app.mirror.saveSession(id, it) }
-            App.main.post { r.onSuccess { if (!closed) { rc.usage(it); publish() } } }
+            App.main.post { r.onSuccess { if (!closed) { rc.refresh(it); publish() } } }
         }
     }
 
@@ -583,6 +633,8 @@ class RemoteChat(private val act: MainActivity, private val model: AppModel, pri
         // The host refuses anyone but the owner; the banner shows only to the owner (the view says so only to them).
         trustFolder = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/trust-folder") }, { act.toast(act.getString(R.string.chat_trusted)); load() }) },
         // The computer's working folder for this session (owner devices; the host refuses anyone else).
+        changes = { nav.openChanges("h:$id") },
+        undoAll = { act.confirmUndoAll("h:$id") { load() } },
         files = { nav.openFiles("h:$id") },
     )
 
@@ -718,7 +770,7 @@ class LinuxChat(private val act: MainActivity, private val model: AppModel, priv
     private fun refreshView() {
         App.io.execute {
             val r = runCatching { JSONObject(link.call("GET", "/api/sessions/$id")) }
-            App.main.post { r.onSuccess { if (!closed) { rc.usage(it); publish(); model.refreshLinux() } } }
+            App.main.post { r.onSuccess { if (!closed) { rc.refresh(it); publish(); model.refreshLinux() } } }
         }
     }
 
@@ -730,6 +782,8 @@ class LinuxChat(private val act: MainActivity, private val model: AppModel, priv
         },
         pause = { act.work({ link.call("POST", "/api/sessions/$id/pause") }, { act.toast(act.getString(R.string.paused_done)) }) },
         stop = { act.work({ link.call("POST", "/api/sessions/$id/stop") }, { act.toast(act.getString(R.string.stopped_done)) }) },
+        changes = { nav.openChanges("l:$id") },
+        undoAll = { act.confirmUndoAll("l:$id") { load() } },
         files = { nav.openFiles("l:$id") },
         retry = { load() },
         setPermissions = if (rc.canSetPermissions) ::pickPermissions else null,

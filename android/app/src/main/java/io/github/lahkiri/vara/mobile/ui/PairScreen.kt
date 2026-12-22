@@ -16,10 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import io.github.lahkiri.vara.mobile.R
@@ -50,14 +47,16 @@ fun PairScreen(s: PairState, a: PairActions) {
     val f = s.form
     Scaffold(topBar = { VaraTopBar(stringResource(R.string.pair_title), onBack = a.back) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Text(stringResource(R.string.pair_intro), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            Text(stringResource(R.string.pair_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
+            SectionLabel(stringResource(R.string.pair_on_computer))
             // A real sequence, so numbered: what to do on the computer, then here, then there again.
             Step(1, stringResource(R.string.pair_step1))
             Step(2, stringResource(R.string.pair_step2))
             Step(3, stringResource(R.string.pair_step3))
-            OutlinedButton(onClick = a.paste, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth()) { Text(stringResource(R.string.pair_paste)) }
+            Line()
+            OutlinedButton(onClick = a.paste, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp).fillMaxWidth()) { Text(stringResource(R.string.pair_paste)) }
             SectionLabel(stringResource(R.string.pair_by_hand))
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(stringResource(R.string.pair_address), f.address, ltr = true) { a.change(f.copy(address = it)) }
                 Field(stringResource(R.string.pair_code), f.code, ltr = true, mono = true) { a.change(f.copy(code = it)) }
                 Field(stringResource(R.string.pair_fingerprint), f.fingerprint, ltr = true, mono = true) { a.change(f.copy(fingerprint = it)) }
@@ -70,25 +69,23 @@ fun PairScreen(s: PairState, a: PairActions) {
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(s.message ?: stringResource(R.string.pair_contacting), style = MaterialTheme.typography.bodyMedium)
-                        if (s.ourKey != null) Text(s.ourKey, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                        if (s.ourKey != null) Text(s.ourKey, style = MaterialTheme.typography.titleMedium, fontFamily = VaraMono, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
                 "error" -> Banner(s.message ?: "", "bad", VIcons.Warning, Modifier.padding(top = 12.dp))
                 "info" -> Banner(s.message ?: "", "info", VIcons.Link, Modifier.padding(top = 12.dp))
             }
-            Button(onClick = a.pair, enabled = s.status != "contacting" && s.status != "waiting", modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp)) { Text(stringResource(R.string.pair_go)) }
+            Button(onClick = a.pair, enabled = s.status != "contacting" && s.status != "waiting", modifier = Modifier.fillMaxWidth().padding(20.dp)) { Text(stringResource(R.string.pair_go)) }
         }
     }
 }
 
 @Composable
 private fun Step(n: Int, text: String) {
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Box(Modifier.size(26.dp).background(Vara.colors.computer.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
-            Text("$n", style = MaterialTheme.typography.labelLarge, color = Vara.colors.computer)
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 3.dp))
+    Line()
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Text("$n", style = MaterialTheme.typography.bodyLarge, color = Vara.colors.muted, modifier = Modifier.width(28.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -96,7 +93,7 @@ private fun Step(n: Int, text: String) {
 private fun Field(label: String, value: String, ltr: Boolean = false, mono: Boolean = false, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = if (ltr) TextDirection.Ltr else TextDirection.Content, fontFamily = if (mono) FontFamily.Monospace else null),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = if (ltr) TextDirection.Ltr else TextDirection.Content, fontFamily = if (mono) VaraMono else null),
         modifier = Modifier.fillMaxWidth(),
     )
 }

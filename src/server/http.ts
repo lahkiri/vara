@@ -523,6 +523,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         createReadStream(r.value.path).pipe(res)
         return
       }
+      if (b && c === 'changes' && method === 'GET') return reply(await host.changes(p, b))
       if (b && c === 'insights' && method === 'GET') return reply(await host.insights(p, b))
       if (b && c === 'export' && method === 'GET') return reply(await host.exportMarkdown(p, b))
       if (b && c === 'stop' && method === 'POST') return reply(await host.stop(p, b))
@@ -552,7 +553,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         return reply(await host.cancelAgents(p, b, typeof task === 'string' && task ? str(task, 40) : undefined))
       }
       if (b && c === 'undo' && method === 'POST') {
-        const n = Number((await readBody(req))['count'])
+        const body = await readBody(req)
+        if (body['all'] === true) return reply(await host.undoPath(p, b))
+        if (typeof body['path'] === 'string' && body['path']) return reply(await host.undoPath(p, b, str(body['path'], 2000)))
+        const n = Number(body['count'])
         return reply(await host.undo(p, b, Number.isInteger(n) && n >= 1 && n <= 20 ? n : 1))
       }
       if (b && c === 'compact' && method === 'POST') {

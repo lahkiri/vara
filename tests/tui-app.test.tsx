@@ -69,7 +69,7 @@ const completeTurn: AssistantTurn = {
 
 async function renderHome(provider: Provider, config: VaraConfig = testConfig) {
   const instance = render(<App session={null} provider={provider} config={config} autoStart={false} />)
-  await vi.waitFor(() => expect(instance.lastFrame()).toContain('Enter send'))
+  await vi.waitFor(() => expect(instance.lastFrame()).toContain('? for the keys'))
   // The first frame renders before React's passive effects run — and ink
   // attaches its stdin 'readable' listener inside an effect. Writing keys
   // before that silently drops them, so let effects flush first.
@@ -78,22 +78,23 @@ async function renderHome(provider: Provider, config: VaraConfig = testConfig) {
 }
 
 describe('TUI — start screen', () => {
-  it('needs nothing typed: shows the prompt, the kind (AUTO) and the mode', async () => {
+  it('needs nothing typed: shows the prompt, what a message becomes, the mode and the permissions', async () => {
     const { lastFrame, unmount } = await renderHome(new FakeProvider([]))
     const f = lastFrame()!
-    expect(f).toContain('Ask anything')
-    expect(f).toContain('AUTO')
-    expect(f).toContain('BUILD')
+    expect(f).toContain('Describe a task')
+    expect(f).toContain('VARA decides what each message is')
+    expect(f).toContain('Build')
+    expect(f).toContain('Ask when risky')
     expect(f).toContain('test-model')
     unmount()
   })
 
-  it('Tab toggles the draft PLAN/BUILD mode shown in the box', async () => {
+  it('Tab switches the draft between Plan and Build, shown at the foot', async () => {
     const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([]))
     stdin.write(TAB)
-    await vi.waitFor(() => expect(lastFrame()).toContain('PLAN'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('  Plan    '))
     stdin.write(TAB)
-    await vi.waitFor(() => expect(lastFrame()).toContain('BUILD'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('  Build    '))
     unmount()
   })
 
@@ -102,9 +103,9 @@ describe('TUI — start screen', () => {
     // showing nothing — Tab, Enter and typing all appeared broken after it.
     const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([]))
     stdin.write(CTRL_K)
-    await vi.waitFor(() => expect(lastFrame()).toContain('Command palette'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('find a command, setting or session'))
     stdin.write(ESC)
-    await vi.waitFor(() => expect(lastFrame()).not.toContain('Command palette'))
+    await vi.waitFor(() => expect(lastFrame()).not.toContain('find a command, setting or session'))
     stdin.write('still typing')
     await vi.waitFor(() => expect(lastFrame()).toContain('still typing'))
     unmount()
@@ -119,13 +120,12 @@ describe('TUI — start screen', () => {
     unmount()
   })
 
-  it('Ctrl+G cycles AUTO → TASK → GOAL, and "/" commands work before a session exists', async () => {
+  it('Ctrl+G cycles automatic, task, goal, and "/" commands work before a session exists', async () => {
     const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([]))
-    await vi.waitFor(() => expect(lastFrame()).toContain('AUTO'))
     stdin.write(CTRL_G)
-    await vi.waitFor(() => expect(lastFrame()).toContain('TASK'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('a task, ends when it is proven'))
     stdin.write(CTRL_G)
-    await vi.waitFor(() => expect(lastFrame()).toContain('GOAL'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('a goal, goes on until you stop it'))
     stdin.write('/kind auto')
     await vi.waitFor(() => expect(lastFrame()).toContain('/kind auto'))
     stdin.write(ENTER)
@@ -133,10 +133,10 @@ describe('TUI — start screen', () => {
     stdin.write('/sessions')
     await vi.waitFor(() => expect(lastFrame()).toContain('/sessions'))
     stdin.write(ENTER)
-    await vi.waitFor(() => expect(lastFrame()).toContain('Sessions (this directory)'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('type part of a name'))
     await settle()
     stdin.write(ESC)
-    await vi.waitFor(() => expect(lastFrame()).not.toContain('Sessions (this directory)'))
+    await vi.waitFor(() => expect(lastFrame()).not.toContain('type part of a name'))
     unmount()
   })
 
@@ -155,15 +155,14 @@ describe('TUI — start screen', () => {
 })
 
 describe('TUI — conversation vs work', () => {
-  it('a greeting gets one reply, the badge says READY, and the agent does not repeat itself', async () => {
+  it('a greeting gets one reply, the title says it is answered, and the agent does not repeat itself', async () => {
     const provider = new FakeProvider([{ content: 'Hello! What should we work on?', toolCalls: [] }])
     const { lastFrame, stdin, unmount } = await renderHome(provider)
     stdin.write('hellp')
     await settle()
     stdin.write(ENTER)
     await vi.waitFor(() => expect(lastFrame()).toContain('Hello! What should we work on?'), { timeout: 15_000 })
-    await vi.waitFor(() => expect(lastFrame()).toContain('READY'))
-    expect(lastFrame()).toContain('CHAT')
+    await vi.waitFor(() => expect(lastFrame()).toContain('hellp  answered'))
     // Give a (buggy) engine time to re-ask: the script is empty, so a second
     // request would show the provider's "thinking…" placeholder.
     await new Promise((r) => setTimeout(r, 300))
@@ -175,25 +174,25 @@ describe('TUI — conversation vs work', () => {
 describe('TUI — session lifecycle', () => {
   it('Enter creates a session with the mode shown on screen; PLAN refuses to fake a completion', async () => {
     const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([completeTurn]))
-    stdin.write(TAB) // choose PLAN before submitting
-    await vi.waitFor(() => expect(lastFrame()).toContain('PLAN'))
+    stdin.write(TAB) // choose Plan before submitting
+    await vi.waitFor(() => expect(lastFrame()).toContain('  Plan    '))
     stdin.write('make the thing work')
     await vi.waitFor(() => expect(lastFrame()).toContain('make the thing work'))
     stdin.write(ENTER)
     // The session view replaces the start screen: the objective, the user
     // block and the chosen mode are all visible.
-    await vi.waitFor(() => expect(lastFrame()).not.toContain('Ask anything'))
+    await vi.waitFor(() => expect(lastFrame()).not.toContain('Describe a task'))
     expect(lastFrame()).toContain('make the thing work')
-    await vi.waitFor(() => expect(lastFrame()).toContain('TASK · PLAN'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('  Plan    '))
     // The model still tries to finish: PLAN mode must refuse it VISIBLY
     // (complete is not read-only) — never pretend to a verification it
     // cannot run. The engine then keeps thinking (script exhausted).
     await vi.waitFor(() => expect(lastFrame()).toContain('Plan mode is read-only'), { timeout: 15_000 })
-    expect(lastFrame()).not.toContain('SESSION COMPLETE')
+    expect(lastFrame()).not.toContain('Proven')
     // Tab now toggles the ACTIVE session's mode, visibly in the note+header.
     stdin.write(TAB)
     await vi.waitFor(() => expect(lastFrame()).toContain('mode → BUILD'))
-    expect(lastFrame()).toContain('TASK · BUILD')
+    expect(lastFrame()).toContain('  Build    ')
     unmount()
   })
 
@@ -203,20 +202,20 @@ describe('TUI — session lifecycle', () => {
     await vi.waitFor(() => expect(lastFrame()).toContain('first objective aaa create'))
     stdin.write(ENTER)
     // The engine runs the scripted turn: real verification, real report.
-    await vi.waitFor(() => expect(lastFrame()).toContain('SESSION COMPLETE'), { timeout: 10_000 })
-    expect(lastFrame()).toContain('1/1 requirements verified')
+    await vi.waitFor(() => expect(lastFrame()).toContain('Proven'), { timeout: 10_000 })
+    expect(lastFrame()).toContain('proven, 1 of 1')
 
     stdin.write('draft for later')
     await vi.waitFor(() => expect(lastFrame()).toContain('draft for later'))
     stdin.write(CTRL_N)
     // The start screen, not a forced questionnaire: empty prompt, kind/mode
     // chips, recent sessions, a "+ New" tab.
-    await vi.waitFor(() => expect(lastFrame()).toContain('Ask anything'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Describe a task'))
     expect(lastFrame()).not.toContain('draft for later')
     expect(lastFrame()).toContain('+ New')
     await settle()
     stdin.write(ESC)
-    await vi.waitFor(() => expect(lastFrame()).toContain('SESSION COMPLETE'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Proven'))
     await vi.waitFor(() => expect(lastFrame()).toContain('draft for later'))
     unmount()
   })
@@ -226,11 +225,11 @@ describe('TUI — session lifecycle', () => {
     stdin.write('first objective aaa create')
     await vi.waitFor(() => expect(lastFrame()).toContain('first objective aaa create'))
     stdin.write(ENTER)
-    await vi.waitFor(() => expect(lastFrame()).toContain('SESSION COMPLETE'), { timeout: 10_000 })
+    await vi.waitFor(() => expect(lastFrame()).toContain('Proven'), { timeout: 10_000 })
 
     // Second session — its model never answers, so it stays running.
     stdin.write(CTRL_N)
-    await vi.waitFor(() => expect(lastFrame()).toContain('Ask anything'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Describe a task'))
     await settle()
     stdin.write('second objective bbb create')
     await vi.waitFor(() => expect(lastFrame()).toContain('second objective bbb create'))
@@ -257,14 +256,14 @@ describe('TUI — command palette in a session', () => {
     stdin.write('create the palette objective')
     await vi.waitFor(() => expect(lastFrame()).toContain('create the palette objective'))
     stdin.write(ENTER)
-    await vi.waitFor(() => expect(lastFrame()).toContain('SESSION COMPLETE'), { timeout: 10_000 })
+    await vi.waitFor(() => expect(lastFrame()).toContain('Proven'), { timeout: 10_000 })
 
     stdin.write(CTRL_K)
-    await vi.waitFor(() => expect(lastFrame()).toContain('Command palette'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('find a command, setting or session'))
     stdin.write(ESC)
-    await vi.waitFor(() => expect(lastFrame()).not.toContain('Command palette'))
+    await vi.waitFor(() => expect(lastFrame()).not.toContain('find a command, setting or session'))
     // The transcript is back, intact.
-    expect(lastFrame()).toContain('SESSION COMPLETE')
+    expect(lastFrame()).toContain('Proven')
     unmount()
   })
 })
@@ -275,11 +274,11 @@ describe('TUI — providers and models', () => {
     stdin.write('/providers')
     await vi.waitFor(() => expect(lastFrame()).toContain('/providers'))
     stdin.write(ENTER)
-    await vi.waitFor(() => expect(lastFrame()).toContain('+ Custom provider'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('+ Your own'))
     expect(lastFrame()).toContain('+ Anthropic')
     await settle() // the overlay's own key subscription attaches after its first frame
     stdin.write(ESC)
-    await vi.waitFor(() => expect(lastFrame()).not.toContain('+ Custom provider'))
+    await vi.waitFor(() => expect(lastFrame()).not.toContain('+ Your own'))
     stdin.write('typing works again')
     await vi.waitFor(() => expect(lastFrame()).toContain('typing works again'))
     unmount()
@@ -294,7 +293,7 @@ describe('TUI — providers and models', () => {
     expect(lastFrame()).toContain('test-model')
     await settle()
     stdin.write(ESC)
-    await vi.waitFor(() => expect(lastFrame()).not.toContain('Models —'))
+    await vi.waitFor(() => expect(lastFrame()).not.toContain('Models of'))
     stdin.write('/provider nope')
     await settle()
     stdin.write(ENTER)
@@ -307,7 +306,7 @@ describe('TUI — settings, themes, skills, help', () => {
   it('vara settings opens straight on the settings screen', async () => {
     const { lastFrame, unmount } = render(<App session={null} provider={new FakeProvider([])} config={testConfig} autoStart={false} openSettings />)
     await vi.waitFor(() => expect(lastFrame()).toContain('Settings'))
-    expect(lastFrame()).toContain('Theme')
+    expect(lastFrame()).toContain('Messaging apps')
     unmount()
   })
 
@@ -315,12 +314,15 @@ describe('TUI — settings, themes, skills, help', () => {
     const { lastFrame, stdin, unmount } = await renderHome(new FakeProvider([]))
     stdin.write(CTRL_O)
     await vi.waitFor(() => expect(lastFrame()).toContain('Settings'))
-    expect(lastFrame()).toContain('Theme')
-    expect(lastFrame()).toContain('VARA (violet)')
+    await settle()
+    stdin.write('theme') // letters search every page
+    await vi.waitFor(() => expect(lastFrame()).toContain('Dark'))
     await settle()
     stdin.write(RIGHT)
-    await vi.waitFor(() => expect(lastFrame()).toContain('Tokyo Night'))
-    expect(theme.name).toBe('tokyo-night')
+    await vi.waitFor(() => expect(theme.name).toBe('light'))
+    await settle()
+    stdin.write(ESC) // clears the search
+    await vi.waitFor(() => expect(lastFrame()).toContain('type to find a setting'))
     await settle()
     stdin.write(ESC)
     await vi.waitFor(() => expect(lastFrame()).not.toContain('Settings'))

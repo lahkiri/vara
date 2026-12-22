@@ -28,6 +28,8 @@ export interface ToolContext {
   admin?: AdminPort
   /** Ask the user to approve a change. Absent or refusing = denied: nothing is ever silent. */
   approve?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
+  /** What this run may do, kind by kind (security/kinds.ts). Absent = the older settings alone. */
+  rules?: import('../security/kinds.js').SessionRules
   /** When a shell command needs the owner's yes (agent.shellApproval). Absent = risky. */
   shellApproval?: 'risky' | 'all' | 'off'
   /** Ask the person watching to allow one command. Absent (headless, guest, sub-agent) = nobody to ask = refused. */
@@ -42,6 +44,9 @@ export interface ToolContext {
   spawn?: (tasks: Array<{ id?: string; title: string; prompt: string; kind?: 'explore' | 'work'; role?: string; dependsOn?: string[] }>) => Promise<string>
 }
 
+/** What the agent claims when it says it is done. The engine checks it; core/proof.ts says what is proven. */
+export type CompletionClaim = Omit<NonNullable<import('../core/types.js').Session['completionClaim']>, 'at' | 'checkedBy'>
+
 export interface ToolResult {
   ok: boolean
   output: string
@@ -50,7 +55,9 @@ export interface ToolResult {
   /** Set when the tool wants the session to pause for a user decision. */
   pauseForUser?: string
   /** Set when the model claims the objective is met; the engine then verifies. */
-  completeClaim?: { summary: string; verificationPlan: string; verifiedRequirements?: string[] }
+  completeClaim?: CompletionClaim
+  /** Set by `todo`: what must be true at the end, point by point. The engine makes them the requirements. */
+  mustBeTrue?: string[]
   /** Set by `escalate`: the conversation turned out to need real work. */
   escalate?: { to: 'task' | 'goal'; objective: string }
 }

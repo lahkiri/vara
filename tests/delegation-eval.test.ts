@@ -220,7 +220,7 @@ describe('the terminal view of agents', () => {
     expect(row).toMatchObject({ status: 'done', calls: 4, costUsd: null, report: 'found 2 bugs', steps: 2 })
     expect(agentsText(st, 7000)).toMatch(/4 calls · cost unknown/)
     st = applyAgentEvent(st, { type: 'swarm_report', swarm: 1, merged: 'M', modelCalls: 4, costUsd: null, done: 1, failed: 0, skipped: 1 }, 8000)
-    expect(swarmSummaryLine(st[0]!)).toMatch(/1 done, 1 skipped · 4 model calls · cost unknown/)
+    expect(swarmSummaryLine(st[0]!)).toMatch(/1 done, 1 skipped, 4 model calls, cost unknown/)
   })
 
   it('a second delegate call is a second swarm; only the newest few are kept', () => {

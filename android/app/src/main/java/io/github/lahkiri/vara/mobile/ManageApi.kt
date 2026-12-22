@@ -1,6 +1,7 @@
 package io.github.lahkiri.vara.mobile
 
 import io.github.lahkiri.vara.mobile.linux.LinuxLink
+import io.github.lahkiri.vara.mobile.ui.HostPermissions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -348,6 +349,12 @@ data class RememberedRule(val id: String, val action: String, val effect: String
 
 /** Pure JSON → data, tested on the computer against the host's real answers. */
 object ManageParse {
+    /** Settings → Permissions: allow, ask or never for each kind of action, and the preset the rules match. */
+    fun permissions(o: JSONObject): HostPermissions {
+        val r = o.optJSONObject("rules") ?: JSONObject()
+        return HostPermissions(r.keys().asSequence().associateWith { r.optString(it) }, o.optString("preset").ifEmpty { "custom" })
+    }
+
     fun trustedFolders(o: JSONObject): List<HostTrustedFolder> = o.optJSONArray("folders").objects().map {
         HostTrustedFolder(it.str("path"), it.optJSONArray("files").strings(), it.str("at"), it.optBoolean("current", true))
     }
@@ -850,6 +857,10 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
         putMemory(sessionId, JSONObject().put("scope", "session").put("notes", JSONArray(notes)))
 
     /* ---------------- what the owner allowed for good ---------------- */
+
+    fun permissions(): HostPermissions = ManageParse.permissions(obj("GET", "/permissions"))
+    fun setPreset(preset: String): HostPermissions = ManageParse.permissions(obj("PATCH", "/permissions", JSONObject().put("preset", preset)))
+    fun setRule(kind: String, rule: String): HostPermissions = ManageParse.permissions(obj("PATCH", "/permissions", JSONObject().put("rules", JSONObject().put(kind, rule))))
 
     fun trustedFolders(): List<HostTrustedFolder> = ManageParse.trustedFolders(obj("GET", "/trusted-folders"))
     /** The next chat in that folder asks again before using its own files. */

@@ -177,7 +177,7 @@
 }
 ```
 
-الطرفية: `/limit` و`/savings` و`/route` و`/cost`. الويب (المالك): `GET/PATCH /api/manage/cost`؛ والمكوّنان `CostMeter` و`CostBoard` (`ui/src/components/Cost*.tsx`).
+الطرفية: `/limit` و`/savings` و`/route` و`/cost`. الويب (المالك): `GET/PATCH /api/manage/cost`؛ والصفحة `ui/src/components/CostPage.tsx`.
 
 ## 10. تشغيل الاختبار المرجعي
 

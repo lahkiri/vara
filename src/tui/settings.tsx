@@ -1,9 +1,14 @@
 import React, { useMemo } from 'react'
-import { Box, Text, useInput } from 'ink'
+import { Box, Text, useInput, useStdout } from 'ink'
 import type { VaraConfig, SidebarSections } from '../config/config.js'
 import { THEMES } from './theme.js'
 import { parseTokens, useSync, windowStart } from './providers.js'
+import { money, monthChart } from './cost-view.js'
+import { Keys, truncate } from './entries.js'
 import { glyph, theme } from './theme.js'
+import { PRESETS, presetOf, rulesOf, withRules, type Kind as PermKind, type Rule } from '../security/kinds.js'
+import { sharedMeter, monthReport } from '../core/usage-meter.js'
+import { VERSION } from '../version.js'
 
 export interface SkillRow {
   name: string
@@ -45,6 +50,18 @@ function posInt(text: string, min = 1): number | undefined {
 /** A work budget: a whole number, or 0 (also "off" / "none") for no limit. */
 const budgetInt = (text: string): number | undefined => (/^(off|none|no limit|∞)$/i.test(text.trim()) ? 0 : posInt(text, 0))
 const limitText = (n: number): string => (n > 0 ? String(n) : 'no limit')
+
+/** The same eight questions as Settings → Permissions in the browser. */
+const KIND_ROWS: Array<[PermKind, string, string]> = [
+  ['files', 'Change files in the project', 'Every change can be undone. A command can still write files.'],
+  ['commands', 'Run ordinary commands', 'Tests, builds, linters.'],
+  ['risky', 'Run commands that can lose work', 'git reset --hard, rm -r, administrator rights.'],
+  ['install', 'Install packages', 'Known malicious packages are always refused, whatever you choose here.'],
+  ['send', 'Send data to another machine', 'Ask: once a session has read something from outside, such as a web page.'],
+  ['publish', 'Push and publish', 'git push, npm publish, writing to GitHub.'],
+  ['private', 'Open private files', 'Keys, .env files, anything outside the project.'],
+  ['self', 'Change VARA itself', 'Settings, skills, memory, tools.'],
+]
 
 const SECTION_LABELS: Array<[keyof SidebarSections, string, string]> = [
   ['session', 'Session info', 'intent, mode, provider and model'],
@@ -106,17 +123,17 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'defaultMode',
       group: 'Agent',
-      label: 'Default mode',
+      label: 'Start in',
       help: 'PLAN reads only; BUILD can change files and run commands.',
       kind: 'choice',
       options: ['plan', 'build'],
-      show: (c) => c.agent.defaultMode.toUpperCase(),
+      show: (c) => c.agent.defaultMode.replace(/^./, (x) => x.toUpperCase()),
       cycle: (c) => ({ ...c, agent: { ...c.agent, defaultMode: c.agent.defaultMode === 'build' ? 'plan' : 'build' } }),
     },
     {
       id: 'verify',
       group: 'Agent',
-      label: 'Verify command',
+      label: 'Check after every task',
       help: 'Run before a task may complete, e.g. "npm test". Empty = none.',
       kind: 'text',
       show: (c) => c.defaultVerifyCommand || '(none)',
@@ -126,20 +143,20 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'cheapModel',
       group: 'Agent',
-      label: 'Cheap model',
+      label: 'Model for small jobs',
       help: 'Used for chat, questions and sub-agents (same provider). Big saving: empty = always the session model.',
       kind: 'text',
       show: (c) => c.agent.cheapModel || '(none — use the session model)',
       edit: (c) => c.agent.cheapModel,
       commit: (c, t) => ({ ...c, agent: { ...c.agent, cheapModel: t.trim() } }),
     },
-    swarmNumber('swarmTasks', 'Sub-agents: tasks per call', 'How many tasks one delegate call may have (1-4).', 4, (c) => c.swarm.maxTasks, (c, n) => ({ ...c, swarm: { ...c.swarm, maxTasks: n } })),
-    swarmNumber('swarmParallel', 'Sub-agents: at the same time', 'How many run in parallel (1-3). 1 = one after another.', 3, (c) => c.swarm.maxParallel, (c, n) => ({ ...c, swarm: { ...c.swarm, maxParallel: n } })),
-    swarmNumber('swarmCalls', 'Sub-agents: model-call budget', 'Model calls one swarm may spend in total; no new sub-agent starts after it.', null, (c) => c.swarm.maxModelCalls, (c, n) => ({ ...c, swarm: { ...c.swarm, maxModelCalls: n } })),
+    swarmNumber('swarmTasks', 'Agents in one team', 'How many tasks one delegate call may have (1-4).', 4, (c) => c.swarm.maxTasks, (c, n) => ({ ...c, swarm: { ...c.swarm, maxTasks: n } })),
+    swarmNumber('swarmParallel', 'Working at the same time', 'How many run in parallel (1-3). 1 = one after another.', 3, (c) => c.swarm.maxParallel, (c, n) => ({ ...c, swarm: { ...c.swarm, maxParallel: n } })),
+    swarmNumber('swarmCalls', 'Turns they share', 'Model calls one swarm may spend in total; no new sub-agent starts after it.', null, (c) => c.swarm.maxModelCalls, (c, n) => ({ ...c, swarm: { ...c.swarm, maxModelCalls: n } })),
     {
       id: 'swarmCost',
       group: 'Agents',
-      label: 'Sub-agents: cost cap (USD)',
+      label: 'What they may spend together',
       help: 'Stop starting sub-agents once the KNOWN cost reaches this. Empty = no cap. Unknown cost is never counted as zero.',
       kind: 'number',
       show: (c) => (c.swarm.maxCostUsd === null ? 'no cap' : `$${c.swarm.maxCostUsd}`),
@@ -153,7 +170,7 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'updateChannel',
       group: 'Agent',
-      label: 'Update channel',
+      label: 'Which updates',
       help: 'Stable: tested releases, about once a week. Beta: every development build as soon as it is out (changes often, may break). Applies to the notice and to: vara update.',
       kind: 'choice',
       options: ['stable', 'beta'],
@@ -164,7 +181,7 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'updateInterval',
       group: 'Agent',
-      label: 'Check interval',
+      label: 'Look for updates every',
       help: 'How often VARA looks for a newer release while it runs. The phone app has its own interval (Settings → Updates there), where a found update can also download itself.',
       kind: 'choice',
       options: ['5', '15', '30', '60', '180', '360', '720', '1440'],
@@ -178,18 +195,8 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     },
     toggle('webSearch', 'Agent', 'Web search', 'Let the agent search the live internet (from this computer, no paid API needed). Results are untrusted text. Providers and optional Brave/Tavily/Serper keys: docs/WEB-SEARCH.md.', (c) => c.agent.webSearch.enabled, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, enabled: v } } })),
     toggle('webFetch', 'Agent', 'Read web pages', 'Let the agent read one web page as plain text. Private and local addresses are always refused.', (c) => c.agent.webSearch.fetch, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, fetch: v } } })),
-    toggle('browser', 'Agent', 'Browser tool', 'Let the agent drive an isolated browser (needs Chrome, Edge or Chromium installed). Sites must be approved; passwords are never typed.', (c) => c.agent.browser, (c, v) => ({ ...c, agent: { ...c.agent, browser: v } })),
-    toggle('desktop', 'Agent', 'Desktop control', 'Let the agent see the screen and use the mouse and keyboard (asks once per session; never in password or bank windows). Use only on a machine you can watch.', (c) => c.agent.desktop, (c, v) => ({ ...c, agent: { ...c.agent, desktop: v } })),
-    {
-      id: 'shellApproval',
-      group: 'Agent',
-      label: 'Ask before commands',
-      help: 'Risky: ask before a command that can lose work or change the machine (recursive deletes, git reset --hard, sudo, curl | sh…). All: before every command. Off: never — only where the folder is disposable.',
-      kind: 'choice',
-      options: ['risky', 'all', 'off'],
-      show: (c) => ({ risky: 'Risky commands', all: 'Every command', off: 'Never' })[c.agent.shellApproval],
-      cycle: (c) => ({ ...c, agent: { ...c.agent, shellApproval: ({ risky: 'all', all: 'off', off: 'risky' } as const)[c.agent.shellApproval] } }),
-    },
+    toggle('browser', 'Agent', 'Use a browser', 'Let the agent drive an isolated browser (needs Chrome, Edge or Chromium installed). Sites must be approved; passwords are never typed.', (c) => c.agent.browser, (c, v) => ({ ...c, agent: { ...c.agent, browser: v } })),
+    toggle('desktop', 'Agent', 'Use the mouse and keyboard', 'Let the agent see the screen and use the mouse and keyboard (asks once per session; never in password or bank windows). Use only on a machine you can watch.', (c) => c.agent.desktop, (c, v) => ({ ...c, agent: { ...c.agent, desktop: v } })),
     {
       id: 'approvalTimeoutMin',
       group: 'Agent',
@@ -207,14 +214,13 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
       help: "Whether a chat's agent may read other chats and leave notes for them (you approve each note). Off: never — reading another chat costs tokens. Workspace: chats in the same workspace. All: every chat on this machine. A guest's chat never reaches others, and nothing is shared into a guest's chat.",
       kind: 'choice',
       options: ['off', 'workspace', 'all'],
-      show: (c) => ({ off: 'Off', workspace: 'Same workspace', all: 'All chats' })[c.agent.otherChats],
+      show: (c) => ({ off: 'off', workspace: 'this folder', all: 'every folder' })[c.agent.otherChats],
       cycle: (c) => ({ ...c, agent: { ...c.agent, otherChats: ({ off: 'workspace', workspace: 'all', all: 'off' } as const)[c.agent.otherChats] } }),
     },
-    toggle('publish', 'Agent', 'Allow publishing', 'Let the agent git push / write to GitHub. Keep off unless you trust the task.', (c) => c.allowPublish, (c, v) => ({ ...c, allowPublish: v })),
     {
       id: 'taskTurns',
       group: 'Budgets',
-      label: 'Task: max turns',
+      label: 'A task, turns',
       help: 'A task pauses after this many turns in one run. 0 = no limit.',
       kind: 'number',
       show: (c) => limitText(c.budgets.task.maxTurns),
@@ -227,7 +233,7 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'taskMinutes',
       group: 'Budgets',
-      label: 'Task: max minutes',
+      label: 'A task, minutes',
       help: 'Wall-clock limit for one run of a task. 0 = no limit.',
       kind: 'number',
       show: (c) => (c.budgets.task.maxDurationMs > 0 ? `${minutes(c.budgets.task.maxDurationMs)} min` : 'no limit'),
@@ -240,7 +246,7 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'taskCalls',
       group: 'Budgets',
-      label: 'Task: max model calls',
+      label: 'A task, model calls',
       help: 'Hard cap on requests to the model in one run. 0 = no limit.',
       kind: 'number',
       show: (c) => limitText(c.budgets.task.maxModelCalls),
@@ -253,7 +259,7 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'goalTurns',
       group: 'Budgets',
-      label: 'Goal: max turns',
+      label: 'A goal, turns',
       help: 'A goal pauses after this many cycles in one run. 0 = no limit.',
       kind: 'number',
       show: (c) => limitText(c.budgets.goal.maxTurns),
@@ -266,7 +272,7 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'goalMinutes',
       group: 'Budgets',
-      label: 'Goal: max minutes',
+      label: 'A goal, minutes',
       help: 'Wall-clock limit for one goal run. 0 = no limit.',
       kind: 'number',
       show: (c) => (c.budgets.goal.maxDurationMs > 0 ? `${minutes(c.budgets.goal.maxDurationMs)} min` : 'no limit'),
@@ -279,7 +285,7 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'ctxWindow',
       group: 'Context',
-      label: 'Context window override',
+      label: 'How much a conversation holds',
       help: 'Forces a window for EVERY model (e.g. 128k). Empty = automatic per model (set per model in /models).',
       kind: 'number',
       show: (c) => (c.context.windowTokens ? `${c.context.windowTokens.toLocaleString()} tok` : 'automatic'),
@@ -294,7 +300,7 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     {
       id: 'ctxOutput',
       group: 'Context',
-      label: 'Output reserve',
+      label: 'Kept free for the answer',
       help: 'Tokens kept free for the model’s answer (clamped to ¼ of small windows).',
       kind: 'number',
       show: (c) => `${c.context.maxOutputTokens.toLocaleString()} tok`,
@@ -304,6 +310,49 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
         return v === undefined || v === null ? 'Use a number like 4096 or 8k.' : { ...c, context: { ...c.context, maxOutputTokens: v } }
       },
     },
+  )
+  for (const [k, label, help] of KIND_ROWS) {
+    const order: Rule[] = k === 'self' ? ['ask', 'never'] : ['allow', 'ask', 'never']
+    items.push({
+      id: `perm-${k}`,
+      group: 'Permissions',
+      label,
+      help,
+      kind: 'choice',
+      options: order,
+      show: (c) => rulesOf(c)[k],
+      cycle: (c, dir) => withRules(c, { [k]: order[(order.indexOf(rulesOf(c)[k]) + dir + order.length) % order.length]! }),
+    })
+  }
+  items.push(
+    toggle('memory', 'Memory', 'Use memory', 'Short notes kept between sessions. Off means nothing is added to requests.', (c) => c.memory.enabled, (c, v) => ({ ...c, memory: { ...c.memory, enabled: v } })),
+    {
+      id: 'memoryWrites',
+      group: 'Memory',
+      label: 'When VARA wants to save a note',
+      help: 'You see the exact words first. Edit the notes themselves with /memory.',
+      kind: 'choice',
+      options: ['ask', 'auto', 'off'],
+      show: (c) => ({ ask: 'ask me', auto: 'save', off: 'never' })[c.memory.agentWrites],
+      cycle: (c) => ({ ...c, memory: { ...c.memory, agentWrites: ({ ask: 'auto', auto: 'off', off: 'ask' } as const)[c.memory.agentWrites] } }),
+    },
+    {
+      id: 'limitUsd',
+      group: 'Cost',
+      label: 'Limit',
+      help: 'Dollars each month, over all sessions. Empty = no limit. Other units and periods: /limit.',
+      kind: 'number',
+      show: (c) => (c.limits.unit === 'none' ? 'no limit' : c.limits.unit === 'usd' ? `$${c.limits.amount.toFixed(2)} each ${c.limits.window.kind === 'rolling' ? `${c.limits.window.hours} hours` : c.limits.window.kind}` : `${c.limits.amount} ${c.limits.unit}`),
+      edit: (c) => (c.limits.unit === 'usd' ? String(c.limits.amount) : ''),
+      commit: (c, t) => {
+        if (!t.trim()) return { ...c, limits: { ...c.limits, unit: 'none' } }
+        const n = Number(t.trim().replace(/^\$/, ''))
+        return Number.isFinite(n) && n > 0 ? { ...c, limits: { ...c.limits, unit: 'usd', amount: n, window: c.limits.unit === 'usd' ? c.limits.window : { ...c.limits.window, kind: 'month' } } } : 'Enter an amount in dollars like 20, or leave it empty for no limit.'
+      },
+    },
+    toggle('limitStop', 'Cost', 'Stop at the limit', 'VARA pauses and asks before going over.', (c) => c.limits.stop, (c, v) => ({ ...c, limits: { ...c.limits, stop: v } })),
+    toggle('limitEco', 'Cost', 'Slow down near the limit', 'Close to the limit, simple turns use the cheap model.', (c) => c.limits.autoEco, (c, v) => ({ ...c, limits: { ...c.limits, autoEco: v } })),
+    toggle('schedule', 'Schedule', 'Run scheduled work', 'Only while VARA is running on this computer. Add work in the browser (Settings, Schedule) or with: vara schedule add', (c) => c.schedule.enabled, (c, v) => ({ ...c, schedule: { ...c.schedule, enabled: v } })),
   )
   for (const s of skills) {
     items.push({
@@ -320,144 +369,220 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     })
   }
   items.push(
-    { id: 'providers', group: 'Models', label: 'Providers & models…', help: 'Add providers, fetch and test models, edit context windows, set thinking levels.', kind: 'action', show: () => 'open' },
-    { id: 'mcp', group: 'Tools', label: 'MCP servers…', help: 'Connect external tool servers (filesystem, GitHub, browser, docs…).', kind: 'action', show: (c) => `${Object.keys(c.mcp.servers).length} configured` },
+    { id: 'providers', group: 'Models', label: 'Providers and models', help: 'Add providers, fetch and test models, edit context windows, set thinking levels.', kind: 'action', show: () => 'open' },
+    { id: 'mcp', group: 'Tools', label: 'Connected tools', help: 'Connect external tool servers (filesystem, GitHub, browser, docs…).', kind: 'action', show: (c) => `${Object.keys(c.mcp.servers).length} configured` },
   )
   return items
 }
 
+/** The thirteen pages, in the four groups every VARA screen uses. */
+export type Page = 'Models' | 'Permissions' | 'How it works' | 'Memory' | 'Skills' | 'Tools' | 'Messaging apps' | 'Devices' | 'Team' | 'Cost and limits' | 'Schedule' | 'Appearance' | 'About'
+export const PAGES: Array<{ group: string; pages: Page[] }> = [
+  { group: 'Agent', pages: ['Models', 'Permissions', 'How it works', 'Memory', 'Skills'] },
+  { group: 'Connections', pages: ['Tools', 'Messaging apps', 'Devices', 'Team'] },
+  { group: 'Usage', pages: ['Cost and limits', 'Schedule'] },
+  { group: 'This computer', pages: ['Appearance', 'About'] },
+]
+const ALL_PAGES = PAGES.flatMap((g) => g.pages)
+const ABOUT: Record<Page, string> = {
+  Models: 'Keys are encrypted on this computer and never shown again.',
+  Permissions: 'What VARA may do in your projects without asking.',
+  'How it works': 'What VARA does when you send a message, and when it stops.',
+  Memory: 'Short notes VARA keeps between sessions.',
+  Skills: 'Written instructions VARA follows for a kind of work.',
+  Tools: 'Services and programs VARA can use while it works.',
+  'Messaging apps': 'Talk to VARA from an app you already use.',
+  Devices: 'Phones and browsers that can reach this computer.',
+  Team: 'People you invited to this computer.',
+  'Cost and limits': 'What your work costs, from the providers’ own prices.',
+  Schedule: 'Work that starts on its own on this computer.',
+  Appearance: 'How VARA looks in this terminal.',
+  About: `VARA ${VERSION}, and how it finds updates.`,
+}
+/** Where a page has nothing to switch here: what to type instead. */
+const ELSEWHERE: Partial<Record<Page, string[]>> = {
+  'Messaging apps': ['Set one up with  vara gateway setup telegram', 'or in the browser:  vara ui, then Settings, Messaging apps.'],
+  Devices: ['Pair a phone with  vara devices pair', 'or in the browser:  vara ui, then Settings, Devices.'],
+  Team: ['Invites need the browser:  vara ui, then Settings, Team.'],
+}
+
+const PAGE_OF: Record<string, Page> = { Appearance: 'Appearance', 'Side panel': 'Appearance', Agent: 'How it works', Agents: 'How it works', Budgets: 'How it works', Context: 'How it works', Permissions: 'Permissions', Memory: 'Memory', Cost: 'Cost and limits', Schedule: 'Schedule', Skills: 'Skills', Models: 'Models', Tools: 'Tools' }
+const UPDATE_IDS = new Set(['updateChannel', 'updates', 'updateInterval'])
+const REACH_IDS = new Set(['webSearch', 'webFetch', 'browser', 'desktop', 'otherChats'])
+export function pageOf(i: SettingItem): Page {
+  if (UPDATE_IDS.has(i.id)) return 'About'
+  if (i.id === 'cheapModel') return 'Models'
+  return PAGE_OF[i.group] ?? 'How it works'
+}
+function sectionOf(i: SettingItem): string {
+  if (REACH_IDS.has(i.id)) return 'What it can reach'
+  return ({ 'Side panel': 'Side panel', Agents: 'Working in teams', Budgets: 'When to pause', Context: 'Room for the model' } as Record<string, string>)[i.group] ?? ''
+}
+
+/** Rows of one section together, sections in the order they first appear; the rows without one come first. */
+function bySection(items: SettingItem[]): SettingItem[] {
+  const names = [...new Set(items.map(sectionOf))].sort((a, b) => Number(!!a) - Number(!!b))
+  return names.flatMap((n) => items.filter((i) => sectionOf(i) === n))
+}
+
+/** The month in a few lines, for the top of Cost and limits. */
+function monthLines(c: VaraConfig, width: number): string[] {
+  const m = monthReport(sharedMeter().all())
+  const usd = money
+  const chart = monthChart(m.days, 4).map((l) => (width > 70 ? [...l].join(' ') : l))
+  const cap = c.limits.unit === 'usd' && c.limits.window.kind === 'month' && c.limits.amount > 0 ? ` of ${usd(c.limits.amount)}` : ''
+  return [`This month  ${usd(m.spent)}${cap}     Today  ${usd(m.today)}${m.saved !== null ? `     Saved  ${usd(m.saved)}, an estimate` : ''}`, m.forecast !== null ? `On this pace the month ends near ${usd(m.forecast)}.` : 'A forecast needs a few days of work.', ...chart, ...m.models.slice(0, 3).map((x) => `${x.model.padEnd(28)}${`${x.turns} turns`.padStart(12)}${(x.usd === 0 ? 'free' : usd(x.usd)).padStart(14)}`)]
+}
+
 /**
- * /settings: every option in one place. ↑/↓ move, ←/→ or Enter change a
- * switch, Enter edits a number/text. Changes are saved the moment they are made.
+ * /settings: the pages down the side, one page beside them. Tab goes from one to the other; ↑/↓ move, ←/→ change,
+ * Enter edits, letters search every page. Changes are saved the moment they are made.
  */
-export function SettingsScreen({
-  config,
-  skills,
-  maxRows = 14,
-  onChange,
-  onAction,
-  onClose,
-}: {
+export function SettingsScreen({ config, skills, maxRows = 14, initialPage = 'How it works', onChange, onAction, onClose }: {
   config: VaraConfig
   skills: SkillRow[]
   maxRows?: number
+  initialPage?: Page
   onChange: (config: VaraConfig) => void
   onAction: (id: string) => void
   onClose: () => void
 }): React.ReactElement {
-  const items = useMemo(() => settingItems(skills), [skills])
+  const all = useMemo(() => settingItems(skills), [skills])
   const [cfg, setCfg, cfgR] = useSync(config)
+  const [page, setPage, pageR] = useSync<Page>(initialPage)
+  const [side, setSide, sideR] = useSync<'pages' | 'list'>('list')
   const [idx, setIdx, idxR] = useSync(0)
+  const [query, setQuery, queryR] = useSync('')
   const [editing, setEditing, editR] = useSync<string | null>(null)
-  const [error, setError, errR] = useSync<string | null>(null)
-  void errR
+  const [error, setError] = useSync<string | null>(null)
+  const { stdout } = useStdout()
+  const width = Math.max(40, (stdout?.columns ?? 100) - 4)
+  const narrow = width < 76
+  const right = narrow ? width : width - 24
 
-  const apply = (next: VaraConfig) => {
+  const itemsOf = (p: Page, q: string): SettingItem[] => {
+    const words = q.trim().toLowerCase()
+    return words ? all.filter((i) => `${i.label} ${pageOf(i)} ${i.help}`.toLowerCase().includes(words)) : bySection(all.filter((i) => pageOf(i) === p))
+  }
+  const apply = (next: VaraConfig): void => {
     setCfg(next)
     onChange(next)
   }
 
   useInput((raw, key) => {
-    const i = Math.min(idxR.current, items.length - 1)
-    const item = items[i]!
+    const list = itemsOf(pageR.current, queryR.current)
+    const i = Math.min(idxR.current, Math.max(0, list.length - 1))
+    const item = list[i]
     const ed = editR.current
-    if (ed !== null) {
-      if (key.escape) {
-        setEditing(null)
-        setError(null)
-        return
-      }
+    if (ed !== null && item) {
+      if (key.escape) return setEditing(null), setError(null)
       if (key.return) {
         const res = item.commit?.(cfgR.current, ed)
         if (typeof res === 'string') return setError(res)
         if (res) apply(res)
         setEditing(null)
-        setError(null)
-        return
+        return setError(null)
       }
       if (key.backspace || key.delete) return setEditing((e) => (e ?? '').slice(0, -1))
       if (raw && !key.ctrl && !key.meta && raw >= ' ') setEditing((e) => (e ?? '') + raw.replace(/[\r\n]/g, ''))
       return
     }
-    if (key.escape) return onClose()
-    if (key.upArrow) return setIdx(Math.max(0, i - 1))
-    if (key.downArrow) return setIdx(Math.min(items.length - 1, i + 1))
-    if (key.pageUp) return setIdx(Math.max(0, i - maxRows))
-    if (key.pageDown) return setIdx(Math.min(items.length - 1, i + maxRows))
-    const dir = key.leftArrow ? -1 : 1
-    if (key.leftArrow || key.rightArrow || raw === ' ' || key.return) {
-      if (item.kind === 'toggle' || item.kind === 'choice') return apply(item.cycle!(cfgR.current, dir))
-      if (item.kind === 'action') return onAction(item.id)
-      if ((item.kind === 'number' || item.kind === 'text') && (key.return || raw === ' ')) {
-        setError(null)
-        return setEditing(item.edit?.(cfgR.current) ?? '')
-      }
+    if (key.escape) return queryR.current ? (setQuery(''), setIdx(0)) : onClose()
+    if (key.tab) return setSide(sideR.current === 'pages' ? 'list' : 'pages')
+    if (sideR.current === 'pages' && !queryR.current) {
+      const at = ALL_PAGES.indexOf(pageR.current)
+      if (key.upArrow || key.downArrow) return setPage(ALL_PAGES[Math.max(0, Math.min(ALL_PAGES.length - 1, at + (key.upArrow ? -1 : 1)))]!), setIdx(0)
+      if (key.return || key.rightArrow) return setSide('list')
     }
+    if (key.upArrow) return setIdx(Math.max(0, i - 1))
+    if (key.downArrow) return setIdx(Math.min(list.length - 1, i + 1))
+    if (key.pageUp) return setIdx(Math.max(0, i - maxRows))
+    if (key.pageDown) return setIdx(Math.min(list.length - 1, i + maxRows))
+    // 1 2 3 on the permissions page are its three presets.
+    if (pageR.current === 'Permissions' && !queryR.current && /^[123]$/.test(raw)) return apply(withRules(cfgR.current, PRESETS[(['careful', 'balanced', 'handsoff'] as const)[Number(raw) - 1]!]))
+    if (key.backspace || key.delete) return setQuery((q) => q.slice(0, -1)), setIdx(0)
+    if (item && (key.leftArrow || key.rightArrow || key.return || (raw === ' ' && !queryR.current))) {
+      if (item.kind === 'toggle' || item.kind === 'choice') return apply(item.cycle!(cfgR.current, key.leftArrow ? -1 : 1))
+      if (item.kind === 'action') return onAction(item.id)
+      if (key.return || raw === ' ') return setError(null), setEditing(item.edit?.(cfgR.current) ?? '')
+      return
+    }
+    if (raw && !key.ctrl && !key.meta && raw >= ' ') setQuery((q) => q + raw), setSide('list'), setIdx(0)
   })
 
-  const sel = Math.min(idx, items.length - 1)
-  // Flat rows with group headers; the window is computed over the flat list.
-  type Row = { header: string } | { item: SettingItem; i: number }
+  const items = itemsOf(page, query)
+  const sel = Math.min(idx, Math.max(0, items.length - 1))
+  const current = items[sel]
+  type Row = { head: string } | { item: SettingItem; i: number }
   const rows: Row[] = []
   let last = ''
   items.forEach((item, i) => {
-    if (item.group !== last) {
-      rows.push({ header: item.group })
-      last = item.group
-    }
+    const s = query ? pageOf(item) : sectionOf(item)
+    if (s !== last) rows.push(...(i ? [{ head: '' }] : []), { head: s })
+    last = s
     rows.push({ item, i })
   })
-  const selRow = rows.findIndex((r) => 'item' in r && r.i === sel)
-  const start = windowStart(selRow, maxRows, rows.length)
-  const current = items[sel]!
-  const labelWidth = Math.max(...items.map((i) => i.label.length)) + 2
+  const lead = page === 'Cost and limits' && !query ? monthLines(cfg, right) : []
+  const room = Math.max(3, maxRows - lead.length - (page === 'Permissions' && !query ? 2 : 0))
+  const start = windowStart(Math.max(0, rows.findIndex((r) => 'item' in r && r.i === sel)), room, rows.length)
+  const label = Math.min(38, Math.max(16, ...items.map((i) => i.label.trim().length)) + 2)
+  const nav: Array<{ text: string; page?: Page }> = PAGES.flatMap((g, i) => [...(i && maxRows > 16 ? [{ text: '' }] : []), { text: g.group }, ...g.pages.map((p) => ({ text: `  ${p}`, page: p }))])
+  const navAt = nav.findIndex((n) => n.page === page)
+  const navRows = Math.max(maxRows + 2, 6)
+  const navStart = windowStart(Math.max(0, navAt), navRows, nav.length)
+  const preset = presetOf(rulesOf(cfg))
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={theme.brand} paddingX={1} marginBottom={1}>
-      <Text bold color={theme.brand}>
-        Settings
-      </Text>
-      <Box flexDirection="column" marginTop={1}>
-        {rows.slice(start, start + maxRows).map((r) => {
-          if ('header' in r) {
+    <Box flexDirection="column" flexGrow={1}>
+      <Box justifyContent="space-between">
+        <Text bold>Settings</Text>
+        <Text color={query ? undefined : theme.muted}>{query ? `find: ${query}` : 'type to find a setting'}</Text>
+      </Box>
+      <Box marginTop={1} flexGrow={1}>
+        {narrow ? null : (
+          <Box flexDirection="column" width={22} flexShrink={0} borderStyle="single" borderColor={theme.border} borderTop={false} borderBottom={false} borderLeft={false}>
+            {nav.slice(navStart, navStart + navRows).map((n, i) => (
+              <Text key={i} color={n.page === page && !query ? theme.brand : n.page ? theme.soft : theme.muted} {...(n.page === page && !query ? { backgroundColor: theme.sel } : {})}>
+                {n.text.padEnd(20)}
+              </Text>
+            ))}
+          </Box>
+        )}
+        <Box flexDirection="column" flexGrow={1} paddingLeft={narrow ? 0 : 2}>
+          <Text bold>{query ? 'Found' : page}{side === 'pages' ? <Text color={theme.muted}>   ↑↓ choose a page</Text> : null}</Text>
+          <Text color={theme.muted} wrap="truncate-end">{query ? `${items.length} settings` : ABOUT[page]}</Text>
+          {page === 'Permissions' && !query ? (
+            <Box marginY={1}><Text>
+              {(['careful', 'balanced', 'handsoff', 'custom'] as const).map((p, i) => (
+                <Text key={p} color={preset === p ? theme.brand : theme.muted} bold={preset === p}>{preset === p ? '● ' : '  '}{p === 'custom' ? 'Custom' : `${i + 1} ${p === 'handsoff' ? 'Hands off' : p[0]!.toUpperCase() + p.slice(1)}`}    </Text>
+              ))}
+            </Text></Box>
+          ) : <Text> </Text>}
+          {lead.map((l, i) => <Text key={`l${i}`} wrap="truncate-end" color={i === 0 ? theme.brand : i < 2 ? theme.soft : i < 6 ? theme.muted : undefined}>{l || ' '}</Text>)}
+          {rows.slice(start, start + room).map((r, n) => {
+            if ('head' in r) return <Text key={`h${n}`} color={theme.muted}>{r.head || ' '}</Text>
+            const at = r.i === sel && side === 'list'
+            const v = r.item.show(cfg)
+            const value = at && editing !== null ? `${editing}▏` : v
+            const quiet = v === 'off' || v === 'never' || v.startsWith('(none') || v === 'no limit' || v === 'automatic'
+            const color = pageOf(r.item) === 'Permissions' ? (v === 'ask' ? theme.warn : v === 'never' ? theme.err : undefined) : quiet ? theme.muted : undefined
             return (
-              <Text key={`h-${r.header}`} color={theme.muted} bold>
-                {r.header.toUpperCase()}
+              <Text key={r.item.id} wrap="truncate-end" {...(at ? { backgroundColor: theme.sel } : {})}>
+                {truncate(r.item.label.trim(), label - 1).padEnd(label)}
+                <Text color={color}>{truncate(value, Math.max(6, right - label - 3)).padStart(Math.max(6, right - label - 3))}</Text>
               </Text>
             )
-          }
-          const at = r.i === sel
-          const v = r.item.show(cfg)
-          const editingThis = at && editing !== null
-          const color = r.item.kind === 'toggle' ? (v === 'on' ? theme.ok : theme.muted) : theme.accent
-          return (
-            <Text key={r.item.id} wrap="truncate-end" inverse={at && !editingThis}>
-              {at ? `${glyph.prompt} ` : '  '}
-              {r.item.label.padEnd(labelWidth)}
-              {editingThis ? (
-                <Text color={theme.brand}>
-                  {editing}
-                  <Text inverse> </Text>
-                </Text>
-              ) : (
-                <Text color={color}>{v}</Text>
-              )}
-            </Text>
-          )
-        })}
-        {rows.length > maxRows ? (
-          <Text color={theme.muted}>
-            {sel + 1}/{items.length}
-          </Text>
-        ) : null}
+          })}
+          {!items.length && !query ? (ELSEWHERE[page] ?? ['Nothing to set here.']).map((l) => <Text key={l} color={theme.soft}>{l}</Text>) : null}
+          {rows.length > room ? <Text color={theme.muted}>{sel + 1} of {items.length}</Text> : null}
+        </Box>
       </Box>
       <Box marginTop={1} flexDirection="column">
-        <Text color={error ? theme.err : theme.muted} wrap="truncate-end">
-          {error ?? current.help}
-        </Text>
-        <Text dimColor>
-          {editing !== null ? 'type a value · Enter save · Esc cancel' : '↑↓ move · ←→/Enter/Space change · Esc close · saved automatically'}
-        </Text>
+        <Text bold>{current?.label.trim() ?? ' '}</Text>
+        <Text color={error ? theme.err : theme.soft} wrap="truncate-end">{error ?? current?.help ?? ' '}</Text>
+      </Box>
+      <Box marginTop={1}>
+        <Keys list={editing !== null ? [['Enter', 'save'], ['Esc', 'cancel']] : [['↑↓', 'move'], ['←→', 'change'], ['Enter', 'edit'], ['Tab', side === 'pages' ? 'settings' : 'pages'], ['Esc', query ? 'clear' : 'back']]} />
       </Box>
     </Box>
   )

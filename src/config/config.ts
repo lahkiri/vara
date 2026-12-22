@@ -140,6 +140,8 @@ export const LimitsSchema = z.object({
   /** Opt-in: near ecoAt percent, routing tightens (one tier lower on mechanical turns, never below your floor). */
   autoEco: z.boolean().default(false),
   ecoAt: z.number().min(1).max(100).default(85),
+  /** Pause a session when the limit is reached; its next message goes on anyway. */
+  stop: z.boolean().default(false),
   cachedWeight: z.number().min(0).max(1).default(0.1),
   readings: z.array(z.object({ at: z.string(), percent: z.number().min(0).max(100) })).max(200).default([]),
 })
@@ -183,6 +185,18 @@ export const AgentSchema = z.object({
    * bypass mode opens them for that session whatever this says (highest permission, their responsibility).
    */
   privacy: z.enum(['ask', 'block', 'open']).default('ask'),
+  /** What the settings above do not say, kind by kind (security/kinds.ts, Settings → Permissions). Absent = the default. */
+  kinds: z
+    .object({
+      files: z.enum(['ask', 'never']).optional(),
+      commands: z.literal('never').optional(),
+      risky: z.literal('never').optional(),
+      install: z.enum(['allow', 'ask', 'never']).optional(),
+      send: z.enum(['allow', 'never']).optional(),
+      publish: z.enum(['ask', 'never']).optional(),
+      self: z.literal('never').optional(),
+    })
+    .default({}),
   /** Minutes an approval waits for an answer before it is declined on its own (0 = wait as long as the run lives). */
   approvalTimeoutMin: z.number().int().min(0).max(24 * 60).default(15),
   /** Offer the `browser` tool (an isolated browser the agent can drive). Off until the owner turns it on. */
@@ -295,7 +309,7 @@ const ConfigSchema = z.object({
   updates: z
     .object({
       check: z.boolean().default(true),
-      /** Minutes between checks while VARA runs (Settings → Agent → Check interval). The phone app keeps its own. */
+      /** Minutes between checks while VARA runs (Settings → About and updates). The phone app keeps its own. */
       intervalMinutes: z.number().int().min(5).max(1440).default(60),
       /** `stable`: tested releases only, about once a week. `beta`: every development build as it is published. */
       channel: z.enum(['stable', 'beta']).default('stable'),

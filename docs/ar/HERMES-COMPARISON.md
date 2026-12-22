@@ -30,7 +30,7 @@
 
 | Hermes | VARA | ملاحظة |
 | --- | --- | --- |
-| بوابة رسائل (Telegram وDiscord وSlack وWhatsApp وSignal) | 🟡 **جديد** | Telegram وDiscord وSlack، كلٌّ اختياري ومستقل، تُضبط من الإعدادات ← البوابات أو `vara gateway <اسم> setup` ([GATEWAY.md](GATEWAY.md)). اختُبرت على بدائل وهمية، **ولم تُجرَّب على الخدمات الحقيقية بعد**. WhatsApp وSignal وMatrix: لم تُبنَ. |
+| بوابة رسائل (Telegram وDiscord وSlack وWhatsApp وSignal) | 🟡 **جديد** | Telegram وDiscord وSlack، كلٌّ اختياري ومستقل، تُضبط من الإعدادات ← تطبيقات المراسلة أو `vara gateway <اسم> setup` ([GATEWAY.md](GATEWAY.md)). اختُبرت على بدائل وهمية، **ولم تُجرَّب على الخدمات الحقيقية بعد**. WhatsApp وSignal وMatrix: لم تُبنَ. |
 | بيئات تنفيذ (Docker وSSH وModal وDaytona…) | ❌ | الأدوات تعمل على المضيف. لازمة قبل أي عرض مستضاف. |
 | مهام مجدولة تُسلَّم نتيجتها إلى محادثة | 🟡 | `vara schedule` يشغّل ويسجّل بلا تسليم. |
 | سجل عمليات خلفية بمخرجات | ✅ **جديد** | `shell` مع `background:true` وأداة `process` (list / log / stop)، لكل جلسة، وتُقتل عند خروج VARA. |

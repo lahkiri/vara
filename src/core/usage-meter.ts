@@ -33,6 +33,8 @@ export interface LimitsConfig {
   /** Opt-in: tighten routing near the limit. */
   autoEco: boolean
   ecoAt: number
+  /** Pause the work when the limit is reached; the next message goes over it, knowingly. */
+  stop?: boolean
   /** How much a cached input token counts against a token limit (providers bill them far lower). */
   cachedWeight: number
   /** The plan percentages the user typed: "I am at 37% now". */
@@ -344,6 +346,68 @@ export function recordFromCall(sessionId: string, call: ModelCallRecord, baseMod
     usd: call.costUsd,
     baseIn: baseInputTokens,
     baseUsd: baseInputTokens === null ? null : baselineUsd(baseModel, call.providerId, baseInputTokens, call.outputTokens),
+  }
+}
+
+export interface MonthReport {
+  /** One entry per day of the month, in local time; days to come are 0. */
+  days: number[]
+  today: number
+  spent: number
+  /** What the month ends near on this pace, once there are enough days to say. */
+  forecast: number | null
+  sessionsToday: number
+  /** Calls whose price is not known: the figures above leave them out. */
+  unpriced: number
+  models: Array<{ model: string; turns: number; usd: number | null }>
+  sessions: Array<{ id: string; usd: number }>
+  /** Estimated saving this month against a plain loop, over calls where both prices are known. */
+  saved: number | null
+}
+
+/** This month's spending: each day, each model, the sessions that cost most. Only known prices are added up. */
+export function monthReport(rs: readonly UsageRecord[], now = Date.now()): MonthReport {
+  const d = new Date(now)
+  const start = new Date(d.getFullYear(), d.getMonth(), 1).getTime()
+  const count = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+  const days = Array.from({ length: count }, () => 0)
+  const models = new Map<string, { turns: number; usd: number; known: boolean }>()
+  const sessions = new Map<string, number>()
+  const today = new Set<string>()
+  let unpriced = 0
+  let base = 0
+  let actual = 0
+  let compared = false
+  for (const r of rs) {
+    const at = Date.parse(r.at)
+    if (!(at >= start && at <= now)) continue
+    const day = new Date(at).getDate()
+    if (day === d.getDate()) today.add(r.sid)
+    const m = models.get(r.model) ?? { turns: 0, usd: 0, known: true }
+    m.turns++
+    if (r.usd === null) ((m.known = false), unpriced++)
+    else {
+      m.usd += r.usd
+      days[day - 1]! += r.usd
+      sessions.set(r.sid, (sessions.get(r.sid) ?? 0) + r.usd)
+      if (r.baseUsd !== null) ((compared = true), (base += r.baseUsd), (actual += r.usd))
+    }
+    models.set(r.model, m)
+  }
+  const spent = days.reduce((a, b) => a + b, 0)
+  // The pace counts the days gone and how far into today it is.
+  const gone = d.getDate() - 1 + (d.getHours() * 60 + d.getMinutes()) / 1440
+  const worked = days.filter((x) => x > 0).length
+  return {
+    days,
+    today: days[d.getDate() - 1]!,
+    spent,
+    forecast: worked >= 3 && gone >= 3 ? (spent / gone) * count : null,
+    sessionsToday: today.size,
+    unpriced,
+    models: [...models].map(([model, m]) => ({ model, turns: m.turns, usd: m.known ? m.usd : m.usd > 0 ? m.usd : null })).sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1)),
+    sessions: [...sessions].map(([id, usd]) => ({ id, usd })).filter((x) => x.usd > 0).sort((a, b) => b.usd - a.usd).slice(0, 5),
+    saved: compared ? Math.max(0, base - actual) : null,
   }
 }
 

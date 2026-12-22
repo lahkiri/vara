@@ -107,15 +107,6 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         )
     }
 
-    @Test fun devicesLinuxRunning() = shot {
-        AppShell(Tab.DEVICES, 0, {}) {
-            DevicesScreen(
-                DevicesState(Fixtures.provider, Fixtures.host, Fixtures.devices, linux = NewSessionLinux("running", installed = true, running = true, hasModel = true, distro = "Alpine")),
-                DevicesActions({}, {}, {}, {}, {}, {}),
-            )
-        }
-    }
-
     @Test fun terminal() = shot {
         TerminalScreen("Terminal · Alpine Linux", listOf("$ node --version", "v24.11.1", "$ npm i -g typescript", "added 1 package in 3s", "$ tsc --version", "Version 5.9.3"), TerminalActions({}, {}, {}, {}))
     }
@@ -149,8 +140,10 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             1, {}, null)) {}
     }
 
+    private val home = HomeActions({}, {}, {}, {}, {}, {}, {}, { _, _, _ -> })
+
     @Test fun homeStart() = shot {
-        AppShell(Tab.SESSIONS, 0, {}) { HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), {}, {}, {}, {}, {}) }
+        HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), home)
     }
 
     @Test fun chatThinking() = shot {
@@ -162,11 +155,29 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     }
 
     @Test fun home() = shot {
-        AppShell(Tab.SESSIONS, 2, {}) { HomeScreen(HomeState(Fixtures.sessions(ar), host = Fixtures.host, phoneReady = true, today = "2026-12-19"), {}, {}, {}, {}, {}) }
+        HomeScreen(HomeState(Fixtures.sessions(ar), host = Fixtures.host, phoneReady = true, today = "2026-12-19", waiting = 2, startPlace = Place.COMPUTER, now = java.time.Instant.parse("2026-12-19T14:07:00Z").toEpochMilli()), home)
     }
 
     @Test fun homeEmpty() = shot {
-        AppShell(Tab.SESSIONS, 0, {}) { HomeScreen(HomeState(emptyList()), {}, {}, {}, {}, {}) }
+        HomeScreen(HomeState(emptyList()), home)
+    }
+
+    @Test fun chatProven() = shot { ChatScreen(Fixtures.proven(ar), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, changes = {}, undoAll = {})) }
+
+    @Test fun chatQuestion() = shot {
+        ChatScreen(
+            Fixtures.chat(ar).copy(approvals = emptyList(), question = Question("q", if (ar) "أي مخطط يبقى؟\nOptions:\n- v2، يستعمله التطبيق اليوم\n- v3، أحدث وفيه اسم الجهاز" else "Which schema should stay?\nOptions:\n- v2, used by the mobile app today\n- v3, newer, has the device name")),
+            ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}),
+        )
+    }
+
+    @Test fun changes() = shot { ChangesScreen(ChangesState(Fixtures.changes), ChangesActions({}, {}, {}, {})) }
+
+    @Test fun hostPermissions() = shot {
+        HostPermissionsScreen(
+            HostPermissionsState(HostView(io.github.lahkiri.vara.mobile.HostTarget.COMPUTER, "wissem-pc"), HostPermissions(mapOf("files" to "allow", "commands" to "allow", "risky" to "ask", "install" to "ask", "send" to "ask", "publish" to "allow", "private" to "never", "self" to "ask"), "custom")),
+            HostPermissionsActions({}, {}, { _, _ -> }, {}),
+        )
     }
 
     @Test fun chatComputer() = shot { ChatScreen(Fixtures.chat(ar), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {})) }
@@ -444,15 +455,15 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun chatOffline() = shot { ChatScreen(Fixtures.chat(ar).copy(conn = Conn.OFFLINE, copyFrom = "2026-12-19T13:40:00Z", approvals = emptyList(), items = Fixtures.chat(ar).items + ChatItem.User("q", if (ar) "شغّل الاختبارات كلها" else "Run all the tests", queued = true)), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {})) }
 
-    @Test fun inbox() = shot { AppShell(Tab.INBOX, 3, {}) { InboxScreen(Fixtures.inbox(ar), {}, { _, _, _ -> }) } }
+    @Test fun inbox() = shot { InboxScreen(Fixtures.inbox(ar), {}, { _, _, _ -> }) }
 
     @Test fun newSession() = shot { NewSessionScreen(NewSessionState(true, "claude-haiku-5-5", Fixtures.host), NewSessionActions({}, { _, _, _, _, _ -> }, {}, {})) }
 
-    @Test fun devices() = shot { AppShell(Tab.DEVICES, 0, {}) { DevicesScreen(DevicesState(Fixtures.provider, Fixtures.host, Fixtures.devices), DevicesActions({}, {}, {}, {}, {}, {})) } }
+    @Test fun devices() = shot { DevicesScreen(DevicesState(Fixtures.host, Fixtures.devices), DevicesActions({}, {}, {}, {}, {})) }
 
-    @Test fun devicesUnpaired() = shot { AppShell(Tab.DEVICES, 0, {}) { DevicesScreen(DevicesState(null, null), DevicesActions({}, {}, {}, {}, {}, {})) } }
+    @Test fun devicesUnpaired() = shot { DevicesScreen(DevicesState(null), DevicesActions({}, {}, {}, {}, {})) }
 
-    @Test fun settings() = shot { AppShell(Tab.SETTINGS, 0, {}) { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1, linux = if (ar) "يعمل (Alpine)" else "Running (Alpine)", computerName = "Wissem-PC"), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, computer = {}, linuxSettings = {})) } }
+    @Test fun settings() = shot { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1, linux = if (ar) "يعمل (Alpine)" else "Running (Alpine)", computerName = "wissem-pc", computerConn = Conn.LIVE), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, computer = {}, linuxSettings = {})) }
 
     @Test fun provider() = shot { ProviderScreen(Fixtures.provider, Fixtures.choices, ProviderActions({}, { _, _, _, _ -> }, {})) }
 

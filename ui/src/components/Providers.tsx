@@ -1,25 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../api'
-import { useT } from '../i18n'
-import { relativeTime, formatTokens } from '../transcript'
-import type { ModelRow, PresetRow, ProviderRow, ProvidersState, ThinkLevel } from '../types'
+import { useResource } from '../hooks'
+import { useT, type Key } from '../i18n'
+import { formatTokens } from '../transcript'
+import type { CostView, ModelRow, PresetRow, ProviderRow, ProvidersState } from '../types'
+import { Page, Part, Row, Rows, Seg, Toggle } from './rows'
 import { useAct, useToast } from './toast'
-import { Badge, Button, Dialog, Field, Icon, Switch } from './ui'
-import { Picker } from './Picker'
+import { Button, Dialog, Field, Icon, Menu, MenuItem, Switch } from './ui'
+import { Picker, type PickerOption } from './Picker'
 
 const BASE = '/api/manage/providers'
-
-function Dot({ status, title }: { status: ModelRow['status']; title: string }) {
-  return <span className={`dot dot-${status}`} title={title} role="img" aria-label={title} />
-}
-
-function KeyChip({ p }: { p: ProviderRow }) {
-  const t = useT()
-  if (p.key === 'not needed') return <Badge tone="muted">{t('p_key_notneeded')}</Badge>
-  if (p.key === 'vault') return <Badge tone="ok"><Icon name="shield" size={12} /> {t('p_key_vault')}</Badge>
-  if (p.key === 'env') return <Badge tone="ok">{t('p_key_env')}</Badge>
-  return <Badge tone="warn"><Icon name="alert" size={12} /> {t('p_key_none')}</Badge>
-}
 
 function ContextDialog({ provider, model, onClose, onSaved }: { provider: string; model: ModelRow; onClose: () => void; onSaved: (s: ProvidersState) => void }) {
   const t = useT()
@@ -42,7 +32,7 @@ function ContextDialog({ provider, model, onClose, onSaved }: { provider: string
   }
   return (
     <Dialog title={<span className="mono" dir="ltr">{model.id}</span>} onClose={onClose}>
-      <p className="muted">{t('p_contextHelp')}</p>
+      <p className="t2">{t('p_contextHelp')}</p>
       <Field label={t('p_window')} hint={t('p_windowHint')}>
         <input value={win} onChange={(e) => setWin(e.target.value)} inputMode="numeric" dir="ltr" placeholder="128k" />
       </Field>
@@ -61,7 +51,7 @@ function ContextDialog({ provider, model, onClose, onSaved }: { provider: string
   )
 }
 
-function AddProviderDialog({ state, onClose, onAdded }: { state: ProvidersState; onClose: () => void; onAdded: (s: ProvidersState, name: string) => void }) {
+export function AddProviderDialog({ state, onClose, onAdded }: { state: ProvidersState; onClose: () => void; onAdded: (s: ProvidersState, name: string) => void }) {
   const t = useT()
   const { busy, act } = useAct()
   const [tab, setTab] = useState<'preset' | 'custom'>('preset')
@@ -89,20 +79,13 @@ function AddProviderDialog({ state, onClose, onAdded }: { state: ProvidersState;
   const ready = tab === 'preset' ? !!pick : name.trim() && /^https?:\/\//i.test(url.trim())
   return (
     <Dialog title={t('p_add')} onClose={onClose} wide>
-      <div className="preset-tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'preset'} className={tab === 'preset' ? 'on' : ''} onClick={() => setTab('preset')}>
-          {t('p_presets')}
-        </button>
-        <button role="tab" aria-selected={tab === 'custom'} className={tab === 'custom' ? 'on' : ''} onClick={() => setTab('custom')}>
-          {t('p_custom')}
-        </button>
-      </div>
+      <Seg value={tab} label={t('p_add')} options={[{ value: 'preset', label: t('p_presets') }, { value: 'custom', label: t('p_custom') }]} onChange={setTab} />
       {tab === 'preset' ? (
-        <div className="preset-grid">
+        <div className="g3">
           {state.presets.map((p) => (
-            <button key={p.name} className={`preset${pick?.name === p.name ? ' on' : ''}`} disabled={p.added} onClick={() => setPick(p)} aria-pressed={pick?.name === p.name}>
-              <strong>{p.label}</strong>
-              <span className="muted">{p.added ? t('p_addedAlready') : p.note}</span>
+            <button key={p.name} className={`pc${pick?.name === p.name ? ' on' : ''}`} disabled={p.added} onClick={() => setPick(p)} aria-pressed={pick?.name === p.name}>
+              <b>{p.label}</b>
+              <span className="t3">{p.added ? t('p_addedAlready') : p.note}</span>
             </button>
           ))}
         </div>
@@ -139,217 +122,193 @@ function AddProviderDialog({ state, onClose, onAdded }: { state: ProvidersState;
   )
 }
 
-function ModelLine({ m, busy, onUse, onTest, onThink, onContext, onRemove }: { m: ModelRow; busy: boolean; onUse: () => void; onTest: () => void; onThink: (l: ThinkLevel) => void; onContext: () => void; onRemove: () => void }) {
-  const t = useT()
-  const statusText = m.status === 'ok' ? t('p_works') : m.status === 'fail' ? t('p_failed') : t('p_untested')
-  return (
-    <li className={`model-row${m.active ? ' is-active' : ''}`}>
-      <button className="dot-btn" onClick={onTest} disabled={busy} title={`${statusText}${m.checkedAt ? ` · ${relativeTime(m.checkedAt)}` : ''} — ${t('p_test')}`} aria-label={`${statusText}. ${t('p_test')}`}>
-        <Dot status={m.status} title={statusText} />
-      </button>
-      <div className="model-id">
-        <span className="mono" dir="ltr">{m.id}</span>
-        {m.active ? <Badge tone="brand">{t('p_active')}</Badge> : null}
-        {m.status === 'fail' && m.statusDetail ? <span className="model-err" dir="auto">{m.statusDetail}</span> : null}
-      </div>
-      <button className="ctx" onClick={onContext} title={t('p_editContext')}>
-        <span className="ctx-n">{formatTokens(m.contextTokens)}</span>
-        <span className="ctx-o">{t(`p_origin_${m.contextOrigin}` as 'p_origin_api')}</span>
-      </button>
-      {m.thinking ? (
-        <Picker className="think-sel" value={m.thinking.level} options={m.thinking.levels.map((l) => ({ value: l, label: t(`think_${l}` as 'think_off') }))} onChange={(v) => onThink(v as ThinkLevel)} label={t('p_thinking')} title={m.thinking.note} search={false} />
-      ) : (
-        <span className="muted think-none" title={t('p_noThinking')}>—</span>
-      )}
-      <div className="model-actions">
-        {!m.active ? (
-          <Button small kind="ghost" onClick={onUse} disabled={busy}>
-            {t('p_use')}
-          </Button>
-        ) : null}
-        <button className="icon-btn" onClick={onRemove} disabled={busy || m.active} aria-label={t('remove')} title={m.active ? t('p_inUse') : t('remove')}>
-          <Icon name="trash" size={15} />
-        </button>
-      </div>
-    </li>
-  )
+const PROVIDER_ERRORS: Array<[RegExp, Key]> = [
+  [/402|credit|quota|insufficient|billing|balance/i, 'mo_noCredit'],
+  [/401|403|invalid.*key|unauthori/i, 'mo_badKey'],
+  [/404|not found|retired/i, 'mo_gone'],
+  [/429|rate/i, 'mo_busy'],
+]
+/** A provider's error in three words; the exact text stays in the title. */
+export function errorWords(detail: string): Key {
+  return PROVIDER_ERRORS.find(([re]) => re.test(detail))?.[1] ?? 'mo_error'
 }
 
-function ProviderDetail({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: ProvidersState) => void; onRemoved: () => void }) {
+/** How the last test of a provider went: its best model speaks for it. */
+function LastTest({ p }: { p: ProviderRow }) {
+  const t = useT()
+  const good = p.models.find((m) => m.status === 'ok')
+  const bad = p.models.find((m) => m.status === 'fail')
+  if (good) return <span className="state st-ok"><i className="dot" />{t('mo_works')}</span>
+  if (bad) return <span className="bad" title={bad.statusDetail}>{t(errorWords(bad.statusDetail ?? ''))}</span>
+  return <span className="t3">{t('mo_untested')}</span>
+}
+
+function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: ProvidersState) => void; onRemoved: () => void }) {
   const t = useT()
   const { busy, act } = useAct()
   const toast = useToast()
-  const [key, setKey] = useState('')
   const [newModel, setNewModel] = useState('')
   const [ctx, setCtx] = useState<ModelRow | null>(null)
   const [confirm, setConfirm] = useState(false)
   const [filter, setFilter] = useState('')
-  const shownModels = p.models.filter((m) => m.id.toLowerCase().includes(filter.trim().toLowerCase()))
+  const shown = p.models.filter((m) => m.id.toLowerCase().includes(filter.trim().toLowerCase()))
   const url = `${BASE}/${encodeURIComponent(p.name)}`
-  const post = <T,>(label: string, path: string, body: unknown, ok?: string) =>
-    act(label, async () => {
-      const r = await api<T>('POST', `${url}${path}`, body)
-      onState(r as unknown as ProvidersState)
-      return r
-    }, ok)
-
-  const refresh = async (): Promise<void> => {
-    const r = await act('fetch', () => api<ProvidersState>('POST', `${url}/refresh`, {}))
-    if (r) (onState(r), toast(t('p_fetched', { n: r.found ?? 0 })))
-  }
-
+  const send = (label: string, method: string, path: string, body?: unknown, ok?: string): Promise<boolean> =>
+    act(label, () => api<ProvidersState>(method, `${url}${path}`, body), ok).then((r) => (r ? (onState(r), true) : false))
+  const use = (id?: string): void => void act('activate', () => api<ProvidersState>('POST', `${BASE}/activate`, { name: p.name, ...(id ? { model: id } : {}) }), t('p_nowDefault', { model: id ?? p.label })).then((r) => r && onState(r))
   return (
-    <section className="prov-detail" aria-label={p.label}>
-      <header className="prov-head">
-        <div>
-          <h2>{p.label}</h2>
-          <div className="muted mono" dir="ltr">{p.baseUrl}</div>
-        </div>
-        <div className="prov-badges">
-          <KeyChip p={p} />
-          {p.active ? <Badge tone="brand">{t('p_default')}</Badge> : null}
-        </div>
-      </header>
-
-      {!p.keyless ? (
-        <form
-          className="key-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!key.trim()) return
-            void act('key', () => api<ProvidersState>('PUT', `${url}/key`, { apiKey: key.trim() }), t('p_keySaved')).then((r) => {
-              if (r) (onState(r), setKey(''))
-            })
-          }}
-        >
-          <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" placeholder={p.key === 'vault' || p.key === 'env' ? t('p_replaceKey') : t('p_keyPlaceholder')} aria-label={t('p_keyLabel')} />
-          <Button type="submit" kind="primary" disabled={!key.trim() || !!busy}>
-            {t('p_saveKey')}
-          </Button>
-          {p.key === 'vault' ? (
-            <Button kind="ghost" onClick={() => void act('rmkey', () => api<ProvidersState>('DELETE', `${url}/key`), t('p_keyRemoved')).then((r) => r && onState(r))} disabled={!!busy}>
-              {t('p_removeKey')}
-            </Button>
-          ) : null}
-        </form>
-      ) : null}
-
-      <div className="prov-actions">
-        <Button icon="down" onClick={() => void refresh()} disabled={!!busy}>
-          {busy === 'fetch' ? t('working') : t('p_fetch')}
-        </Button>
-        <Button icon="check" onClick={() => void post('test', '/test', {})} disabled={!!busy || !p.models.length}>
-          {busy === 'test' ? t('p_testing') : t('p_testAll')}
-        </Button>
-        {!p.active ? (
-          <Button kind="primary" onClick={() => void act('activate', () => api<ProvidersState>('POST', `${BASE}/activate`, { name: p.name }), t('p_nowDefault', { model: p.label })).then((r) => r && onState(r))} disabled={!!busy || !p.models.length}>
-            {t('p_makeDefault')}
-          </Button>
-        ) : null}
-        <span className="spacer" />
-        {!p.active ? (
-          confirm ? (
-            <>
-              <span className="muted">{t('p_confirmRemove')}</span>
-              <Button kind="danger" small onClick={() => void act('rm', () => api<ProvidersState>('DELETE', url)).then((r) => r && (onState(r), onRemoved()))}>
-                {t('remove')}
-              </Button>
-              <Button kind="ghost" small onClick={() => setConfirm(false)}>
-                {t('cancel')}
-              </Button>
-            </>
-          ) : (
-            <Button kind="ghost" icon="trash" onClick={() => setConfirm(true)}>
-              {t('p_removeProvider')}
-            </Button>
-          )
-        ) : null}
-      </div>
-
-      <h3 className="sec">{t('p_models')}</h3>
-      {p.models.length > 6 ? (
-        <input type="search" className="model-filter" value={filter} onChange={(e) => setFilter(e.target.value)} dir="ltr" placeholder={t('p_filter')} aria-label={t('p_filter')} />
-      ) : null}
+    <Part title={t('mo_modelsOf', { p: p.label })} about={p.models.length ? undefined : t('p_noModels')}>
+      {p.models.length > 6 ? <label className="find model-find"><Icon name="search" size={14} /><input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} dir="ltr" placeholder={t('p_filter')} aria-label={t('p_filter')} /></label> : null}
       {p.models.length ? (
-        <>
-          <div className="model-head" aria-hidden="true">
-            <span />
-            <span>{t('model')}</span>
-            <span>{t('p_context')}</span>
-            <span>{t('p_thinking')}</span>
-            <span />
-          </div>
-          <ul className="model-list">
-            {shownModels.map((m) => (
-              <ModelLine
-                key={m.id}
-                m={m}
-                busy={!!busy}
-                onTest={() => void post('test', '/test', { model: m.id })}
-                onUse={() => void act('activate', () => api<ProvidersState>('POST', `${BASE}/activate`, { name: p.name, model: m.id }), t('p_nowDefault', { model: m.id })).then((r) => r && onState(r))}
-                onThink={(level) => void post('think', '/model', { action: 'thinking', id: m.id, level }, t('saved'))}
-                onContext={() => setCtx(m)}
-                onRemove={() => void post('rmmodel', '/model', { action: 'remove', id: m.id })}
-              />
-            ))}
-          </ul>
-          {shownModels.length === 0 ? <p className="muted pad">{t('sb_noMatch', { q: filter })}</p> : null}
-        </>
-      ) : (
-        <p className="muted pad">{t('p_noModels')}</p>
-      )}
-      <form
-        className="row add-model"
-        onSubmit={(e) => {
+        <div className="table-wrap">
+          <table className="tb c">
+            <thead><tr><th>{t('model')}</th><th>{t('mo_reads')}</th><th>{t('p_thinking')}</th><th>{t('mo_price')}</th><th /></tr></thead>
+            <tbody>
+              {shown.map((m) => (
+                <tr key={m.id}>
+                  <td>
+                    <span className="cell-name">
+                      <i className={`dot st-${m.status === 'ok' ? 'ok' : m.status === 'fail' ? 'bad' : 'idle'}`} title={m.status === 'ok' ? t('p_works') : m.status === 'fail' ? m.statusDetail : t('p_untested')} />
+                      <bdi dir="ltr" className="m">{m.id}</bdi>
+                    </span>
+                    {m.status === 'fail' ? <div className="bad small" title={m.statusDetail}>{t(errorWords(m.statusDetail ?? ''))}</div> : null}
+                  </td>
+                  <td><button className="link num" onClick={() => setCtx(m)} title={t('p_editContext')}>{formatTokens(m.contextTokens)}</button></td>
+                  <td>{m.thinking ? <Picker value={m.thinking.level} options={m.thinking.levels.map((l) => ({ value: l, label: t(`think_${l}` as 'think_off') }))} onChange={(v) => void send('think', 'POST', '/model', { action: 'thinking', id: m.id, level: v }, t('saved'))} label={t('p_thinking')} title={m.thinking.note} search={false} /> : <span className="t3">{t('mo_noThink')}</span>}</td>
+                  <td className="num">{p.keyless ? <span className="t3">{t('mo_free')}</span> : m.price ? t('mo_inOut', { a: `$${m.price.input.toFixed(2)}`, b: `$${m.price.output.toFixed(2)}` }) : <span className="t3">{t('unknown')}</span>}</td>
+                  <td>
+                    {m.active ? <span className="t3">{t('mo_inUse')}</span> : (
+                      <Menu label={`${t('more')}: ${m.id}`}>
+                        {(close) => (
+                          <>
+                            <MenuItem icon="check" disabled={!!busy} onClick={() => (close(), use(m.id))}>{t('p_makeDefault')}</MenuItem>
+                            <MenuItem disabled={!!busy} onClick={() => (close(), void send('test', 'POST', '/test', { model: m.id }))}>{t('p_test')}</MenuItem>
+                            <MenuItem icon="trash" danger disabled={!!busy} onClick={() => (close(), void send('rmmodel', 'POST', '/model', { action: 'remove', id: m.id }))}>{t('remove')}</MenuItem>
+                          </>
+                        )}
+                      </Menu>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {shown.length ? null : <p className="t3 pad">{t('sb_noMatch', { q: filter })}</p>}
+        </div>
+      ) : null}
+      <div className="bar">
+        <Button onClick={() => void act('fetch', () => api<ProvidersState>('POST', `${url}/refresh`, {})).then((r) => r && (onState(r), toast(t('p_fetched', { n: r.found ?? 0 }))))} disabled={!!busy}>{busy === 'fetch' ? t('working') : t('p_fetch')}</Button>
+        <Button onClick={() => void send('test', 'POST', '/test', {})} disabled={!!busy || !p.models.length}>{busy === 'test' ? t('p_testing') : t('p_testAll')}</Button>
+        <form className="inline-add" onSubmit={(e) => {
           e.preventDefault()
           const id = newModel.trim()
-          if (!id) return
-          void post('addmodel', '/model', { action: 'add', id }).then((r) => r && setNewModel(''))
-        }}
-      >
-        <input value={newModel} onChange={(e) => setNewModel(e.target.value)} dir="ltr" placeholder={t('p_addModel')} aria-label={t('p_addModel')} />
-        <Button type="submit" icon="plus" disabled={!newModel.trim() || !!busy}>
-          {t('add')}
-        </Button>
-      </form>
+          if (id) void send('addmodel', 'POST', '/model', { action: 'add', id }).then((ok) => ok && setNewModel(''))
+        }}>
+          <input className="m" value={newModel} onChange={(e) => setNewModel(e.target.value)} dir="ltr" placeholder={t('p_addModel')} aria-label={t('p_addModel')} />
+          {newModel.trim() ? <Button type="submit" disabled={!!busy}>{t('add')}</Button> : null}
+        </form>
+        <span className="sp" />
+        {p.key === 'vault' ? <Button kind="ghost" onClick={() => void send('rmkey', 'DELETE', '/key', undefined, t('p_keyRemoved'))} disabled={!!busy}>{t('p_removeKey')}</Button> : null}
+        {p.active ? null : confirm ? (
+          <>
+            <Button kind="danger" onClick={() => void act('rm', () => api<ProvidersState>('DELETE', url)).then((r) => r && (onState(r), onRemoved()))}>{t('mo_removeSure', { p: p.label })}</Button>
+            <Button kind="ghost" onClick={() => setConfirm(false)}>{t('cancel')}</Button>
+          </>
+        ) : <Button kind="danger" onClick={() => setConfirm(true)}>{t('p_removeProvider')}</Button>}
+      </div>
       {ctx ? <ContextDialog provider={p.name} model={ctx} onClose={() => setCtx(null)} onSaved={onState} /> : null}
-    </section>
+    </Part>
   )
 }
 
-/** Settings → Models & providers. */
-export function Providers({ state, reload, set }: { state: ProvidersState | null; reload: () => void; set: (s: ProvidersState) => void }) {
+/** Paste a key for a provider that has none, or replace the one it has. The value goes one way: into the vault. */
+export function KeyDialog({ p, onClose, onSaved }: { p: ProviderRow; onClose: () => void; onSaved: (s: ProvidersState) => void }) {
   const t = useT()
+  const { busy, act } = useAct()
+  const [key, setKey] = useState('')
+  return (
+    <Dialog title={t('mo_keyFor', { p: p.label })} onClose={onClose}>
+      <Field label={t('p_keyLabel')} hint={t('p_keyHint')}>
+        <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" placeholder={t('p_keyPlaceholder')} autoFocus />
+      </Field>
+      <div className="dialog-foot">
+        <Button kind="ghost" onClick={onClose}>{t('cancel')}</Button>
+        <Button kind="primary" disabled={!key.trim() || !!busy} onClick={() => void act('key', () => api<ProvidersState>('PUT', `${BASE}/${encodeURIComponent(p.name)}/key`, { apiKey: key.trim() }), t('p_keySaved')).then((r) => r && (onSaved(r), onClose()))}>{t('p_saveKey')}</Button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Settings → Models: which model does what, who provides them, and each provider's list. */
+export function ModelsPage() {
+  const t = useT()
+  const { busy, act } = useAct()
+  const res = useResource<ProvidersState>('/api/manage/providers')
+  const cost = useResource<CostView>('/api/manage/cost')
   const [sel, setSel] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  useEffect(() => {
-    if (state && (!sel || !state.providers.some((p) => p.name === sel))) setSel(state.active.name)
-  }, [state, sel])
-  if (!state) return <p className="muted pad">{t('loading')}</p>
-  const current = state.providers.find((p) => p.name === sel) ?? state.providers[0]
+  const [keying, setKeying] = useState<ProviderRow | null>(null)
+  const state = res.data
+  if (!state) return <Page title={t('t_models')}><p className="t3">{res.error ?? t('loading')}</p></Page>
+  const current = state.providers.find((p) => p.name === (sel ?? state.active.name)) ?? state.providers[0]
+  const routing = cost.data?.routing
+  const all: PickerOption[] = state.providers.filter((p) => p.key !== 'none').flatMap((p) => p.models.map((m) => ({ value: `${p.name}\n${m.id}`, label: m.id, group: p.label, ...(p.keyless ? { hint: t('mo_local') } : {}) })))
+  const patch = (body: unknown): void => void act('save', () => api<CostView>('PATCH', '/api/manage/cost', { routing: body })).then((r) => r && cost.set(r))
+  const tier = (k: 'strong' | 'standard' | 'cheap') => {
+    const set = routing?.tiers[k]
+    const value = set ? `${set.provider ?? state.active.name}\n${set.model}` : ''
+    return (
+      <Picker
+        value={value}
+        options={[{ value: '', label: t('mo_same', { m: state.active.model }) }, ...all]}
+        onChange={(v) => {
+          const [provider, model] = v.split('\n')
+          patch({ tiers: { [k]: v ? { model, ...(provider !== state.active.name ? { provider } : {}) } : null } })
+        }}
+        display={set ? <><bdi dir="ltr" className="m">{set.model}</bdi>{state.providers.find((p) => p.name === (set.provider ?? state.active.name))?.keyless ? <span className="t3"> {t('mo_local')}</span> : null}</> : <span className="t3"><bdi dir="ltr" className="m">{state.active.model}</bdi></span>}
+        label={t(`mo_${k}` as Key)}
+        search={all.length > 6}
+      />
+    )
+  }
   return (
-    <div className="providers">
-      <p className="lede">{t('p_sub')}</p>
-      <div className="prov-layout">
-        <nav className="prov-list" aria-label={t('p_title')}>
-          <ul>
-            {state.providers.map((p) => (
-              <li key={p.name}>
-                <button className={`prov-item${p.name === current?.name ? ' on' : ''}`} onClick={() => setSel(p.name)} aria-current={p.name === current?.name ? 'true' : undefined}>
-                  <span className={`dot dot-${p.key === 'none' ? 'fail' : p.models.some((m) => m.status === 'ok') ? 'ok' : 'unknown'}`} aria-hidden="true" />
-                  <span className="prov-name">{p.label}</span>
-                  {p.active ? <span className="prov-def">{t('p_default')}</span> : null}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <Button icon="plus" onClick={() => setAdding(true)}>
-            {t('p_add')}
-          </Button>
-        </nav>
-        {current ? <ProviderDetail key={current.name} p={current} onState={set} onRemoved={() => (setSel(null), reload())} /> : null}
-      </div>
-      {adding ? <AddProviderDialog state={state} onClose={() => setAdding(false)} onAdded={(s, name) => (set(s), setSel(name))} /> : null}
-    </div>
+    <Page title={t('t_models')} about={t('mo_about')} action={<Button kind="primary" onClick={() => setAdding(true)}>{t('p_add')}</Button>}>
+      <Part title={t('mo_which')} about={routing?.enabled === false ? t('mo_routeOff') : t(`mo_floor_${routing?.floor ?? 'standard'}` as Key)}>
+        <Rows>
+          <Toggle label={t('mo_route')} help={t('mo_routeHelp')} on={routing?.enabled ?? false} onChange={(v) => patch({ enabled: v })} disabled={!routing} />
+          {routing?.enabled ? (
+            <>
+              <Row label={t('mo_strong')} help={t('mo_strongHelp')}>{tier('strong')}</Row>
+              <Row label={t('mo_standard')} help={t('mo_standardHelp')}>{tier('standard')}</Row>
+              <Row label={t('mo_cheap')} help={t('mo_cheapHelp')}>{tier('cheap')}</Row>
+              <Row label={t('mo_floor')} help={t('mo_floorHelp')}><Seg value={routing.floor} label={t('mo_floor')} options={(['cheap', 'standard', 'strong'] as const).map((v) => ({ value: v, label: t(`mo_${v}` as Key) }))} onChange={(v) => patch({ floor: v })} /></Row>
+              <Toggle label={t('mo_escalate')} help={t('mo_escalateHelp')} on={routing.escalateOnFailure} onChange={(v) => patch({ escalateOnFailure: v })} />
+            </>
+          ) : null}
+        </Rows>
+      </Part>
+
+      <Part title={t('mo_providers')}>
+        <div className="table-wrap">
+          <table className="tb choose">
+            <thead><tr><th>{t('provider')}</th><th>{t('mo_key')}</th><th>{t('p_models')}</th><th>{t('mo_last')}</th><th /></tr></thead>
+            <tbody>
+              {state.providers.map((p) => (
+                <tr key={p.name} className={p.name === current?.name ? 'on' : ''}>
+                  <td><button className="cell-open" onClick={() => setSel(p.name)} aria-current={p.name === current?.name ? 'true' : undefined}><span><b>{p.label}</b>{p.active ? <span className="t3"> {t('p_default')}</span> : null}</span><bdi dir="ltr" className="m t3">{p.baseUrl.replace(/^https?:\/\//, '')}</bdi></button></td>
+                  <td>{p.key === 'not needed' ? <span className="t3">{t('mo_notNeeded')}</span> : p.key === 'none' ? <span className="wait">{t('mo_noKey')}</span> : <button className="link" onClick={() => setKeying(p)} title={t('p_replaceKey')}>{t(p.key === 'env' ? 'mo_env' : 'mo_stored')}</button>}</td>
+                  <td className="num">{p.models.length || <span className="t3">0</span>}</td>
+                  <td><LastTest p={p} /></td>
+                  <td>{p.key === 'none' ? <Button small onClick={() => setKeying(p)}>{t('mo_addKey')}</Button> : <button className="link" disabled={!!busy || !p.models.length} onClick={() => (setSel(p.name), void act('test', () => api<ProvidersState>('POST', `${BASE}/${encodeURIComponent(p.name)}/test`, {})).then((r) => r && res.set(r)))}>{t('mo_test')}</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Part>
+      {current ? <ProviderPart key={current.name} p={current} onState={res.set} onRemoved={() => (setSel(null), res.reload())} /> : null}
+      {adding ? <AddProviderDialog state={state} onClose={() => setAdding(false)} onAdded={(s, name) => (res.set(s), setSel(name))} /> : null}
+      {keying ? <KeyDialog p={keying} onClose={() => setKeying(null)} onSaved={res.set} /> : null}
+    </Page>
   )
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { sessionDir } from '../config/paths.js'
 import { z } from 'zod'
+import { wholeObjective } from './proof.js'
 import type { Mode, Session, SessionKind } from './types.js'
 import { budgetFor, type VaraConfig } from '../config/config.js'
 import { detectVerifyCommand, readProjectInstructions } from './project.js'
@@ -48,7 +49,7 @@ export function createSession(input: CreateSessionInput, config: VaraConfig): Se
   const instructions = readProjectInstructions(cwd)
   const requirements = input.acceptance.length
     ? [...input.acceptance]
-    : [`The stated objective is achieved and verified: ${input.objective}`]
+    : [wholeObjective(input.objective)]
   return {
     ...identity,
     createdAt: now,

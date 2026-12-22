@@ -1,3 +1,4 @@
+import { sessionRules } from '../security/kinds.js'
 import type { EngineEvent, Session } from './types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
@@ -78,6 +79,7 @@ export function makeSessionRunner(opts: {
       thinkingLevel: (m) => thinkingFor(config(), m).level,
       shellApproval: () => config().agent.shellApproval,
       privacy: () => config().agent.privacy,
+      rules: (mode, bypass) => sessionRules(config(), mode, bypass),
       approvalTimeoutMs: () => config().agent.approvalTimeoutMin * 60_000,
       modePolicy: () => policyFor(config().modes, s.config.customMode),
       swarm: () => config().swarm,

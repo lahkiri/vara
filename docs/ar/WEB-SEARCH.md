@@ -36,7 +36,7 @@
 
 ## الإعدادات
 
-`agent.webSearch` في `~/.vara/config.json` (المخطط في `src/config/config.ts`): `enabled` و`fetch` و`providers` و`searxngInstances` و`keyNames` و`maxResults` و`maxPageChars` و`cacheMinutes` و`perMinute`. المفتاحان في الإعدادات ← الوكيل (المتصفح) و`/settings` (الطرفية). قائمة المزوّدين والمفاتيح للمالك فقط: لا يستطيع الوكيل تغييرها.
+`agent.webSearch` في `~/.vara/config.json` (المخطط في `src/config/config.ts`): `enabled` و`fetch` و`providers` و`searxngInstances` و`keyNames` و`maxResults` و`maxPageChars` و`cacheMinutes` و`perMinute`. المفتاحان في الإعدادات ← طريقة العمل (المتصفح) و`/settings` (الطرفية). قائمة المزوّدين والمفاتيح للمالك فقط: لا يستطيع الوكيل تغييرها.
 
 ## ما جرى التحقق منه
 

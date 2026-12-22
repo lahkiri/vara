@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -130,7 +128,7 @@ fun UpdatesScreen(s: UpdatesState, a: UpdatesActions) {
             val notes = s.offer?.notes?.takeIf { it.isNotBlank() && s.offer.newer }
             if (notes != null) {
                 item { SectionLabel(stringResource(R.string.up_whats_new)) }
-                item { Group { Column(Modifier.padding(16.dp)) { Markdown(notes) } } }
+                item { Group(Modifier.padding(top = 16.dp)) { Column(Modifier.padding(16.dp)) { Markdown(notes) } } }
             }
             if (a.updateCore != null) {
                 item { SectionLabel(stringResource(R.string.lx_title)) }

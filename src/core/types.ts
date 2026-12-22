@@ -243,6 +243,14 @@ export interface Session {
     verificationPlan: string
     /** Requirement numbers (as strings) the model claims to have verified. */
     verifiedRequirements?: string[]
+    /** The agent's map from each requirement to the files changed for it and the command that checks it (core/proof.ts judges it). */
+    proof?: Array<{ requirement: string; files?: string[]; check?: string }>
+    /** What the agent says it did not check. */
+    notChecked?: string[]
+    /** Changes made that nobody asked for. */
+    outside?: Array<{ what: string; files?: string[] }>
+    /** One small before and after a person can understand. */
+    example?: { title: string; before: string; after: string }
     at: string
     /**
      * The command that checked the claim and passed, or null when no verification command was set: the
@@ -267,6 +275,10 @@ export interface Session {
    * no private files, no vault secrets, no publishing) until the owner writes again.
    */
   guestTurn?: { id: string; name: string; mode: Mode }
+  /** Files and lines changed with the file tools, as of the end of the last run. */
+  changed?: { files: number; adds: number; dels: number }
+  /** When this session last stopped at the owner's spending limit (once per period: the next message goes on). */
+  limitAskedAt?: string
   /**
    * This run does not use the folder's own instructions, skills and memory: the owner has not trusted the folder as
    * it is now (security/project-trust.ts). Set at the start of every run.
@@ -363,6 +375,17 @@ export interface ApprovalAsk {
   editValue?: string
   /** The value a remembered rule matches (default: the detail, or the title when the detail is long). */
   rulePattern?: string
+  /** Which kind of permission this is (security/kinds.ts); clients say it in the person's language. */
+  kind?: 'files' | 'commands' | 'risky' | 'install' | 'send' | 'publish' | 'private' | 'self'
+  /** The packages an install names. */
+  packages?: string[]
+  facts?: ApprovalFact[]
+}
+/** One line under the question: why, what it touches, where it connects to. `key` lets a client say it in its own language. */
+export interface ApprovalFact {
+  label: 'why' | 'touches' | 'network'
+  text: string
+  key?: string
 }
 
 /** What the caller of an approval gets back. */
@@ -398,6 +421,9 @@ export interface ApprovalRequest {
   editLabel?: string
   /** What the edit box starts with (absent = the detail). */
   editValue?: string
+  kind?: ApprovalAsk['kind']
+  packages?: string[]
+  facts?: ApprovalFact[]
   /** The rule the card starts with; the person may widen or narrow it before answering. */
   rule: { kind: ApprovalRuleKind; pattern: string; partial?: true }
 }

@@ -44,7 +44,7 @@ describe('size and counts in the docs match the code', () => {
       for (const d of deps) expect(s).toContain(`\`${d}\``)
       expect(s).toContain(`${toolsForMode('build').length} `)
       expect(s).toContain(`(${COMMANDS.length} `)
-      expect(THEMES.length).toBe(9)
+      expect(THEMES.length).toBe(10)
     })
   }
 })

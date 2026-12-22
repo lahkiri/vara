@@ -79,6 +79,12 @@ export interface SessionSummary {
   shared: boolean
   /** Owner only. */
   workspaceId?: string
+  /** Finished work: how many of its points VARA proved. Older hosts send none. */
+  proof?: { proven: number; total: number }
+  /** Files and lines changed, as of the last run. */
+  changed?: { files: number; adds: number; dels: number }
+  /** Owner only: what it waits for. */
+  asks?: { kind: 'approval' | 'question'; text: string }
 }
 
 /** A named group of chats with instructions they all follow (owner only). */
@@ -134,6 +140,10 @@ export interface PendingApproval {
   editLabel?: string
   editValue?: string
   rule?: { kind: ApprovalRuleKind; pattern: string; partial?: true }
+  /** Short facts for the card, each with a known label. */
+  facts?: Array<{ label: 'why' | 'touches' | 'network'; text: string; key?: string }>
+  kind?: PermissionKind
+  packages?: string[]
 }
 
 export interface ApprovalRuleView {
@@ -182,6 +192,29 @@ export interface ProofReceipt {
   updatedAt: string
 }
 
+export type CheckState = 'passed' | 'before-last-change' | 'failed' | 'not-run' | 'reported'
+/** The proof, point by point (src/core/proof.ts). */
+export interface Proof {
+  points: Array<{ n: number; text: string; claimed: boolean; proven: boolean; files: string[]; check?: { state: CheckState; command?: string; at?: string; failedBefore?: true } }>
+  proven: number
+  total: number
+  notChecked: string[]
+  outside: Array<{ what: string; files: string[] }>
+  example?: { title: string; before: string; after: string }
+}
+export interface DiffLine { t: ' ' | '-' | '+'; a?: number; b?: number; s: string }
+export interface ChangedFile {
+  path: string
+  status: 'added' | 'modified' | 'deleted'
+  adds: number
+  dels: number
+  hunks: Array<{ skipped: number; lines: DiffLine[] }>
+  tail: number
+  note?: 'private' | 'binary' | 'large' | 'unsaved'
+  coarse?: true
+}
+export interface Changes { files: ChangedFile[]; adds: number; dels: number }
+
 export interface SessionView {
   id: string
   /** Owner only. */
@@ -212,6 +245,9 @@ export interface SessionView {
   pendingApprovals: PendingApproval[]
   approvalRules?: ApprovalRuleView[]
   proofReceipt?: ProofReceipt
+  proof?: Proof
+  branch?: string
+  pendingQuestion?: { id: string; text: string; at: string }
   plan?: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
   requirements: string[]
   verified: string[]
@@ -291,6 +327,8 @@ export interface ModelRow {
   contextTokens: number
   contextOrigin: 'manual' | 'api' | 'known' | 'assumed'
   maxOutputTokens?: number
+  /** Dollars per million tokens, when VARA knows the published price. */
+  price?: { input: number; output: number }
   thinking: { levels: ThinkLevel[]; level: ThinkLevel; note: string } | null
 }
 
@@ -483,3 +521,50 @@ export interface ProposalRow {
 
 export type PermissionMode = 'ask' | 'risky' | 'auto' | 'bypass'
 export const PERMISSION_MODES: readonly PermissionMode[] = ['ask', 'risky', 'auto', 'bypass']
+
+/* ---------- permissions, cost, schedule, health ---------- */
+
+export type PermissionKind = 'files' | 'commands' | 'risky' | 'install' | 'send' | 'publish' | 'private' | 'self'
+export type PermissionRule = 'allow' | 'ask' | 'never'
+/** GET /api/manage/permissions (src/server/permissions-api.ts). */
+export interface PermissionsView {
+  rules: Record<PermissionKind, PermissionRule>
+  preset: 'careful' | 'balanced' | 'handsoff' | 'custom'
+  presets: Record<'careful' | 'balanced' | 'handsoff', Record<PermissionKind, PermissionRule>>
+  /** The last seven days: what ran, how often it asked, how often you said yes. */
+  week: Record<PermissionKind, { done: number; asked: number; allowed: number }>
+}
+
+/** GET /api/manage/cost (src/server/cost-api.ts). */
+export interface CostView {
+  limits: { unit: 'none' | 'tokens' | 'usd' | 'percent'; amount: number; window: { kind: 'rolling' | 'day' | 'week' | 'month'; hours: number }; stop?: boolean; autoEco: boolean; ecoAt: number; readings: Array<{ at: string; percent: number }> }
+  status: { used: number; limit: number | null; percent: number | null; level: 'ok' | 'warn' | 'high' | 'critical' | 'unknown'; resetsAt: string | null; message: string }
+  savings: { all: { method: string } }
+  month: { days: number[]; today: number; spent: number; forecast: number | null; sessionsToday: number; unpriced: number; models: Array<{ model: string; turns: number; usd: number | null }>; sessions: Array<{ id: string; usd: number }>; saved: number | null }
+  routing: { enabled: boolean; floor: 'cheap' | 'standard' | 'strong'; escalateOnFailure: boolean; tiers: Record<'strong' | 'standard' | 'cheap', { model: string; provider?: string } | null>; cheapModelLegacy: string }
+  context: { summarize: boolean; toolOutputChars: number; smartRead: boolean }
+}
+
+export interface JobRow {
+  id: string
+  name: string
+  spec: string
+  prompt: string
+  cwd: string
+  mode: 'plan' | 'build'
+  paused: boolean
+  running: boolean
+  nextAt: string
+  lastFinishedAt?: string
+  lastStatus?: 'ok' | 'failed' | 'skipped'
+  lastNote?: string
+  lastSession?: string
+  lastCostUsd?: number | null
+  lastProof?: { proven: number; total: number }
+  refused?: Array<{ command: string; why: string }>
+  allowed?: string[]
+}
+/** GET /api/manage/schedule. */
+export interface ScheduleView { enabled: boolean; maxJobs: number; maxRunMinutes: number; minIntervalMinutes: number; canRun: boolean; jobs: JobRow[]; next?: Array<{ id: string; name: string; at: string }> }
+
+export interface HealthLine { key: 'node' | 'git' | 'keys' | 'browser' | 'rg'; ok: boolean; value: string }

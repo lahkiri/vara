@@ -1,3 +1,4 @@
+import { sessionChanges } from './session-changes.js'
 import { sessionLog, type LogEvent } from './event-log.js'
 import type { ApprovalDecision, EngineEvent, FollowUp, Session } from './types.js'
 import { Engine, type EngineOptions } from './engine.js'
@@ -5,7 +6,7 @@ import type { Provider } from '../llm/provider.js'
 import { loadSession, saveSession } from './store.js'
 import type { ContextSettings } from './context.js'
 import { killDesktop } from '../tools/desktop-tool.js'
-import { undo as undoChanges, type UndoResult } from '../tools/file-guard.js'
+import { undo as undoChanges, undoFile, type UndoResult } from '../tools/file-guard.js'
 import { notesPointer, waitingNotes } from './chat-inbox.js'
 
 /**
@@ -28,7 +29,7 @@ export class SessionRunner {
     private readonly model: string | undefined,
     private readonly onEvent: (event: EngineEvent) => void,
     private readonly contextSettings?: () => ContextSettings,
-    private readonly extras: Pick<EngineOptions, 'loadSkills' | 'budgetFor' | 'routeModel' | 'thinkingLevel' | 'shellApproval' | 'privacy' | 'approvalTimeoutMs' | 'modePolicy' | 'swarm' | 'vision' | 'admin' | 'interactive' | 'extraTools' | 'internalSecretNames' | 'memoryBlock' | 'mcpSummary' | 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> = {},
+    private readonly extras: Pick<EngineOptions, 'loadSkills' | 'budgetFor' | 'routeModel' | 'thinkingLevel' | 'shellApproval' | 'rules' | 'privacy' | 'approvalTimeoutMs' | 'modePolicy' | 'swarm' | 'vision' | 'admin' | 'interactive' | 'extraTools' | 'internalSecretNames' | 'memoryBlock' | 'mcpSummary' | 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> = {},
   ) {}
 
   get isRunning(): boolean {
@@ -80,6 +81,12 @@ export class SessionRunner {
     return undoChanges(this.session.id, count)
   }
 
+  /** Put one file (or, with no path, every file) back to how it was before this session. Refused while a run is going. */
+  async undoPath(path?: string): Promise<UndoResult | 'busy'> {
+    if (this.running) return 'busy'
+    return path ? undoFile(this.session.id, path) : undoChanges(this.session.id, Number.MAX_SAFE_INTEGER)
+  }
+
   /** `/compact [focus]`: fold the older conversation into a summary now. Refused while a run is going. */
   async compact(focus?: string): Promise<{ folded: number; savedTokens: number } | null | 'busy'> {
     if (this.running) return 'busy'
@@ -92,6 +99,13 @@ export class SessionRunner {
       sessionLog(this.session.id).append(event as unknown as LogEvent)
     }
     return result
+  }
+
+  /** How much this session changed so far, kept with it so a list of sessions can say so without reading files. */
+  private async measure(): Promise<void> {
+    const c = await sessionChanges(this.session.id).catch(() => null)
+    if (c?.files.length) this.session.changed = { files: c.files.length, adds: c.adds, dels: c.dels }
+    else if (c) delete this.session.changed
   }
 
   async start(): Promise<Session> {
@@ -119,6 +133,7 @@ export class SessionRunner {
           const late = this.engine.takeUninjected()
           this.pendingFollowUps.unshift(...late)
           this.engine = null
+          await this.measure()
           await saveSession(this.session)
           // A message that came in as the run was ending (it had stopped looking) runs now, not at the person's
           // next message. Not after a pause (the person stopped it), and once only, so a run that cannot take it

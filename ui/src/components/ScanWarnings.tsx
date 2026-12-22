@@ -18,16 +18,16 @@ export function ScanWarnings({ list }: { list?: ScanFinding[] }) {
   const t = useT()
   if (!list?.length) return null
   return (
-    <div className="warn-box scan-box" role="status">
-      <strong>{t('scan_title')}</strong>
-      <ul>
+    <div className="ask" role="status">
+      <b>{t('scan_title')}</b>
+      <ul className="dots">
         {scanLines(list, t).map((l) => (
           <li key={l} dir="auto">
             {l}
           </li>
         ))}
       </ul>
-      <p className="muted">{t('scan_help')}</p>
+      <p className="t3">{t('scan_help')}</p>
     </div>
   )
 }

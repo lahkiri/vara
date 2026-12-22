@@ -2,6 +2,8 @@ package io.github.lahkiri.vara.mobile.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
@@ -22,6 +24,35 @@ object VIcons {
         b.addPath(PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black))
         return b.build()
     }
+
+    /** Outline icons for the steps of a session: thin, so the words lead. */
+    private fun outline(name: String, mirror: Boolean, vararg paths: String): ImageVector {
+        val b = ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = mirror)
+        for (d in paths) b.addPath(
+            PathParser().parsePathString(d).toNodes(), fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.7f,
+            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+        )
+        return b.build()
+    }
+
+    val Eye = outline("eye", false, "M2.5,12c2.2,-4.2 5.5,-6.5 9.5,-6.5s7.3,2.3 9.5,6.5c-2.2,4.2 -5.5,6.5 -9.5,6.5s-7.3,-2.3 -9.5,-6.5z", "M12,15a3,3 0 1,0 0,-6a3,3 0 1,0 0,6z")
+    val Prompt = outline("prompt", false, "M5,7l5,5l-5,5", "M13,17h6")
+    val Pencil = outline("pencil", false, "M4,20l1,-4.5L16.5,4l3.5,3.5L8.5,19z", "M14,6.5l3.5,3.5")
+    val Find = outline("find", false, "M10.5,17a6.5,6.5 0 1,0 0,-13a6.5,6.5 0 1,0 0,13z", "M15.5,15.5L20,20")
+    val Globe = outline("globe", false, "M12,21a9,9 0 1,0 0,-18a9,9 0 1,0 0,18z", "M3,12h18", "M12,3c3,3 3.5,6 3.5,9s-0.5,6 -3.5,9c-3,-3 -3.5,-6 -3.5,-9s0.5,-6 3.5,-9z")
+    val Wrench = outline("wrench", false, "M14.5,6.5a4,4 0 0,1 5,-1l-2.8,2.8l1,1l2.8,-2.8a4,4 0 0,1 -5.3,5.2L8,19a2.1,2.1 0 0,1 -3,-3l7.3,-7.2a4,4 0 0,1 2.2,-2.3z")
+    val Clip = outline("clip", false, "M20,11l-8.5,8.5a5,5 0 0,1 -7,-7L13,4a3.3,3.3 0 0,1 4.7,4.7L9.2,17a1.7,1.7 0 0,1 -2.4,-2.4L14.5,7")
+    val Dash = outline("dash", false, "M7,12h10")
+    val Up = outline("up", false, "M12,20V5", "M6,11l6,-6l6,6")
+    val Down = outline("down", false, "M6,9l6,6l6,-6")
+    val Go = outline("go", true, "M9,6l6,6l-6,6")
+
+    /** The mark: the rod in the text colour, the point in the colour of proof (docs/brand). */
+    private fun mark(name: String, d: String): ImageVector =
+        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 256f, viewportHeight = 256f)
+            .addPath(PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black)).build()
+    val MarkRod = mark("mark_rod", "M21.15 74.22A31 31 0 0 1 74.85 43.22L128 135.28L162.16 76.11Q164.16 72.65 165.54 76.4A46 46 0 0 0 213.91 104.34Q217.85 103.65 215.85 107.11L154.85 212.78A31 31 0 0 1 101.15 212.78Z")
+    val MarkPoint = mark("mark_point", "M174 58.72A34 34 0 1 1 242 58.72A34 34 0 1 1 174 58.72Z")
 
     val Phone = icon("phone", "M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2V3c0,-1.1 -0.9,-1.99 -2,-1.99zM17,19H7V5h10v14z")
     val Computer = icon("computer", "M20,18c1.1,0 1.99,-0.9 1.99,-2L22,6c0,-1.1 -0.9,-2 -2,-2H4c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2H0v2h24v-2h-4zM4,6h16v10H4V6z")

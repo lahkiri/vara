@@ -30,7 +30,7 @@ Legend: ✅ have · 🟡 partly · ❌ missing · ➖ deliberately not a goal.
 
 | Hermes | VARA | Note |
 | --- | --- | --- |
-| Messaging gateway (Telegram, Discord, Slack, WhatsApp, Signal) | 🟡 **new** | Telegram, Discord and Slack, each optional and independent, set up from Settings → Gateways or `vara gateway <name> setup` ([GATEWAY.md](GATEWAY.md)). Tested against fakes, **not yet the real services**. WhatsApp, Signal, Matrix: not built. |
+| Messaging gateway (Telegram, Discord, Slack, WhatsApp, Signal) | 🟡 **new** | Telegram, Discord and Slack, each optional and independent, set up from Settings → Messaging apps or `vara gateway <name> setup` ([GATEWAY.md](GATEWAY.md)). Tested against fakes, **not yet the real services**. WhatsApp, Signal, Matrix: not built. |
 | Terminal backends (Docker, SSH, Modal, Daytona…) | ❌ | Tools run on the host. Needed before any hosted offering. |
 | Scheduled runs that deliver to a chat | 🟡 | `vara schedule` runs and logs; no delivery. |
 | Background process registry with logs | ✅ **new** | `shell` with `background:true`, and the `process` tool (list / log / stop), per session, killed when VARA exits. |

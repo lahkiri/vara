@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { useT, type Key } from '../i18n'
+import { askedTitle } from '../approval-words'
+import { LangContext, useT, type Key } from '../i18n'
 import { Picker, type PickerOption } from './Picker'
 import { PERMISSION_MODES } from '../types'
+import type { Status } from '../status'
 
 /** Tiny inline icon set (stroke icons, 24x24). */
 const PATHS: Record<string, string> = {
@@ -10,11 +12,12 @@ const PATHS: Record<string, string> = {
   plus: 'M12 5v14M5 12h14',
   share: 'M16 6l-4-4-4 4M12 2v13M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7',
   users: 'M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM22 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8',
-  settings: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM9 19.500a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
   copy: 'M9 9h10a2 2 0 012 2v10a2 2 0 01-2 2H9a2 2 0 01-2-2V11a2 2 0 012-2zM5 15H4a2 2 0 01-2-2V3a2 2 0 012-2h10a2 2 0 012 2v1',
   check: 'M20 6L9 17l-5-5',
   x: 'M18 6L6 18M6 6l12 12',
   chevron: 'M9 6l6 6-6 6',
+  caret: 'M7 10l5 5 5-5',
   file: 'M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6',
   terminal: 'M4 17l6-6-6-6M12 19h8',
   pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
@@ -29,7 +32,7 @@ const PATHS: Record<string, string> = {
   trash: 'M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6',
   link: 'M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7',
   down: 'M12 5v14M19 12l-7 7-7-7',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  more: 'M5 12.500a.5.5 0 100-1 .5.5 0 000 1zM12 12.500a.5.5 0 100-1 .5.5 0 000 1zM19 12.500a.5.5 0 100-1 .5.5 0 000 1z',
   download: 'M12 3v12M7 10l5 5 5-5M5 21h14',
   stop: 'M6 6h12v12H6z',
   goal: 'M12 22a10 10 0 100-20 10 10 0 000 20zM12 18a6 6 0 100-12 6 6 0 000 12zM12 14a2 2 0 100-4 2 2 0 000 4z',
@@ -38,13 +41,20 @@ const PATHS: Record<string, string> = {
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
   trace: 'M3 6h8M7 12h10M13 18h8',
   columns: 'M3 4h18v16H3zM12 4v16',
+  edit: 'M4 20l1-4.200L15.500 5.300l3.200 3.200L8.200 19z',
+  globe: 'M12 21a9 9 0 100-18 9 9 0 000 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+  undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3',
+  reload: 'M20 11a8 8 0 10-2.300 6.300M20 4v7h-7',
+  up: 'M12 20V5M6 11l6-6 6 6',
+  key: 'M8 19a4 4 0 100-8 4 4 0 000 8zM11 12.500L20 3.500M16.500 7l2.500 2.500',
+  phone: 'M7 3h10v18H7zM11 18h2',
   help: 'M12 22a10 10 0 100-20 10 10 0 000 20zM9.1 9a3 3 0 015.8 1c0 2-3 2.5-3 4.5M12 17.5h.01',
   folder: 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z',
   keyboard: 'M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10',
   alert: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z',
 }
 
-export function Icon({ name, size = 18, className }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {
+export function Icon({ name, size = 16, className }: { name: keyof typeof PATHS | string; size?: number; className?: string }) {
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={PATHS[name] ?? ''} />
@@ -73,7 +83,7 @@ export function Button({
 }) {
   return (
     <button type={type} className={`btn btn-${kind}${small ? ' btn-sm' : ''}`} onClick={onClick} disabled={disabled} title={title} aria-label={title}>
-      {icon ? <Icon name={icon} size={small ? 15 : 17} /> : null}
+      {icon ? <Icon name={icon} size={small ? 14 : 16} /> : null}
       {children}
     </button>
   )
@@ -96,26 +106,14 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
   )
 }
 
-const STATE_TONE: Record<string, string> = {
-  running: 'ok',
-  completed: 'ok',
-  ready: 'accent',
-  waiting_user: 'warn',
-  paused: 'warn',
-  interrupted: 'err',
-  failed: 'err',
-  stopped: 'muted',
-  idle: 'muted',
-}
-
-export function StateBadge({ state, unchecked }: { state: string; unchecked?: boolean }) {
+/** The state of a session: a dot whose colour has one meaning, and the words beside it. */
+export function StatusText({ status, dot = true }: { status: Status; dot?: boolean }) {
   const t = useT()
-  // "Done" on the agent's word alone is not "done and checked": it gets its own label and tone.
-  const label = (state === 'completed' && unchecked ? 'state_completed_unchecked' : `state_${state}`) as Key
+  const { lang } = useContext(LangContext)
   return (
-    <span className={`badge tone-${state === 'completed' && unchecked ? 'warn' : (STATE_TONE[state] ?? 'muted')}`} title={state === 'completed' && unchecked ? t('verify_unchecked') : undefined}>
-      {state === 'running' ? <span className="pulse" aria-hidden="true" /> : null}
-      {t(label)}
+    <span className={`state st-${status.tone}`}>
+      {dot ? <i className="dot" aria-hidden="true" /> : null}
+      <span className="clip">{status.asks && status.key !== 'st_question' ? askedTitle(status.asks, t, lang) : t(status.key, status.vars)}</span>
     </span>
   )
 }
@@ -193,7 +191,7 @@ export function Field({ label, children, hint }: { label: ReactNode; children: R
 }
 
 /** A small pop-over menu: opens under its button, closes on outside click or Escape. */
-export function Menu({ label, icon = 'more', up, children }: { label: string; icon?: string; /** Open upward (for menus at the bottom of the window). */ up?: boolean; children: (close: () => void) => ReactNode }) {
+export function Menu({ label, icon = 'more', up, trigger, className, children }: { label: string; icon?: string; /** Open upward (for menus at the bottom of the window). */ up?: boolean; /** What the button shows instead of an icon. */ trigger?: ReactNode; className?: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -221,8 +219,8 @@ export function Menu({ label, icon = 'more', up, children }: { label: string; ic
   }, [open])
   return (
     <div className="pop-wrap" ref={ref}>
-      <button className="icon-btn" onClick={() => setOpen((o) => !o)} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}>
-        <Icon name={icon} />
+      <button className={trigger ? `trigger ${className ?? ''}` : 'icon-btn'} onClick={() => setOpen((o) => !o)} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}>
+        {trigger ?? <Icon name={icon} />}
       </button>
       {open ? (
         <div className={`pop${up ? " up" : ""}`} role="menu" aria-label={label}>

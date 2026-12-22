@@ -88,6 +88,46 @@ export async function listCheckpoints(sessionId: string): Promise<Checkpoint[]> 
   return readIndex(sessionId)
 }
 
+/** Every file the session changed, with its text from before the first change (null: it did not exist). */
+export async function firstVersions(sessionId: string): Promise<Array<{ path: string; abs: string; before: string | null; unsaved?: true }>> {
+  const seen = new Map<string, Checkpoint>()
+  for (const c of await readIndex(sessionId)) if (!seen.has(c.abs)) seen.set(c.abs, c)
+  const out: Array<{ path: string; abs: string; before: string | null; unsaved?: true }> = []
+  for (const c of seen.values()) {
+    if (c.created) out.push({ path: c.path, abs: c.abs, before: null })
+    else {
+      const before = c.skipped ? null : await readFile(join(dirOf(sessionId), `${c.id}.bak`), 'utf8').catch(() => null)
+      out.push({ path: c.path, abs: c.abs, before, ...(before === null ? { unsaved: true as const } : {}) })
+    }
+  }
+  return out
+}
+
+/** Put one file back to how it was before the session first touched it. Its other files stay as they are. */
+export async function undoFile(sessionId: string, path: string): Promise<UndoResult> {
+  const list = await readIndex(sessionId)
+  const mine = list.filter((c) => c.path === path)
+  const first = mine[0]
+  if (!first) return { restored: [], failed: [{ path, why: 'this session did not change it' }] }
+  try {
+    let what = 'removed (it was created by the agent)'
+    if (first.created) await rm(first.abs, { force: true })
+    else if (first.skipped) return { restored: [], failed: [{ path, why: first.skipped }] }
+    else {
+      const previous = await readFile(join(dirOf(sessionId), `${first.id}.bak`), 'utf8')
+      await mkdir(dirname(first.abs), { recursive: true })
+      await writeFile(first.abs, previous, 'utf8')
+      what = 'restored to how it was before this session'
+    }
+    known.get(sessionId)?.delete(first.abs)
+    await writeIndex(sessionId, list.filter((c) => c.path !== path))
+    for (const c of mine) await rm(join(dirOf(sessionId), `${c.id}.bak`), { force: true })
+    return { restored: [{ path, what }], failed: [] }
+  } catch (err) {
+    return { restored: [], failed: [{ path, why: (err as Error).message }] }
+  }
+}
+
 export interface UndoResult {
   restored: Array<{ path: string; what: string }>
   failed: Array<{ path: string; why: string }>

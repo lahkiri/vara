@@ -285,6 +285,7 @@ export const OWNER_ONLY_SETTINGS: Record<string, string> = {
   'agent.desktop': 'it gives the agent your screen, mouse and keyboard',
   'agent.shellApproval': 'it decides which commands need your yes before they run',
   'agent.privacy': 'it decides whether the agent may open your private files (keys, .env, dot-folders)',
+  'agent.kinds': 'it decides what you may do without asking (Settings → Permissions)',
   'agent.otherChats': 'it decides whether chats can read each other',
   'agent.shellPassthrough': "it lets VARA's own keys into the shell",
   defaultVerifyCommand: 'it is a command VARA runs',
@@ -685,7 +686,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       if (!c) throw new Error(`No connector "${id}". Ids: ${CONNECTORS.map((x) => x.id).join(', ')}.`)
       if (cfg.mcp.servers[c.id]) throw new Error(`"${c.name}" is already connected.`)
       if (c.oauth && !(await oauthStatus(c.id)).signedIn) {
-        throw new Error(`${c.name} signs in with a browser, which only the owner can do (you cannot sign in for them). Ask the user to press Connect on it in Settings → Connectors, or run: vara connectors login ${c.id} — then add it again.`)
+        throw new Error(`${c.name} signs in with a browser, which only the owner can do (you cannot sign in for them). Ask the user to press Connect on it in Settings → Tools, or run: vara connectors login ${c.id} — then add it again.`)
       }
       const have = new Set(await deps.secretNames().catch(() => [] as string[]))
       const missing = c.secrets.filter((s) => !have.has(s.name))

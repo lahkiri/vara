@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Box, Text, useInput } from 'ink'
 import { COMMANDS, helpLines, type HelpLine } from './commands.js'
+import { Screen } from './screen.js'
 import { theme } from './theme.js'
 
 /**
@@ -16,7 +17,7 @@ export function HelpView({
 }: {
   /** Terminal width. */
   columns: number
-  /** Rows the list may use; the frame adds four (border, title, filter, footer). */
+  /** Rows the list may use. */
   rows: number
   initialQuery?: string
   onClose: () => void
@@ -24,13 +25,15 @@ export function HelpView({
   const [query, setQuery] = useState(initialQuery)
   const [offset, setOffset] = useState(0)
 
-  // Border (2) + padding (2) + the two-space indent of the rows.
+  // The screen's padding and the two-space indent of the rows.
   const inner = Math.max(30, columns - 6)
   const lines = helpLines(inner, query)
+  const half = Math.floor((columns - 4) / 2)
+  const lead: Array<[Cell, Cell]> = query || columns < 76 ? [] : [...leadRows(), [null, null], [{ head: 'Every command' }, null], [null, null]]
+  const total = lead.length + lines.length
   const visible = Math.max(3, rows)
-  const maxOffset = Math.max(0, lines.length - visible)
+  const maxOffset = Math.max(0, total - visible)
   const top = Math.min(offset, maxOffset)
-  const page = lines.slice(top, top + visible)
 
   useInput((raw, key) => {
     if (key.escape || key.return) return onClose()
@@ -51,35 +54,40 @@ export function HelpView({
   const commandWidth = Math.max(0, ...lines.map((l) => (l.kind === 'command' && l.text ? l.head.length : 0)))
   const keyWidth = Math.max(0, ...lines.map((l) => (l.kind === 'key' ? l.keys.length : 0)))
   const matched = query.trim() ? COMMANDS.filter((c) => lines.some((l) => l.kind === 'command' && l.name === c.name)).length : COMMANDS.length
-  const scrollable = lines.length > visible
+  const scrollable = lines.length + lead.length > visible
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={theme.brand} paddingX={1} marginBottom={1}>
-      <Box justifyContent="space-between">
-        <Text bold color={theme.brand}>
-          Help
-        </Text>
-        <Text color={theme.muted}>
-          {query.trim() ? `${matched} of ${COMMANDS.length} commands` : `${COMMANDS.length} commands`}
-        </Text>
-      </Box>
-      <Box marginBottom={1}>
-        <Text color={theme.brand}>▸ </Text>
-        {query ? <Text>{query}</Text> : <Text color={theme.muted}>type to filter — e.g. cost, model, undo</Text>}
-      </Box>
-      {page.map((line, i) => (
-        <Row key={top + i} line={line} commandWidth={commandWidth} keyWidth={keyWidth} />
-      ))}
-      <Box marginTop={1} justifyContent="space-between">
-        <Text color={theme.muted}>{scrollable ? '↑↓ PgUp PgDn scroll · ' : ''}type to filter · Esc close</Text>
-        {scrollable ? (
-          <Text color={theme.muted}>
-            {top + 1}–{Math.min(lines.length, top + visible)} of {lines.length}
-          </Text>
-        ) : null}
-      </Box>
-    </Box>
+    <Screen
+      title={query ? <>Keys and commands  <Text bold={false}>{query}</Text><Text inverse> </Text></> : 'Keys and commands'}
+      right={query ? `${matched} of ${COMMANDS.length} commands` : 'type to filter'}
+      keys={[...(scrollable ? [['↑↓', 'scroll']] as Array<[string, string]> : []), ['Esc', 'back'], ...(scrollable ? [['', `${top + 1} to ${Math.min(total, top + visible)} of ${total}`]] as Array<[string, string]> : [])]}
+    >
+      {Array.from({ length: Math.min(visible, total - top) }, (_, i) => top + i).map((i) =>
+        i < lead.length ? <Pair key={i} row={lead[i]!} half={half} /> : <Row key={i} line={lines[i - lead.length]!} commandWidth={commandWidth} keyWidth={keyWidth} />,
+      )}
+    </Screen>
   )
+}
+
+type Cell = { head: string } | { k: string; does: string } | null
+
+/** The keys people use, in two columns: what comes first when nothing is typed. */
+function leadRows(): Array<[Cell, Cell]> {
+  const column = (groups: Array<[string, Array<[string, string]>]>): Cell[] => groups.flatMap(([head, list], i): Cell[] => [...(i ? [null] : []), { head }, ...list.map(([k, does]) => ({ k, does }))])
+  const left = column([
+    ['Session', [['Enter', 'send'], ['Ctrl J', 'new line'], ['Esc Esc', 'pause the work'], ['@', 'attach a file'], ['/', 'commands'], ['Tab', 'plan or build'], ['Ctrl N', 'new session'], ['Ctrl W', 'close this tab']]],
+    ['Look around', [['Ctrl K', 'find anything'], ['Ctrl O', 'settings'], ['Ctrl B', 'side panel'], ['PgUp PgDn', 'scroll'], ['Ctrl G', 'back to the latest']]],
+  ])
+  const right = column([
+    ['When VARA asks', [['y Enter', 'allow once'], ['a Enter', 'always in this project'], ['n Enter', 'decline']]],
+    ['Commands people use most', [['/diff', 'every change so far'], ['/undo', 'put back the last change'], ['/cost', 'what this costs'], ['/model', 'use another model'], ['/agents', 'agents at work'], ['/mode plan', 'read only'], ['/export', 'save the conversation'], ['/help word', 'search this page']]],
+  ])
+  return Array.from({ length: Math.max(left.length, right.length) }, (_, i) => [left[i] ?? null, right[i] ?? null])
+}
+
+function Pair({ row, half }: { row: [Cell, Cell]; half: number }): React.ReactElement {
+  const cell = (c: Cell): React.ReactElement => (!c ? <Text> </Text> : 'head' in c ? <Text color={theme.muted}>{c.head}</Text> : <Text wrap="truncate-end"><Text bold>{c.k.padEnd(14)}</Text><Text color={theme.soft}>{c.does}</Text></Text>)
+  return <Box><Box width={half} flexShrink={0}>{cell(row[0])}</Box><Box>{cell(row[1])}</Box></Box>
 }
 
 function Row({ line, commandWidth, keyWidth }: { line: HelpLine; commandWidth: number; keyWidth: number }): React.ReactElement {
@@ -87,7 +95,7 @@ function Row({ line, commandWidth, keyWidth }: { line: HelpLine; commandWidth: n
   switch (line.kind) {
     case 'section':
       return (
-        <Text bold color={theme.accent}>
+        <Text color={theme.muted}>
           {line.text}
         </Text>
       )
@@ -123,7 +131,7 @@ function Row({ line, commandWidth, keyWidth }: { line: HelpLine; commandWidth: n
       return (
         <Text wrap="truncate-end">
           {'  '}
-          <Text color={theme.brand}>{line.keys}</Text>
+          <Text bold>{line.keys}</Text>
           {pad(keyWidth + 2 - line.keys.length)}
           <Text>{line.text}</Text>
         </Text>

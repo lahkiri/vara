@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -37,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -101,10 +98,11 @@ fun ScanWarnings(warnings: List<HostScanWarning>) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SkillRow(s: HostSkill, busy: Boolean, open: () -> Unit, setEnabled: (Boolean) -> Unit) {
+    Line()
     Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(s.name, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr))
+                Text(s.name, style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr))
                 Pill(skillSourceName(s.source), if (s.source == "project") MaterialTheme.colorScheme.primary else Vara.colors.muted)
                 if (s.warnings.isNotEmpty()) Pill(stringResource(R.string.sk_warnings), Vara.colors.waiting)
                 if (!s.enabled) Pill(stringResource(R.string.sk_off), Vara.colors.muted)
@@ -160,7 +158,7 @@ fun HostSkillsScreen(s: HostSkillsState, a: HostSkillsActions) {
                     item { Group { for (sk in skills) SkillRow(sk, s.busy, open = { a.open(sk.name) }, setEnabled = { a.setEnabled(sk.name, it) }) } }
                 }
                 item {
-                    OutlinedButton(onClick = a.add, enabled = !s.busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.sk_new)) }
+                    OutlinedButton(onClick = a.add, enabled = !s.busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.sk_new)) }
                 }
             }
         }
@@ -207,12 +205,12 @@ fun HostSkillScreen(s: HostSkillsState, name: String, source: String?, a: HostSk
 @Composable
 private fun SkillEditor(skill: HostSkill, source: String, busy: Boolean, save: (String) -> Unit) {
     var text by rememberSaveable(skill.name, source) { mutableStateOf(source) }
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
         OutlinedTextField(
             text, { text = it.take(100_000) },
             readOnly = !skill.editable,
             minLines = 12, maxLines = 24,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr),
             modifier = Modifier.fillMaxWidth(),
         )
         if (skill.editable) {
@@ -238,7 +236,7 @@ fun HostAddSkillScreen(s: HostSkillsState, a: HostAddSkillActions) {
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item { HostStatus(s.busy, s.error, null) }
             item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                     OutlinedTextField(
                         name, { name = it.lowercase().take(40) }, singleLine = true,
                         label = { Text(stringResource(R.string.mc_name)) },
@@ -280,7 +278,7 @@ fun HostProposalScreen(s: HostSkillsState, id: String, a: HostProposalActions) {
                     if (p.reason.isNotBlank()) Text(p.reason, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
                     Text(
                         stringResource(if (p.scope == "project") R.string.sk_this_project else R.string.sk_everywhere) +
-                            if (p.replaces != "none") " · " + stringResource(R.string.sk_replaces, skillSourceName(p.replaces)) else "",
+                            if (p.replaces != "none") ", " + stringResource(R.string.sk_replaces, skillSourceName(p.replaces)) else "",
                         style = MaterialTheme.typography.bodySmall, color = if (p.replaces != "none") Vara.colors.waiting else Vara.colors.muted,
                         modifier = Modifier.padding(top = 6.dp),
                     )
@@ -293,12 +291,12 @@ fun HostProposalScreen(s: HostSkillsState, id: String, a: HostProposalActions) {
             item {
                 OutlinedTextField(
                     p.body, {}, readOnly = true, minLines = 10, maxLines = 24,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
             item {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !s.busy, onClick = a.reject, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
                         Text(stringResource(R.string.sk_reject), color = Vara.colors.failed)
                     }
@@ -338,6 +336,7 @@ fun mcpStatusName(status: String): String = stringResource(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun McpRow(srv: HostMcpServer, busy: Boolean, a: HostMcpActions) {
+    Line()
     Column(Modifier.fillMaxWidth().clickable { a.open(srv.name) }.padding(horizontal = 20.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(
@@ -350,7 +349,7 @@ private fun McpRow(srv: HostMcpServer, busy: Boolean, a: HostMcpActions) {
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(srv.name, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr))
+                Text(srv.name, style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 3.dp)) {
                     Pill(stringResource(if (srv.kind == "remote") R.string.mc_remote else R.string.mc_local), Vara.colors.muted)
                     if (srv.auth == "key") Pill(stringResource(R.string.mc_auth_key_badge), Vara.colors.muted)
@@ -407,7 +406,7 @@ fun HostMcpScreen(s: HostMcpState, a: HostMcpActions) {
                     item { Group { for (srv in d.servers) McpRow(srv, s.busy, a) } }
                 }
                 item {
-                    OutlinedButton(onClick = a.add, enabled = !s.busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.mc_add)) }
+                    OutlinedButton(onClick = a.add, enabled = !s.busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.mc_add)) }
                 }
                 item { Text(stringResource(R.string.mc_secrets_note, hostName(s.host)), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
             }
@@ -475,7 +474,7 @@ fun HostMcpServerScreen(s: HostMcpState, name: String, a: HostMcpServerActions) 
             if (!srv.connector) {
                 item { SectionLabel(stringResource(if (srv.kind == "remote") R.string.mc_edit_url else R.string.mc_edit_command)) }
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
                         OutlinedTextField(
                             target, { target = it.take(2000) }, singleLine = true, enabled = !s.busy,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
@@ -503,7 +502,7 @@ fun HostMcpServerScreen(s: HostMcpState, name: String, a: HostMcpServerActions) 
             if (srv.kind == "remote") {
                 item { SectionLabel(stringResource(R.string.mc_auth)) }
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
                         Text(
                             when (srv.auth) {
                                 "key" -> stringResource(R.string.mc_auth_key_note, srv.keyHeader ?: "Authorization", hostName(s.host))
@@ -568,7 +567,7 @@ fun HostMcpServerScreen(s: HostMcpState, name: String, a: HostMcpServerActions) 
                 }
             }
             item {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !s.busy && srv.enabled, onClick = a.reconnect) { Text(stringResource(R.string.mc_reconnect)) }
                     TextButton(enabled = !s.busy, onClick = a.remove) { Text(stringResource(R.string.mc_remove), color = Vara.colors.failed) }
                 }
@@ -621,7 +620,7 @@ fun HostAddMcpScreen(s: HostMcpState, a: HostAddMcpActions) {
             }
             item { SectionLabel(stringResource(R.string.mc_custom)) }
             item {
-                Column(Modifier.padding(horizontal = 16.dp)) {
+                Column(Modifier.padding(horizontal = 20.dp)) {
                     OutlinedTextField(
                         name, { name = it.take(31) }, singleLine = true,
                         label = { Text(stringResource(R.string.mc_name)) },
@@ -634,7 +633,7 @@ fun HostAddMcpScreen(s: HostMcpState, a: HostAddMcpActions) {
                     OutlinedTextField(
                         input, { input = it.take(2000) }, singleLine = true,
                         label = { Text(stringResource(R.string.mc_input)) },
-                        placeholder = { Text("npx -y @scope/server  ·  https://…") },
+                        placeholder = { Text("npx -y @scope/server ,  https://…") },
                         supportingText = { Text(stringResource(R.string.mc_input_help)) },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),

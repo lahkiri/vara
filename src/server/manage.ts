@@ -1,3 +1,4 @@
+import { findModel } from '../llm/registry.js'
 import type { GatewayControl } from '../gateway/controller.js'
 import { existsSync, statSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -38,6 +39,8 @@ import { scrubAll, scrubSystem } from '../security/redact.js'
 import { agentProblem, asAgent, type AgentDef } from '../core/agents.js'
 import { listChanges, markUndone, reverted, undoProblem } from '../core/self-changes.js'
 import { applyCostPatch, costBoard } from './cost-api.js'
+import { findOllama, healthView } from './health-api.js'
+import { applyPermissionsPatch, permissionsView } from './permissions-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
 import { forgetProject, scanFindings, trustedProjects } from '../security/project-trust.js'
 import { approvalRules, forgetApprovalRule } from '../core/approval-rules.js'
@@ -172,6 +175,7 @@ export class Manager {
             contextTokens: ctx.windowTokens,
             contextOrigin: ctx.origin,
             ...(m.maxOutputTokens ? { maxOutputTokens: m.maxOutputTokens } : {}),
+            ...priceOf(id),
             thinking: t.support ? { levels: t.support.levels, level: t.level ?? t.support.default, note: t.support.note } : null,
           }
         }),
@@ -1069,6 +1073,7 @@ export class Manager {
       minIntervalMinutes: cfg.minIntervalMinutes,
       canRun: !!this.d.scheduleRun,
       jobs: listJobs().map((j) => this.jobView(j)),
+      next: upcoming(listJobs().filter((j) => !j.paused), new Date()),
     }
   }
 
@@ -1156,6 +1161,15 @@ export class Manager {
       if ('mode' in body) {
         if (body['mode'] !== 'plan' && body['mode'] !== 'build') return bad('Mode: plan (read-only) or build.')
         patch.mode = body['mode']
+      }
+      if ('allow' in body || 'disallow' in body) {
+        const allow = typeof body['allow'] === 'string' ? body['allow'] : null
+        const drop = typeof body['disallow'] === 'string' ? body['disallow'] : null
+        // Only a command this work was really refused can be allowed: nobody types a blank cheque here.
+        if (allow !== null && !job.refused?.some((r) => r.command === allow)) return bad('That command is not one this work was refused.')
+        if (allow !== null && scrubAll(allow) !== allow) return bad('That command holds something that looks like a secret. Change the work instead.')
+        patch.allowed = [...new Set([...(job.allowed ?? []).filter((c) => c !== drop), ...(allow !== null ? [allow] : [])])].slice(0, 20)
+        if (allow !== null) patch.refused = (job.refused ?? []).filter((r) => r.command !== allow)
       }
       if ('paused' in body) {
         if (typeof body['paused'] !== 'boolean') return bad('Paused: on or off.')
@@ -1248,6 +1262,15 @@ export class Manager {
       if (method === 'GET') return good(this.settings())
       if (method === 'PATCH') return this.patchSettings(body)
     }
+    if (a === 'permissions' && !b) {
+      if (method === 'GET') return good(await permissionsView(this.d.config()))
+      if (method === 'PATCH') {
+        const r = await this.guard(() => this.update((c) => applyPermissionsPatch(c, body)))
+        return r.ok ? good(await permissionsView(this.d.config())) : r
+      }
+    }
+    if (a === 'health' && !b && method === 'GET') return good(await healthView(await this.d.secretNames()))
+    if (a === 'ollama' && !b && method === 'GET') return good(await findOllama())
     if (a === 'cost') {
       if (!b && method === 'GET') return good(costBoard(this.d.config(), sharedMeter()))
       if (!b && method === 'PATCH') {
@@ -1351,6 +1374,26 @@ export class Manager {
     }
     return bad('not found', 404)
   }
+}
+
+/** Dollars per million tokens in and out, only for a model whose published price VARA carries. */
+function priceOf(id: string): { price?: { input: number; output: number } } {
+  const p = findModel(id)?.pricing
+  return p ? { price: { input: p.inputPer1M, output: p.outputPer1M } } : {}
+}
+
+/** What starts in the next 24 hours, soonest first. */
+function upcoming(jobs: Job[], now: Date): Array<{ id: string; name: string; at: string }> {
+  const end = now.getTime() + 86_400_000
+  const out: Array<{ id: string; name: string; at: string }> = []
+  for (const j of jobs) {
+    let at = new Date(j.nextAt)
+    for (let i = 0; i < 24 && at.getTime() <= end; i++) {
+      out.push({ id: j.id, name: j.name, at: at.toISOString() })
+      at = nextAfter(j, at)
+    }
+  }
+  return out.sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, 8)
 }
 
 /** scheme://host:port of a URL ("" when it does not parse): a key or sign-in belongs to one origin. */

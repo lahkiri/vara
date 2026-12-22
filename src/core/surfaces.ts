@@ -3,7 +3,7 @@
  *
  * The same engine serves the browser, the terminal, the Android app (as a computer the app is paired with, or as
  * the VARA inside the phone's own Linux), headless runs and chat gateways. Each one shows different screens. An
- * agent that names a screen the person does not have ("Settings → Agent → Other chats" inside the phone app,
+ * agent that names a screen the person does not have ("Settings → How it works" inside the phone app,
  * where there is no such page) sends them looking for something that is not there. So every session carries the
  * client that started it (or the last one that wrote to it), and the agent is told what that client really has,
  * in the person's language, and what to say when something is missing.
@@ -59,28 +59,28 @@ interface Words {
 
 /** The browser's own pages. There is no web interface inside the phone app. */
 const WEB: Record<Place, Words> = {
-  otherChats: { en: 'Settings → Agent → Other chats', ar: 'الإعدادات ← الوكيل ← المحادثات الأخرى' },
+  otherChats: { en: 'Settings → How it works → Read your other sessions', ar: 'الإعدادات ← طريقة العمل ← قراءة جلساتك الأخرى' },
   models: { en: 'Settings → Models', ar: 'الإعدادات ← النماذج' },
-  permissions: { en: 'the Permissions menu beside the mode, under the message box', ar: 'قائمة الصلاحيات بجانب الوضع، أسفل مربع الرسالة' },
+  permissions: { en: 'Settings → Permissions (every session), or the permissions menu under the message box (this one)', ar: 'الإعدادات ← الصلاحيات (كل الجلسات)، أو قائمة الصلاحيات أسفل مربع الرسالة (هذه الجلسة)' },
   mode: { en: 'the mode menu under the message box', ar: 'قائمة الوضع أسفل مربع الرسالة' },
-  limits: { en: 'Settings → Agent → Limits', ar: 'الإعدادات ← الوكيل ← الحدود' },
-  connectors: { en: 'Settings → Connectors', ar: 'الإعدادات ← الموصلات' },
-  secrets: { en: 'Settings → Connectors (each connector asks for its key)', ar: 'الإعدادات ← الموصلات (كل موصل يطلب مفتاحه)' },
+  limits: { en: 'Settings → How it works → When to pause; for money, Settings → Cost and limits', ar: 'الإعدادات ← طريقة العمل ← متى يتوقف؛ وللمال: الإعدادات ← التكلفة والحدود' },
+  connectors: { en: 'Settings → Tools', ar: 'الإعدادات ← الأدوات' },
+  secrets: { en: 'Settings → Tools (each one asks for its key)', ar: 'الإعدادات ← الأدوات (كل أداة تطلب مفتاحها)' },
   skills: { en: 'Settings → Skills', ar: 'الإعدادات ← المهارات' },
-  mcp: { en: 'Settings → MCP', ar: 'الإعدادات ← MCP' },
+  mcp: { en: 'Settings → Tools', ar: 'الإعدادات ← الأدوات' },
   memory: { en: 'Settings → Memory', ar: 'الإعدادات ← الذاكرة' },
-  team: { en: 'Team (in the sidebar)', ar: 'الفريق (في الشريط الجانبي)' },
-  workspaces: { en: 'the workspace picker above the session list', ar: 'منتقي مساحة العمل أعلى قائمة الجلسات' },
-  schedule: { en: 'Scheduling in the VARA app (Settings → Settings on your computer), or `vara schedule` in a terminal — there is no scheduling page in the browser', ar: 'الجدولة في تطبيق VARA (الإعدادات ← إعدادات حاسوبك)، أو `vara schedule` في الطرفية — لا صفحة جدولة في المتصفح' },
-  gateways: { en: 'Settings → Gateways', ar: 'الإعدادات ← البوابات' },
+  team: { en: 'Settings → Team', ar: 'الإعدادات ← الفريق' },
+  workspaces: { en: 'the menu beside the VARA mark, at the top of the sidebar', ar: 'القائمة بجانب شعار VARA أعلى الشريط الجانبي' },
+  schedule: { en: 'Settings → Schedule', ar: 'الإعدادات ← الجدولة' },
+  gateways: { en: 'Settings → Messaging apps', ar: 'الإعدادات ← تطبيقات المراسلة' },
 }
 
 const TUI: Record<Place, Words> = {
-  otherChats: { en: '/settings → Other chats (or `vara settings`)', ar: '‏/settings ← المحادثات الأخرى (أو `vara settings`)' },
+  otherChats: { en: '/settings → How it works → Other chats (or `vara settings`)', ar: '‏/settings ← How it works ← Other chats (أو `vara settings`)' },
   models: { en: '/providers', ar: '‏/providers' },
-  permissions: { en: '/permissions', ar: '‏/permissions' },
+  permissions: { en: '/permissions (this session), /settings → Permissions (every session)', ar: '‏/permissions (هذه الجلسة)، ‏/settings ← Permissions (كل الجلسات)' },
   mode: { en: '/mode (or Tab)', ar: '‏/mode (أو Tab)' },
-  limits: { en: '/settings → limits', ar: '‏/settings ← الحدود' },
+  limits: { en: '/settings → How it works; for money, /limit', ar: '‏/settings ← How it works؛ وللمال: ‏/limit' },
   connectors: { en: '`vara connectors add <id>`', ar: '`vara connectors add <id>`' },
   secrets: { en: '`vara secret set NAME`', ar: '`vara secret set NAME`' },
   skills: { en: '/skills', ar: '‏/skills' },
@@ -97,35 +97,30 @@ const TUI: Record<Place, Words> = {
  * computer and for phone Linux alike. There is no web interface inside the app.
  */
 const APP: Partial<Record<Place, Words>> = {
-  otherChats: { en: 'Settings → Your computer and phone Linux → Agent settings → Other chats', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← إعدادات الوكيل ← المحادثات الأخرى' },
-  models: { en: 'Settings → Your computer and phone Linux → Models and providers', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← النماذج والمزوّدون' },
-  limits: { en: 'Settings → Your computer and phone Linux → Agent settings (task and goal budgets)', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← إعدادات الوكيل (حدود المهمة والهدف)' },
-  connectors: { en: 'Settings → Your computer and phone Linux → Connectors', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← الموصلات' },
-  secrets: { en: 'Settings → Your computer and phone Linux → Connectors (each connector asks for its key)', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← الموصلات (كل موصل يطلب مفتاحه)' },
-  memory: { en: 'Settings → Your computer and phone Linux → Memory', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← الذاكرة' },
-  gateways: { en: 'Settings → Your computer and phone Linux → Gateways', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← البوابات' },
-  team: { en: 'Settings → Settings on your computer (or phone Linux) → Team and guests', ar: 'الإعدادات ← إعدادات حاسوبك (أو لينكس الهاتف) ← الفريق والضيوف' },
-  workspaces: { en: 'Settings → Settings on your computer (or phone Linux) → Workspaces', ar: 'الإعدادات ← إعدادات حاسوبك (أو لينكس الهاتف) ← مساحات العمل' },
-  schedule: { en: 'Settings → Settings on your computer (or phone Linux) → Scheduling', ar: 'الإعدادات ← إعدادات حاسوبك (أو لينكس الهاتف) ← الجدولة' },
-  permissions: { en: 'the permissions chip at the top of this chat', ar: 'شارة الصلاحيات أعلى هذه المحادثة' },
-  mode: { en: 'the mode chip at the top of this chat', ar: 'شارة الوضع أعلى هذه المحادثة' },
-  skills: { en: 'Settings → Your computer and phone Linux → Skills', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← المهارات' },
-  mcp: { en: 'Settings → Your computer and phone Linux → MCP servers', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← خوادم MCP' },
+  otherChats: { en: 'Settings → your computer (or phone Linux) → How it works → Other chats', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← طريقة العمل ← المحادثات الأخرى' },
+  models: { en: 'Settings → your computer (or phone Linux) → Models', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← النماذج' },
+  limits: { en: 'Settings → your computer (or phone Linux) → How it works (task and goal limits)', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← طريقة العمل (حدود المهمة والهدف)' },
+  connectors: { en: 'Settings → your computer (or phone Linux) → Connectors', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الموصلات' },
+  secrets: { en: 'Settings → your computer (or phone Linux) → Connectors (each connector asks for its key)', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الموصلات (كل موصل يطلب مفتاحه)' },
+  memory: { en: 'Settings → your computer (or phone Linux) → Memory', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الذاكرة' },
+  gateways: { en: 'Settings → your computer (or phone Linux) → Messaging apps', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← تطبيقات المراسلة' },
+  team: { en: 'Settings → your computer (or phone Linux) → Team', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الفريق' },
+  workspaces: { en: 'Settings → your computer (or phone Linux) → Workspaces', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← مساحات العمل' },
+  schedule: { en: 'Settings → your computer (or phone Linux) → Schedule', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الجدولة' },
+  permissions: { en: 'the permissions label under the message box (this session), or Settings → your computer (or phone Linux) → Permissions (every session)', ar: 'الصلاحيات المكتوبة أسفل مربع الرسالة (هذه الجلسة)، أو الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الصلاحيات (كل الجلسات)' },
+  mode: { en: 'the form for a new session (Mode and workspace, under the message box on the first screen)', ar: 'نموذج الجلسة الجديدة (الوضع ومساحة العمل، أسفل مربع الرسالة في الشاشة الأولى)' },
+  skills: { en: 'Settings → your computer (or phone Linux) → Skills', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← المهارات' },
+  mcp: { en: 'Settings → your computer (or phone Linux) → Tools', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الأدوات' },
 }
 
 /** The app's screens, as named in the app (Arabic and English). */
 export const APP_SCREENS: Words[] = [
-  { en: 'Sessions', ar: 'الجلسات' },
-  { en: 'Needs you', ar: 'بانتظارك' },
-  { en: 'Devices', ar: 'الأجهزة' },
-  { en: 'Settings → Agent on this phone → Model and key', ar: 'الإعدادات ← الوكيل على هذا الهاتف ← الموديل والمفتاح' },
-  { en: 'Settings → Agent on this phone → Spending limit per session', ar: 'الإعدادات ← الوكيل على هذا الهاتف ← حد الإنفاق لكل جلسة' },
-  { en: 'Settings → Linux on this phone', ar: 'الإعدادات ← لينكس على هذا الهاتف' },
-  { en: 'Settings → Your computer and phone Linux → models and providers, agent settings, skills, MCP servers, memory, connectors, gateways, workspaces, team and guests, scheduling', ar: 'الإعدادات ← حاسوبك ولينكس الهاتف ← النماذج والمزوّدون، إعدادات الوكيل، المهارات، خوادم MCP، الذاكرة، الموصلات، البوابات، مساحات العمل، الفريق والضيوف، الجدولة' },
-  { en: 'Settings → Updates', ar: 'الإعدادات ← التحديثات' },
-  { en: 'Settings → Language and look', ar: 'الإعدادات ← اللغة والمظهر' },
-  { en: 'Settings → Spending and history', ar: 'الإعدادات ← الإنفاق والسجل' },
-  { en: 'in a chat: the mode and permissions chips at the top, Files, Stop', ar: 'داخل المحادثة: شارتا الوضع والصلاحيات في الأعلى، والملفات، والإيقاف' },
+  { en: 'the first screen: what needs you, then the sessions, and the box to start one', ar: 'الشاشة الأولى: ما يحتاجك، ثم الجلسات، ومربع لبدء جلسة' },
+  { en: 'Settings (the icon at the top of the first screen) → This phone → Model and key, Remembered approvals, Linux on this phone, Spending limit per session', ar: 'الإعدادات (الأيقونة أعلى الشاشة الأولى) ← هذا الهاتف ← النموذج والمفتاح، الموافقات المحفوظة، لينكس على هذا الهاتف، حد الإنفاق لكل جلسة' },
+  { en: 'Settings → Your computers → the computer: Models, Permissions, How it works, Memory, Skills, Tools, Connectors, Messaging apps, Team, Workspaces, Schedule, Remembered choices', ar: 'الإعدادات ← حواسيبك ← الحاسوب: النماذج، الصلاحيات، طريقة العمل، الذاكرة، المهارات، الأدوات، الموصلات، تطبيقات المراسلة، الفريق، مساحات العمل، الجدولة، الخيارات المحفوظة' },
+  { en: 'Settings → Connection and devices', ar: 'الإعدادات ← الاتصال والأجهزة' },
+  { en: 'Settings → App → Notifications, Language, Look, Cost, Updates', ar: 'الإعدادات ← التطبيق ← الإشعارات، اللغة، المظهر، التكلفة، التحديثات' },
+  { en: 'in a session: Changes and Files in the menu at the top; permissions, model and limit under the message box', ar: 'داخل الجلسة: التغييرات والملفات في القائمة أعلاها، والصلاحيات والنموذج والحد أسفل مربع الرسالة' },
 ]
 
 const lang = (c: ClientInfo | undefined): 'ar' | 'en' => c?.lang ?? 'en'

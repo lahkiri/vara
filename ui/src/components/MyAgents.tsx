@@ -3,7 +3,8 @@ import { api } from '../api'
 import { useT } from '../i18n'
 import type { AgentChip, AgentColor, AgentRow } from '../types'
 import { useAct } from './toast'
-import { Badge, Button, Dialog, Field } from './ui'
+import { Part } from './rows'
+import { Button, Dialog, Field } from './ui'
 
 const BASE = '/api/manage/agents'
 export const AGENT_COLORS: AgentColor[] = ['blue', 'green', 'purple', 'orange', 'red', 'teal', 'pink', 'yellow', 'gray']
@@ -78,7 +79,7 @@ function Editor({ agent, taken, onClose, onSaved }: { agent: AgentRow | null; ta
       <Field label={t('ma_role')} hint={t('ma_roleHelp')}>
         <textarea rows={5} value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={1000} dir="auto" aria-label={t('ma_role')} />
       </Field>
-      <label className="check-row">
+      <label className="gate-check">
         <input type="checkbox" checked={work} onChange={(e) => setWork(e.target.checked)} />
         <span>{t('ma_work')}</span>
       </label>
@@ -100,42 +101,29 @@ function Editor({ agent, taken, onClose, onSaved }: { agent: AgentRow | null; ta
   )
 }
 
-/** Settings → Agent → your agents: the kept ones, called with @Name in any chat. */
+/** Settings → How it works → your agents: the kept ones, called with @Name in any chat. */
 export function MyAgentsPanel({ rows, set }: { rows: AgentRow[] | null; set: (r: AgentRow[]) => void }) {
   const t = useT()
   const { busy, act } = useAct()
   const [editing, setEditing] = useState<AgentRow | 'new' | null>(null)
   return (
-    <div className="my-agents">
-      <h3 className="sec">{t('ma_title')}</h3>
-      <p className="muted">{t('ma_help')}</p>
-      {rows && !rows.length ? <p className="muted">{t('ma_empty')}</p> : null}
-      {(rows ?? []).map((a) => (
-        <div key={a.name} className="srow">
-          <div className="srow-label">
-            <span className="my-agent-head">
-              <AgentTag name={a.name} color={a.color} />
-              <Badge tone={a.kind === 'work' ? 'ok' : 'muted'}>{t(a.kind === 'work' ? 'ma_k_work' : 'ma_k_explore')}</Badge>
-            </span>
-            <span className="muted" dir="auto">
-              {a.description || a.instructions.slice(0, 120)}
-            </span>
-          </div>
-          <div className="srow-control">
-            <Button kind="ghost" onClick={() => setEditing(a)}>
-              {t('edit')}
-            </Button>
-            <Button kind="ghost" disabled={!!busy} onClick={() => void act('delete', () => api<AgentRow[]>('DELETE', `${BASE}/${encodeURIComponent(a.name)}`), t('saved')).then((r) => r && set(r))}>
-              {t('remove')}
-            </Button>
-          </div>
-        </div>
-      ))}
-      <Button kind="primary" onClick={() => setEditing('new')}>
-        {t('ma_new')}
-      </Button>
+    <Part title={t('ma_title')} about={rows && !rows.length ? t('ma_empty') : t('ma_help')}>
+      {rows?.length ? (
+        <table className="tb">
+          <tbody>
+            {rows.map((a) => (
+              <tr key={a.name}>
+                <td><AgentTag name={a.name} color={a.color} /><div className="t3" dir="auto">{a.description || a.instructions.slice(0, 120)}</div></td>
+                <td className="t3">{t(a.kind === 'work' ? 'ma_k_work' : 'ma_k_explore')}</td>
+                <td><button className="link" onClick={() => setEditing(a)}>{t('edit')}</button>{'  '}<button className="link" disabled={!!busy} onClick={() => void act('delete', () => api<AgentRow[]>('DELETE', `${BASE}/${encodeURIComponent(a.name)}`), t('saved')).then((r) => r && set(r))}>{t('remove')}</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      <div className="bar"><Button onClick={() => setEditing('new')}>{t('ma_new')}</Button></div>
       {editing ? <Editor agent={editing === 'new' ? null : editing} taken={(rows ?? []).map((r) => r.name)} onClose={() => setEditing(null)} onSaved={set} /> : null}
-    </div>
+    </Part>
   )
 }
 
@@ -150,7 +138,7 @@ export function AgentChips({ agents }: { agents: AgentChip[] | undefined }) {
         {agents.map((a) => (
           <li key={a.name}>
             <AgentTag name={a.name} color={a.color} />
-            <span className="muted" dir="auto">
+            <span className="t3" dir="auto">
               {a.description}
               {a.scope === 'chat' ? ` (${t('ma_chatOnly')})` : ''}
             </span>

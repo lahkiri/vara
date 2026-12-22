@@ -60,24 +60,23 @@ describe('TUI — sub-agents are visible', () => {
       await settle()
 
       // while they run: lines in the conversation, with roles and the dependency
-      await vi.waitFor(() => expect(inst.lastFrame()).toMatch(/agent #1 · .*review auth \[reviewer\]/), { timeout: 4000 })
-      expect(inst.lastFrame()).toMatch(/write tests \[tester\] ← auth/)
+      await vi.waitFor(() => expect(inst.lastFrame()).toMatch(/review auth, reviewer: +working/), { timeout: 4000 })
+      expect(inst.lastFrame()).toMatch(/write tests, tester: +waits for auth/)
 
       // when the swarm ends: one summary line, and the panel keeps the finished swarm
-      await vi.waitFor(() => expect(inst.lastFrame()).toMatch(/agents #1: 3 done/), { timeout: 6000 })
-      expect(inst.lastFrame()).toContain('AGENTS #1')
+      await vi.waitFor(() => expect(inst.lastFrame()).toMatch(/Agents: 3 done/), { timeout: 6000 })
 
       // /agents: the full view with every agent, then back with Esc
       inst.stdin.write('/agents')
       await settle()
       inst.stdin.write(ENTER)
-      await vi.waitFor(() => expect(inst.lastFrame()).toContain('Agents #1'), { timeout: 3000 })
+      await vi.waitFor(() => expect(inst.lastFrame()).toContain('3 agents  finished'), { timeout: 3000 })
       const f = inst.lastFrame()!
       expect(f).toContain('review billing')
-      expect(f).toContain('cancel')
+      expect(f).toContain('joined report')
       await settle()
       inst.stdin.write(ESC)
-      await vi.waitFor(() => expect(inst.lastFrame()).not.toContain('↑/↓ pick'), { timeout: 3000 })
+      await vi.waitFor(() => expect(inst.lastFrame()).not.toContain('joined report'), { timeout: 3000 })
       inst.unmount()
     } finally {
       await rm(dir, { recursive: true, force: true })

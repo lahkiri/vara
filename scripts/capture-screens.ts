@@ -1,60 +1,84 @@
 /**
- * Makes the README screenshots from the REAL web interface (see scripts/demo-env.ts for what is real and what is
- * scripted).   npm run build && npx tsx scripts/capture-screens.ts      → docs/img/*.png
- * With --review it saves the other screens (settings, palette, team…) to .taste-skill/review to look at instead.
+ * The README pictures of the browser interface, taken from the real one: the real host and the real engine on the demo
+ * shop (demo-host.ts). Only the model is scripted (demo-story.ts), so nothing here needs a key or a network.
+ *
+ *   npm run build && npx tsx scripts/capture-screens.ts         → docs/img/web-*.png
+ *   npm run build && npx tsx scripts/capture-screens.ts --gif   → docs/img/demo.gif (needs ffmpeg)
  */
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { root, sleep, startDemo } from './demo-env.js'
+import { openBrowser, sleep } from './demo-browser.js'
+import { startDemoHost } from './demo-host.js'
 
-const review = process.argv.includes('--review')
-const out = review ? join(root, '.taste-skill', 'review') : join(root, 'docs', 'img')
-mkdirSync(out, { recursive: true })
-const d = await startDemo()
-const save = async (name: string, w: number, h: number, scale = 2) => {
-  await d.viewport(w, h, scale)
-  await sleep(500)
-  writeFileSync(join(out, `${name}.png`), Buffer.from(await d.png(), 'base64'))
-  console.log('saved', name)
-}
+const img = (name: string): string => join('docs', 'img', name)
+const gif = process.argv.includes('--gif')
+const demo = await startDemoHost({ port: 7793, seedOnly: gif })
+const [base, token] = demo.url.split('#token=') as [string, string]
+const b = await openBrowser()
+const look = (theme: string, lang: string) => b.evaluate(`localStorage.setItem('vara.theme', '${theme}'); localStorage.setItem('vara.lang', '${lang}')`)
+
 try {
-  if (review) {
-    await d.clickText('Settings')
-    await sleep(1200)
-    await save('settings', 1440, 900, 1)
-    for (const tab of ['Connectors', 'Gateways', 'Memory', 'Skills', 'Models', 'Modes']) {
-      if (await d.clickText(tab)) {
-        await sleep(900)
-        await save(`settings-${tab.toLowerCase()}`, 1440, 900, 1)
+  await b.viewport(1440, 900)
+  await b.go(demo.url)
+  await look('vara', 'en')
+  if (gif) {
+    const { TAX } = await import('./demo-story.js')
+    demo.teller.pace = 1100
+    const dir = mkdtempSync(join(tmpdir(), 'vara-frames-'))
+    await b.viewport(1280, 800, 1)
+    await b.go(`${base}#/`)
+    let n = 0
+    const grab = async (times = 1, every = 150): Promise<void> => {
+      for (let i = 0; i < times; i++) {
+        const t = Date.now()
+        writeFileSync(join(dir, `f${String(n++).padStart(4, '0')}.png`), await b.png())
+        await sleep(Math.max(0, every - (Date.now() - t)))
       }
     }
-    await d.clickText('Team')
-    await sleep(900)
-    await save('team', 1440, 900, 1)
-    await d.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))")
-    await sleep(700)
-    await save('palette', 1440, 900, 1)
+    await grab(6)
+    for (let i = 6; i < TAX.ask.length + 6; i += 6) (await b.type(TAX.ask.slice(0, i)), await grab(1, 80))
+    await b.enter()
+    const until = async (text: string, max = 400): Promise<void> => {
+      for (let i = 0; i < max; i++) {
+        await grab()
+        if (await b.evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`)) return
+      }
+      throw new Error(`"${text}" never came`)
+    }
+    await until('Always in this project')
+    await grab(14)
+    await b.click('Allow')
+    await grab(12)
+    await b.click('Proof')
+    await until('All 3 points are proven')
+    await grab(6)
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '7', '-i', join(dir, 'f%04d.png'), '-vf', 'scale=1000:-1:flags=lanczos,tpad=stop_mode=clone:stop_duration=4,split[a][b];[a]palettegen=max_colors=224:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle', '-loop', '0', img('demo.gif')], { stdio: 'inherit' })
+    rmSync(dir, { recursive: true, force: true })
+    console.log('saved', img('demo.gif'), 'from', n, 'frames')
   } else {
-    await save('home', 1440, 900)
-    await d.setText('The cart total ignores quantities. Fix it and run the tests.')
-    await sleep(300)
-    await d.pressEnter()
-    await sleep(9000)
-    // The default theme follows the system, and headless Chrome reports dark: pin light here, or this picture and
-    // session-dark come out the same.
-    await d.evaluate("localStorage.setItem('vara.theme', 'light')")
-    await d.call('Page.reload')
-    await sleep(3000)
-    await save('session', 1440, 900)
-    await d.evaluate("localStorage.setItem('vara.theme', 'vara')")
-    await d.call('Page.reload')
-    await sleep(3000)
-    await save('session-dark', 1440, 900)
-    await d.evaluate("localStorage.setItem('vara.theme', 'light')")
-    await d.call('Page.reload')
-    await sleep(3000)
-    await save('mobile', 390, 844)
+    const at = async (route: string, name: string, ready?: () => Promise<unknown>): Promise<void> => {
+      await b.go(`${base}#${route}`)
+      await ready?.()
+      await sleep(600)
+      await b.save(img(name))
+    }
+    await at(`/s/${demo.ids.tax}`, 'web-approval.png')
+    await at('/', 'web-home.png')
+    await at('/settings/perm', 'web-permissions.png')
+    await demo.finish()
+    await at(`/s/${demo.ids.tax}`, 'web-proof.png', () => b.click('Proof'))
+    await look('light', 'en')
+    await at(`/s/${demo.ids.tax}`, 'web-light.png', () => b.click('Proof'))
+    await look('vara', 'ar')
+    await at(`/s/${demo.ids.tax}`, 'web-ar.png', () => b.click('الإثبات'))
   }
+} catch (e) {
+  console.error(e)
+  process.exitCode = 1
 } finally {
-  await d.stop()
+  await b.close()
+  await demo.stop()
+  process.exit()
 }

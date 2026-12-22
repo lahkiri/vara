@@ -6,8 +6,8 @@ import { scrubSystem } from '../security/redact.js'
 import { nextRun, parseSpec } from './spec.js'
 
 /**
- * Scheduled jobs live in one small JSON file in VARA_HOME, written by the local `vara schedule` command and by the host (its scheduler, and the paired phone's Scheduling screen)
- * (there is no browser page and no agent tool for it: only the owner can add or run a job, at this machine or from a paired phone).
+ * Scheduled jobs live in one small JSON file in VARA_HOME, written by the local `vara schedule` command and by the host (its scheduler, the browser's Schedule page and the paired phone's Scheduling screen)
+ * (there is no agent tool for it: only the owner can add or run a job, at this machine, in the browser or from a paired phone).
  */
 
 export interface Job {
@@ -26,6 +26,14 @@ export interface Job {
   lastFinishedAt?: string
   lastStatus?: 'ok' | 'failed' | 'skipped'
   lastNote?: string
+  /** The session of the last run, what it cost, and how much of it was proven. */
+  lastSession?: string
+  lastCostUsd?: number | null
+  lastProof?: { proven: number; total: number }
+  /** Commands the last run was refused because they need a yes and nobody was there. */
+  refused?: Array<{ command: string; why: string }>
+  /** Commands the owner allows for this work, exactly as written. */
+  allowed?: string[]
   /** Set while a run is in progress; a mark older than the run limit is treated as stale. */
   runningSince?: string
 }

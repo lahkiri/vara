@@ -8,66 +8,48 @@ import {
   PRESETS,
   applyPreset,
   canSplit,
+  closeWork,
   fitToWindow,
   loadLayout,
   matchPreset,
   modeFor,
-  resetPane,
-  setPane,
-  showDock,
-  showSide,
+  setNav,
+  setTalk,
+  showWork,
   sizeFromDrag,
   sizeFromKey,
   splitFromDrag,
   splitFromKey,
   storeLayout,
-  togglePane,
-  type DockTab,
   type LayoutState,
   type PresetId,
-  type SideTab,
+  type WorkTab,
 } from '../layout'
+import { usePrefs } from '../prefs'
 import { closeTab as closeTabIn, loadTabs, moveTab, openTab, splitWith, stepTab, storeTabs, swapSplit, unsplit, type TabsState } from '../tabs'
 import type { SessionSummary } from '../types'
 import type { Route } from './Sidebar'
 import { Splitter } from './Splitter'
-import { StatusBar } from './StatusBar'
+import { nameOf } from '../status'
 import { TabBar } from './TabBar'
-
-/** What a session pane tells the status bar about itself. */
-export interface SessionInfo {
-  title: string
-  state: string
-  model?: string
-  costUsd: number | null
-  costPartial: boolean
-  /** Input + output tokens when the host counts them; null otherwise. */
-  tokens: number | null
-  modelCalls: number
-  /** Agents running now / in the latest swarm run. */
-  agentsRunning: number
-  agentsTotal: number
-  connected: boolean
-}
 
 export interface WorkbenchApi {
   layout: LayoutState
-  narrow: boolean
-  /** Effective visibility (on narrow screens: the drawer state). */
-  sideOpen: boolean
-  dockOpen: boolean
-  sideSlot: HTMLElement | null
-  dockSlot: HTMLElement | null
+  /** One column: the conversation and the work take turns (a small window, or two sessions side by side). */
+  single: boolean
+  /** In one column: which side shows. */
+  showing: 'talk' | 'work'
+  show: (what: 'talk' | 'work') => void
+  /** The conversation's width beside the work, in pixels. */
+  talkWidth: number
+  resizeTalk: (size: number) => void
   focused: string | null
   setFocused: (id: string) => void
-  openSide: (tab: SideTab, toggle?: boolean) => void
-  openDock: (tab: DockTab, toggle?: boolean) => void
-  closeSide: () => void
-  closeDock: () => void
-  setSideTab: (tab: SideTab) => void
-  setDockTab: (tab: DockTab) => void
-  setInfo: (id: string, info: SessionInfo | null) => void
+  openWork: (tab: WorkTab, toggle?: boolean) => void
+  closeWork: () => void
   closeTab: (id: string) => void
+  preset: PresetId | null
+  setPreset: (p: PresetId) => void
   tabs: TabsState
 }
 
@@ -75,22 +57,24 @@ export const WorkbenchContext = createContext<WorkbenchApi | null>(null)
 /** Null outside the workbench (tests, isolated renders). */
 export const useWorkbench = (): WorkbenchApi | null => useContext(WorkbenchContext)
 
-function useViewport(): { w: number; h: number } {
-  const [v, setV] = useState(() => ({ w: typeof window === 'undefined' ? 1440 : window.innerWidth, h: typeof window === 'undefined' ? 900 : window.innerHeight }))
+function useWidth(): number {
+  const [w, setW] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth))
   useEffect(() => {
-    const on = (): void => setV((cur) => (cur.w === window.innerWidth && cur.h === window.innerHeight ? cur : { w: window.innerWidth, h: window.innerHeight }))
+    const on = (): void => setW(window.innerWidth)
     window.addEventListener('resize', on)
     return () => window.removeEventListener('resize', on)
   }, [])
-  return v
+  return w
 }
 
 const isRtl = (): boolean => document.documentElement.dir === 'rtl'
+/** The text size setting zooms the page; pointer distances and window widths are divided by it. */
+export const pageZoom = (): number => Number(getComputedStyle(document.documentElement).getPropertyValue('--zoom')) || 1
 
 /**
- * The workbench: sidebar | tabs and one or two sessions | side panel, with a bottom dock and a status
- * bar. Sizes are draggable, keyboard-resizable, collapsible, remembered per browser, and reset by a
- * double click. On narrow screens the side panel and dock become drawers and the sidebar a menu.
+ * The workbench: the sidebar, and one framed sheet with the page in it. A session draws its own header, conversation
+ * and work pane inside the sheet. Sizes are draggable, keyboard-resizable, remembered per browser and reset by a
+ * double click. In a small window the sidebar is a drawer and the conversation and the work become tabs.
  */
 export function Workbench({
   sessions,
@@ -100,34 +84,37 @@ export function Workbench({
   navOpen,
   page,
   renderSession,
-  folderName,
   sessionsLoaded,
 }: {
   sessions: SessionSummary[]
   route: Route
   onRoute: (r: Route) => void
-  nav: (x: { openIds: string[]; onSplit: (id: string) => void }) => ReactNode
-  /** Narrow screens only: the sidebar drawer is open. */
+  nav: (x: { onSplit: (id: string) => void }) => ReactNode
+  /** Small windows only: the sidebar drawer is open. */
   navOpen: boolean
-  /** Any non-session page (home, team, settings). */
+  /** Any non-session page (home, settings). */
   page: ReactNode
   renderSession: (id: string, role: 'main' | 'split') => ReactNode
-  folderName?: string
   /** The session list has arrived (so a missing session really is missing). */
   sessionsLoaded?: boolean
 }) {
   const t = useT()
-  const vp = useViewport()
+  const { prefs } = usePrefs()
+  const width = useWidth() / (typeof document === 'undefined' ? 1 : pageZoom())
   const [layout, setLayout] = useState<LayoutState>(loadLayout)
+  const beside = useRef(prefs.beside)
+  useEffect(() => {
+    // Turning "open changes beside the conversation" on or off acts now, and holds for the next sessions.
+    if (beside.current === prefs.beside) return
+    beside.current = prefs.beside
+    setLayout((l) => ({ ...l, work: { ...l.work, open: prefs.beside } }))
+  }, [prefs.beside])
   const [tabs, setTabs] = useState<TabsState>(loadTabs)
-  const [info, setInfos] = useState<Record<string, SessionInfo>>({})
-  const [sideSlot, setSideSlot] = useState<HTMLElement | null>(null)
-  const [dockSlot, setDockSlot] = useState<HTMLElement | null>(null)
   const [focused, setFocusedState] = useState<string | null>(null)
-  const [drawer, setDrawer] = useState<{ side: boolean; dock: boolean }>({ side: false, dock: false })
+  const [showing, setShowing] = useState<'talk' | 'work'>('talk')
   const [dragTab, setDragTab] = useState<string | null>(null)
   const editors = useRef<HTMLDivElement>(null)
-  const narrow = modeFor(vp.w) === 'narrow'
+  const narrow = modeFor(width) === 'narrow'
   const inSession = route.page === 'session'
 
   // Remember the layout and the open tabs (debounced: dragging updates them continuously).
@@ -139,7 +126,9 @@ export function Workbench({
 
   // The route decides which session is in the main pane.
   useEffect(() => {
-    if (route.page === 'session') setTabs((s) => (s.active === route.id && s.open.includes(route.id) ? s : openTab(s, route.id)))
+    if (route.page !== 'session') return
+    setTabs((s) => (s.active === route.id && s.open.includes(route.id) ? s : openTab(s, route.id)))
+    setShowing('talk')
   }, [route])
 
   const update = useCallback((fn: (l: LayoutState) => LayoutState) => setLayout((l) => fn(l)), [])
@@ -154,54 +143,42 @@ export function Workbench({
     [tabs, route, onRoute],
   )
 
-  const sideOpen = narrow ? drawer.side : layout.side.open
-  const dockOpen = narrow ? drawer.dock : layout.dock.open
-  const showSplit = !!tabs.split && canSplit(vp.w) && inSession
+  const showSplit = !!tabs.split && canSplit(width) && inSession
   const mainId = route.page === 'session' ? route.id : null
   const splitId = showSplit ? tabs.split : null
   const focusId = focused && (focused === mainId || focused === splitId) ? focused : mainId
+  const single = narrow || showSplit
+  const fit = fitToWindow(layout, width)
+  const preset = matchPreset(layout)
 
   const api: WorkbenchApi = useMemo(
     () => ({
       layout,
-      narrow,
-      sideOpen,
-      dockOpen,
-      sideSlot,
-      dockSlot,
+      single,
+      showing,
+      show: setShowing,
+      talkWidth: fit.talk,
+      resizeTalk: (size) => update((l) => setTalk(l, size)),
       focused: focusId,
       setFocused: setFocusedState,
-      openSide: (tab, toggle) => {
-        if (narrow) setDrawer((d) => ({ ...d, side: toggle && d.side && layout.sideTab === tab ? false : true }))
-        update((l) => (narrow ? { ...l, sideTab: tab } : showSide(l, tab, toggle)))
+      openWork: (tab, toggle) => {
+        if (single) {
+          setShowing((s) => (toggle && s === 'work' && layout.work.tab === tab ? 'talk' : 'work'))
+          update((l) => ({ ...l, work: { ...l.work, tab } }))
+        } else update((l) => showWork(l, tab, toggle))
       },
-      openDock: (tab, toggle) => {
-        if (narrow) setDrawer((d) => ({ ...d, dock: toggle && d.dock && layout.dockTab === tab ? false : true }))
-        update((l) => (narrow ? { ...l, dockTab: tab } : showDock(l, tab, toggle)))
-      },
-      closeSide: () => (narrow ? setDrawer((d) => ({ ...d, side: false })) : update((l) => setPane(l, 'side', { open: false }))),
-      closeDock: () => (narrow ? setDrawer((d) => ({ ...d, dock: false })) : update((l) => setPane(l, 'dock', { open: false }))),
-      setSideTab: (tab) => update((l) => ({ ...l, sideTab: tab })),
-      setDockTab: (tab) => update((l) => ({ ...l, dockTab: tab })),
-      setInfo: (id, v) =>
-        setInfos((cur) => {
-          if (!v) {
-            if (!(id in cur)) return cur
-            const { [id]: _drop, ...rest } = cur
-            return rest
-          }
-          const old = cur[id]
-          return old && JSON.stringify(old) === JSON.stringify(v) ? cur : { ...cur, [id]: v }
-        }),
+      closeWork: () => (single ? setShowing('talk') : update(closeWork)),
       closeTab,
+      preset,
+      setPreset: (p) => update((l) => applyPreset(l, p)),
       tabs,
     }),
-    [layout, narrow, sideOpen, dockOpen, sideSlot, dockSlot, focusId, update, closeTab, tabs],
+    [layout, single, showing, fit.talk, focusId, update, closeTab, preset, tabs],
   )
 
-  // `/sessions` brings the sidebar (and its filter) into view.
+  // `/sessions` brings the sidebar into view.
   useEffect(() => {
-    const on = (): void => update((l) => setPane(l, 'nav', { open: true }))
+    const on = (): void => update((l) => setNav(l, { open: true }))
     window.addEventListener('vara:sessions', on)
     return () => window.removeEventListener('vara:sessions', on)
   }, [update])
@@ -236,16 +213,16 @@ export function Workbench({
         closeTab(tabs.active)
       } else if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
         e.preventDefault()
-        update((l) => togglePane(l, 'nav'))
+        update((l) => setNav(l, { open: !l.nav.open }))
       } else if (mod && !e.shiftKey && !e.altKey && e.key === '.') {
         e.preventDefault()
-        if (inSession) api.openSide(layout.sideTab, true)
+        if (inSession) api.openWork(layout.work.tab, true)
       } else if (mod && !e.shiftKey && !e.altKey && e.key === '`') {
         e.preventDefault()
-        if (inSession) api.openDock(layout.dockTab, true)
+        if (inSession) api.openWork('terminal', true)
       } else if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
         e.preventDefault()
-        if (inSession) api.openSide('agents', true)
+        if (inSession) api.openWork('agents', true)
       } else if (mod && !e.shiftKey && !e.altKey && e.key === '\\') {
         e.preventDefault()
         if (tabs.split) setTabs(unsplit)
@@ -258,19 +235,20 @@ export function Workbench({
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs, layout, inSession, narrow, activate, closeTab, update])
+  }, [tabs, layout, inSession, single, showing, activate, closeTab, update])
 
   /* ---- commands (palette and slash) ---- */
   const cmds: Cmd[] = useMemo(() => {
     const list: Cmd[] = []
     const add = (c: Cmd): void => void list.push(c)
-    for (const p of PRESETS) add({ id: `wb:preset:${p.id}`, slash: `layout-${p.id}`, group: 'layout', title: `${t('wb_layout')}: ${t(`wb_preset_${p.id}` as 'wb_preset_focus')}`, run: () => (setDrawer({ side: false, dock: false }), update((l) => applyPreset(l, p.id))) })
+    for (const p of PRESETS) add({ id: `wb:preset:${p.id}`, slash: `layout-${p.id}`, group: 'layout', title: `${t('wb_layout')}: ${t(`wb_preset_${p.id}` as 'wb_preset_focus')}`, run: () => update((l) => applyPreset(l, p.id)) })
     add({ id: 'wb:reset', slash: 'layout-reset', group: 'layout', title: t('wb_resetLayout'), run: () => update(() => DEFAULT_LAYOUT) })
-    add({ id: 'wb:nav', group: 'layout', title: t('wb_navToggle'), shortcut: 'Ctrl B', run: () => update((l) => togglePane(l, 'nav')) })
+    add({ id: 'wb:nav', group: 'layout', title: t('wb_navToggle'), shortcut: 'Ctrl B', run: () => update((l) => setNav(l, { open: !l.nav.open })) })
     if (inSession) {
-      add({ id: 'wb:side', group: 'layout', title: t('details'), shortcut: 'Ctrl .', run: () => api.openSide(layout.sideTab, true) })
-      add({ id: 'wb:dock', slash: 'dock', group: 'layout', title: t('wb_dock'), shortcut: 'Ctrl `', run: () => api.openDock(layout.dockTab, true) })
-      add({ id: 'wb:agents', slash: 'agents', group: 'session', title: t('ag_open'), description: t('ag_openHelp'), shortcut: 'Ctrl Shift A', run: () => api.openSide('agents') })
+      add({ id: 'wb:work', group: 'layout', title: t('wb_work'), shortcut: 'Ctrl .', run: () => api.openWork(layout.work.tab, true) })
+      add({ id: 'wb:terminal', slash: 'dock', group: 'layout', title: t('tab_terminal'), shortcut: 'Ctrl `', run: () => api.openWork('terminal', true) })
+      add({ id: 'wb:changes', slash: 'changes', group: 'session', title: t('tab_changes'), description: t('ch_openHelp'), run: () => api.openWork('changes') })
+      add({ id: 'wb:agents', slash: 'agents', group: 'session', title: t('ag_open'), description: t('ag_openHelp'), shortcut: 'Ctrl Shift A', run: () => api.openWork('agents') })
       if (tabs.split) {
         add({ id: 'wb:unsplit', slash: 'unsplit', group: 'layout', title: t('wb_unsplit'), shortcut: 'Ctrl \\', run: () => setTabs(unsplit) })
         add({ id: 'wb:swap', group: 'layout', title: t('wb_swap'), run: () => setTabs(swapSplit) })
@@ -285,17 +263,11 @@ export function Workbench({
     }
     return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, inSession, layout.sideTab, layout.dockTab, tabs, narrow, activate, closeTab, update])
+  }, [t, inSession, layout.work.tab, tabs, single, showing, activate, closeTab, update])
   useRegisterCommands('workbench', cmds)
 
-  /* ---- geometry ---- */
-  const fit = fitToWindow(layout, vp.w, vp.h - 28 /* status bar */ - 38 /* tab bar */)
   const navShown = !narrow && layout.nav.open
-  const sideShown = inSession && (narrow ? drawer.side : layout.side.open)
-  const dockShown = inSession && (narrow ? drawer.dock : layout.dock.open)
   const rtl = isRtl()
-  const preset: PresetId | null = matchPreset(layout)
-
   const edDrop = (zone: 'here' | 'beside', e: React.DragEvent): void => {
     e.preventDefault()
     const id = e.dataTransfer.getData('text/vara-tab') || dragTab
@@ -304,161 +276,93 @@ export function Workbench({
     if (zone === 'here') activate(id)
     else if (id !== tabs.active) setTabs((s) => splitWith(s, id))
   }
-
-  const editorBody = (
-    <div className={`wb-editors${showSplit ? ' is-split' : ''}`} ref={editors}>
-      {inSession && mainId ? (
-        <>
-          <div className={`wb-editor${focusId === mainId && showSplit ? ' is-focus' : ''}`} style={showSplit ? { flexBasis: `${layout.split * 100}%` } : undefined} onMouseDownCapture={() => setFocusedState(mainId)} onFocusCapture={() => setFocusedState(mainId)}>
-            {renderSession(mainId, 'main')}
-          </div>
-          {showSplit && splitId ? (
-            <>
-              <Splitter
-                orientation="vertical"
-                label={t('wb_resizeSplit')}
-                now={layout.split * 100}
-                min={22}
-                max={78}
-                start={() => layout.split}
-                onMove={(v, dx) => update((l) => ({ ...l, split: splitFromDrag(v, dx, editors.current?.clientWidth ?? 0, rtl) }))}
-                onKey={(e) => {
-                  const n = splitFromKey(layout.split, e.key, e.shiftKey, rtl)
-                  if (n !== null) (e.preventDefault(), update((l) => ({ ...l, split: n })))
-                }}
-                onReset={() => update((l) => ({ ...l, split: 0.5 }))}
-              />
-              <div className={`wb-editor${focusId === splitId ? ' is-focus' : ''}`} onMouseDownCapture={() => setFocusedState(splitId)} onFocusCapture={() => setFocusedState(splitId)}>
-                {renderSession(splitId, 'split')}
-              </div>
-            </>
-          ) : null}
-        </>
-      ) : (
-        page
-      )}
-      {dragTab && !narrow ? (
-        <div className="wb-drop" aria-hidden="true">
-          <div className="wb-drop-zone" onDragOver={(e) => e.preventDefault()} onDrop={(e) => edDrop('here', e)}>
-            {t('wb_dropHere')}
-          </div>
-          {canSplit(vp.w) ? (
-            <div className="wb-drop-zone" onDragOver={(e) => e.preventDefault()} onDrop={(e) => edDrop('beside', e)}>
-              {t('wb_dropBeside')}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  )
+  const focusOn = (id: string): { onMouseDownCapture: () => void; onFocusCapture: () => void } => ({ onMouseDownCapture: () => setFocusedState(id), onFocusCapture: () => setFocusedState(id) })
 
   return (
     <WorkbenchContext.Provider value={api}>
-      <div className="wb" data-mode={narrow ? 'narrow' : 'wide'}>
-        <div className="wb-body">
-          <div className="wb-nav" style={navShown ? { width: fit.nav } : undefined} hidden={!narrow && !navShown} data-open={navOpen ? 'true' : undefined}>
-            {nav({ openIds: tabs.open, onSplit: (id) => (inSession ? setTabs((s) => splitWith(s, id)) : activate(id)) })}
-          </div>
-          {navShown ? (
-            <Splitter
-              orientation="vertical"
-              label={t('wb_resizeNav')}
-              now={fit.nav}
-              min={LIMITS.nav.min}
-              max={LIMITS.nav.max}
-              start={() => layout.nav.size}
-              onMove={(v, dx) => update((l) => setPane(l, 'nav', { size: sizeFromDrag('nav', v, dx, rtl) }))}
-              onKey={(e) => {
-                const n = sizeFromKey('nav', layout.nav.size, e.key, e.shiftKey, rtl)
-                if (n !== null) (e.preventDefault(), update((l) => setPane(l, 'nav', { size: n })))
-              }}
-              onReset={() => update((l) => resetPane(l, 'nav'))}
+      <div className="wb" data-mode={narrow ? 'narrow' : 'wide'} data-nav={navShown ? 'open' : undefined}>
+        <div className="wb-nav" style={navShown ? { width: fit.nav } : undefined} hidden={!narrow && !navShown} data-open={navOpen ? 'true' : undefined}>
+          {nav({ onSplit: (id) => (inSession ? setTabs((s) => splitWith(s, id)) : activate(id)) })}
+        </div>
+        {navShown ? (
+          <Splitter
+            label={t('wb_resizeNav')}
+            now={fit.nav}
+            min={LIMITS.nav.min}
+            max={LIMITS.nav.max}
+            start={() => layout.nav.size}
+            onMove={(v, dx) => update((l) => setNav(l, { size: sizeFromDrag('nav', v, dx, rtl) }))}
+            onKey={(e) => {
+              const n = sizeFromKey('nav', layout.nav.size, e.key, e.shiftKey, rtl)
+              if (n !== null) (e.preventDefault(), update((l) => setNav(l, { size: n })))
+            }}
+            onReset={() => update((l) => setNav(l, { size: LIMITS.nav.def }))}
+          />
+        ) : null}
+
+        <div className="sheet">
+          {prefs.tabs && tabs.open.length ? (
+            <TabBar
+              tabs={tabs}
+              activeId={mainId}
+              titleOf={(id) => nameOf(sessions.find((s) => s.id === id)?.objective ?? id.slice(0, 8))}
+              stateOf={(id) => sessions.find((s) => s.id === id)?.state ?? 'idle'}
+              canSplit={canSplit(width) && !narrow}
+              onActivate={activate}
+              onClose={closeTab}
+              onMove={(a, b) => setTabs((s) => moveTab(s, a, b))}
+              onSplit={(id) => setTabs((s) => splitWith(s, id))}
+              onUnsplit={() => setTabs(unsplit)}
+              onSwap={() => setTabs(swapSplit)}
+              onNew={() => onRoute({ page: 'home' })}
+              onDragTab={setDragTab}
+              homeActive={route.page === 'home'}
             />
           ) : null}
-
-          <div className="wb-main">
-            <div className="wb-col">
-              <TabBar
-                tabs={tabs}
-                activeId={mainId}
-                titleOf={(id) => sessions.find((s) => s.id === id)?.objective ?? info[id]?.title ?? id.slice(0, 8)}
-                stateOf={(id) => sessions.find((s) => s.id === id)?.state ?? info[id]?.state ?? 'idle'}
-                canSplit={canSplit(vp.w) && !narrow}
-                navHidden={!narrow && !layout.nav.open}
-                onToggleNav={() => update((l) => togglePane(l, 'nav'))}
-                onActivate={activate}
-                onClose={closeTab}
-                onMove={(a, b) => setTabs((s) => moveTab(s, a, b))}
-                onSplit={(id) => setTabs((s) => splitWith(s, id))}
-                onUnsplit={() => setTabs(unsplit)}
-                onSwap={() => setTabs(swapSplit)}
-                onNew={() => onRoute({ page: 'home' })}
-                onDragTab={setDragTab}
-                homeActive={route.page === 'home'}
-              />
-              {editorBody}
-              {dockShown ? (
-                <>
-                  {narrow ? <div className="scrim show" onClick={() => api.closeDock()} /> : null}
-                  {!narrow ? (
-                    <Splitter
-                      orientation="horizontal"
-                      label={t('wb_resizeDock')}
-                      now={fit.dock}
-                      min={LIMITS.dock.min}
-                      max={LIMITS.dock.max}
-                      start={() => layout.dock.size}
-                      onMove={(v, _dx, dy) => update((l) => setPane(l, 'dock', { size: sizeFromDrag('dock', v, -dy, rtl) }))}
-                      onKey={(e) => {
-                        const n = sizeFromKey('dock', layout.dock.size, e.key, e.shiftKey, rtl)
-                        if (n !== null) (e.preventDefault(), update((l) => setPane(l, 'dock', { size: n })))
-                      }}
-                      onReset={() => update((l) => resetPane(l, 'dock'))}
-                    />
-                  ) : null}
-                  <div className="wb-dock" style={!narrow ? { height: fit.dock } : undefined} ref={setDockSlot} />
-                </>
-              ) : null}
-            </div>
-
-            {sideShown ? (
+          <div className={`wb-editors${showSplit ? ' is-split' : ''}`} ref={editors}>
+            {inSession && mainId ? (
               <>
-                {narrow ? <div className="scrim show" onClick={() => api.closeSide()} /> : null}
-                {!narrow ? (
-                  <Splitter
-                    orientation="vertical"
-                    label={t('wb_resizeSide')}
-                    now={fit.side}
-                    min={LIMITS.side.min}
-                    max={LIMITS.side.max}
-                    start={() => layout.side.size}
-                    onMove={(v, dx) => update((l) => setPane(l, 'side', { size: sizeFromDrag('side', v, dx, rtl) }))}
-                    onKey={(e) => {
-                      const n = sizeFromKey('side', layout.side.size, e.key, e.shiftKey, rtl)
-                      if (n !== null) (e.preventDefault(), update((l) => setPane(l, 'side', { size: n })))
-                    }}
-                    onReset={() => update((l) => resetPane(l, 'side'))}
-                  />
+                <div className={`wb-editor${focusId === mainId && showSplit ? ' is-focus' : ''}`} style={showSplit ? { flexBasis: `${layout.split * 100}%` } : undefined} {...focusOn(mainId)}>
+                  {renderSession(mainId, 'main')}
+                </div>
+                {showSplit && splitId ? (
+                  <>
+                    <Splitter
+                      label={t('wb_resizeSplit')}
+                      now={layout.split * 100}
+                      min={22}
+                      max={78}
+                      start={() => layout.split}
+                      onMove={(v, dx) => update((l) => ({ ...l, split: splitFromDrag(v, dx, (editors.current?.clientWidth ?? 0), rtl) }))}
+                      onKey={(e) => {
+                        const n = splitFromKey(layout.split, e.key, e.shiftKey, rtl)
+                        if (n !== null) (e.preventDefault(), update((l) => ({ ...l, split: n })))
+                      }}
+                      onReset={() => update((l) => ({ ...l, split: 0.5 }))}
+                    />
+                    <div className={`wb-editor${focusId === splitId ? ' is-focus' : ''}`} {...focusOn(splitId)}>
+                      {renderSession(splitId, 'split')}
+                    </div>
+                  </>
                 ) : null}
-                <aside className="wb-side" style={!narrow ? { width: fit.side } : undefined} aria-label={t('details')} ref={setSideSlot} />
               </>
+            ) : (
+              page
+            )}
+            {dragTab && !narrow ? (
+              <div className="wb-drop" aria-hidden="true">
+                <div className="wb-drop-zone" onDragOver={(e) => e.preventDefault()} onDrop={(e) => edDrop('here', e)}>
+                  {t('wb_dropHere')}
+                </div>
+                {canSplit(width) ? (
+                  <div className="wb-drop-zone" onDragOver={(e) => e.preventDefault()} onDrop={(e) => edDrop('beside', e)}>
+                    {t('wb_dropBeside')}
+                  </div>
+                ) : null}
+              </div>
             ) : null}
           </div>
         </div>
-        <StatusBar
-          folder={folderName}
-          info={focusId ? info[focusId] : undefined}
-          inSession={inSession}
-          preset={preset}
-          onPreset={(p) => (setDrawer({ side: false, dock: false }), update((l) => applyPreset(l, p)))}
-          onReset={() => update(() => DEFAULT_LAYOUT)}
-          onAgents={() => api.openSide('agents')}
-          onDock={() => api.openDock(layout.dockTab, true)}
-          onSide={() => api.openSide(layout.sideTab, true)}
-          sideOpen={sideOpen}
-          dockOpen={dockOpen}
-          narrow={narrow}
-        />
       </div>
     </WorkbenchContext.Provider>
   )

@@ -3,7 +3,7 @@ import { api, uploadFile, type UploadInfo } from '../api'
 import { useToast } from './toast'
 import { matchCommands, parseSlash, type Cmd } from '../commands'
 import { LangContext, useT } from '../i18n'
-import { Button, Icon } from './ui'
+import { Icon } from './ui'
 import { AgentTag } from './MyAgents'
 import type { AgentColor } from '../types'
 
@@ -224,7 +224,7 @@ export function Composer({
 
   return (
     <div
-      className={`composer${disabled ? ' is-disabled' : ''}${big ? ' composer-big' : ''}${over ? ' drop' : ''}`}
+      className={`cmp${disabled ? ' is-disabled' : ''}${big ? ' cmp-big' : ''}${over ? ' drop' : ''}`}
       onDragOver={(e) => {
         if (!canAttach || !e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
@@ -272,7 +272,7 @@ export function Composer({
       <textarea
         ref={ref}
         value={text}
-        rows={big ? 3 : 1}
+        rows={big ? 2 : 1}
         // Empty, the box reads in the interface's direction (the hint is Arabic then); with text, in the text's own.
         dir={text ? 'auto' : lang === 'ar' ? 'rtl' : 'ltr'}
         disabled={disabled}
@@ -330,8 +330,8 @@ export function Composer({
           }
         }}
       />
-      <div className="composer-bar">
-        <div className="composer-controls">
+      <div className="cmp-bar">
+        <div className="cmp-ctl">
           {canAttach ? (
             <>
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => (e.target.files && addFiles(e.target.files), (e.target.value = ''))} />
@@ -342,16 +342,15 @@ export function Composer({
           ) : null}
           {controls}
         </div>
-        <div className="composer-actions">
+        <div className="cmp-act">
           {armed ? <span className="muted small" role="status">{t('c_escAgain')}</span> : null}
-          {busy && canPause && onPause ? (
-            <Button kind="ghost" icon="pause" onClick={onPause} title={t('pause')}>
-              {t('pause')}
-            </Button>
-          ) : null}
-          <button className="send" onClick={() => void submit()} disabled={disabled || sending || uploading || (!text.trim() && !ready.length)} aria-label={t('send')} title={t('send')}>
-            <Icon name="send" size={18} />
-          </button>
+          {busy && canPause && onPause && !text.trim() ? (
+            <button type="button" className="send is-stop" onClick={onPause} aria-label={t('pause')} title={t('pause')}><Icon name="stop" size={14} /></button>
+          ) : (
+            <button type="button" className={`send${big ? ' send-big' : ''}`} onClick={() => void submit()} disabled={disabled || sending || uploading || (!text.trim() && !ready.length)} aria-label={t('send')} title={t('send')}>
+              {big ? <>{t('hm_start')} <kbd>Enter</kbd></> : <Icon name="up" size={16} />}
+            </button>
+          )}
         </div>
       </div>
     </div>

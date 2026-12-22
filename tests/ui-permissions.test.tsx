@@ -15,7 +15,7 @@ describe('the permission picker in the web interface', () => {
     // the closed button names the choice briefly; the full meaning is inside the menu
     const html = renderToStaticMarkup(<PermissionSelect value="ask" onChange={() => {}} />)
     expect(html).toContain('aria-haspopup="listbox"')
-    expect(html).toContain('Ask always')
+    expect(html).toContain('Ask before commands')
   })
 
   it('marks bypass so it reads as a warning, and explains what it allows', () => {

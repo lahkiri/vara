@@ -1,6 +1,10 @@
 package io.github.lahkiri.vara.mobile.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,11 +18,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -82,86 +84,127 @@ class HostHubActions(
     val connectors: () -> Unit = {},
     val gateways: () -> Unit = {},
     val trust: () -> Unit = {},
+    val permissions: () -> Unit = {},
 )
 
 /**
- * Settings of the computer (or of the phone's Linux), drawn natively. The same settings as that VARA's browser
- * page; each change is made by that VARA, which checks it is the owner asking.
+ * Settings of the computer (or of the phone's Linux), drawn natively, in the same groups and under the same names as in
+ * that VARA's browser page and terminal. Each change is made by that VARA, which checks it is the owner asking.
  */
 @Composable
 fun HostHubScreen(s: HostHubState, a: HostHubActions) {
-    val name = hostName(s.host)
-    Scaffold(topBar = { VaraTopBar(stringResource(R.string.hs_title, name), onBack = a.back) }) { pad ->
+    Scaffold(topBar = { VaraTopBar(hostName(s.host), onBack = a.back) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item { HostStatus(s.busy, s.error, a.retry) }
-            item { Text(stringResource(R.string.hs_intro, name), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
             item { SectionLabel(stringResource(R.string.hs_agent)) }
             item {
                 Group {
-                    ListRow(
-                        stringResource(R.string.hs_models),
-                        subtitle = s.defaultModel?.let { stringResource(R.string.hs_models_sub, "\u2068$it\u2069") },
-                        icon = VIcons.Key, onClick = a.models,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_agent_settings),
-                        subtitle = stringResource(R.string.hs_agent_sub),
-                        icon = VIcons.Tune, onClick = a.agent,
-                    )
+                    ListRow(stringResource(R.string.hs_models), subtitle = s.defaultModel?.let { stringResource(R.string.hs_models_sub, "\u2068$it\u2069") }, onClick = a.models)
+                    ListRow(stringResource(R.string.hs_permissions), subtitle = stringResource(R.string.hs_permissions_sub), onClick = a.permissions)
+                    ListRow(stringResource(R.string.hs_agent_settings), subtitle = stringResource(R.string.hs_agent_sub), onClick = a.agent)
+                    ListRow(stringResource(R.string.hs_memory), subtitle = stringResource(R.string.hs_memory_sub), onClick = a.memory)
                     ListRow(
                         stringResource(R.string.hs_skills),
-                        subtitle = stringResource(R.string.hs_skills_sub),
-                        icon = VIcons.File, onClick = a.skills,
-                        trailing = if (s.proposals > 0) ({ Pill(stringResource(R.string.hs_proposed, s.proposals), Vara.colors.waiting) }) else null,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_mcp),
-                        subtitle = stringResource(R.string.hs_mcp_sub),
-                        icon = VIcons.Link, onClick = a.mcp,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_trust),
-                        subtitle = stringResource(R.string.hs_trust_sub),
-                        icon = VIcons.Shield, onClick = a.trust,
+                        subtitle = if (s.proposals > 0) stringResource(R.string.hs_proposed, s.proposals) else stringResource(R.string.hs_skills_sub),
+                        subtitleColor = if (s.proposals > 0) Vara.colors.waiting else null, onClick = a.skills,
                     )
                 }
             }
-            item { SectionLabel(stringResource(R.string.hs_people)) }
+            item { SectionLabel(stringResource(R.string.hs_connections)) }
             item {
                 Group {
-                    ListRow(
-                        stringResource(R.string.hs_workspaces),
-                        subtitle = stringResource(R.string.hs_workspaces_sub),
-                        icon = VIcons.Folder, onClick = a.workspaces,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_team),
-                        subtitle = stringResource(R.string.hs_team_sub),
-                        icon = VIcons.People, onClick = a.team,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_schedule),
-                        subtitle = stringResource(R.string.hs_schedule_sub),
-                        icon = VIcons.History, onClick = a.schedule,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_memory),
-                        subtitle = stringResource(R.string.hs_memory_sub),
-                        icon = VIcons.History, onClick = a.memory,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_connectors),
-                        subtitle = stringResource(R.string.hs_connectors_sub),
-                        icon = VIcons.Link, onClick = a.connectors,
-                    )
-                    ListRow(
-                        stringResource(R.string.hs_gateways),
-                        subtitle = stringResource(R.string.hs_gateways_sub),
-                        icon = VIcons.Send, onClick = a.gateways,
-                    )
+                    ListRow(stringResource(R.string.hs_mcp), subtitle = stringResource(R.string.hs_mcp_sub), onClick = a.mcp)
+                    ListRow(stringResource(R.string.hs_connectors), subtitle = stringResource(R.string.hs_connectors_sub), onClick = a.connectors)
+                    ListRow(stringResource(R.string.hs_gateways), subtitle = stringResource(R.string.hs_gateways_sub), onClick = a.gateways)
+                    ListRow(stringResource(R.string.hs_team), subtitle = stringResource(R.string.hs_team_sub), onClick = a.team)
+                    ListRow(stringResource(R.string.hs_workspaces), subtitle = stringResource(R.string.hs_workspaces_sub), onClick = a.workspaces)
+                }
+            }
+            item { SectionLabel(stringResource(R.string.hs_usage)) }
+            item {
+                Group {
+                    ListRow(stringResource(R.string.hs_schedule), subtitle = stringResource(R.string.hs_schedule_sub), onClick = a.schedule)
+                    ListRow(stringResource(R.string.hs_trust), subtitle = stringResource(R.string.hs_trust_sub), onClick = a.trust)
                 }
             }
         }
+    }
+}
+
+/* ---------------- permissions ---------------- */
+
+/** What the agent may do without asking, kind by kind (src/security/kinds.ts on the host). */
+val PERMISSION_KINDS = listOf("files", "commands", "risky", "install", "send", "publish", "private", "self")
+
+data class HostPermissions(val rules: Map<String, String>, val preset: String)
+
+data class HostPermissionsState(val host: HostView, val data: HostPermissions?, val busy: Boolean = false, val error: String? = null)
+
+class HostPermissionsActions(val back: () -> Unit, val preset: (String) -> Unit, val rule: (kind: String, rule: String) -> Unit, val retry: () -> Unit)
+
+@Composable
+private fun kindName(k: String): String = stringResource(
+    when (k) {
+        "files" -> R.string.pk_files
+        "commands" -> R.string.pk_commands
+        "risky" -> R.string.pk_risky
+        "install" -> R.string.pk_install
+        "send" -> R.string.pk_send
+        "publish" -> R.string.pk_publish
+        "private" -> R.string.pk_private
+        else -> R.string.pk_self
+    },
+)
+
+@Composable
+private fun ruleName(r: String): String = stringResource(when (r) { "allow" -> R.string.pr_allow; "never" -> R.string.pr_never; else -> R.string.pr_ask })
+
+@Composable
+fun HostPermissionsScreen(s: HostPermissionsState, a: HostPermissionsActions) {
+    Scaffold(topBar = { VaraTopBar(stringResource(R.string.hs_permissions), onBack = a.back) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { HostStatus(s.busy, s.error, a.retry) }
+            val d = s.data ?: return@LazyColumn
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text(stringResource(R.string.pp_intro, hostName(s.host)), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
+                    val cards = listOf(
+                        Triple("careful", R.string.pp_careful, R.string.pp_careful_body), Triple("balanced", R.string.pp_balanced, R.string.pp_balanced_body),
+                        Triple("handsoff", R.string.pp_handsoff, R.string.pp_handsoff_body), Triple("custom", R.string.pp_custom, R.string.pp_custom_body),
+                    )
+                    for (pair in cards.chunked(2)) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for ((id, name, body) in pair) PresetCard(stringResource(name), stringResource(body), d.preset == id, enabled = !s.busy && id != "custom", modifier = Modifier.weight(1f)) { a.preset(id) }
+                    }
+                }
+            }
+            item {
+                Group {
+                    for (k in PERMISSION_KINDS) {
+                        val r = d.rules[k] ?: "ask"
+                        var menu by remember(k) { mutableStateOf(false) }
+                        Box {
+                            ListRow(kindName(k), value = ruleName(r), valueColor = when (r) { "ask" -> Vara.colors.waiting; "never" -> Vara.colors.failed; else -> null }, onClick = if (s.busy) null else ({ menu = true }))
+                            // Changes to VARA itself can be asked about or refused, never allowed ahead of time.
+                            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                for (x in if (k == "self") listOf("ask", "never") else listOf("allow", "ask", "never")) androidx.compose.material3.DropdownMenuItem(text = { Text(ruleName(x)) }, onClick = { menu = false; if (x != r) a.rule(k, x) })
+                            }
+                        }
+                    }
+                }
+            }
+            item { Text(stringResource(R.string.pp_note), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(20.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun PresetCard(name: String, body: String, chosen: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(MaterialTheme.shapes.small).border(if (chosen) 1.5.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+            .clickable(enabled = enabled && !chosen, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
+    ) {
+        Text(name, style = MaterialTheme.typography.titleSmall)
+        Text(body, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
     }
 }
 
@@ -191,7 +234,7 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
                 item { Text(stringResource(R.string.pr_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
                 item {
                     Group {
-                        ListRow(stringResource(R.string.pr_main), subtitle = "\u2068${d.activeModel.ifBlank { "—" }}\u2069 · ${d.providers.firstOrNull { it.active }?.label ?: d.activeName}", icon = VIcons.Chat)
+                        ListRow(stringResource(R.string.pr_main), subtitle = "\u2068${d.activeModel.ifBlank { "—" }}\u2069, ${d.providers.firstOrNull { it.active }?.label ?: d.activeName}", icon = VIcons.Chat)
                         ListRow(stringResource(R.string.pr_cheap), subtitle = if (s.cheap.isBlank()) stringResource(R.string.pr_cheap_none) else "\u2068${s.cheap}\u2069", icon = VIcons.Coin)
                     }
                 }
@@ -201,9 +244,9 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
                         for (p in d.providers) {
                             ListRow(
                                 p.label,
-                                subtitle = "${keyText(p)} · ${stringResource(R.string.pr_models_n, p.models.size)}",
+                                subtitle = "${keyText(p)}, ${stringResource(R.string.pr_models_n, p.models.size)}",
                                 icon = VIcons.Server,
-                                iconTint = if (!p.keyless && p.key == "none") Vara.colors.failed else if (p.models.any { it.status == "ok" }) Vara.colors.done else null,
+                                iconTint = if (!p.keyless && p.key == "none") Vara.colors.waiting else if (p.models.any { it.status == "ok" }) Vara.colors.done else null,
                                 onClick = { a.open(p.name) },
                                 trailing = if (p.active) ({ Pill(stringResource(R.string.pr_default), MaterialTheme.colorScheme.primary) }) else null,
                             )
@@ -211,7 +254,7 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
                     }
                 }
                 item {
-                    OutlinedButton(onClick = a.add, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.pr_add)) }
+                    OutlinedButton(onClick = a.add, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.pr_add)) }
                 }
             }
         }
@@ -245,7 +288,8 @@ fun thinkingName(level: String): String = when (level) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelLine(m: HostModel, cheap: Boolean, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp)) {
+    Line()
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(when (m.status) { "ok" -> Vara.colors.done; "failed" -> Vara.colors.failed; else -> Vara.colors.muted })
             Spacer(Modifier.width(10.dp))
@@ -283,8 +327,8 @@ fun HostProviderScreen(s: HostProvidersState, name: String, a: HostProviderActio
             if (!p.keyless) {
                 item { SectionLabel(stringResource(R.string.pr_key)) }
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
-                        Text(keyText(p), style = MaterialTheme.typography.bodyMedium, color = if (p.key == "none") Vara.colors.failed else Vara.colors.done)
+                    Column(Modifier.padding(horizontal = 20.dp)) {
+                        Text(keyText(p), style = MaterialTheme.typography.bodyMedium, color = if (p.key == "none") Vara.colors.waiting else Vara.colors.done)
                         OutlinedTextField(
                             key, { key = it.take(4000) }, singleLine = true,
                             placeholder = { Text(stringResource(if (p.key == "none") R.string.pr_key_paste else R.string.pr_key_replace)) },
@@ -302,7 +346,7 @@ fun HostProviderScreen(s: HostProvidersState, name: String, a: HostProviderActio
             }
             item {
                 @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !s.busy, onClick = a.fetch) { Text(stringResource(R.string.pr_fetch)) }
                     OutlinedButton(enabled = !s.busy && p.models.isNotEmpty(), onClick = a.testAll) { Text(stringResource(R.string.pr_test_all)) }
                     if (!p.active) Button(enabled = !s.busy && p.models.isNotEmpty(), onClick = a.makeDefault) { Text(stringResource(R.string.pr_make_default)) }
@@ -310,7 +354,7 @@ fun HostProviderScreen(s: HostProvidersState, name: String, a: HostProviderActio
             }
             item { SectionLabel(stringResource(R.string.pr_models)) }
             if (p.models.size > 6) item {
-                OutlinedTextField(filter, { filter = it.take(80) }, singleLine = true, placeholder = { Text(stringResource(R.string.pr_filter)) }, textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                OutlinedTextField(filter, { filter = it.take(80) }, singleLine = true, placeholder = { Text(stringResource(R.string.pr_filter)) }, textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
             }
             val shown = p.models.filter { it.id.contains(filter.trim(), ignoreCase = true) }
             if (p.models.isEmpty()) item { Text(stringResource(R.string.pr_no_models), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(20.dp)) }
@@ -344,7 +388,7 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
             item { SectionLabel(stringResource(R.string.pr_presets)) }
             item {
                 @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (p in presets) FilterChip(selected = pick == p.name, onClick = { pick = p.name }, label = { Text(p.label) })
                     FilterChip(selected = pick == "custom", onClick = { pick = "custom" }, label = { Text(stringResource(R.string.pr_custom)) })
                 }
@@ -358,7 +402,7 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
                 }
             } else {
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
                         OutlinedTextField(name, { name = it.lowercase().take(40) }, singleLine = true, label = { Text(stringResource(R.string.pr_name)) }, isError = name.isNotBlank() && !providerNameValid(name), supportingText = { Text(stringResource(R.string.pr_name_help)) }, textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
                             FilterChip(selected = type == "openai", onClick = { type = "openai" }, label = { Text(stringResource(R.string.pr_type_openai)) })
@@ -379,7 +423,7 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
                     placeholder = { Text(stringResource(R.string.pr_key_later)) },
                     visualTransformation = PasswordVisualTransformation(),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
                 )
             }
             item {
@@ -409,19 +453,21 @@ private fun agentPatch(key: String, value: Any): org.json.JSONObject =
 
 @Composable
 internal fun SettingRow(title: String, help: String, control: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Text(help, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+    Line()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(help, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 10.dp))
         control()
     }
 }
 
 @Composable
 internal fun SwitchRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Line()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(help, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(help, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
@@ -506,10 +552,6 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
                     SwitchRow(stringResource(R.string.ag_auto), stringResource(R.string.ag_auto_help), d.autoIntent, en) { a.patch(agentPatch("autoIntent", it)) }
                     ChoiceRow(stringResource(R.string.ag_mode), stringResource(R.string.ag_mode_help),
                         listOf("plan" to stringResource(R.string.ag_mode_plan), "build" to stringResource(R.string.ag_mode_build)), d.defaultMode, en) { a.patch(agentPatch("defaultMode", it)) }
-                    ChoiceRow(stringResource(R.string.ag_ask), stringResource(R.string.ag_ask_help),
-                        listOf("risky" to stringResource(R.string.ag_ask_risky), "all" to stringResource(R.string.ag_ask_all), "off" to stringResource(R.string.ag_ask_off)), d.shellApproval, en) { a.patch(agentPatch("shellApproval", it)) }
-                    ChoiceRow(stringResource(R.string.ag_privacy), stringResource(R.string.ag_privacy_help),
-                        listOf("ask" to stringResource(R.string.ag_privacy_ask), "block" to stringResource(R.string.ag_privacy_block), "open" to stringResource(R.string.ag_privacy_open)), d.privacy, en) { a.patch(agentPatch("privacy", it)) }
                     ChoiceRow(stringResource(R.string.ag_wait), stringResource(R.string.ag_wait_help),
                         listOf("5" to stringResource(R.string.ag_wait_5), "15" to stringResource(R.string.ag_wait_15), "60" to stringResource(R.string.ag_wait_60), "0" to stringResource(R.string.ag_wait_off)),
                         d.approvalTimeoutMin.toString(), en) { a.patch(agentPatch("approvalTimeoutMin", it.toInt())) }
@@ -529,9 +571,6 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
                         a.patch(org.json.JSONObject().put("agent", org.json.JSONObject().put("webSearch", org.json.JSONObject().put("fetch", it))))
                     }
                     SwitchRow(stringResource(R.string.ag_desktop), stringResource(R.string.ag_desktop_help), d.desktop, en) { a.patch(agentPatch("desktop", it)) }
-                    SwitchRow(stringResource(R.string.ag_publish), stringResource(R.string.ag_publish_help), d.allowPublish, en) {
-                        a.patch(org.json.JSONObject().put("allowPublish", it))
-                    }
                 }
             }
 
@@ -644,7 +683,7 @@ private fun categoryName(category: String): String = stringResource(
 /** One secret to type: masked, left to right, with where to get it (or that the vault already has it). */
 @Composable
 private fun SecretField(label: String, help: String, stored: Boolean, value: String, enabled: Boolean, onChange: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
         OutlinedTextField(
             value, { onChange(it.take(4000)) }, singleLine = true, enabled = enabled,
             label = { Text(label) },
@@ -677,6 +716,7 @@ fun HostConnectorsScreen(s: HostConnectorsState, a: HostConnectorsActions) {
                 item {
                     Group {
                         for (c in rows) {
+                            Line()
                             Column(
                                 Modifier.fillMaxWidth().clickable { a.open(c.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
                             ) {
@@ -764,7 +804,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
             if (c.oauth != null) {
                 item { SectionLabel(stringResource(R.string.cn_signin_section)) }
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
                         if (c.oauth.client == "registered") {
                             Text(stringResource(R.string.cn_oauth_registered), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 8.dp))
                         }
@@ -801,7 +841,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
                 }
             } else if (c.secrets.isEmpty() && !c.added) {
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
                         Text(stringResource(R.string.cn_nosecret), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
                         Button(enabled = !s.busy, onClick = { a.connect(emptyMap()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.cn_connect)) }
                     }
@@ -821,7 +861,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
                     Button(
                         enabled = !missing && !s.busy,
                         onClick = { if (c.added) a.replaceKeys(typed) else a.connect(typed); values = List(c.secrets.size) { "" } },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 52.dp),
                     ) { Text(stringResource(if (c.added) R.string.save else R.string.cn_connect)) }
                 }
             }
@@ -886,7 +926,7 @@ private fun GatewayCard(g: HostGateway, busy: Boolean, now: Long, a: HostGateway
                 a.saveSecrets(g.id, g.fields.mapIndexed { i, f -> f.name to values.getOrElse(i) { "" } }.toMap())
                 values = List(g.fields.size) { "" }
             },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 52.dp),
         ) { Text(stringResource(R.string.gw_save)) }
         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(stringResource(R.string.gw_pair_title), style = MaterialTheme.typography.bodyLarge)
@@ -976,7 +1016,7 @@ private fun NotesBox(title: String, file: HostMemoryFile, enabled: Boolean, onSa
     val original = file.notes.joinToString("\n")
     var text by rememberSaveable(original) { mutableStateOf(original) }
     SectionLabel(title)
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column(Modifier.padding(horizontal = 20.dp)) {
         if (file.file.isNotBlank()) {
             Text(file.file, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = Vara.colors.muted, modifier = Modifier.padding(bottom = 6.dp))
         }

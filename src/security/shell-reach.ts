@@ -93,14 +93,15 @@ export async function shellReachGate(
   if (ctx.guest) return { refusal: `Refused: this command ${why}. A guest's agent works only inside the chat's folder.`, command }
   if (policy === 'block')
     return {
-      refusal: `Refused: this command ${why}. The owner keeps the agent inside the chat's folder and away from private files (Settings → Agent → Private files). Do not try another way.`,
+      refusal: `Refused: this command ${why}. The owner keeps the agent inside the chat's folder and away from private files (Settings → Permissions → Open private files). Do not try another way.`,
       command,
     }
   if (opts.alreadyApproved) return { refusal: null, command }
   if (!ctx.approvePrivate) return { refusal: `Refused: this command ${why}, and nobody is here to allow it. Do not try another way; ask the user.`, command }
   const answer = await ctx.approvePrivate({
     action: 'shell_reach',
-    title: `Run a command that ${why}`,
+    kind: 'private',
+    title: `Run a command that ${why.replace(/^it /, '')}`,
     detail: command,
     editable: true,
     editLabel: 'Command',
@@ -117,9 +118,11 @@ export async function shellReachGate(
  */
 export async function sendOutGate(
   command: string,
-  ctx: PrivacyContext & { outsideBy?: () => string | null },
+  ctx: PrivacyContext & { outsideBy?: () => string | null; rules?: { send: 'allow' | 'ask' | 'never' } },
   opts: { alreadyApproved?: boolean } = {},
 ): Promise<GateResult> {
+  // The owner's standing yes for sending (Settings → Permissions). A guest's words never get it.
+  if (ctx.rules?.send === 'allow' && !ctx.guest) return { refusal: null, command }
   const by = ctx.outsideBy?.()
   if (!by) return { refusal: null, command }
   const why = sendsOut(command)
@@ -132,6 +135,7 @@ export async function sendOutGate(
     }
   const answer = await ctx.approvePrivate({
     action: 'send_out',
+    kind: 'send',
     title: `Run a command that ${why} — this chat read ${by}`.slice(0, 300),
     detail: command,
     editable: true,

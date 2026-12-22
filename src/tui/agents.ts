@@ -142,6 +142,13 @@ export function agentLine(r: AgentRow, now: number, opts: { width?: number; depe
 }
 
 /** The line shown in the conversation when a swarm ends. */
+/** One agent as a line of the conversation: its name, and in plain words what it is doing or how it ended. */
+export function agentNote(r: AgentRow): string {
+  const cost = r.costUsd === undefined ? '' : `, ${r.costUsd === null ? 'cost unknown' : formatUsd(r.costUsd)}`
+  const words = r.status === 'running' ? `working${r.detail ? `, ${r.detail}` : ''}` : r.status === 'waiting' ? (r.dependsOn.length ? `waits for ${r.dependsOn.join(', ')}` : 'next in line') : r.status === 'skipped' ? 'skipped' : r.status === 'failed' ? `${r.cancelled ? 'stopped by you' : 'failed'}${cost}` : `done${cost}`
+  return `${r.title}${r.role ? `, ${r.role}` : ''}:  ${words}`
+}
+
 export function swarmSummaryLine(v: SwarmView): string {
   const r = v.report
   const c = activeCount(v)
@@ -149,7 +156,7 @@ export function swarmSummaryLine(v: SwarmView): string {
   const failed = r?.failed ?? c.failed
   const skipped = r?.skipped ?? c.skipped
   const calls = r?.modelCalls
-  return `agents #${v.swarm}: ${done} done${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} skipped` : ''}${calls !== undefined ? ` · ${calls} model calls` : ''} · ${costText(swarmCost(v))} — /agents for the reports`
+  return `Agents: ${done} done${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} skipped` : ''}${calls !== undefined ? `, ${calls} model calls` : ''}, ${costText(swarmCost(v))}. /agents shows what each one found.`
 }
 
 /** What /agents prints as plain text (also used by tests and the `/agents report` command). */

@@ -23,7 +23,10 @@ import type { ModelMessage, Provider } from '../llm/provider.js'
 import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
-import type { ApprovalAnswer, ApprovalAsk, ApprovalDecision, ApprovalDecisionRecord, ApprovalRequest, ModelCallRecord } from './types.js'
+import { wholeObjective, withPoints } from './proof.js'
+import { FILE_TOOLS } from './proof-tools.js'
+import type { SessionRules } from '../security/kinds.js'
+import type { ApprovalAnswer, ApprovalAsk, ApprovalDecision, ApprovalDecisionRecord, ApprovalFact, ApprovalRequest, ModelCallRecord, PermissionMode } from './types.js'
 import { matchApprovalRule, onceDecision, rememberApprovalRule, RULE_VALUE_MAX, ruleFromDecision, validateApprovalDecision, wholeValue } from './approval-rules.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
 import { authorize, shellApprovalFor } from '../tools/permissions.js'
@@ -39,7 +42,7 @@ const hostOfUrl = (u: string): string => {
   }
 }
 import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
-import type { Tool, ToolResult } from '../tools/types.js'
+import type { CompletionClaim, Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
 import { clampLimits, planSwarm, runSwarm, type SwarmLimits, type SwarmTask, type SwarmTaskInput, type TaskStatus as SwarmStatus } from './swarm.js'
 import { stat } from 'node:fs/promises'
@@ -49,7 +52,7 @@ import type { ThinkLevel } from '../llm/capabilities.js'
 import { runVerificationCommand } from '../tools/shell-tool.js'
 import type { ToolContext } from '../tools/types.js'
 import { getSecretsForScope } from '../security/vault.js'
-import { registerSecret, scrubAll } from '../security/redact.js'
+import { registerSecret, scrubAll, scrubDeep } from '../security/redact.js'
 import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
 import { saveSession } from './store.js'
 import { sessionLog, type LogEvent } from './event-log.js'
@@ -58,7 +61,7 @@ import { DEFAULT_CONFIG } from '../config/config.js'
 import { decideRoute, DEFAULT_ROUTER, tierRank, type RouteDecision, type RouterSettings, type Tier } from './router.js'
 import { compressToolOutput, contentHash, OutputStore, shrinkForCompaction } from './outputs.js'
 import { planSummary, renderForSummary, SUMMARY_SYSTEM, summaryMessage } from './summarize.js'
-import { naiveInputTokens, recordFromCall, type LimitsConfig, type UsageMeter, DEFAULT_LIMITS } from './usage-meter.js'
+import { naiveInputTokens, recordFromCall, type LimitsConfig, type UsageMeter, DEFAULT_LIMITS, windowStart } from './usage-meter.js'
 import { invalidateRepoMap } from './repomap.js'
 import { sessionDir } from '../config/paths.js'
 import { join as joinPath } from 'node:path'
@@ -67,6 +70,15 @@ const MAX_TOOL_OUTPUT_CHARS = 12_000
 /** Identical consecutive calls tolerated before the run is paused (the 3rd already warns the model). */
 const LOOP_HARD_STOP = 5
 /** Control tools that cannot change files, so they do not invalidate a verification result. */
+/** A file change as a person reads it before saying yes: what goes, what comes. */
+function fileCard(name: string, args: unknown): string {
+  const a = (args ?? {}) as { path?: string; content?: string; oldString?: string; newString?: string }
+  const mark = (t: string | undefined, m: string): string => (t ?? '').split('\n').slice(0, 60).map((l) => `${m} ${l}`).join('\n')
+  if (name === 'delete_file') return `Delete ${a.path ?? ''}`
+  if (a.content !== undefined) return mark(a.content, '+')
+  return `${mark(a.oldString, '-')}\n${mark(a.newString, '+')}`
+}
+
 const NON_MUTATING = new Set(['complete', 'ask_user', 'escalate', 'skill', 'todo', 'session_search'])
 /** Read-only tools whose calls in one turn may run side by side (R4). */
 const PARALLEL_SAFE = new Set(['read_file', 'list_dir', 'glob', 'grep', 'git_status', 'git_diff', 'git_log', 'repo_map', 'read_symbol', 'tool_output'])
@@ -188,6 +200,10 @@ export interface EngineOptions {
   admin?: AdminPort
   /** Which shell commands wait for the owner's yes (config agent.shellApproval). Absent = risky. */
   shellApproval?: () => 'risky' | 'all' | 'off'
+  /** The owner's rules, kind by kind (security/kinds.ts), for this session's mode. Absent = the older settings alone. */
+  rules?: (mode: PermissionMode | undefined, bypass: boolean) => SessionRules
+  /** Nobody is watching, but the owner answered some commands beforehand (a scheduled work's own list). Absent = refused. */
+  standing?: (req: ApprovalAsk) => boolean
   /** Private files and the agent's tools (config agent.privacy, security/private-access.ts). Absent = ask. */
   privacy?: () => 'ask' | 'block' | 'open'
   /** How long an approval waits before it is declined on its own (config agent.approvalTimeoutMin; 0 = as long as the run lives). Absent = 15 min. */
@@ -400,6 +416,9 @@ export class Engine {
       folder: this.session.config.cwd,
       ...(opts.human ? { alwaysAsk: true } : {}),
       ...(req.editable ? { editable: true, ...(req.editLabel ? { editLabel: req.editLabel } : {}), ...(req.editValue !== undefined ? { editValue: scrubAll(req.editValue).slice(0, 20_000) } : {}) } : {}),
+      ...(req.kind ? { kind: req.kind } : {}),
+      ...(req.packages?.length ? { packages: req.packages.slice(0, 10) } : {}),
+      ...this.factsFor(req),
       rule: { kind: 'exact', pattern: matchValue, ...(whole ? {} : { partial: true }) },
     }
     this.session.pendingApprovals = [...(this.session.pendingApprovals ?? []), request]
@@ -620,6 +639,27 @@ export class Engine {
     this.emit({ type: 'outside_read', by, kind, ...(detail ? { detail } : {}) })
   }
 
+  /** What the card says under the question: the agent's own words from this turn, then what the command itself shows. */
+  private factsFor(req: ApprovalAsk): { facts?: ApprovalFact[] } {
+    const facts = [...(req.facts ?? [])]
+    const said = [...this.session.transcript].reverse().find((m) => m.role === 'assistant')
+    if (said?.toolCalls?.length && said.content.trim()) {
+      const last = said.content.trim().split(/\n{2,}/).at(-1)!.replace(/\s+/g, ' ')
+      facts.unshift({ label: 'why', text: scrubAll(last).slice(0, 280) })
+    }
+    return facts.length ? { facts: facts.map((f) => ({ ...f, text: scrubAll(f.text) })) } : {}
+  }
+
+  /** Changing a file, when the owner wants to be asked first or never wants it (Settings → Permissions). Null = go on. */
+  private async fileRule(name: string, args: unknown, ctx: ToolContext): Promise<string | null> {
+    const rule = ctx.rules?.files
+    if (!rule || rule === 'allow' || !FILE_TOOLS.has(name)) return null
+    if (rule === 'never') return 'The owner does not let you change files. Say what you would change instead; do not try another way.'
+    const path = String((args as { path?: unknown })?.path ?? '')
+    const a = await this.requestApproval({ action: 'file_change', kind: 'files', title: `${name === 'delete_file' ? 'Delete' : 'Change'} ${path}`.slice(0, 300), detail: fileCard(name, args), rulePattern: path })
+    return a.approved ? null : `The user declined this change${a.note ? ` (${a.note})` : ''}. Do not retry it; ask what they prefer.`
+  }
+
   /**
    * An approval after outside text names it. In ask/risky/auto it always needs a person (`human`: no remembered
    * rule answers it); the owner's bypass answers it yes like every other approval.
@@ -633,6 +673,10 @@ export class Engine {
   private toolContext(): ToolContext {
     const guestTurn = this.session.guestTurn
     const bypass = this.ownerBypass()
+    const guest = !!guestTurn || !!this.session.participant
+    const own = this.options.rules?.(guest ? undefined : this.session.config.permissions, bypass)
+    // Guests are held to the owner's rules and never publish, whatever those say.
+    const rules = own && guest ? { ...own, publish: 'never' as const } : own
     const shell = shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky')
     return {
       cwd: this.session.config.cwd,
@@ -643,9 +687,10 @@ export class Engine {
       scope: `session:${this.session.id}`,
       env: guestTurn ? this.guestEnv : this.env,
       // Publishing: the owner's bypass allows it; a guest (own session or a turn in the owner's chat) never does.
-      allowPublish: bypass || (!guestTurn && !this.session.participant && this.session.config.allowPublish),
+      allowPublish: bypass || (!guest && ((this.session.config.allowPublish && !rules?.firmPublish) || rules?.publish === 'allow')),
       ...(this.options.modePolicy?.() ? { modePolicy: this.options.modePolicy() } : {}),
-      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin } : {}),
+      ...(rules ? { rules } : {}),
+      ...(this.options.admin && this.depth === 0 && rules?.self !== 'never' ? { admin: this.options.admin } : {}),
       // The approval hook itself: with the admin port at the top level, and in bypass at any depth / headless,
       // where it answers yes at once instead of the step being refused for want of somebody to ask.
       ...((this.options.admin && this.depth === 0) || bypass ? { approve: (r: ApprovalAsk) => this.guardedApproval(r) } : {}),
@@ -654,7 +699,14 @@ export class Engine {
       shellApproval: shell === 'off' && (guestTurn || (this.session.participant && this.session.config.permissions === 'bypass')) ? 'risky' : shell,
       ...(this.session.projectOff ? { projectOff: true } : {}),
       outsideBy: () => (guestTurn ? `a message from ${guestTurn.name} (a guest)` : this.session.taint?.by ?? null),
-      ...((this.options.interactive && this.depth === 0) || bypass ? { approveCommand: (r: ApprovalAsk) => this.requestApproval(r) } : {}),
+      ...((this.options.interactive && this.depth === 0) || bypass
+        ? { approveCommand: (r: ApprovalAsk) => this.requestApproval(r) }
+        : this.options.standing
+          ? {
+              approveCommand: (r: ApprovalAsk) =>
+                Promise.resolve((r.kind === 'install' && rules?.softInstall) || this.options.standing!(r) ? { approved: true, by: 'rule' } : { approved: false, note: 'nobody is here to allow it, and it is not on the list of commands allowed for this work' }),
+            }
+          : {}),
       // Private files: a guest's agent is always blocked. The owner's bypass opens them like any file (the
       // warning says so); otherwise the owner's privacy setting stands (ask = a person every time).
       privacy: this.session.participant || guestTurn ? 'block' : bypass ? 'open' : (this.options.privacy?.() ?? 'ask'),
@@ -886,7 +938,7 @@ export class Engine {
 
       // A conversation has no turn or time limit, but one reply never runs past the model-call cap
       // (a guest's grant sets it; otherwise it is the configured per-run budget).
-      const budgetReason = (isWorkIntent(this.intent) ? this.checkBudget() : callsSpent(this.session)) ?? this.costSpent()
+      const budgetReason = (isWorkIntent(this.intent) ? this.checkBudget() : callsSpent(this.session)) ?? this.costSpent() ?? this.limitReached()
       if (budgetReason) {
         this.setState('paused', budgetReason)
         this.emit({ type: 'budget_exhausted', reason: budgetReason })
@@ -967,7 +1019,7 @@ export class Engine {
         s.config.objective = pending.join('\n')
       }
       s.activeRequirements = [...s.config.acceptance]
-      if (!s.activeRequirements.length) s.activeRequirements.push(`The stated objective is achieved and verified: ${s.config.objective}`)
+      if (!s.activeRequirements.length) s.activeRequirements.push(wholeObjective(s.config.objective))
       s.completionClaim = undefined
       this.failedClaims = 0
       this.applyKind(next as SessionKind)
@@ -1007,7 +1059,7 @@ export class Engine {
   private escalate(to: 'task' | 'goal', objective: string): void {
     const s = this.session
     s.config.objective = objective
-    s.activeRequirements = [`The stated objective is achieved and verified: ${objective}`]
+    s.activeRequirements = [wholeObjective(objective)]
     s.completionClaim = undefined
     this.failedClaims = 0
     this.turnsWithoutProgress = 0
@@ -1064,6 +1116,22 @@ export class Engine {
     // No call yet: nothing spent (a new session's cost reads null until its first priced call).
     if (cost === null || cost === undefined) return this.session.usage.modelCalls > 0 ? 'Budget exhausted: the spending limit cannot be checked (the model gives no prices).' : null
     return cost >= ceiling ? `Budget exhausted: reached the spending limit ($${cost.toFixed(4)} spent).` : null
+  }
+
+  /**
+   * The owner asked to be stopped at their own spending limit (Settings → Cost and limits). It pauses once in each
+   * period: the next message is the person going on knowingly, and is not stopped again until the period starts over.
+   */
+  private limitReached(): string | null {
+    const limits = this.options.limits?.()
+    if (!limits?.stop || limits.unit === 'none' || this.depth > 0 || !this.options.meter) return null
+    const now = Date.now()
+    const asked = this.session.limitAskedAt ? Date.parse(this.session.limitAskedAt) : 0
+    if (asked >= windowStart(limits.window, now)) return null
+    const st = this.options.meter.status(limits, now)
+    if (st.percent === null || st.percent < 100) return null
+    this.session.limitAskedAt = new Date(now).toISOString()
+    return `Spending limit reached. ${st.message} Send a message to go on anyway.`
   }
 
   private async sessionStarted(): Promise<void> {
@@ -1135,6 +1203,7 @@ export class Engine {
       ...(extra.some((t) => t.name === 'web_search' || t.name === 'web_fetch') && this.intent !== 'chat' ? { web: true } : {}),
       subagent: this.depth > 0,
       ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}),
+      ...(ctx.rules?.publish === 'ask' && ctx.approveCommand ? { publishAsks: true } : {}),
       ...(this.options.admin?.system && this.depth === 0 ? { selfManage: true } : {}),
       ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { agents: agentsBlock(this.agents()) || undefined } : {}),
       ...(policy ? { modeNote: describePolicy(policy) } : {}),
@@ -1232,7 +1301,7 @@ export class Engine {
 
     let pauseReason: string | null = null
     let askedQuestion: string | null = null
-    let completionClaim: { summary: string; verificationPlan: string; verifiedRequirements?: string[] } | null = null
+    let completionClaim: CompletionClaim | null = null
     let escalation: { to: 'task' | 'goal'; objective: string } | null = null
     // Real progress is a SUCCESSFUL tool or new evidence — not merely a
     // failing call that appends an error line to the transcript. Without this
@@ -1312,6 +1381,13 @@ export class Engine {
         continue
       }
 
+      const declined = await this.fileRule(call.name, parsed, ctx)
+      if (declined) {
+        this.appendToolResult(call.id, call.name, false, `Denied: ${declined}`)
+        this.emit({ type: 'tool_end', id: call.id, name: call.name, ok: false, output: `Denied: ${declined}` })
+        continue
+      }
+
       let output = ''
       let ok = false
       const dedupe = await this.tryDedupeRead(call.name, parsed, call.id)
@@ -1325,8 +1401,9 @@ export class Engine {
             ok: boolean
             output: string
             pauseForUser?: string
-            completeClaim?: { summary: string; verificationPlan: string; verifiedRequirements?: string[] }
+            completeClaim?: CompletionClaim
             escalate?: { to: 'task' | 'goal'; objective: string }
+            mustBeTrue?: string[]
             images?: string[]
           }>)(parsed, ctx))
           ok = result2.ok
@@ -1336,8 +1413,12 @@ export class Engine {
             pauseReason = result2.pauseForUser
             if (call.name === 'ask_user') askedQuestion = scrubAll(result2.pauseForUser)
           }
-          if (result2.completeClaim) completionClaim = result2.completeClaim
+          if (result2.completeClaim) completionClaim = scrubDeep(result2.completeClaim)
           if (result2.escalate) escalation = result2.escalate
+          if (result2.mustBeTrue && isWorkIntent(this.intent) && !this.session.completionClaim) {
+            this.session.activeRequirements = withPoints(this.session.activeRequirements ?? [], result2.mustBeTrue.map(scrubAll))
+            output += `\nThe active requirements are now:\n${this.session.activeRequirements.map((r, i) => `${i + 1}. ${r}`).join('\n')}`
+          }
         } catch (err) {
           ok = false
           output = `Tool crashed: ${(err as Error).message}`
@@ -2048,7 +2129,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
       ? this.session.activeRequirements
       : this.session.config.acceptance.length
         ? this.session.config.acceptance
-        : [`The stated objective is achieved and verified: ${this.session.config.objective}`]
+        : [wholeObjective(this.session.config.objective)]
     const requirements = texts.map((text, i) => ({
       id: String(i + 1),
       text,

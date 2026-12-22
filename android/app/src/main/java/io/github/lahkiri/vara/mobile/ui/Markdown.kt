@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
@@ -46,8 +45,13 @@ object Md {
     private val RTL = Regex("[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]")
     private val LETTER = Regex("[A-Za-z]")
     private val CODE_SPAN = Regex("`[^`\n]*`")
-    /** A word that only reads right as one left-to-right unit: a path, link, amount, version, time, e-mail, flag… */
-    private val LTR_RUN = Regex("[\\x21-\\x7E&&[^()\\[\\]{}\"'*`]]*[0-9/\\\\:$@][\\x21-\\x7E&&[^()\\[\\]{}\"'*`]]*")
+    /**
+     * What only reads right as one left-to-right unit: a path, link, amount, version, time, e-mail, flag; and a name of
+     * several Latin words with a number in it ("Redmi A5", "Node 22"), which isolating word by word would turn around.
+     */
+    private const val LTR = "[\\x21-\\x7E&&[^()\\[\\]{}\"'*`]]"
+    private const val LTR_LETTERS = "$LTR*[A-Za-z]$LTR*"
+    private val LTR_RUN = Regex("$LTR_LETTERS(?: $LTR*[A-Za-z0-9]$LTR*)+|$LTR*[0-9/\\\\:$@]$LTR*")
 
     fun hasRtl(s: String): Boolean = RTL.containsMatchIn(s)
 
@@ -179,7 +183,7 @@ object Md {
             if (c == '`') {
                 val end = s.indexOf('`', i + 1)
                 if (end > i) {
-                    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, fontSize = 13.sp))
+                    pushStyle(SpanStyle(fontFamily = VaraMono, background = codeBg, fontSize = 13.sp))
                     if (iso) append(LRI)
                     append(s.substring(i + 1, end))
                     if (iso) append(PDI)
@@ -282,7 +286,7 @@ fun CodeBlock(text: String, modifier: Modifier = Modifier) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Text(
             text,
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 18.sp, textDirection = TextDirection.Ltr),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = VaraMono, fontSize = 12.5.sp, lineHeight = 18.sp, textDirection = TextDirection.Ltr),
             softWrap = false,
             modifier = modifier
                 .fillMaxWidth()

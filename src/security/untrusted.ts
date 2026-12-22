@@ -75,6 +75,9 @@ function curlSends(command: string): boolean {
   return false
 }
 
+/** Every reason a command counts as sending something out (clients translate them). */
+export const SENDS_REASONS: string[] = [...new Set(SENDS_OUT.map(([, why]) => why))]
+
 export function sendsOut(command: string): string | null {
   // `$(uname -s)` in a download address is how installers name the file for this machine: nothing of yours is in it.
   command = command.replace(/\$\(\s*uname(\s+-[a-z]+)*\s*\)/g, 'uname')

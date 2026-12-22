@@ -140,7 +140,8 @@ describe('chat model from a snapshot', () => {
 
   it('formats money, tokens and time honestly (unknown stays unknown)', () => {
     expect(formatCost(null)).toBeNull()
-    expect(formatCost(0.0042)).toBe('$0.0042')
+    expect(formatCost(0.0042)).toBe('<$0.01')
+    expect(formatCost(0)).toBe('$0.00')
     expect(formatCost(1.5, true)).toBe('$1.50+')
     expect(formatTokens(null)).toBe('?')
     expect(formatTokens(128_000)).toBe('128k')

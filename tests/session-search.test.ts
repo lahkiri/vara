@@ -30,7 +30,7 @@ describe('session_search', () => {
   it('finds what was said in an earlier session of this folder, with its id, and not in other folders unless asked', async () => {
     const a = await make(work, 'tune the retry logic', 'We decided the retry logic uses exponential backoff with jitter, max 5 tries.')
     await make(other, 'something else', 'The retry logic in the other project is linear.')
-    // The owner allows reading other chats (Settings → Agent → Other chats); see the cases below for the other answers.
+    // The owner allows reading other chats (Settings → How it works → Read your other sessions); see the cases below for the other answers.
     const ctx = { cwd: work, mode: 'build' as const, sessionId: 'current', scope: 's', env: {}, allowPublish: false, admin: { system: { otherChats: () => 'all' } } } as never
     const here = await sessionSearchTool.execute({ query: 'retry logic' }, ctx)
     expect(here.ok).toBe(true)
@@ -47,7 +47,7 @@ describe('session_search', () => {
     const base = { cwd: work, mode: 'build' as const, scope: 's', env: {}, allowPublish: false }
     const off = await sessionSearchTool.execute({ query: 'pricing table' }, { ...base, sessionId: 'current', admin: { system: { otherChats: () => 'off' } } } as never)
     expect(off.ok).toBe(false)
-    expect(off.output).toMatch(/Other chats/)
+    expect(off.output).toMatch(/Read your other sessions/)
     // No admin port and nothing in the saved config: off as well.
     expect((await sessionSearchTool.execute({ query: 'pricing table' }, { ...base, sessionId: 'current' } as never)).ok).toBe(false)
 

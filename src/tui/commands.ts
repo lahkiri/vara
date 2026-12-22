@@ -42,12 +42,13 @@ export const COMMANDS: CommandDef[] = [
   { name: '/agents', group: 'agent', args: '[cancel <id|all> | report | list]', description: 'Sub-agents of this session: roles, status, cost, reports; cancel one or all' },
   { name: '/connectors', group: 'extend', args: '[add <id>]', description: 'Ready-made connectors (GitHub, Notion, Sentry…); add one with its token' },
   { name: '/think', group: 'agent', args: '[off|low|medium|high]', description: 'Reasoning level for the current model (if it supports it)' },
-  { name: '/gateway', group: 'extend', args: '[telegram|discord|slack] [pair|unpair]', description: 'Messaging gateways: status, make a pairing code, or disconnect a chat (full setup: vara gateway <name> setup, or Settings → Gateways in the browser)' },
+  { name: '/gateway', group: 'extend', args: '[telegram|discord|slack] [pair|unpair]', description: 'Messaging gateways: status, make a pairing code, or disconnect a chat (full setup: vara gateway <name> setup, or Settings → Messaging apps in the browser)' },
   { name: '/undo', group: 'files', args: '[n]', description: 'Put back the last n file changes the agent made (default 1); /checkpoints lists them' },
+  { name: '/diff', group: 'files', description: 'Every change this session made to the files, line by line' },
   { name: '/checkpoints', group: 'files', description: 'The file changes the agent made in this session that /undo can put back' },
   { name: '/compact', group: 'cost', description: 'Fold the older conversation into a summary now (optional: what to keep: /compact keep the DB schema decisions)' },
   { name: '/autocompact', group: 'cost', description: 'Turn automatic compaction on or off, or set the share of the window that triggers it: /autocompact on | off | 70' },
-  { name: '/cost', group: 'cost', description: 'What this session cost — and what VARA saved you' },
+  { name: '/cost', group: 'cost', args: '[details]', description: 'What this month and this session cost; details adds what was saved in it', needsArgs: false },
   { name: '/limit', group: 'cost', args: '[5000000 tokens per 5h | $20 per month | percent 37 | eco on|off | off]', description: 'Your limit: see how much is used and how long it lasts, or set it' },
   { name: '/savings', group: 'cost', description: 'What VARA saved: this session, 7 days, all time (with the method)' },
   { name: '/route', group: 'models', args: '[floor <tier> | <tier> <model> [provider] | on|off]', description: 'Which model handles which turn, and the quality floor' },
@@ -73,10 +74,10 @@ export const COMMANDS: CommandDef[] = [
 /** Keyboard shortcuts, one row each — /help shows them, KEYS_HELP is the plain-text form. */
 export const KEYS: Array<{ keys: string; does: string }> = [
   { keys: 'Ctrl+N', does: 'new session (opens the start screen as a new tab)' },
-  { keys: 'Ctrl+K', does: 'command palette (type to filter)' },
+  { keys: 'Ctrl+K', does: 'find a command, a setting or a session' },
   { keys: 'Ctrl+O', does: 'settings' },
   { keys: 'Ctrl+J', does: 'insert a newline in the message' },
-  { keys: 'Tab', does: 'toggle PLAN / BUILD' },
+  { keys: 'Tab', does: 'plan (read only) or build' },
   { keys: 'Alt+← / Alt+→', does: 'switch between open session tabs' },
   { keys: 'Ctrl+W', does: 'close the current tab (the session stays on disk)' },
   { keys: 'Ctrl+B', does: 'toggle the side panel' },
@@ -84,6 +85,8 @@ export const KEYS: Array<{ keys: string; does: string }> = [
   { keys: 'Ctrl+G', does: 'latest entry (start screen: auto → task → goal)' },
   { keys: 'Esc', does: 'close an overlay, or press twice to interrupt the agent' },
   { keys: 'Ctrl+C', does: 'save the session and quit' },
+  { keys: '?', does: 'this page, when the message is empty' },
+  { keys: 'y / a / n', does: 'then Enter: allow once, always in this project, or decline what VARA asks' },
   { keys: 'Enter', does: 'send — multi-line pasted text keeps its line breaks' },
 ]
 

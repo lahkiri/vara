@@ -10,7 +10,7 @@ import { parseClick } from './clicks.js'
  * Contexts:
  *   - home:     the start screen (no session yet, or a new tab via Ctrl+N).
  *   - session:  a session is active.
- *   - overlays: palette / sessions own the keyboard (Esc closes them here);
+ *   - overlays: palette / sessions / help / cost / changes own the keyboard (Esc closes them here);
  *     providers / models / settings are multi-screen forms where Esc means
  *     "back", so they alone decide when they close. Ctrl+C always quits.
  */
@@ -32,7 +32,7 @@ export interface KeyEvent {
   downArrow?: boolean
 }
 
-export type Overlay = null | 'palette' | 'sessions' | 'help' | 'providers' | 'models' | 'settings' | 'mcp' | 'agents'
+export type Overlay = null | 'palette' | 'sessions' | 'help' | 'providers' | 'models' | 'settings' | 'mcp' | 'agents' | 'cost' | 'changes'
 
 export interface KeyContext {
   view: 'home' | 'session'
@@ -73,6 +73,7 @@ export type KeyAction =
   | { type: 'newline' }
   | { type: 'delete-back' }
   | { type: 'text'; text: string }
+  | { type: 'open-help' }
   | { type: 'none' }
 
 /** SGR mouse reports as ink delivers them (leading ESC already stripped). */
@@ -122,7 +123,7 @@ export function resolveKey(raw: string, key: KeyEvent, ctx: KeyContext): KeyActi
 
   // 3. Overlays.
   if (ctx.overlay === 'providers' || ctx.overlay === 'models' || ctx.overlay === 'settings' || ctx.overlay === 'mcp' || ctx.overlay === 'agents') return { type: 'overlay-input' }
-  if (ctx.overlay === 'palette' || ctx.overlay === 'sessions' || ctx.overlay === 'help') {
+  if (ctx.overlay) {
     // Esc is resolved here so it closes even before the overlay's own
     // subscription attaches (its onClose does the same thing, idempotently).
     if (key.escape) return { type: 'close-overlay', overlay: ctx.overlay }
@@ -168,6 +169,9 @@ export function resolveKey(raw: string, key: KeyEvent, ctx: KeyContext): KeyActi
   // Ctrl+J inserts a newline; a paste arrives as one printable chunk and keeps
   // its line breaks. Only a lone "\r" is Enter (key.return).
   if (raw === '\n') return { type: 'newline' }
-  if (raw && !key.ctrl && !key.meta) return { type: 'text', text: raw }
+  if (raw && !key.ctrl && !key.meta) {
+    if (ctx.inputEmpty && raw === '?') return { type: 'open-help' }
+    return { type: 'text', text: raw }
+  }
   return { type: 'none' }
 }
