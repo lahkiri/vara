@@ -85,7 +85,7 @@ class Mix:
     def save(s, name, drive=1.25):
         x = sum(s.b.values()); x = band(x, 28, None, 2); x /= np.percentile(abs(x), 99.7); x = np.tanh(x * .8 * drive) / np.tanh(drive)
         e = int(s.d * SR); f = int(1.6 * SR); x = x[:e + f]; x[e - int(.2 * SR):] *= np.linspace(1, 0, len(x) - e + int(.2 * SR))[:, None] ** 1.5; x *= .89 / abs(x).max()
-        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-', '-af', 'loudnorm=I=-14:TP=-1.2:LRA=9', '-ar', str(SR), '-b:a', '192k', name], input=x.astype('<f4').tobytes(), check=True)
+        s.out = x; subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-', '-af', 'loudnorm=I=-14:TP=-1.2:LRA=9', '-ar', str(SR), '-b:a', '192k', name], input=x.astype('<f4').tobytes(), check=True)
 
 
 def drive():
@@ -163,6 +163,7 @@ def warm():
     m.duck('pad', .5, .12); m.duck('bass', .35, .07); m.save('music-samples/c-warm.mp3', 1.15)
 
 
+if __name__ != '__main__': sys.argv = ['', '-']
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 for f in (drive, oud, warm):
     if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]: f(); print(f.__name__, 'ok', flush=True)

@@ -1,10 +1,10 @@
 """Takes the film's pictures from the app at work on an emulator. shoot.py app.apk vara.mjs drive.py out"""
 import http.server, json, os, sys, threading, time
 APK, CORE, DRIVE, OUT = sys.argv[1:5]
-import story
+import story; core = CORE
 src = open(DRIVE).read().split('class Model(')[0].replace('import http.server', 'import http.server', 1)
 sys.argv = ['drive', APK, OUT]; exec(compile(src, DRIVE, 'exec'))
-MODEL_PORT = 7811
+MODEL_PORT, CORE = 7811, core
 CONFIG = {'provider': {'id': 'openai', 'name': 'fake', 'baseUrl': f'http://127.0.0.1:{MODEL_PORT}/v1', 'apiKeySecret': '', 'apiKeyEnv': '', 'keyless': True, 'model': 'your-model'},
           'providers': {'fake': {'type': 'openai', 'baseUrl': f'http://127.0.0.1:{MODEL_PORT}/v1', 'apiKeySecret': '', 'apiKeyEnv': '', 'keyless': True, 'models': {'your-model': {'status': 'ok'}}}}}
 threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', MODEL_PORT), story.Model).serve_forever, daemon=True).start()
