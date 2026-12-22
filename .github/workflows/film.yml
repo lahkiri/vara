@@ -5,7 +5,8 @@ name: Film
 on:
   push:
     branches: [media/film]
-    paths-ignore: ['**.md', '**.mp4', '**.jpg', '.gitignore', '.github/**']
+    # Only when asked: change this file to render.
+    paths: ['render.txt']
 jobs:
   plan:
     runs-on: ubuntu-latest
