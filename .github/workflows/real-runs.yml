@@ -17,7 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: p
-        run: echo "agents=$(sed 's/^[^:]*: *//' bench/2026-12-opencode/request.txt | tr -s ' ' '\n' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "agents=$(head -1 bench/2026-12-opencode/request.txt | sed 's/^[^:]*: *//' | tr -s ' ' '\n' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
   run:
     needs: plan
     name: ${{ matrix.agent }} ${{ matrix.task }} ${{ matrix.rep }}
@@ -46,7 +47,7 @@ jobs:
         env: { DEMO_API_KEY: '${{ secrets.DEMO_API_KEY }}' }
         run: |
           nohup node bench/2026-12-opencode/meter.mjs "$RUNNER_TEMP/ledger.jsonl" > "$RUNNER_TEMP/meter.log" 2>&1 &
-          sleep 1; curl -sf http://127.0.0.1:18991/health
+          curl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:18991/health
       - name: Run and judge
         run: node bench/2026-12-opencode/run.mjs ${{ matrix.agent }} ${{ matrix.task }} ${{ matrix.rep }} "$PWD" "$PWD/vara/dist/cli.js" "$RUNNER_TEMP/ledger.jsonl" "$RUNNER_TEMP/out"
       - run: cp "$RUNNER_TEMP/ledger.jsonl" "$RUNNER_TEMP/out/${{ matrix.agent }}-${{ matrix.task }}-r${{ matrix.rep }}.ledger.jsonl" || true
