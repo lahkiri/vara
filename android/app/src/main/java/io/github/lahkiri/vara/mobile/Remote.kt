@@ -422,6 +422,9 @@ class RemoteTranscript(
         return false
     }
 
+    /** A request nobody waits for any more: its card goes. */
+    fun drop(approvalId: String) { approvals.remove(approvalId) }
+
     private fun endLive() {
         if (live >= 0 && live < items.size) (items[live] as? ChatItem.Assistant)?.let { items[live] = it.copy(streaming = false) }
         live = -1

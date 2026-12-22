@@ -30,8 +30,8 @@
     <string name="message_hint">اكتب ردًا</string>
     <string name="send">أرسل</string>
     <string name="attach">إرفاق ملف أو صورة أو فيديو أو zip</string>
-    <string name="attach_too_many">6 ملفات كحد أقصى في الرسالة.</string>
-    <string name="attach_too_big">ملف أكبر من 8 MB ولم يُرفق.</string>
+    <string name="attach_too_many">20 ملفًا كحد أقصى في الرسالة.</string>
+    <string name="attach_too_big">ملف أكبر من 500 MB ولم يُرفق.</string>
     <string name="attach_empty">ملف فارغ لم يُرفق.</string>
     <string name="attach_remove">إزالة %1$s</string>
     <string name="attach_failed">تعذّر الإرفاق: %1$s</string>
@@ -1262,4 +1262,7 @@
     <string name="copy">انسخ</string>
     <string name="paste">الصق</string>
     <string name="copied">نُسخ</string>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="ap_over">انتهى هذا الطلب ولم يُشغَّل شيء. اطلب منه أن يكمل ليسأل من جديد.</string>
 </resources>

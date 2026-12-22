@@ -584,7 +584,7 @@ class MainActivity : ComponentActivity(), Nav {
             choice.folder?.let { c.call("POST", "/api/folder", JSONObject().put("path", it)) }
             if (picks.isNotEmpty()) {
                 val ids = JSONArray()
-                for (pick in picks) ids.put(c.upload(pick.name, AttachmentIO.read(this, pick)))
+                for (pick in picks) ids.put(c.upload(AttachmentIO.open(this, pick)))
                 body.put("attachments", ids)
             }
             JSONObject(c.call("POST", "/api/sessions", body))
@@ -850,7 +850,7 @@ class MainActivity : ComponentActivity(), Nav {
             else {
                 if (picks.isNotEmpty()) {
                     val ids = JSONArray()
-                    for (pick in picks) ids.put(link.upload(pick.name, AttachmentIO.read(this, pick)))
+                    for (pick in picks) ids.put(link.upload(AttachmentIO.open(this, pick)))
                     body.put("attachments", ids)
                 }
                 JSONObject(link.call("POST", "/api/sessions", body)).getString("id")

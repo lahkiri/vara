@@ -178,9 +178,15 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
  * VARA wants to do something that needs the owner. Nothing happens until they answer here. The card says what and why;
  * who else the answer covers, for how long, and editing the command first are one press away.
  */
-export function Approvals({ items, onAnswer }: { items: PendingApproval[]; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision) => void }) {
+export function Approvals({ items, onAnswer, onExpired }: { items: PendingApproval[]; onExpired?: () => void; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision) => void }) {
   const t = useT()
   const now = useNow(items.length > 0)
+  // Time ran out while the card was open (a few seconds after the host's own clock): it goes, and the session is read again.
+  const over = items.filter((r) => r.expiresAt && now > Date.parse(r.expiresAt) + 4_000).map((r) => r.id).join()
+  useEffect(() => {
+    if (over) onExpired?.()
+  }, [over]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (over) items = items.filter((r) => !over.split(',').includes(r.id))
   if (!items.length) return null
   return (
     <Node icon="shield" tone="wait" end>

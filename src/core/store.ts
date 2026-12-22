@@ -198,9 +198,12 @@ export interface SessionSummary {
   asks?: { kind: 'approval' | 'question'; text: string }
 }
 
+/** A request whose time has run out is not waiting any more, whatever the file still says. */
+const inTime = (r: { expiresAt?: string }): boolean => !r.expiresAt || Date.parse(r.expiresAt) > Date.now()
+
 /** The parts of a summary that say how the session stands (also taken fresh from a live session). */
 export function standing(s: Session): Pick<SessionSummary, 'proof' | 'asks' | 'changed'> {
-  const approval = s.pendingApprovals?.[0]
+  const approval = s.pendingApprovals?.find(inTime)
   const asks = approval ? { kind: 'approval' as const, text: approval.title } : s.pendingQuestion ? { kind: 'question' as const, text: s.pendingQuestion.text } : undefined
   const p = s.state === 'completed' && s.activeRequirements?.length ? proofOf(s) : undefined
   return { ...(s.changed ? { changed: s.changed } : {}), ...(p ? { proof: { proven: p.proven, total: p.total } } : {}), ...(asks ? { asks: { kind: asks.kind, text: asks.text.slice(0, 160) } } : {}) }

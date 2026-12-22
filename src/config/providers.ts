@@ -1,6 +1,6 @@
 import type { VaraConfig, ProviderEntry, ModelEntry } from './config.js'
 import type { ProviderPreset } from '../llm/presets.js'
-import { contextWindowFromPattern, type ContextSettings } from '../core/context.js'
+import { FALLBACK_WINDOW_TOKENS, contextWindowFromPattern, type ContextSettings } from '../core/context.js'
 import { findModel } from '../llm/registry.js'
 import { effectiveLevel, thinkingSupport, visionSupport, type ThinkLevel, type ThinkSupport } from '../llm/capabilities.js'
 
@@ -272,7 +272,7 @@ export function contextOrigin(config: VaraConfig, name: string, modelId: string)
   if (config.context.windowTokens) return { windowTokens: config.context.windowTokens, origin: 'manual' }
   const known = contextWindowFromPattern(modelId) ?? findModel(modelId)?.contextWindow
   if (known) return { windowTokens: known, origin: 'known' }
-  return { windowTokens: 64_000, origin: 'assumed' }
+  return { windowTokens: FALLBACK_WINDOW_TOKENS, origin: 'assumed' }
 }
 
 /** Share of a long-prompt price threshold a request may fill (estimated tokens). */
@@ -288,7 +288,7 @@ export function contextSettingsFor(config: VaraConfig, modelId: string): Context
   const name = activeProviderName(config)
   const m = config.providers[name]?.models[modelId]
   const windowTokens = m?.contextWindow ?? config.context.windowTokens
-  const window = windowTokens ?? contextWindowFromPattern(modelId) ?? 64_000
+  const window = windowTokens ?? contextWindowFromPattern(modelId) ?? findModel(modelId)?.contextWindow ?? FALLBACK_WINDOW_TOKENS
   const reserve = m?.maxOutputTokens ?? Math.min(config.context.maxOutputTokens, Math.max(256, Math.floor(window / 4)))
   // A model that bills long prompts at a higher rate: keep requests under that size unless the
   // window was set by hand. VARA counts ~4 characters per token while the provider's tokenizer

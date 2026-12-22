@@ -1,4 +1,7 @@
-import { createReadStream } from 'node:fs'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { mkdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { describedIn } from '../core/builtin-skills.js'
 import { parseClientHeader } from '../core/surfaces.js'
@@ -16,8 +19,11 @@ import type { StampedEvent, VaraHost } from './host.js'
 import type { Manager } from './manage.js'
 import { REPO_URL, VERSION } from '../version.js'
 import { uiAssets } from './ui-assets.js'
-import { MAX_UPLOAD_BYTES } from '../core/attachments.js'
+import { MAX_ATTACHMENTS, MAX_GUEST_UPLOAD_BYTES, MAX_UPLOAD_BYTES, stagingDir } from '../core/attachments.js'
 import { previews } from '../preview/manager.js'
+
+/** What a page in the preview may post through VARA at once. */
+const MAX_PREVIEW_BODY = 20 * 1024 * 1024
 
 /**
  * The local HTTP API of a VARA host: REST for commands, Server-Sent Events for
@@ -270,7 +276,38 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       req.on('error', reject)
     })
 
-  const ids = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 12).map((x) => x.slice(0, 40)) : undefined)
+  /** The request's body as a file on disk: an upload can be larger than the memory of a phone. */
+  const receive = async (req: IncomingMessage, max: number): Promise<string> => {
+    const tooBig = (): HttpError => new HttpError(413, `larger than ${max / 1024 / 1024} MB`)
+    if (Number(req.headers['content-length'] ?? 0) > max) {
+      req.resume()
+      throw tooBig()
+    }
+    await mkdir(stagingDir, { recursive: true })
+    const path = join(stagingDir, `${randomBytes(12).toString('hex')}.part`)
+    let size = 0
+    try {
+      await pipeline(
+        req,
+        async function* (chunks: AsyncIterable<Buffer>) {
+          for await (const c of chunks) {
+            size += c.length
+            // Past the limit the rest is read and thrown away, so the client still gets the answer.
+            if (size <= max) yield c
+          }
+        },
+        createWriteStream(path, { mode: 0o600 }),
+      )
+      if (size > max) throw tooBig()
+      return path
+    } catch (err) {
+      await rm(path, { force: true })
+      if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw new HttpError(507, 'the disk is full')
+      throw err
+    }
+  }
+
+  const ids = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, MAX_ATTACHMENTS).map((x) => x.slice(0, 40)) : undefined)
 
   const str = (v: unknown, max = 20_000): string => (typeof v === 'string' ? v.slice(0, max) : '')
 
@@ -480,7 +517,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (b && c === 'attachments' && parts[4] && method === 'GET') {
         const r = await host.attachment(p, b, parts[4])
         if (!r.ok) return json(res, r.status, { error: r.error })
-        res.writeHead(200, { 'content-type': r.value.mime, 'content-length': r.value.bytes.length, 'content-disposition': r.value.inline ? 'inline' : `attachment; filename="${parts[4]}"` })
+        res.writeHead(200, { 'content-type': r.value.mime, 'content-length': r.value.size, 'content-disposition': r.value.inline ? 'inline' : `attachment; filename="${parts[4]}"` })
+        if (r.value.path) return void pipeline(createReadStream(r.value.path), res).catch(() => res.destroy())
         return void res.end(r.value.bytes)
       }
       if (b && c === 'pause' && method === 'POST') return reply(await host.pause(p, b))
@@ -507,7 +545,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (b && c === 'preview' && parts[4] === 'page') {
         if (!(await host.previewReadable(p, b))) return json(res, 404, { error: 'no such session' })
         const at = url.pathname.indexOf('/preview/page') + '/preview/page'.length
-        const sent = method === 'GET' || method === 'HEAD' ? Buffer.alloc(0) : await readRaw(req, MAX_UPLOAD_BYTES)
+        const sent = method === 'GET' || method === 'HEAD' ? Buffer.alloc(0) : await readRaw(req, MAX_PREVIEW_BODY)
         return previews.relay(b, { method, path: (url.pathname.slice(at) || '/') + url.search, headers: req.headers, body: sent }, res)
       }
       if (b && c === 'preview') {
@@ -598,14 +636,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
     /* ---- uploads: raw bytes, kept until the message that carries them is sent ---- */
     if (a === 'uploads' && !b && method === 'POST') {
-      const bytes = await readRaw(req, MAX_UPLOAD_BYTES)
+      const file = await receive(req, p.kind === 'guest' ? MAX_GUEST_UPLOAD_BYTES : MAX_UPLOAD_BYTES)
       let name = 'file'
       try {
         name = decodeURIComponent(String(req.headers['x-file-name'] ?? 'file')).slice(0, 200)
       } catch {
         /* keep the default */
       }
-      return reply(await host.upload(p, name, bytes))
+      const r = await host.upload(p, name, { path: file })
+      await rm(file, { force: true })
+      return reply(r)
     }
 
     /* ---- the working folder (owner) ---- */

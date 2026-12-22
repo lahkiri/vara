@@ -92,6 +92,8 @@ data class ChatActions(
     val back: () -> Unit,
     val send: (String, List<PickedFile>) -> Unit,
     val decide: (approvalId: String, approve: Boolean, decision: ApprovalDecision) -> Unit,
+    /** The time of a request ran out while its card was on screen. */
+    val expired: (approvalId: String) -> Unit = {},
     val pause: () -> Unit,
     val stop: () -> Unit,
     val moveToComputer: () -> Unit = {},
@@ -190,7 +192,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
             if (work.tab != WorkTab.TALK && a.work != null) {
                 WorkPane(s, work, a.work, onAsk = { f -> draft = context.getString(R.string.ch_ask_draft, f.path) + " "; a.work.tab(WorkTab.TALK) }, modifier = Modifier.weight(1f))
                 // An approval holds the work up: it is answered from wherever you are.
-                s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
+                s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onExpired = { a.expired(ap.id) }, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
                 return@Column
             }
             // A chat on a home or system folder can do nothing there: the way on is a project folder.
@@ -214,7 +216,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
             }
             Conversation(s, a, Modifier.weight(1f))
             // One at a time, the oldest first: a decision is made on what is in front of you.
-            s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
+            s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onExpired = { a.expired(ap.id) }, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
             s.question?.let { QuestionCard(it, if (s.conn == Conn.OFFLINE) null else ({ t -> a.send(t, emptyList()) })) }
             if (s.movedTo == null) Composer(s, a, draft) { draft = it }
         }
@@ -436,7 +438,7 @@ private fun NoticeLine(n: ChatItem.Notice) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, modifier: Modifier = Modifier, more: Int = 0) {
+fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, ApprovalDecision) -> Unit, modifier: Modifier = Modifier, more: Int = 0) {
     var choices by rememberSaveable(ap.id) { mutableStateOf(false) }
     var scope by rememberSaveable(ap.id) { mutableStateOf("action") }
     var duration by rememberSaveable(ap.id) { mutableStateOf("once") }
@@ -446,10 +448,13 @@ fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, mo
     var editing by rememberSaveable(ap.id) { mutableStateOf(false) }
     var edited by rememberSaveable(ap.id) { mutableStateOf(ap.editValue ?: ap.detail) }
     var now by remember(ap.id) { mutableStateOf(System.currentTimeMillis()) }
+    val ends = remember(ap.id) { ap.expiresAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } }
     LaunchedEffect(ap.id) {
         while (true) {
             kotlinx.coroutines.delay(1000)
             now = System.currentTimeMillis()
+            // A little later than the host, so its own word comes first.
+            if (ends != null && now > ends + 4_000) { onExpired(); break }
         }
     }
     val decision = ApprovalDecision(

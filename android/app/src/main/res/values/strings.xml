@@ -31,8 +31,8 @@
     <string name="message_hint">Reply</string>
     <string name="send">Send</string>
     <string name="attach">Attach a file, image, video or zip</string>
-    <string name="attach_too_many">At most 6 files per message.</string>
-    <string name="attach_too_big">A file is larger than 8 MB and was not attached.</string>
+    <string name="attach_too_many">At most 20 files per message.</string>
+    <string name="attach_too_big">A file is larger than 500 MB and was not attached.</string>
     <string name="attach_empty">An empty file was not attached.</string>
     <string name="attach_remove">Remove %1$s</string>
     <string name="attach_failed">Could not attach: %1$s</string>
@@ -1245,4 +1245,7 @@
     <string name="copy">Copy</string>
     <string name="paste">Paste</string>
     <string name="copied">Copied</string>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="ap_over">This request is over and nothing was run. Ask it to go on, and it will ask again.</string>
 </resources>

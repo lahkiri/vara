@@ -1,6 +1,7 @@
 package io.github.lahkiri.vara.mobile.linux
 
 import io.github.lahkiri.vara.mobile.ClientIdentity
+import io.github.lahkiri.vara.mobile.Upload
 import io.github.lahkiri.vara.mobile.HttpError
 import io.github.lahkiri.vara.mobile.Problems
 import io.github.lahkiri.vara.mobile.StreamSource
@@ -52,18 +53,18 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
     }
 
     /** Upload one attachment's raw bytes to the Linux VARA; returns the upload id for the message. */
-    fun upload(name: String, bytes: ByteArray): String {
+    fun upload(up: Upload): String {
         val c = URL("$base/api/uploads").openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 4000
-            c.readTimeout = 60_000
+            c.readTimeout = 180_000
             c.doOutput = true
             c.setRequestProperty("content-type", "application/octet-stream")
-            c.setRequestProperty("x-file-name", java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20"))
+            c.setRequestProperty("x-file-name", java.net.URLEncoder.encode(up.name, "UTF-8").replace("+", "%20"))
             c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
             c.setRequestProperty("authorization", "Bearer ${token()}")
-            c.outputStream.use { it.write(bytes) }
+            up.sendTo(c)
             val status = c.responseCode
             val text = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
             if (status >= 400) throw refused(status, text)

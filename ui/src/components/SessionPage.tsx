@@ -320,7 +320,15 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   }
   const waiting = isOwner && view.pendingApprovals.length > 0
   const tail = waiting ? (
-    <Approvals items={view.pendingApprovals} onAnswer={(aid, approved, decision) => void run(() => post(`/approvals/${encodeURIComponent(aid)}`, { approved, decision }))} />
+    <Approvals items={view.pendingApprovals} onExpired={() => live.reload()} onAnswer={(aid, approved, decision) => void run(async () => {
+      try {
+        await post(`/approvals/${encodeURIComponent(aid)}`, { approved, decision })
+      } catch (e) {
+        // Nobody waits for it any more: say so once; reading the session again takes the card away.
+        if (e instanceof ApiError && (e.status === 404 || e.status === 409 || e.status === 410)) return toast(t('ap_over'), 'err')
+        throw e
+      }
+    })} />
   ) : view.state === 'waiting_user' ? (
     <Question text={view.pendingQuestion?.text ?? view.stateReason ?? ''} canSend={view.can.send} onPick={(a) => void sendText(a)} />
   ) : view.can.send && view.problem ? (

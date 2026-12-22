@@ -58,13 +58,28 @@ const KNOWN_WINDOWS: Array<{ pattern: RegExp; windowTokens: number }> = [
   { pattern: /\bo[134](-|$)/i, windowTokens: 200_000 },
   { pattern: /claude/i, windowTokens: 200_000 },
   { pattern: /gemini-(1\.5|2)/i, windowTokens: 1_000_000 },
-  { pattern: /deepseek-(chat|v3|reasoner|r1)/i, windowTokens: 64_000 },
+  { pattern: /gemini-[34][\d.]*-(pro|flash)/i, windowTokens: 1_000_000 },
+  { pattern: /gpt-6/i, windowTokens: 1_000_000 },
+  { pattern: /gpt-(5|oss)/i, windowTokens: 128_000 },
+  { pattern: /glm-5/i, windowTokens: 200_000 },
+  { pattern: /glm-4/i, windowTokens: 128_000 },
+  { pattern: /kimi-k3/i, windowTokens: 1_000_000 },
+  { pattern: /kimi-k2/i, windowTokens: 256_000 },
+  { pattern: /minimax-m[34]/i, windowTokens: 500_000 },
+  { pattern: /qwen4/i, windowTokens: 1_000_000 },
+  { pattern: /grok-4/i, windowTokens: 256_000 },
+  { pattern: /deepseek-v[4-9]/i, windowTokens: 1_000_000 },
+  { pattern: /deepseek-(chat|v3|reasoner|r1)/i, windowTokens: 128_000 },
   { pattern: /llama-3\.[123]/i, windowTokens: 128_000 },
   { pattern: /mistral-(large|medium|small)/i, windowTokens: 128_000 },
   { pattern: /command-r/i, windowTokens: 128_000 },
 ]
 
-const FALLBACK_WINDOW_TOKENS = 64_000
+/**
+ * An unknown model. Models of the last two years take at least this much, and guessing low is not the safe side: the
+ * agent then forgets what it read and reads it again. A model that takes less says so once, and the engine learns it.
+ */
+export const FALLBACK_WINDOW_TOKENS = 128_000
 
 /** Rough token estimate: ~4 chars per token. Always displayed as "~N". */
 export function estimateTokens(text: string): number {
