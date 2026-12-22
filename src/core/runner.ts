@@ -1,3 +1,4 @@
+import { sessionChanges } from './session-changes.js'
 import { sessionLog, type LogEvent } from './event-log.js'
 import type { ApprovalDecision, EngineEvent, FollowUp, Session } from './types.js'
 import { Engine, type EngineOptions } from './engine.js'
@@ -28,7 +29,7 @@ export class SessionRunner {
     private readonly model: string | undefined,
     private readonly onEvent: (event: EngineEvent) => void,
     private readonly contextSettings?: () => ContextSettings,
-    private readonly extras: Pick<EngineOptions, 'loadSkills' | 'budgetFor' | 'routeModel' | 'thinkingLevel' | 'shellApproval' | 'privacy' | 'approvalTimeoutMs' | 'modePolicy' | 'swarm' | 'vision' | 'admin' | 'interactive' | 'extraTools' | 'internalSecretNames' | 'memoryBlock' | 'mcpSummary' | 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> = {},
+    private readonly extras: Pick<EngineOptions, 'loadSkills' | 'budgetFor' | 'routeModel' | 'thinkingLevel' | 'shellApproval' | 'rules' | 'privacy' | 'approvalTimeoutMs' | 'modePolicy' | 'swarm' | 'vision' | 'admin' | 'interactive' | 'extraTools' | 'internalSecretNames' | 'memoryBlock' | 'mcpSummary' | 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> = {},
   ) {}
 
   get isRunning(): boolean {
@@ -100,6 +101,13 @@ export class SessionRunner {
     return result
   }
 
+  /** How much this session changed so far, kept with it so a list of sessions can say so without reading files. */
+  private async measure(): Promise<void> {
+    const c = await sessionChanges(this.session.id).catch(() => null)
+    if (c?.files.length) this.session.changed = { files: c.files.length, adds: c.adds, dels: c.dels }
+    else if (c) delete this.session.changed
+  }
+
   async start(): Promise<Session> {
     if (this.running) return this.session
     this.running = true
@@ -125,6 +133,7 @@ export class SessionRunner {
           const late = this.engine.takeUninjected()
           this.pendingFollowUps.unshift(...late)
           this.engine = null
+          await this.measure()
           await saveSession(this.session)
           // A message that came in as the run was ending (it had stopped looking) runs now, not at the person's
           // next message. Not after a pause (the person stopped it), and once only, so a run that cannot take it

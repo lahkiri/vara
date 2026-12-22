@@ -36,6 +36,27 @@ export interface Proof {
   example?: { title: string; before: string; after: string }
 }
 
+/** The one requirement a session starts with when nobody listed any: the request itself. */
+const WHOLE = 'The stated objective is achieved and verified: '
+export const wholeObjective = (objective: string): string => WHOLE + objective
+/** A requirement as a person reads it, without the engine's own words around it. */
+export const pointText = (r: string): string => r.replace(WHOLE, '').replace(/^\[follow-up \w+\]\s*/, '')
+
+/**
+ * The agent says what must be true at the end, in points a person can read and VARA can check one by one. They take
+ * the place of the single "the objective is met" requirement; what the user listed or asked for later is never
+ * touched, and a point once stated can only be joined by others, not dropped.
+ */
+export function withPoints(requirements: string[], points: string[]): string[] {
+  const key = (x: string): string => pointText(x).trim().toLowerCase()
+  const kept = requirements.filter((r) => !r.startsWith(WHOLE))
+  const fresh = points.map((p) => p.trim().replace(/\s+/g, ' ')).filter((p, i, all) => p && all.findIndex((x) => key(x) === key(p)) === i && !kept.some((r) => key(r) === key(p)))
+  // The points come first: they are about the request itself; follow-ups came after it.
+  const at = kept.findIndex((r) => /^\[follow-up /.test(r))
+  const next = at < 0 ? [...kept, ...fresh] : [...kept.slice(0, at), ...fresh, ...kept.slice(at)]
+  return next.length && next.length <= 24 ? next : requirements
+}
+
 interface Run { command: string; ok: boolean; at: string }
 
 const same = (s: string): string => s.trim().replace(/\s+/g, ' ')
@@ -85,7 +106,7 @@ export function proofOf(s: Pick<Session, 'transcript' | 'evidence' | 'activeRequ
     let check = mine?.check ? judge(mine.check) : undefined
     if (claim?.checkedBy && (!check || check.state === 'not-run')) check = { ...judge(claim.checkedBy), command: claim.checkedBy }
     if (!check && claimed.has(String(n))) check = { state: 'reported' }
-    return { n, text, claimed: claimed.has(String(n)), proven: s.state === 'completed' && claimed.has(String(n)) && check?.state === 'passed', files: mine?.files ?? [], ...(check ? { check } : {}) }
+    return { n, text: pointText(text), claimed: claimed.has(String(n)), proven: s.state === 'completed' && claimed.has(String(n)) && check?.state === 'passed', files: mine?.files ?? [], ...(check ? { check } : {}) }
   })
   return {
     points,

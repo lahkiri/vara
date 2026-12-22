@@ -235,6 +235,9 @@ function approvalView(r: ApprovalRequest): ApprovalRequest {
     ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}),
     ...(r.folder ? { folder: r.folder } : {}),
     ...(r.alwaysAsk ? { alwaysAsk: true } : {}),
+    ...(r.kind ? { kind: r.kind } : {}),
+    ...(r.packages?.length ? { packages: r.packages.map(scrubAll) } : {}),
+    ...(r.facts?.length ? { facts: r.facts.map((f) => ({ label: f.label, text: scrubAll(f.text), ...(f.key ? { key: f.key } : {}) })) } : {}),
     ...(r.editable ? { editable: true, ...(r.editLabel ? { editLabel: r.editLabel } : {}), ...(r.editValue !== undefined ? { editValue: scrubAll(r.editValue) } : {}) } : {}),
     rule: r.rule ? { kind: r.rule.kind, pattern: scrubAll(r.rule.pattern), ...(r.rule.partial ? { partial: true } : {}) } : { kind: 'exact', pattern: scrubAll(r.detail).slice(0, 500) },
   }

@@ -22,6 +22,8 @@ export interface PromptOptions {
   subagent?: boolean
   /** The host turned sub-agents off (`VARA_DISABLE=subagents`): no `delegate` in the prompt. */
   noDelegate?: boolean
+  /** Pushing and publishing ask the person each time. */
+  publishAsks?: boolean
   /** Limits of the session's custom mode (see modes.ts: describePolicy). */
   modeNote?: string
   /** The owner's own session: the agent may look at and manage VARA's environment (with approval). */
@@ -170,7 +172,9 @@ Do not just plan - actually execute the work.`
 
   const publishBlock = config.allowPublish
     ? `**Publishing:** ENABLED - you may push to git and create/modify GitHub resources.`
-    : `**Publishing:** DISABLED - git push and gh write operations blocked. Prepare work locally.`
+    : opts.publishAsks
+      ? `**Publishing:** ASKS FIRST - git push, publishing and GitHub writes wait for the user's yes. Do them only when the work calls for it.`
+      : `**Publishing:** DISABLED - git push and gh write operations blocked. Prepare work locally.`
 
   return `You are VARA, an autonomous execution agent.
 

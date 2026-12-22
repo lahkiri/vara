@@ -3,7 +3,7 @@ import { useT } from '../i18n'
 import type { TabsState } from '../tabs'
 import { Icon, Menu, MenuItem } from './ui'
 
-const DOT: Record<string, string> = { running: 'run', waiting_user: 'ask', paused: 'ask', failed: 'bad', interrupted: 'bad', completed: 'ok' }
+const DOT: Record<string, string> = { running: 'run', waiting_user: 'wait', paused: 'wait', failed: 'bad', interrupted: 'bad', completed: 'ok' }
 
 /**
  * Open sessions as tabs. Drag a tab to reorder it, or onto the conversation to open it beside the
@@ -17,8 +17,6 @@ export function TabBar({
   titleOf,
   stateOf,
   canSplit,
-  navHidden,
-  onToggleNav,
   onActivate,
   onClose,
   onMove,
@@ -34,8 +32,6 @@ export function TabBar({
   titleOf: (id: string) => string
   stateOf: (id: string) => string
   canSplit: boolean
-  navHidden: boolean
-  onToggleNav: () => void
   onActivate: (id: string) => void
   onClose: (id: string) => void
   onMove: (from: string, to: string) => void
@@ -100,14 +96,9 @@ export function TabBar({
   }, [activeId, tabs.open.length])
 
   return (
-    <div className={`tabbar${tabs.open.length <= 1 ? ' solo' : ''}`}>
-      {navHidden ? (
-        <button className="icon-btn" onClick={onToggleNav} aria-label={t('wb_navToggle')} title={`${t('wb_navToggle')} (Ctrl B)`}>
-          <Icon name="menu" />
-        </button>
-      ) : null}
-      <div className="tabs" ref={list}>
-        <div className="tabs-list" role="tablist" aria-label={t('wb_tabs')}>
+    <div className={'tabbar'}>
+      <div className="tabbar-list" ref={list}>
+        <div className="tabbar-in" role="tablist" aria-label={t('wb_tabs')}>
         {tabs.open.map((id) => {
           const active = id === activeId
           const beside = id === tabs.split
@@ -120,7 +111,7 @@ export function TabBar({
               data-tab={id}
               aria-selected={active}
               aria-keyshortcuts="Delete"
-              className={`tab${active ? ' on' : ''}${beside ? ' beside' : ''}${over === id ? ' drop' : ''}`}
+              className={`stab${active ? ' on' : ''}${beside ? ' beside' : ''}${over === id ? ' drop' : ''}`}
               draggable
               onClick={() => onActivate(id)}
               onAuxClick={(e) => e.button === 1 && onClose(id)}
@@ -139,11 +130,11 @@ export function TabBar({
               }}
               title={titleOf(id)}
             >
-              <span className={`tab-dot tab-dot-${DOT[st] ?? 'idle'}`} aria-hidden="true" />
-              <span className="tab-title" dir="auto">
+              <span className={`dot st-${DOT[st] ?? 'idle'}`} aria-hidden="true" />
+              <span className="clip" dir="auto">
                 {titleOf(id)}
               </span>
-              {beside ? <span className="tab-tag" title={t('wb_besideTag')}><Icon name="panel" size={12} /></span> : null}
+              {beside ? <span className="t3" title={t('wb_besideTag')}><Icon name="panel" size={12} /></span> : null}
               {/* For the pointer only: a tab may not hold another control. The keyboard closes it with Delete. */}
               <span
                 className="tab-x"
@@ -160,7 +151,7 @@ export function TabBar({
           )
         })}
         </div>
-        <button className={`tab-new${homeActive ? ' on' : ''}`} onClick={onNew} aria-label={t('newSession')} title={`${t('newSession')} (Ctrl Shift O)`}>
+        <button className={`icon-btn${homeActive ? ' on' : ''}`} onClick={onNew} aria-label={t('newSession')} title={`${t('newSession')} (Ctrl Shift O)`}>
           <Icon name="plus" size={16} />
         </button>
       </div>
@@ -186,9 +177,6 @@ export function TabBar({
             </>
           )}
         </Menu>
-      ) : null}
-      {tabs.open.length === 0 ? (
-        <span className="muted small tab-hint">{t('wb_noTabs')}</span>
       ) : null}
       <span className="sr-only" aria-live="polite">{activeId ? titleOf(activeId) : ''}</span>
     </div>

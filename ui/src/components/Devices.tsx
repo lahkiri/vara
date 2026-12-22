@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import { usePolling } from '../hooks'
+import { usePolling, useResource } from '../hooks'
 import { useT } from '../i18n'
 import { relativeTime } from '../transcript'
 import { QR } from './Admin'
-import { Badge, Button, CopyButton } from './ui'
+import { Ask, Page, Part } from './rows'
+import { Button, CopyButton } from './ui'
 
 export interface DeviceRow {
   id: string
@@ -37,8 +38,10 @@ interface PairRequest {
 }
 
 /** Settings → Devices: pair a phone with a QR, accept it here, and sign out any device (VARA Mobile spec §3.6). */
-export function DevicesPanel({ state, reload }: { state: DevicesState | null; reload: () => void }) {
+export function DevicesPage() {
   const t = useT()
+  const { data: state, reload } = useResource<DevicesState>('/api/devices')
+  const [sure, setSure] = useState<string | null>(null)
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const [requests, setRequests] = useState<PairRequest[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -80,7 +83,7 @@ export function DevicesPanel({ state, reload }: { state: DevicesState | null; re
     }
   }
   const revoke = async (d: DeviceRow): Promise<void> => {
-    if (!confirm(t('dv_revokeConfirm').replace('{name}', d.name))) return
+    setSure(null)
     try {
       await api('DELETE', `/api/devices/${encodeURIComponent(d.id)}`)
       reload()
@@ -89,91 +92,52 @@ export function DevicesPanel({ state, reload }: { state: DevicesState | null; re
     }
   }
 
+  const minutes = pairing ? Math.max(1, Math.round((pairing.expiresAt - Date.now()) / 60_000)) : 0
   return (
-    <div>
-      <h3 className="sec first">{t('dv_pairTitle')}</h3>
-      <p className="muted">{t('dv_pairHelp')}</p>
-      {error ? <div className="inline-error">{error}</div> : null}
-      {!pairing ? (
-        <Button kind="primary" onClick={start} disabled={busy}>
-          {t('dv_pairStart')}
-        </Button>
-      ) : (
-        <div className="pair-box">
-          {pairing.reachable ? null : <div className="warn-box" role="alert">{t('dv_notReachable')}</div>}
-          <QR text={pairing.link} size={208} />
-          <dl className="pair-facts">
-            <div>
-              <dt>{t('dv_address')}</dt>
-              <dd dir="ltr">{pairing.address}</dd>
-            </div>
-            {pairing.remote && pairing.remote !== pairing.address ? (
-              <div>
-                <dt>{t('dv_remote')}</dt>
-                <dd dir="ltr">{pairing.remote}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>{t('dv_code')}</dt>
-              <dd dir="ltr">
-                <code>{pairing.code}</code> <CopyButton text={pairing.code} />
-              </dd>
-            </div>
-            <div>
-              <dt>{t('dv_fingerprint')}</dt>
-              <dd dir="ltr">
-                <code>{pairing.fingerprint}</code>
-              </dd>
-            </div>
-          </dl>
-          <p className="muted">{t('dv_codeOnce')}</p>
-          <Button kind="ghost" onClick={() => setPairing(null)}>
-            {t('cancel')}
-          </Button>
-        </div>
-      )}
-
+    <Page title={t('t_devices')} about={t('dv_about')} action={pairing ? null : <Button kind="primary" onClick={() => void start()} disabled={busy}>{t('dv_pairTitle')}</Button>}>
+      {error ? <div className="inline-error" role="alert">{error}</div> : null}
       {requests.map((r) => (
-        <div key={r.id} className="pair-request" role="alert">
-          <strong>{t('dv_asks').replace('{name}', r.name)}</strong>
-          <div className="muted">
-            {t('dv_itsKey')} <code dir="ltr">{r.keyFingerprint}</code>
-          </div>
-          <div className="muted">{t('dv_checkKey')}</div>
-          <div className="row-actions">
-            <Button kind="primary" onClick={() => decide(r, true)}>{t('dv_accept')}</Button>
-            <Button kind="ghost" onClick={() => decide(r, false)}>
-              {t('dv_reject')}
-            </Button>
+        <Ask key={r.id} title={t('dv_asks', { name: `\u2068${r.name}\u2069` })} actions={<><Button kind="primary" onClick={() => void decide(r, true)}>{t('dv_accept')}</Button><Button kind="ghost" onClick={() => void decide(r, false)}>{t('dv_reject')}</Button></>}>
+          <p className="t2">{t('dv_checkKey')} <bdi dir="ltr" className="m">{r.keyFingerprint}</bdi></p>
+        </Ask>
+      ))}
+      {pairing ? (
+        <div className="card pair">
+          <div className="pair-qr"><QR text={pairing.link} size={148} /></div>
+          <div>
+            <b>{t('dv_pairTitle')}</b>
+            <p className="t2">{t('dv_pairHow')}</p>
+            {pairing.reachable ? null : <p className="wait" role="alert">{t('dv_notReachable')}</p>}
+            <dl className="facts">
+              <dt>{t('dv_code')}</dt><dd><bdi dir="ltr" className="m pair-code">{pairing.code}</bdi> <CopyButton text={pairing.code} /></dd>
+              <dt>{t('dv_address')}</dt><dd><bdi dir="ltr" className="m">{pairing.address}</bdi></dd>
+              {pairing.remote && pairing.remote !== pairing.address ? <><dt>{t('dv_remote')}</dt><dd><bdi dir="ltr" className="m">{pairing.remote}</bdi></dd></> : null}
+              <dt>{t('dv_fingerprint')}</dt><dd><bdi dir="ltr" className="m">{pairing.fingerprint}</bdi></dd>
+            </dl>
+            <p className="t3">{t('dv_once', { n: minutes })}</p>
+            <Button small kind="ghost" onClick={() => setPairing(null)}>{t('cancel')}</Button>
           </div>
         </div>
-      ))}
-
-      <h3 className="sec">{t('dv_listTitle')}</h3>
-      {state?.fingerprint ? (
-        <p className="muted">
-          {t('dv_hostKey')} <code dir="ltr">{state.fingerprint}</code>
-        </p>
       ) : null}
-      {!state ? null : state.devices.length === 0 ? (
-        <p className="muted">{t('dv_none')}</p>
-      ) : (
-        <ul className="device-list">
-          {state.devices.map((d) => (
-            <li key={d.id}>
-              <div>
-                <strong>{d.name}</strong> <Badge>{d.kind === 'paired' ? t('dv_kindPaired') : t('dv_kindBrowser')}</Badge> {d.current ? <Badge tone="ok">{t('dv_thisOne')}</Badge> : null}
-                <div className="muted">
-                  {t('dv_lastSeen')} {relativeTime(new Date(d.lastSeen).toISOString())}
-                </div>
-              </div>
-              <Button kind="danger" small onClick={() => revoke(d)}>
-                {t('dv_revoke')}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+
+      <Part title={t('dv_listTitle')} about={state && !state.devices.length ? t('dv_none') : undefined}>
+        {state?.devices.length ? (
+          <table className="tb">
+            <thead><tr><th>{t('dv_device')}</th><th>{t('dv_kind')}</th><th>{t('lastSeen')}</th><th /></tr></thead>
+            <tbody>
+              {state.devices.map((d) => (
+                <tr key={d.id}>
+                  <td><b dir="auto">{d.name}</b><div className="t3">{d.current ? t('dv_thisOne') : t(d.kind === 'paired' ? 'dv_canApp' : 'dv_canBrowser')}</div></td>
+                  <td className="t3">{d.kind === 'paired' ? t('dv_kindPaired') : t('dv_kindBrowser')}</td>
+                  <td>{relativeTime(new Date(d.lastSeen).toISOString())}</td>
+                  <td>{sure === d.id ? <span className="cell-acts"><Button small kind="danger" onClick={() => void revoke(d)}>{t('dv_revokeSure')}</Button><Button small kind="ghost" onClick={() => setSure(null)}>{t('cancel')}</Button></span> : <button className="link bad" onClick={() => setSure(d.id)}>{t('dv_revoke')}</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+      </Part>
+      {state?.fingerprint ? <p className="t3 note-line">{t('dv_hostKey')} <bdi dir="ltr" className="m">{state.fingerprint}</bdi></p> : null}
+    </Page>
   )
 }

@@ -285,6 +285,7 @@ export const OWNER_ONLY_SETTINGS: Record<string, string> = {
   'agent.desktop': 'it gives the agent your screen, mouse and keyboard',
   'agent.shellApproval': 'it decides which commands need your yes before they run',
   'agent.privacy': 'it decides whether the agent may open your private files (keys, .env, dot-folders)',
+  'agent.kinds': 'it decides what you may do without asking (Settings → Permissions)',
   'agent.otherChats': 'it decides whether chats can read each other',
   'agent.shellPassthrough': "it lets VARA's own keys into the shell",
   defaultVerifyCommand: 'it is a command VARA runs',

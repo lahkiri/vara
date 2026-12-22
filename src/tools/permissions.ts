@@ -3,6 +3,9 @@ import type { Tool, ToolContext } from './types.js'
 import { commandPolicyDenial, toolPolicyDenial } from '../core/modes.js'
 import { DISK_TOOLS, tooWide, WIDE_FOLDER_REFUSAL } from '../security/wide-folders.js'
 import { sendOutGate, shellReachGate } from '../security/shell-reach.js'
+import { sendsOut } from '../security/untrusted.js'
+import type { ApprovalFact } from '../core/types.js'
+import { packagesIn } from './package-check.js'
 
 /**
  * Permission enforcement.
@@ -20,6 +23,8 @@ export const PLAN_DENIED_TOOL_HINT =
 /** Commands that must never run unless the user explicitly enabled publishing. */
 // `git` may carry global options before `push` (`git -c k=v push`, `git -C dir push`, `git --no-pager push`).
 const PUBLISH_COMMANDS = /\b(git(\s+(-[cC]\s+\S+|--?[\w-]+(=\S+)?))*\s+push|gh\s+repo\s+(create|edit|delete)|gh\s+api\s+.*(POST|PATCH|DELETE)|npm\s+publish|yarn\s+publish|pnpm\s+publish|docker\s+push)\b/i
+
+export const publishes = (command: string): boolean => PUBLISH_COMMANDS.test(command)
 
 /** Destructive commands we refuse outright. */
 const FORBIDDEN_COMMANDS = /\b(rm\s+-rf\s+\/(\s|$)|rm\s+-rf\s+~|mkfs|\bdd\s+[^|;&]*\bof=\/dev\/(sd|hd|nvme|disk|mmcblk|xvd|vd)|format\s+[cCdD]:|del\s+\/[fsq]\s+[cCdD]:\\|Remove-Item\s+-Recurse\s+-Force\s+[cCdD]:\\)/i
@@ -93,6 +98,9 @@ const RISKY_COMMANDS: Array<[RegExp, string]> = [
   [/\b(drop\s+(table|database|schema)|truncate\s+table)\b|\bdelete\s+from\s+[\w."`]+\s*(;|["']|$)/i, 'deletes database data'],
 ]
 
+/** Every reason a command can be called risky (clients translate them). */
+export const RISKY_REASONS: string[] = [...new Set(RISKY_COMMANDS.map(([, why]) => why))]
+
 export type ShellApproval = 'risky' | 'all' | 'off'
 
 /**
@@ -133,30 +141,68 @@ export async function commandApproval(
   ctx: ToolContext,
   opts: { alreadyApproved?: boolean } = {},
 ): Promise<Denial & { command: string }> {
-  const policy: ShellApproval = ctx.shellApproval ?? 'risky'
-  if (policy === 'off') return { denied: false, reason: '', command }
-  const why = policy === 'all' ? 'runs a command' : riskyCommand(command)
-  if (!why) return { denied: false, reason: '', command }
   if (opts.alreadyApproved) return { denied: false, reason: '', command }
+  const need = whatNeedsYes(command, ctx)
+  if (!need) return { denied: false, reason: '', command }
   if (!ctx.approveCommand) {
+    // Nobody chose "ask before installing": a headless run or a helper installs as it always did.
+    if (need.kind === 'install' && ctx.rules?.softInstall) return { denied: false, reason: '', command }
+    if (need.kind === 'publish') return { ...PUBLISH_OFF, command }
     return {
       denied: true,
       command,
       reason:
-        `Refused: this command ${why}, and nobody is here to approve it: ${command.slice(0, 200)}. ` +
-        'Find a safer way, or ask the user to run it. (The owner can allow it: vara run --yes for a headless run, or Settings → Agent → Ask before commands.)',
+        `Refused: this command ${need.why}, and nobody is here to approve it: ${command.slice(0, 200)}. ` +
+        'Find a safer way, or ask the user to run it. (The owner can allow it: vara run --yes for a headless run, or Settings → Permissions.)',
     }
   }
   const answer = await ctx.approveCommand({
-    action: 'shell',
-    title: `Run a command that ${why}`,
+    action: need.kind === 'install' || need.kind === 'publish' ? need.kind : 'shell',
+    kind: need.kind,
+    title: need.title,
     detail: command,
     editable: true,
     editLabel: 'Command',
     rulePattern: command,
+    ...(need.packages.length ? { packages: need.packages } : {}),
+    facts: commandFacts(command),
   })
   if (answer.approved) return { denied: false, reason: '', command: answer.editedDetail ?? command }
   return { denied: true, command, reason: `The user declined this command${answer.note ? ` (${answer.note})` : ''}. Do not retry it; ask what they prefer.` }
+}
+
+/** The one question a command raises, the weightiest first: a person reads the whole command, so one yes answers it. */
+function whatNeedsYes(command: string, ctx: ToolContext): { kind: 'risky' | 'publish' | 'install' | 'commands'; why: string; title: string; packages: string[] } | null {
+  const policy: ShellApproval = ctx.shellApproval ?? 'risky'
+  const packages = packagesIn(command).map((p) => p.name)
+  const risky = policy === 'off' ? null : riskyCommand(command)
+  if (risky) return { kind: 'risky', why: risky, title: `Run a command that ${risky}`, packages }
+  if (ctx.rules?.publish === 'ask' && !ctx.allowPublish && PUBLISH_COMMANDS.test(command)) return { kind: 'publish', why: 'publishes', title: 'Push or publish', packages }
+  if (packages.length && ctx.rules?.install === 'ask') return { kind: 'install', why: 'installs packages', title: packages.length === 1 ? `Install ${packages[0]}` : `Install ${packages.length} packages`, packages }
+  if (policy === 'all') return { kind: 'commands', why: 'runs a command', title: 'Run a command', packages }
+  return null
+}
+
+const FROM: Array<[RegExp, string]> = [
+  [/\b(?:npm|pnpm|yarn|bun)\s+(?:install|i|add|publish)\b/, 'registry.npmjs.org'],
+  [/\b(?:pip3?|uv\s+pip)\s+install\b/, 'pypi.org'],
+  [/\bcargo\s+(?:add|install|publish)\b/, 'crates.io'],
+  [/\bdocker\s+push\b/, 'the Docker registry'],
+]
+
+/** What a command changes and where it connects, as far as its words say. Nothing is guessed: no line means nothing is known. */
+export function commandFacts(command: string): ApprovalFact[] {
+  const out: ApprovalFact[] = []
+  const eco = packagesIn(command)[0]?.ecosystem
+  if (eco === 'npm') out.push({ label: 'touches', text: 'package.json and the lockfile', key: 'npm' })
+  else if (eco === 'PyPI') out.push({ label: 'touches', text: 'The Python environment', key: 'pip' })
+  else if (eco === 'crates.io') out.push({ label: 'touches', text: 'Cargo.toml and the lockfile', key: 'cargo' })
+  const hosts = new Set<string>()
+  for (const [re, host] of FROM) if (re.test(command)) hosts.add(host)
+  for (const m of command.matchAll(/\bhttps?:\/\/([^\s\/"'`<>|;&)]+)/gi)) hosts.add(m[1]!.replace(/^[^@]*@/, '').toLowerCase())
+  if (hosts.size) out.push({ label: 'network', text: `${[...hosts].slice(0, 4).join(', ')}${eco ? ', and whatever the package’s own install script opens' : ''}`, ...(eco ? { key: 'install' } : {}) })
+  else if (/\bgit\b[^;&|]*\s(push|pull|fetch|clone)\b/.test(command)) out.push({ label: 'network', text: 'The git remote', key: 'git' })
+  return out
 }
 
 /**
@@ -221,19 +267,32 @@ export function checkModePolicy(tool: Tool<never>, ctx: ToolContext): Denial {
   return reason ? { denied: true, reason } : { denied: false, reason: '' }
 }
 
+const PUBLISH_OFF: Denial = {
+  denied: true,
+  reason:
+    'Publishing (git push / gh write / npm publish / docker push) is disabled for this session. ' +
+    'Ask the user to enable publishing, or use ask_user.',
+}
+
+/** The owner's standing "never" for a kind of command (Settings → Permissions), or null. */
+function neverRule(command: string, ctx: ToolContext): string | null {
+  const r = ctx.rules
+  if (!r) return null
+  if (r.commands === 'never') return 'The owner does not let you run commands.'
+  if (r.risky === 'never' && riskyCommand(command)) return `The owner never allows a command that ${riskyCommand(command)}.`
+  if (r.install === 'never' && packagesIn(command).length) return 'The owner does not let you install packages.'
+  if (r.send === 'never' && sendsOut(command)) return `The owner does not let you send data to another machine, and this command ${sendsOut(command)}.`
+  return null
+}
+
 /** Shell-level policy. Used by the shell tool itself and by any command runner. */
 export function checkCommandAllowed(command: string, ctx: ToolContext): Denial {
   if (FORBIDDEN_COMMANDS.test(command) || wipesWholeTree(command)) {
     return { denied: true, reason: `Refusing destructive command: ${command}` }
   }
-  if (!ctx.allowPublish && PUBLISH_COMMANDS.test(command)) {
-    return {
-      denied: true,
-      reason:
-        'Publishing (git push / gh write / npm publish / docker push) is disabled for this session. ' +
-        'Ask the user to enable publishing, or use ask_user.',
-    }
-  }
+  if (!ctx.allowPublish && ctx.rules?.publish !== 'ask' && PUBLISH_COMMANDS.test(command)) return PUBLISH_OFF
+  const never = neverRule(command, ctx)
+  if (never) return { denied: true, reason: `${never} Do not try another way; ask the user.` }
   // Last, and only ever stricter: the custom mode's command lists.
   const reason = commandPolicyDenial(command, ctx.modePolicy)
   if (reason) return { denied: true, reason }

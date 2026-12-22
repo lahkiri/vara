@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
-import { useT } from '../i18n'
-import { Button } from './ui'
+import { useT, type Key } from '../i18n'
+import { Seg } from './rows'
+import { Button, Icon } from './ui'
+
+/** The page's width as a phone or a tablet has it; a computer takes all the room there is. */
+const WIDTHS = { computer: 0, tablet: 820, phone: 390 } as const
 
 interface PreviewInfo {
   state: 'starting' | 'running' | 'stopped' | 'failed'
@@ -27,6 +31,7 @@ export function Preview({ sessionId }: { sessionId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [showLogs, setShowLogs] = useState(false)
   const [nonce, setNonce] = useState(0)
+  const [size, setSize] = useState<keyof typeof WIDTHS>('computer')
   const alive = useRef(true)
 
   const load = (): void => {
@@ -67,56 +72,50 @@ export function Preview({ sessionId }: { sessionId: string }) {
 
   const p = state.preview
   const running = p?.state === 'running' && p.url
+  const page = WIDTHS[size]
   return (
     <section className="preview">
       {running ? (
         <>
-          <div className="preview-bar">
-            <span className="chip ok" dir="ltr">
-              {p.url}
-            </span>
-            <Button small kind="ghost" onClick={() => setNonce((n) => n + 1)}>
-              {t('pv_reload')}
-            </Button>
-            <a className="btn btn-ghost btn-sm" href={p.url} target="_blank" rel="noreferrer noopener">
-              {t('pv_open')}
-            </a>
-            <Button small kind="danger" disabled={busy} onClick={() => void stop()}>
-              {t('pv_stop')}
-            </Button>
+          <div className="brw">
+            <div className="brw-bar">
+              <button className="icon-btn" onClick={() => setNonce((n) => n + 1)} aria-label={t('pv_reload')} title={t('pv_reload')}><Icon name="reload" /></button>
+              <span className="find"><bdi dir="ltr" className="m clip">{p.url!.replace(/^https?:\/\//, '')}</bdi></span>
+              <Seg value={size} options={(['computer', 'tablet', 'phone'] as const).map((x) => ({ value: x, label: t(`pv_${x}` as Key) }))} onChange={setSize} label={t('pv_size')} />
+            </div>
+            <div className="brw-page">
+              <iframe
+                key={nonce}
+                src={p.url}
+                title={t('pv_title')}
+                style={page ? { width: page } : undefined}
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                referrerPolicy="no-referrer"
+              />
+            </div>
           </div>
-          <iframe
-            key={nonce}
-            className="preview-frame"
-            src={p.url}
-            title={t('pv_title')}
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-            referrerPolicy="no-referrer"
-          />
+          <div className="preview-foot">
+            <span className="state st-run"><i className="dot" /><bdi dir="ltr" className="m clip t2">{p.command}</bdi></span>
+            <span className="sp" />
+            <button className="link" onClick={() => setShowLogs((v) => !v)}>{showLogs ? t('pv_hideLogs') : t('pv_logs')}</button>
+            <a className="btn btn-ghost" href={p.url} target="_blank" rel="noreferrer noopener">{t('pv_open')}</a>
+            <Button disabled={busy} onClick={() => void stop()}>{t('pv_stop')}</Button>
+          </div>
         </>
       ) : (
         <div className="preview-start">
-          <p className="muted small">{p?.state === 'starting' ? t('pv_starting') : t('pv_hint')}</p>
-          <input value={command} onChange={(e) => setCommand(e.target.value)} dir="ltr" aria-label={t('pv_command')} spellCheck={false} onKeyDown={(e) => e.key === 'Enter' && !busy && void start()} />
+          <h1>{t('pv_title')}</h1>
+          <p className="t2">{p?.state === 'starting' ? t('pv_starting') : t('pv_hint')}</p>
+          <input className="m" value={command} onChange={(e) => setCommand(e.target.value)} dir="ltr" aria-label={t('pv_command')} spellCheck={false} onKeyDown={(e) => e.key === 'Enter' && !busy && void start()} />
           <Button kind="primary" disabled={busy || !command.trim() || p?.state === 'starting'} onClick={() => void start()}>
             {busy || p?.state === 'starting' ? t('pv_starting') : t('pv_start')}
           </Button>
-          {p?.state === 'failed' || p?.state === 'stopped' ? <p className="inline-error">{p.error ?? t('pv_stopped')}</p> : null}
+          {p?.state === 'failed' || p?.state === 'stopped' ? <p className="bad">{p.error ?? t('pv_stopped')}</p> : null}
+          {p ? <button className="link" onClick={() => setShowLogs((v) => !v)}>{showLogs ? t('pv_hideLogs') : t('pv_logs')}</button> : null}
         </div>
       )}
-      {error ? <p className="inline-error">{error}</p> : null}
-      {p ? (
-        <>
-          <button className="linklike" onClick={() => setShowLogs((v) => !v)}>
-            {showLogs ? t('pv_hideLogs') : t('pv_logs')}
-          </button>
-          {showLogs ? (
-            <pre className="preview-logs" dir="ltr">
-              {state.logs || '…'}
-            </pre>
-          ) : null}
-        </>
-      ) : null}
+      {error ? <p className="bad">{error}</p> : null}
+      {p && showLogs ? <pre className="preview-logs" dir="ltr">{state.logs || '…'}</pre> : null}
     </section>
   )
 }

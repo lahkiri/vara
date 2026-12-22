@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { RegistryContext, matchCommands, parseSlash, type Cmd } from '../commands'
 import { useT } from '../i18n'
+import { nameOf } from '../status'
 import { relativeTime } from '../transcript'
 import type { SessionSummary } from '../types'
 import { Icon } from './ui'
@@ -63,7 +64,7 @@ export function Palette({ onClose, sessions, onOpen }: { onClose: () => void; se
     const sess: Item[] = sessions
       .filter((s) => !q.trim() || s.objective.toLowerCase().includes(q.trim().toLowerCase()))
       .slice(0, q.trim() ? 12 : 5)
-      .map((s) => ({ key: `s:${s.id}`, title: s.objective, group: 'open', right: relativeTime(s.updatedAt), run: () => onOpen(s.id) }))
+      .map((s) => ({ key: `s:${s.id}`, title: nameOf(s.objective), group: 'open', right: relativeTime(s.updatedAt), run: () => onOpen(s.id) }))
     return [...found, ...sess]
   }, [q, cmds, sessions, onOpen, slash?.name, slash?.arg])
 

@@ -9,10 +9,10 @@ export function SignIn() {
   const t = useT()
   return (
     <div className="center-screen">
-      <div className="card narrow">
+      <div className="door">
         <LogoMark size={48} />
         <h1>{t('signin_title')}</h1>
-        <p className="muted">{t('signin_body')}</p>
+        <p className="t2">{t('signin_body')}</p>
         <pre className="cmd" dir="ltr">vara ui</pre>
       </div>
     </div>
@@ -42,7 +42,7 @@ export function Join({ invite, onJoined }: { invite: string; onJoined: () => voi
   return (
     <div className="center-screen">
       <form
-        className="card narrow"
+        className="door"
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
@@ -50,7 +50,7 @@ export function Join({ invite, onJoined }: { invite: string; onJoined: () => voi
       >
         <LogoMark size={48} />
         <h1>{t('join_title')}</h1>
-        <p className="muted">{t('join_body')}</p>
+        <p className="t2">{t('join_body')}</p>
         <Field label={t('join_name')}>
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus dir="auto" autoComplete="nickname" />
         </Field>

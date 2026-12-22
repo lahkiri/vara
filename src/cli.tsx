@@ -307,7 +307,9 @@ async function headlessRun(args: string[]): Promise<void> {
     model: flag('--model') ?? config.provider.model,
   })
   // Nobody answers questions in a headless run: risky commands are refused unless --yes allows every command.
-  if (args.includes('--yes')) config = { ...config, agent: { ...config.agent, shellApproval: 'off' } }
+  // A "never" on the Permissions page still stands.
+  if (args.includes('--yes')) config = { ...config, agent: { ...config.agent, shellApproval: 'off', kinds: { ...config.agent.kinds, ...(config.agent.kinds.install === 'ask' ? { install: 'allow' as const } : {}) } } }
+  if (args.includes('--publish')) config = { ...config, allowPublish: true }
   // --permissions ask|risky|auto|bypass: this run only, the same modes as /permissions and the browser.
   const wantPermissions = flag('--permissions')
   const permissions = wantPermissions === undefined ? undefined : parsePermissionMode(wantPermissions)

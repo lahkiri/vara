@@ -1,98 +1,115 @@
-// The one source of VARA's design tokens. `node scripts/build-tokens.mjs` writes it, as plain CSS, to every surface that
-// needs it (landing page, gateway pages, owner console). A test fails when a copy drifts, so no page invents its own colour.
+// The one source of VARA's design tokens. `node scripts/build-tokens.mjs` writes it as CSS for the web interface; the
+// terminal (src/tui/theme.ts) and the app (Theme.kt) carry the same values, and a test fails when a copy drifts.
+// The rules behind them are in DESIGN.md.
 //
-// Names say what a colour is FOR (text, line, card), not what it looks like, so a theme only has to answer each question once.
-// Themes: system (follows the device), light, dark. Accents: seven, one is chosen. Density: comfortable or compact.
+// Names say what a colour is FOR, not what it looks like. Colour carries meaning only: ok is proven or working, warn
+// waits for you, run is in progress, err is removed, refused or broken. Buttons and surfaces stay neutral.
 
 export const FONT_UI = '"IBM Plex Sans", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif'
 export const FONT_CODE = '"IBM Plex Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace'
 
-// What each theme says. Every key exists in both, so a missing value is a bug the test can see.
+// Every key exists in every theme, so a missing value is a bug the test can see.
 export const THEMES = {
-  // Neutral graphite, not a purple-tinted near-black: the accent is the only colour in the interface,
-  // so surfaces stay grey and the eye reads them as chrome instead of as atmosphere.
   dark: {
-    '--c-bg': '#0C0C0E',
-    '--c-bg-nav': '#111113',
-    '--c-bg-card': '#16161A',
-    '--c-bg-raised': '#1D1D22',
-    '--c-bg-sunken': '#08080A',
-    '--c-fill-1': 'rgb(255 255 255 / .05)',
-    '--c-fill-2': 'rgb(255 255 255 / .09)',
-    '--c-fill-3': 'rgb(255 255 255 / .14)',
-    '--c-text': '#EDEDF0',
-    '--c-text-2': '#B4B4BC',
-    '--c-text-3': '#92929B',
-    '--c-text-off': '#5C5C64',
-    '--c-line': 'rgb(255 255 255 / .11)',
-    '--c-line-strong': 'rgb(255 255 255 / .2)',
-    '--c-ok': '#4CC38A',
-    '--c-warn': '#F0A64B',
-    '--c-bad': '#F2788A',
-    '--c-paper': '#16161A',
-    '--c-paper-ink': '#EDEDF0',
-    '--c-paper-muted': '#A0A0A8',
-    '--c-paper-line': 'rgb(255 255 255 / .18)',
-    '--c-shadow': 'rgb(0 0 0 / .5)',
-    '--c-scroll': '#3A3A42',
+    '--bg': '#0E0F10',
+    '--surface': '#151617',
+    '--surface-2': '#1C1D1F',
+    '--surface-3': '#27292B',
+    '--border': 'rgb(255 255 255/.085)',
+    '--text': '#ECEDEE',
+    '--text-2': '#ABADB1',
+    '--muted': '#8B8E93',
+    '--ok': '#5CC492',
+    '--warn': '#E7B450',
+    '--err': '#F08790',
+    '--run': '#A695FF',
+    '--pri': '#ECEDEE',
+    '--on-pri': '#151617',
+    '--add': '#15291F',
+    '--add-w': '#22573D',
+    '--del': '#2D1B1E',
+    '--del-w': '#6A2B33',
+    '--syn-k': '#C3A6FF',
+    '--syn-s': '#9CCFA8',
+    '--syn-f': '#8FB8F0',
+    '--syn-n': '#E5B98A',
+    '--shade': 'rgb(0 0 0/.45)',
   },
   light: {
-    '--c-bg': '#F7F7F8',
-    '--c-bg-nav': '#F0F0F2',
-    '--c-bg-card': '#FFFFFF',
-    '--c-bg-raised': '#FFFFFF',
-    '--c-bg-sunken': '#EFEFF1',
-    '--c-fill-1': 'rgb(16 16 20 / .04)',
-    '--c-fill-2': 'rgb(16 16 20 / .07)',
-    '--c-fill-3': 'rgb(16 16 20 / .11)',
-    '--c-text': '#17171A',
-    '--c-text-2': '#44444B',
-    '--c-text-3': '#62626A',
-    '--c-text-off': '#A5A5AC',
-    '--c-line': 'rgb(16 16 20 / .11)',
-    '--c-line-strong': 'rgb(16 16 20 / .22)',
-    '--c-ok': '#13704E',
-    '--c-warn': '#8A5200',
-    '--c-bad': '#C0304A',
-    '--c-paper': '#FFFFFF',
-    '--c-paper-ink': '#17171A',
-    '--c-paper-muted': '#5F5F68',
-    '--c-paper-line': '#DEDEE2',
-    '--c-shadow': 'rgb(20 20 30 / .16)',
-    '--c-scroll': '#C6C6CC',
+    '--bg': '#F2F3F3',
+    '--surface': '#FFFFFF',
+    '--surface-2': '#F6F7F7',
+    '--surface-3': '#E6E8E8',
+    '--border': 'rgb(18 22 24/.1)',
+    '--text': '#17191A',
+    '--text-2': '#4C5053',
+    '--muted': '#62666A',
+    '--ok': '#137449',
+    '--warn': '#845600',
+    '--err': '#B92B3A',
+    '--run': '#5638D2',
+    '--pri': '#17191A',
+    '--on-pri': '#FFFFFF',
+    '--add': '#E8F6EE',
+    '--add-w': '#B5E3C8',
+    '--del': '#FBECED',
+    '--del-w': '#F5C2C7',
+    '--syn-k': '#6B35C9',
+    '--syn-s': '#1B6E3C',
+    '--syn-f': '#1D55AE',
+    '--syn-n': '#9A4B00',
+    '--shade': 'rgb(20 24 28/.18)',
+  },
+  contrast: {
+    '--bg': '#000000',
+    '--surface': '#000000',
+    '--surface-2': '#101112',
+    '--surface-3': '#303336',
+    '--border': 'rgb(255 255 255/.5)',
+    '--text': '#FFFFFF',
+    '--text-2': '#F0F1F2',
+    '--muted': '#D0D3D6',
+    '--ok': '#7BE8B2',
+    '--warn': '#FFD36B',
+    '--err': '#FFA7AF',
+    '--run': '#CABFFF',
+    '--pri': '#FFFFFF',
+    '--on-pri': '#000000',
+    '--add': '#0B2C1C',
+    '--add-w': '#14643F',
+    '--del': '#350F14',
+    '--del-w': '#7E2430',
+    '--syn-k': '#DCCBFF',
+    '--syn-s': '#BDEBC7',
+    '--syn-f': '#B8D4FF',
+    '--syn-n': '#FFD3A8',
+    '--shade': 'rgb(0 0 0/.8)',
   },
 }
 
-// Seven accents. `ink` is the text on a filled accent (one colour, or one per theme); every pair is at least 4.5:1.
-export const inkOf = (a, mode) => (typeof a.ink === 'string' ? a.ink : a.ink[mode])
-export const ACCENTS = {
-  violet: { dark: '#7A5AF8', light: '#6A44E8', ink: '#FFFFFF' },
-  blue: { dark: '#2F6FEA', light: '#2468E0', ink: '#FFFFFF' },
-  green: { dark: '#17805A', light: '#17805A', ink: '#FFFFFF' },
-  orange: { dark: '#E9803A', light: '#D56C26', ink: '#1A0E05' },
-  pink: { dark: '#C2418A', light: '#BE3F86', ink: '#FFFFFF' },
-  yellow: { dark: '#E8B843', light: '#C99A1E', ink: '#1A1405' },
-  graphite: { dark: '#D8D5E6', light: '#2B2740', ink: { dark: '#14110A', light: '#FFFFFF' } },
+/** Row heights. Compact is the default: it is a tool, not a page. */
+export const DENSITY = {
+  compact: { '--row': '32px', '--ctl': '30px', '--gap-y': '14px' },
+  comfortable: { '--row': '38px', '--ctl': '34px', '--gap-y': '20px' },
 }
 
-export const DENSITY = {
-  comfortable: { '--control-h': '48px', '--row-h': '44px', '--pad': '18px', '--gap': '16px', '--fs-body': '16px' },
-  compact: { '--control-h': '40px', '--row-h': '36px', '--pad': '14px', '--gap': '12px', '--fs-body': '15px' },
-}
+/** The nine colours a person can give their own agents. They mark a name, never a state. */
+export const AGENT_COLORS = { blue: '#3B82F6', green: '#22A55B', purple: '#8B5CF6', orange: '#F97316', red: '#EF4444', teal: '#14B8A6', pink: '#EC4899', yellow: '#EAB308', gray: '#8A8F98' }
+
+/** The hosted interface (html.simple) keeps one blue for its main button, so it sits well inside a hosting panel. */
+export const HOSTED = { '--pri': '#2563EB', '--on-pri': '#FFFFFF' }
 
 const decls = (o) => Object.entries(o).map(([k, v]) => `${k}:${v}`).join(';')
-const accentRules = (mode) =>
-  Object.entries(ACCENTS).map(([n, a]) => `[data-accent="${n}"]{--c-accent:${a[mode]};--c-accent-ink:${inkOf(a, mode)};--c-accent-soft:color-mix(in srgb,${a[mode]} 16%,transparent);--c-accent-line:color-mix(in srgb,${a[mode]} 45%,transparent)}`).join('\n')
 
-/** The stylesheet every surface carries. `:root` is dark so the page is right before any attribute is set. */
+/** `:root` is dark so the page is right before any attribute is set. `vara` is the dark theme's saved name. */
 export function tokensCss() {
   return `/* Generated from design/tokens.mjs by scripts/build-tokens.mjs. Do not edit. */
-:root{color-scheme:dark;${decls(THEMES.dark)};--c-accent:${ACCENTS.violet.dark};--c-accent-ink:${inkOf(ACCENTS.violet, 'dark')};--c-accent-soft:color-mix(in srgb,var(--c-accent) 16%,transparent);--c-accent-line:color-mix(in srgb,var(--c-accent) 45%,transparent);--r-sm:8px;--r-md:10px;--r-lg:14px;--font-ui:${FONT_UI};--font-code:${FONT_CODE};${decls(DENSITY.comfortable)};--ease-out:cubic-bezier(.16,1,.3,1)}
+:root{color-scheme:dark;${decls(THEMES.dark)};--font:${FONT_UI};--mono:${FONT_CODE};${decls(DENSITY.compact)};--r-sm:6px;--r:8px;--r-lg:10px;--ease:cubic-bezier(.2,.8,.2,1)}
 :root[data-theme="light"]{color-scheme:light;${decls(THEMES.light)}}
+:root[data-theme="contrast"]{color-scheme:dark;${decls(THEMES.contrast)}}
 @media (prefers-color-scheme:light){:root[data-theme="system"]{color-scheme:light;${decls(THEMES.light)}}}
-${accentRules('dark')}
-${accentRules('light').split('\n').map((r) => `:root[data-theme="light"]${r}`).join('\n')}
-@media (prefers-color-scheme:light){${accentRules('light').split('\n').map((r) => `:root[data-theme="system"]${r}`).join('\n')}}
-:root[data-density="compact"]{${decls(DENSITY.compact)}}
+:root[data-density="comfortable"]{${decls(DENSITY.comfortable)}}
+:root.simple{${decls(HOSTED)}}
+${Object.entries(AGENT_COLORS).map(([k, v]) => `[data-c="${k}"]{--ag:${v}}`).join('\n')}
 `
 }

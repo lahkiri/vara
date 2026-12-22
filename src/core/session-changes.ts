@@ -53,5 +53,8 @@ export async function sessionChanges(sessionId: string): Promise<{ files: Change
     })
     files.push({ path: f.path, status, adds: d.adds, dels: d.dels, hunks, tail: d.tail, ...(d.coarse ? { coarse: true as const } : {}), ...(left <= 0 ? { note: 'large' as const } : {}) })
   }
+  // What was there and changed reads first, then what is new, then what is gone.
+  const order = { modified: 0, added: 1, deleted: 2 }
+  files.sort((a, b) => order[a.status] - order[b.status])
   return { files, adds: files.reduce((n, f) => n + f.adds, 0), dels: files.reduce((n, f) => n + f.dels, 0) }
 }

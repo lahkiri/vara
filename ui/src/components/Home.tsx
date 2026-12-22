@@ -1,20 +1,34 @@
+import { Setup } from './Setup'
+import { askedTitle } from '../approval-words'
 import { useContext, useState } from 'react'
 import { api } from '../api'
 import type { Cmd } from '../commands'
 import { useResource } from '../hooks'
-import { LangContext, useT } from '../i18n'
-import { relativeTime } from '../transcript'
+import { LangContext, useT, type Key, type Lang } from '../i18n'
+import { nameOf, needsYou, statusOf } from '../status'
+import { formatCost, relativeTime } from '../transcript'
 import type { Me, ModeRow, ModelsInfo, ProvidersState, SessionSummary, SessionView, Workspace } from '../types'
+import { parseQuestion } from './Approvals'
 import { Composer } from './Composer'
+import { Count } from './Thread'
 import { VaraNotice, homeWords, isSimple } from './Simple'
 import type { Route } from './Sidebar'
 import { useToast } from './toast'
-import { Button, Icon, PermissionSelect, StateBadge } from './ui'
+import { Ask } from './rows'
+import { Button, Icon, PermissionSelect, StatusText } from './ui'
 import { modelDisplay, modelOptions, Picker } from './Picker'
 
-const SUGGESTIONS = {
-  en: ['Explain how this project is organised', 'Find and fix the failing tests', 'Review my latest changes', 'Keep the build green and tell me when it breaks'],
-  ar: ['اشرح لي كيف نُظّم هذا المشروع', 'اعثر على الاختبارات الفاشلة وأصلحها', 'راجع آخر تغييراتي', 'أبقِ البناء سليمًا وأخبرني إذا تعطّل'],
+const SUGGESTIONS: Record<Lang, Array<{ text: string; note: Key }>> = {
+  en: [
+    { text: 'Explain how this project is organised', note: 'hm_reads' },
+    { text: 'Run the tests and fix the ones that fail', note: 'hm_changes' },
+    { text: 'Review my latest changes for bugs', note: 'hm_reads' },
+  ],
+  ar: [
+    { text: 'اشرح لي كيف نُظّم هذا المشروع', note: 'hm_reads' },
+    { text: 'شغّل الاختبارات وأصلح ما يفشل منها', note: 'hm_changes' },
+    { text: 'راجع آخر تغييراتي وابحث عن الأخطاء', note: 'hm_reads' },
+  ],
 }
 
 /** The start screen: type anything, nothing else is required. */
@@ -36,11 +50,10 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
   const canPickMode = !guest || (guest.grant.canChangeMode && guest.grant.mode === 'build')
   const modelList = models && models.allowed !== 'any' ? models.allowed : []
   const canPickModel = !guest || guest.grant.modelPolicy !== 'locked'
-  const recent = sessions.slice(0, 6)
   const simple = isSimple(me)
   const { lang } = useContext(LangContext)
   const hw = homeWords(lang)
-  const suggestions = simple ? hw.suggestions : SUGGESTIONS[lang]
+  const suggestions: Array<{ text: string; note?: Key }> = simple ? hw.suggestions.map((text) => ({ text })) : SUGGESTIONS[lang]
 
   const create = async (message: string, attachments: string[] = []): Promise<void> => {
     setError(null)
@@ -55,36 +68,26 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
     }
   }
 
+  const need = sessions.filter(needsYou).slice(0, 4)
+  const recent = sessions.filter((s) => !needsYou(s)).slice(0, 8)
+  const folder = me.host.folder.split(/[\\/]/).filter(Boolean).pop() ?? ''
+  const current = (models?.allowed === 'any' || !guest ? model || models?.current : models?.current) ?? ''
+  // Which of the two pages to show is known a moment later: draw neither until then.
+  if (owner && !simple && !sessions.length && !providers.data && !providers.error) return <main className="home" aria-busy="true" />
+  if (needsKey && !sessions.length && providers.data) return <Setup state={providers.data} set={providers.set} onDone={() => (providers.reload(), window.dispatchEvent(new Event('vara:models-changed')))} />
   return (
     <main className="home">
-      <header className="home-head">
-        <button className="icon-btn" onClick={onToggleSidebar} aria-label={t('sessions')}>
-          <Icon name="menu" />
-        </button>
-      </header>
-      <div className="home-inner">
-        {/* No hero mark: the wordmark in the sidebar is the identity. A 64px logo above a headline is a
-            landing page, and this is the window you work in. */}
-        <h1>{simple ? hw.title : t('home_title')}</h1>
-        <p className="muted">{simple ? hw.sub : t('home_sub')}</p>
-        {workspace ? (
-          <p className="ws-chip" dir="auto">
-            <Icon name="folder" size={14} /> {t('ws_in', { name: workspace.name })}
-          </p>
-        ) : null}
+      <button className="icon-btn only-narrow home-menu" onClick={onToggleSidebar} aria-label={t('sessions')}><Icon name="menu" /></button>
+      <div className="home-in">
+        {simple || !sessions.length ? <h1>{simple ? hw.title : t('hm_first', { name: folder })}</h1> : <h1 className="sr-only">{t('home_title')}</h1>}
+        {simple ? <p className="t2">{hw.sub}</p> : null}
+        {workspace ? <p className="t3" dir="auto">{t('ws_in', { name: workspace.name })}</p> : null}
         {simple ? <VaraNotice me={me} /> : null}
 
         {needsKey ? (
-          <div className="setup-note" role="alert">
-            <Icon name="alert" size={18} />
-            <div>
-              <strong>{t('onb_title', { p: activeP!.label })}</strong>
-              <span className="muted">{t('onb_body')}</span>
-            </div>
-            <Button kind="primary" onClick={() => go({ page: 'settings', tab: 'models' })}>
-              {t('onb_cta')}
-            </Button>
-          </div>
+          <Ask title={t('onb_title', { p: activeP!.label })} actions={<Button kind="primary" onClick={() => go({ page: 'settings', tab: 'models' })}>{t('onb_cta')}</Button>}>
+            <p className="t2">{t('onb_body')}</p>
+          </Ask>
         ) : null}
 
         {canCreate ? (
@@ -97,86 +100,81 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
               files={owner}
               onUnknownCommand={(n) => toast(t('cmd_unknown', { n }), 'err')}
               onSend={create}
-              {...(simple ? { placeholder: hw.placeholder } : {})}
+              placeholder={simple ? hw.placeholder : t('hm_placeholder')}
               controls={
-                simple ? null : <>
-                  <Picker
-                    value={kind}
-                    options={[
-                      { value: 'auto', label: t('kind_auto') },
-                      { value: 'task', label: t('kind_task') },
-                      { value: 'goal', label: t('kind_goal') },
-                    ]}
-                    onChange={(k) => setKind(k as typeof kind)}
-                    label={t('kind')}
-                  />
-                  {canPickMode ? (
-                    <Picker
-                      value={mode}
-                      options={[
-                        { value: 'plan', label: t('mode_s_plan'), hint: t('mode_h_plan') },
-                        { value: 'build', label: t('mode_build'), hint: t('mode_h_build') },
-                        ...(customModes.data ?? []).map((m) => ({ value: m.name, label: m.name })),
-                      ]}
-                      onChange={setMode}
-                      label={t('mode')}
-                    />
-                  ) : (
-                    <span className="chip" title={t('mode')}>
-                      {mode === 'plan' ? t('mode_s_plan') : mode === 'build' ? t('mode_build') : mode}
-                    </span>
-                  )}
-                  {owner ? <PermissionSelect value={perm} onChange={setPerm} allowDefault /> : null}
-                  {canPickModel && modelList.length > 1 ? (
-                    <Picker
-                      className="model-picker"
-                      value={model || models?.current || ''}
-                      options={modelOptions(modelList, models?.provider)}
-                      onChange={(m) => setModel(m === models?.current ? '' : m)}
-                      label={t('model')}
-                      display={modelDisplay(model || models?.current || '')}
-                      search={modelList.length > 6}
-                    />
-                  ) : (models?.allowed === 'any' || !guest ? model || models?.current : models?.current) ? (
-                    <span className="chip mono" title={t('model')}>
-                      <bdi>{modelDisplay((models?.allowed === 'any' || !guest ? model || models?.current : models?.current) ?? '')}</bdi>
-                    </span>
-                  ) : null}
-                </>
+                simple ? null : (
+                  <>
+                    {canPickMode ? (
+                      <Picker
+                        value={mode}
+                        options={[{ value: 'plan', label: t('mode_s_plan'), hint: t('mode_h_plan') }, { value: 'build', label: t('mode_build'), hint: t('mode_h_build') }, ...(customModes.data ?? []).map((m) => ({ value: m.name, label: m.name }))]}
+                        onChange={setMode}
+                        label={t('mode')}
+                      />
+                    ) : (
+                      <span className="t3" title={t('mode')}>{mode === 'plan' ? t('mode_s_plan') : mode === 'build' ? t('mode_build') : mode}</span>
+                    )}
+                    {owner ? <PermissionSelect value={perm} onChange={setPerm} allowDefault /> : null}
+                    {canPickModel && modelList.length > 1 ? (
+                      <Picker className="model-picker" value={model || models?.current || ''} options={modelOptions(modelList, models?.provider)} onChange={(m) => setModel(m === models?.current ? '' : m)} label={t('model')} display={modelDisplay(current)} search={modelList.length > 6} />
+                    ) : current ? <span className="t3 clip" title={t('model')}><bdi>{modelDisplay(current)}</bdi></span> : null}
+                    <Picker value={kind} options={[{ value: 'auto', label: t('kind_auto') }, { value: 'task', label: t('kind_task') }, { value: 'goal', label: t('kind_goal') }]} onChange={(k) => setKind(k as typeof kind)} label={t('kind')} />
+                  </>
+                )
               }
             />
             {error ? <div className="inline-error" role="alert">{error}</div> : null}
-            <div className="suggestions">
-              {suggestions.map((s) => (
-                <button key={s} className="suggestion" dir="auto" onClick={() => void create(s).catch(() => {})}>
-                  {s}
-                </button>
-              ))}
-            </div>
           </>
         ) : (
-          <div className="notice">{t('guestBanner_viewer')}</div>
+          <p className="note">{t('guestBanner_viewer')}</p>
         )}
 
-        {recent.length ? (
-          <section className="recent">
-            <h2>{t('sessions')}</h2>
-            <ul>
-              {recent.map((s) => (
+        {need.length ? (
+          <section>
+            <h2>{t('gr_need')}</h2>
+            <ul className="lt">
+              {need.map((s) => (
                 <li key={s.id}>
                   <button onClick={() => onOpen(s.id)}>
-                    <span dir="auto" className="recent-title">
-                      {s.objective}
-                    </span>
-                    <span className="recent-meta">
-                      {s.participant ? <span className="muted">{s.participant.name}</span> : null}
-                      <StateBadge state={s.state} />
-                      <span className="muted">{relativeTime(s.updatedAt)}</span>
-                    </span>
+                    <b className="clip" dir="auto">{nameOf(s.objective)}</b>
+                    <span className="t2 clip" dir="auto">{s.asks?.kind === 'approval' ? askedTitle(s.asks.text, t, lang) : s.asks ? parseQuestion(s.asks.text).question : t(statusOf(s).key)}</span>
+                    <span className="t3 num">{relativeTime(s.updatedAt)}</span>
+                    <span className="btn btn-sm" aria-hidden="true">{t(s.asks?.kind === 'question' ? 'hm_answer' : s.asks ? 'hm_review' : 'hm_open')}</span>
                   </button>
                 </li>
               ))}
             </ul>
+          </section>
+        ) : null}
+
+        {recent.length ? (
+          <section>
+            <h2>{t('hm_recent')}</h2>
+            <ul className="lt lt-recent">
+              {recent.map((s) => (
+                <li key={s.id}>
+                  <button onClick={() => onOpen(s.id)}>
+                    <span className="clip" dir="auto">{nameOf(s.objective)}</span>
+                    <StatusText status={{ ...statusOf(s), asks: undefined }} dot={false} />
+                    {s.changed ? <Count adds={s.changed.adds} dels={s.changed.dels} /> : <span className="lt-count" />}
+                    <span className="t3 num">{simple ? '' : (formatCost(s.costUsd, s.unpricedCalls > 0) ?? '')}</span>
+                    <span className="t3 num">{relativeTime(s.updatedAt)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {canCreate && (simple || !sessions.length) ? (
+          <section>
+            {simple ? null : <h2>{t('hm_try')}</h2>}
+            <ul className="lt lt-try">
+              {suggestions.map((x) => (
+                <li key={x.text}><button onClick={() => void create(x.text).catch(() => {})}><span dir="auto">{x.text}</span>{x.note ? <span className="t3">{t(x.note)}</span> : null}</button></li>
+              ))}
+            </ul>
+            {simple ? null : <p className="t3">{t('hm_tryNote')}</p>}
           </section>
         ) : null}
       </div>

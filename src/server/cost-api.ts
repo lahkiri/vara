@@ -1,5 +1,5 @@
 import type { VaraConfig } from '../config/config.js'
-import type { LimitStatus, SavingsReport, UsageMeter } from '../core/usage-meter.js'
+import { monthReport, type LimitStatus, type MonthReport, type SavingsReport, type UsageMeter } from '../core/usage-meter.js'
 
 /**
  * The owner's cost board: limit status, savings, routing and context settings,
@@ -11,6 +11,7 @@ export interface CostBoard {
   limits: VaraConfig['limits']
   status: LimitStatus
   savings: { day: SavingsReport; week: SavingsReport; all: SavingsReport }
+  month: MonthReport
   routing: { enabled: boolean; floor: string; escalateOnFailure: boolean; tiers: Record<string, { model: string; provider?: string } | null>; cheapModelLegacy: string }
   context: { summarize: boolean; toolOutputChars: number; smartRead: boolean }
 }
@@ -34,6 +35,7 @@ export function costBoard(config: VaraConfig, meter: UsageMeter, now = Date.now(
       week: meter.report({ since: now - 7 * 86_400_000 }, w),
       all: meter.report(undefined, w),
     },
+    month: monthReport(meter.all(), now),
     routing: {
       enabled: config.routing.enabled,
       floor: config.routing.floor,
@@ -69,6 +71,7 @@ export function applyCostPatch(config: VaraConfig, body: Record<string, unknown>
       }
       if ('hours' in win) next.window.hours = num(win['hours'], 0.25, 24 * 31, 'Window hours')
     }
+    if (typeof l['stop'] === 'boolean') next.stop = l['stop']
     if (typeof l['autoEco'] === 'boolean') next.autoEco = l['autoEco']
     if ('ecoAt' in l) next.ecoAt = num(l['ecoAt'], 1, 100, 'Eco threshold')
     if ('cachedWeight' in l) next.cachedWeight = num(l['cachedWeight'], 0, 1, 'Cached weight')

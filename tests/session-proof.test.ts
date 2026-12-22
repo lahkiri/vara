@@ -8,7 +8,7 @@ import type { AssistantTurn, Provider, ProviderEvent } from '../src/llm/provider
 import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
 import { gitBranch } from '../src/core/git-branch.js'
 import { diffLines } from '../src/core/line-diff.js'
-import { proofOf } from '../src/core/proof.js'
+import { pointText, proofOf, wholeObjective, withPoints } from '../src/core/proof.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore, presetGrant, type Principal } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
@@ -104,6 +104,23 @@ describe('what counts as proven', () => {
   })
 })
 
+describe('what must be true, in points', () => {
+  const whole = wholeObjective('Fix the total')
+  it('replaces the one catch-all requirement, never what the person listed', () => {
+    expect(withPoints([whole], ['Tax is charged once', ' tax is  charged once ', 'A test covers it'])).toEqual(['Tax is charged once', 'A test covers it'])
+    expect(withPoints(['npm test passes'], ['Tax is charged once'])).toEqual(['npm test passes', 'Tax is charged once'])
+  })
+  it('keeps follow-ups last and drops nothing on a second call', () => {
+    const one = withPoints([whole, '[follow-up 12ab] Also fix the footer'], ['Tax is charged once'])
+    expect(one).toEqual(['Tax is charged once', '[follow-up 12ab] Also fix the footer'])
+    expect(withPoints(one, ['The footer is right'])).toEqual(['Tax is charged once', 'The footer is right', '[follow-up 12ab] Also fix the footer'])
+    expect(withPoints(one, ['Tax is charged once'])).toEqual(one)
+  })
+  it('reads without the engine’s own words', () => {
+    expect([whole, '[follow-up 12ab] Also fix the footer'].map(pointText)).toEqual(['Fix the total', 'Also fix the footer'])
+  })
+})
+
 /** Fails the check, fixes the file, passes the check, claims it is done. */
 class Fixer implements Provider {
   id = 'openai' as const
@@ -111,6 +128,7 @@ class Fixer implements Provider {
   async *chat(): AsyncIterable<ProviderEvent> {
     const check = 'node check.js'
     const calls: Array<[string, unknown]> = [
+      ['todo', { items: [{ text: 'Fix the price', status: 'in_progress' }], mustBeTrue: ['The price is not doubled'] }],
       ['read_file', { path: 'price.js' }],
       ['shell', { command: check }],
       ['edit_file', { path: 'price.js', oldString: 'return p * 2', newString: 'return p /* once */' }],
