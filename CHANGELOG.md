@@ -7,8 +7,14 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased (on dev)
-**In short:** the same work on every screen, nothing lost in a session, and a bigger team
+**In short:** the full agent on your phone, a real terminal, and sessions that stay
 
+- **One agent on the phone: the full one.** Once Linux is installed on the phone, every session there runs in it, with the same tabs, tools and permissions as on a computer. The light agent answers only until then; its sessions go on in the full one, with their words and files, when you open them.
+- **A real terminal on the phone.** Colours, `vim`, `htop`, `less`, password prompts and Ctrl+C work, with two rows of keys for what a phone's keyboard lacks. Pinch to change the size, hold to copy, and what runs goes on when you leave the screen. Docker and systemd cannot run there.
+- **The phone's sessions no longer vanish.** VARA in the phone's Linux starts by itself when the app opens, after an update and after a restart, until you press Stop. Its sessions stay in the list while it is off, and opening one starts it. While one works the phone does not fall asleep under it, and what waits for you arrives as a notification.
+- **A smaller write box.** A clip, one button that says what the session runs with, and send. Everything else is in the sheet behind that button, and the "New session" page is gone.
+- **Fixed: the app offered the update you had just installed.** A finished update is forgotten, with its file, the next time the app opens. A crash report from an older version now says that it is one.
+- **A chat that points at a home folder can go on.** VARA refuses to work on a whole home folder, and "Continue" only repeated the refusal. It now asks which project folder to use and carries on there, in the browser and in the app.
 - **The app does what the browser does.** A session has the same tabs: changes, preview, commands, agents and cost. A page your project runs on the computer opens inside the app, read through the paired connection: nothing is opened to the network, and the page cannot reach VARA. Your agents, your modes, the spending limit and what the computer has are screens in the app too.
 - **Many providers and models on the phone.** Each with its own key, model list, thinking level and longest answer, from the same list as on the computer. The box on the first screen shows where a session runs, in which folder, with which model, and whether it only plans. The one provider you had is brought over with its key.
 - **Nothing said in a session disappears.** Joining in the middle of a sentence showed only its end; a message sent while the agent worked was hidden; a reply cut short by a pause was lost. All three are fixed and tested, on every surface.
@@ -95,7 +101,8 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ### Known problems
 
-- The new screens of the app are drawn and checked by tests; they have not been used on a real phone yet.
+- The phone's new terminal, its write box and Linux starting by itself are tested on a computer and as pictures; they have not been used on a real phone yet.
+- A phone with strict battery rules may still stop Linux: set VARA's battery saver to "No restrictions".
 - A page that needs a live socket may not work fully in the app's preview.
 
 ## 2026-12-20 · v0.8.1 — Linux sessions in the app's chat, permission modes in the terminal

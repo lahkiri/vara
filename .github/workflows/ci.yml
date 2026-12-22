@@ -67,7 +67,8 @@ jobs:
         env:
           VARA_E2E_REQUIRED: '1'
         # recordPaparazziDebug is the debug unit tests, and also writes a picture of every screen.
-        run: ./gradlew --no-daemon testReleaseUnitTest recordPaparazziDebug assembleDebug lintDebug
+        # --continue: one failing test still leaves the pictures and the lint report to look at.
+        run: ./gradlew --no-daemon --continue testReleaseUnitTest recordPaparazziDebug assembleDebug lintDebug
       - name: Host log (on failure)
         if: failure()
         run: cat "$RUNNER_TEMP/host.log" || true

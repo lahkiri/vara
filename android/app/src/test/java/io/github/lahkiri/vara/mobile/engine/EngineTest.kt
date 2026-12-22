@@ -328,16 +328,16 @@ class EngineTest {
         assertFalse(types(e, m.id).contains("approval_request"))
     }
 
-    @Test fun `the local agent only denies shell when Linux is not running`() {
+    @Test fun `the light agent denies the shell only while the full one is not installed`() {
         val store = LocalStore(tempDir())
         val fake = ScriptedClient(script = mutableListOf())
         val withLinux = Engine(store, { fake }, FixedApprover(true), FakeFetcher(), fullAgentHere = { true })
         val m = withLinux.create("t", "build", "anthropic", "claude-haiku-5-5", 1.0)
         val on = withLinux.systemPrompt(m)
-        assertTrue("points to the Linux engine on this phone", on.contains("Linux on this phone"))
+        assertTrue("points to the full agent on this phone", on.contains("is on this same phone"))
         assertTrue("says that the session goes on there by itself", on.contains("goes on in it by itself"))
-        assertFalse("does not deny shell while Linux runs", on.contains("You cannot run code, a shell, git, npm"))
-        assertFalse("does not send the user to a computer", on.contains("suggest moving the session to the user's computer"))
+        assertFalse("does not deny the shell the full agent has", on.contains("You cannot run code, a shell, git, npm"))
+        assertTrue("does not send the user to a menu or a computer", on.contains("Never send them to a menu, a setting or a computer"))
         val without = Engine(store, { fake }, FixedApprover(true), FakeFetcher(), fullAgentHere = { false })
         val off = without.systemPrompt(m)
         assertTrue(off.contains("You cannot run code, a shell, git, npm"))

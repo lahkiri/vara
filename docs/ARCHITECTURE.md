@@ -57,10 +57,10 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.8.
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
-| `src/core/` | 43 | 9,683 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
+| `src/core/` | 43 | 9,710 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
 | `src/tools/` | 27 | 3,886 | 34 built-in tools, `authorize()`, the file guard and checkpoints |
 | `src/tui/` | 30 | 6,597 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
-| `src/server/` | 19 | 6,894 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/server/` | 19 | 6,931 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
 | `src/llm/` | 12 | 1,862 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
 | `src/mcp/` | 6 | 1,502 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
@@ -74,10 +74,10 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.8.
 | `src/security/` | 11 | 1,123 | the vault (AES-256-GCM) and the scrubber |
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
-| **`src/` total** | **191** | **38,367** | |
-| `ui/src/` | 84 | 15,666 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 77 Kotlin files | 17,893 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 33 files / 4,026 lines |
-| `tests/` | 158 test files | 22,711 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| **`src/` total** | **191** | **38,431** | |
+| `ui/src/` | 84 | 15,706 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `android/app/` | 82 Kotlin files | 19,525 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,239 lines |
+| `tests/` | 162 test files | 22,928 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 
@@ -326,7 +326,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 | `commands.ts` | `vara ui/serve/invite/guests`; owns the live config and swaps the provider when settings change |
 | `ui-assets.ts` | Generated (git-ignored) from `ui/` by `scripts/build-ui.mjs`: the esbuild bundle of the React UI embedded as strings, served at `/`, `/join/*` and `/assets/*` with a strict CSP. The owner token arrives in `#token=`, is moved to sessionStorage and removed from the address bar; powers are computed on the server (`view.can`) and the UI only displays them. |
 
-**API surface:** `GET /api/me`, `/api/models`, `/api/files?q=` (owner); `/api/sessions` (list, create), `/api/sessions/:id` (get), `…/messages`, `…/pause`, `…/mode`, `…/model`, `…/share`, `…/kind`, `…/stop`, `…/events` (SSE), `…/insights`, `…/export`; `/api/admin/*` (overview, invites, guests — owner only); `/api/manage/*` (providers, settings, skills, MCP — owner only).
+**API surface:** `GET /api/me`, `/api/models`, `/api/files?q=` (owner); `/api/sessions` (list, create), `/api/sessions/:id` (get), `…/messages`, `…/pause`, `…/mode`, `…/model`, `…/share`, `…/kind`, `…/stop`, `…/events` (SSE), `…/insights`, `…/export`, `…/folder` (owner: move a chat that points at a folder VARA refuses, such as a whole home folder, to a project folder; tested in `tests/session-folder.test.ts`); `/api/admin/*` (overview, invites, guests — owner only); `/api/manage/*` (providers, settings, skills, MCP — owner only).
 
 **Also:** `POST /api/uploads` (raw bytes, `x-file-name`; returns an id to send as `attachments:[…]` with a message), `GET /api/sessions/:id/attachments/:file` (whoever can read the session), `GET|POST|DELETE /api/sessions/:id/preview` (owner only).
 
