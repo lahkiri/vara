@@ -197,7 +197,7 @@
     <string name="welcome_line">وكيلك البرمجي، على هذا الهاتف وعلى حاسوبك</string>
     <string name="welcome_body">أنت تقرر ما يفعله دون أن يسأل، وتغييرات الملفات يمكن التراجع عنها.</string>
     <string name="welcome_phone">شغّله على هذا الهاتف</string>
-    <string name="welcome_phone_body">أسئلة وملاحظات ومشاريع صغيرة. بلا حاسوب</string>
+    <string name="welcome_phone_body">الوكيل الكامل، في لينكس خاص به. بلا حاسوب</string>
     <string name="welcome_phone_linux_body">لينكس يعمل على هذا الهاتف: shell وnpm وgit. لا حاجة لحاسوب.</string>
     <string name="welcome_computer">اربط حاسوبي</string>
     <string name="welcome_computer_body">مشاريع كاملة واختبارات وgit. امسح رمزًا للربط</string>
@@ -263,7 +263,7 @@
     <string name="lx_files">%1$d ملف</string>
     <string name="lx_retry">حاول مجددًا</string>
     <string name="lx_start_over">احذف وابدأ من جديد</string>
-    <string name="lx_running">%1$s: VARA يعمل</string>
+    <string name="lx_running">يعمل VARA على %1$s</string>
     <string name="lx_starting">%1$s: يبدأ VARA…</string>
     <string name="lx_stopped">%1$s: مثبت، وVARA متوقف</string>
     <string name="lx_running_body">VARA الكامل كما على الحاسوب، على 127.0.0.1 فقط. جلساته ومزوّدوه وإعداداته داخل هذا اللينكس.</string>

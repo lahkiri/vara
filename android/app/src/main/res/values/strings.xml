@@ -200,7 +200,7 @@
     <string name="welcome_line">Your coding agent, on this phone and on your computer</string>
     <string name="welcome_body">You decide what it may do without asking, and file changes can be undone.</string>
     <string name="welcome_phone">Run it on this phone</string>
-    <string name="welcome_phone_body">Questions, notes and small projects. No computer needed</string>
+    <string name="welcome_phone_body">The full agent, in a Linux of its own. No computer needed</string>
     <string name="welcome_phone_linux_body">Linux is running on this phone: shell, npm and git. No computer needed.</string>
     <string name="welcome_computer">Connect my computer</string>
     <string name="welcome_computer_body">Full projects, tests and git. Scan a code to pair</string>
