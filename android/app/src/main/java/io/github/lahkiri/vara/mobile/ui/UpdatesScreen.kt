@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 
 /** What the server said, reduced to what the screen shows. */
 data class UpdateOffer(val tag: String, val version: String, val prerelease: Boolean, val newer: Boolean, val older: Boolean, val sizeBytes: Long, val notes: String)
@@ -37,7 +38,7 @@ data class UpdatesState(
     val done: Long = 0,
     val total: Long = -1,
     val ready: Boolean = false,
-    val error: String? = null,
+    val error: Said? = null,
     /** The VARA in the phone's Linux; null when Linux is not installed. */
     val core: CoreUpdate? = null,
     /** How long ago the last check was ("5m"), or null when there was none. */
@@ -110,7 +111,7 @@ fun UpdatesScreen(s: UpdatesState, a: UpdatesActions) {
                         SwitchRow(stringResource(R.string.lx_core_auto), stringResource(R.string.lx_core_auto_help), c.auto, true, a.setAutoCore)
                     }
                 }
-                if (c.error != null) item { ErrorNote(stringResource(R.string.lx_core_failed), c.error) }
+                if (c.error != null) item { ErrorNote(Said(stringResource(R.string.lx_core_failed), null, c.error)) }
                 if (c.behind && !c.updating) item { OutlinedButton(onClick = a.updateCore, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) { Text(stringResource(R.string.lx_core_now)) } }
             }
             val notes = s.offer?.notes?.takeIf { it.isNotBlank() && s.offer.newer }

@@ -281,4 +281,39 @@ class RemoteTranscriptTest {
         assertTrue(after.approvals.isEmpty())
         assertTrue(after.items.filterIsInstance<ChatItem.Proof>().any { it.lines.any { l -> l.contains("waited 0:05") } })
     }
+
+    /** The view holds the message being written and its event number: the live stream goes on from there, without a gap or a repeat. */
+    @Test fun aMessageBeingWrittenGoesOnWhereTheViewStopped() {
+        val r = t()
+        r.load(JSONObject().put("objective", "x").put("state", "running").put("seq", 41).put("draft", "The tax is ")
+            .put("transcript", JSONArray("""[{"role":"user","content":"why?"},{"role":"user","content":"and the coupon?","queued":true}]""")))
+        assertEquals(41L, r.seq)
+        r.event(ev("type" to "text", "delta" to "added twice."))
+        val s = r.state(emptyList())
+        assertTrue((s.items[1] as ChatItem.User).queued)
+        assertEquals("The tax is added twice.", (s.items.last() as ChatItem.Assistant).text)
+        assertEquals(3, s.items.size)
+    }
+
+    @Test fun whyItStoppedStaysUntilItWorksAgain() {
+        val r = t()
+        r.load(JSONObject().put("objective", "x").put("state", "failed").put("problem", JSONObject().put("code", "no_credit").put("detail", "HTTP 402")))
+        assertEquals(Problem("no_credit", "HTTP 402"), r.state(emptyList()).problem)
+        r.event(ev("type" to "state", "state" to "running"))
+        assertNull(r.state(emptyList()).problem)
+    }
+
+    @Test fun agentsAtWorkAreFoundAgainAfterOpening() {
+        val r = t()
+        r.load(JSONObject().put("objective", "x").put("state", "running").put("seq", 9).put("transcript", JSONArray("""[
+            {"role":"assistant","content":"","toolCalls":[{"id":"d1","name":"delegate","arguments":"{\"tasks\":[{\"id\":\"a\",\"title\":\"Read\"}]}"}]}]""")))
+        assertEquals("waiting", r.state(emptyList()).agentRuns.single().agents.single().status)
+        // An agent of an earlier run, then this run from its start: only this one counts.
+        r.past(ev("type" to "subagent", "id" to "a", "status" to "failed"))
+        r.past(ev("type" to "tool_start", "id" to "d1", "name" to "delegate"))
+        r.past(ev("type" to "subagent", "id" to "a", "status" to "running", "steps" to 3))
+        assertEquals("running", r.state(emptyList()).agentRuns.single().agents.single().status)
+        r.event(ev("type" to "tool_end", "id" to "d1", "name" to "delegate", "ok" to true, "output" to "## Swarm result: 1 done, 0 failed, 0 skipped · 2 model calls · cost unknown\n### a · Read — DONE\nfine"))
+        assertEquals("done", r.state(emptyList()).agentRuns.single().agents.single().status)
+    }
 }

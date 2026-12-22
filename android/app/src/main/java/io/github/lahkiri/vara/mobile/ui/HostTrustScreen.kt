@@ -20,8 +20,9 @@ import androidx.compose.ui.unit.dp
 import io.github.lahkiri.vara.mobile.HostTrustedFolder
 import io.github.lahkiri.vara.mobile.R
 import io.github.lahkiri.vara.mobile.RememberedRule
+import io.github.lahkiri.vara.mobile.Said
 
-data class HostTrustState(val host: HostView, val folders: List<HostTrustedFolder>?, val rules: List<RememberedRule>?, val busy: Boolean = false, val error: String? = null)
+data class HostTrustState(val host: HostView, val folders: List<HostTrustedFolder>?, val rules: List<RememberedRule>?, val busy: Boolean = false, val error: Said? = null)
 
 class HostTrustActions(val back: () -> Unit, val retry: () -> Unit, val forgetFolder: (HostTrustedFolder) -> Unit, val forgetRule: (RememberedRule) -> Unit)
 

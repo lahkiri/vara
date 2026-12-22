@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 import io.github.lahkiri.vara.mobile.linux.Distro
 import io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase
 
@@ -70,8 +71,7 @@ class LinuxActions(
     val start: () -> Unit,
     val stop: () -> Unit,
     val terminal: () -> Unit,
-    val updateCore: () -> Unit,
-    val channel: () -> Unit,
+    val updates: () -> Unit,
     val remove: () -> Unit,
 )
 
@@ -112,7 +112,7 @@ fun LinuxScreen(s: LinuxState, a: LinuxActions) {
                     item { LogBox(s.log.takeLast(14)) }
                 }
                 Phase.FAILED -> {
-                    item { Banner(s.error ?: stringResource(R.string.err_generic), tone = "bad") }
+                    item { ErrorNote(Said(stringResource(R.string.lx_failed), null, s.error)) }
                     item {
                         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (s.distro != null) Button(onClick = { a.install(s.distro) }) { Text(stringResource(R.string.lx_retry)) }
@@ -127,8 +127,7 @@ fun LinuxScreen(s: LinuxState, a: LinuxActions) {
                     item {
                         Group {
                             ListRow(stringResource(R.string.lx_terminal), subtitle = stringResource(R.string.lx_terminal_body), icon = VIcons.Server, onClick = a.terminal)
-                            ListRow(stringResource(R.string.lx_update_core), subtitle = stringResource(R.string.lx_update_core_body, s.coreTag ?: "?"), icon = VIcons.History, onClick = a.updateCore)
-                            ListRow(stringResource(R.string.lx_channel), subtitle = stringResource(if (s.channel == "beta") R.string.up_beta else R.string.up_stable), onClick = a.channel)
+                            ListRow(stringResource(R.string.lx_core), subtitle = stringResource(R.string.lx_core_where), icon = VIcons.History, value = s.coreTag?.removePrefix("v") ?: "?", onClick = a.updates)
                             ListRow(stringResource(R.string.lx_remove), subtitle = stringResource(R.string.lx_remove_body, s.sizeBytes / 1_048_576), onClick = a.remove)
                         }
                     }

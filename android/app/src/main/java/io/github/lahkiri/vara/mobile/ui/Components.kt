@@ -14,13 +14,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -34,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 import java.util.Locale
 
 fun placeIcon(p: Place): ImageVector = when (p) {
@@ -150,7 +157,7 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
 
 /** A strip under the top bar for the connection's truth: offline copy, reconnecting, refused. */
 @Composable
-fun Banner(text: String, tone: String = "info", icon: ImageVector? = null, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+fun Banner(text: String, tone: String = "info", icon: ImageVector? = null, modifier: Modifier = Modifier, onClose: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
     val c = when (tone) {
         "warn" -> Vara.colors.waiting
         "bad" -> Vara.colors.failed
@@ -165,8 +172,36 @@ fun Banner(text: String, tone: String = "info", icon: ImageVector? = null, modif
             }
             Text(text, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft, modifier = Modifier.weight(1f))
             action?.invoke()
+            if (onClose != null) IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(VIcons.Close, stringResource(R.string.close), tint = Vara.colors.muted, modifier = Modifier.size(15.dp)) }
         }
         Line()
+    }
+}
+
+/**
+ * A failure beside what caused it: what happened, what to do about it, and the exact message for whoever wants it.
+ * Short words first; a long machine message never pushes the screen apart.
+ */
+@Composable
+fun ErrorNote(said: Said, modifier: Modifier = Modifier, retry: (() -> Unit)? = null, onClose: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
+    var open by rememberSaveable(said.title, said.detail) { mutableStateOf(false) }
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.small).padding(start = 14.dp, end = if (onClose != null) 2.dp else 14.dp, top = 12.dp, bottom = 12.dp),
+    ) {
+        Icon(VIcons.Warning, null, tint = Vara.colors.failed, modifier = Modifier.padding(top = 2.dp).size(16.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(said.title, style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Content), maxLines = 8, overflow = TextOverflow.Ellipsis)
+            if (said.help != null) Text(said.help, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, modifier = Modifier.padding(top = 2.dp))
+            if (open && said.detail != null) Box(Modifier.padding(top = 8.dp).heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                Text(said.detail, style = MaterialTheme.typography.bodySmall.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr), color = Vara.colors.soft)
+            }
+            if (retry != null || said.detail != null || action != null) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                action?.invoke()
+                if (retry != null) Text(stringResource(R.string.retry), style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = retry).padding(end = 16.dp, top = 6.dp, bottom = 6.dp))
+                if (said.detail != null) Text(stringResource(if (open) R.string.er_hide else R.string.er_details), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.clickable { open = !open }.padding(vertical = 6.dp))
+            }
+        }
+        if (onClose != null) IconButton(onClick = onClose) { Icon(VIcons.Close, stringResource(R.string.close), tint = Vara.colors.muted, modifier = Modifier.size(16.dp)) }
     }
 }
 

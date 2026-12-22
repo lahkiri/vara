@@ -51,24 +51,31 @@ import io.github.lahkiri.vara.mobile.HostPreset
 import io.github.lahkiri.vara.mobile.HostProvider
 import io.github.lahkiri.vara.mobile.HostProviders
 import io.github.lahkiri.vara.mobile.HostTarget
+import io.github.lahkiri.vara.mobile.Problem
+import io.github.lahkiri.vara.mobile.Problems
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 
-/** Which VARA a settings screen changes, and what to call it ("Wissem-PC", or the phone's Linux). */
+/** Which VARA a settings screen changes, and what to call it ("Studio-PC", or the phone's Linux). */
 data class HostView(val target: HostTarget, val name: String)
 
 @Composable
 fun hostName(h: HostView): String = if (h.target == HostTarget.LINUX) stringResource(R.string.hs_linux_name) else h.name
 
+/** Why a tool server or connector does not work, in the person's words. A host that names no kind still sends its message. */
+@Composable
+internal fun toolSaid(problem: String?, error: String): Said = Problems.say(androidx.compose.ui.platform.LocalContext.current, Problem(problem ?: "tool_down", error))
+
 /** Busy line under the bar and the host's refusal, said plainly. Shared by every settings screen of a host. */
 @Composable
-internal fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
+internal fun HostStatus(busy: Boolean, error: Said?, retry: (() -> Unit)?) {
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (error != null) Banner(error, "bad", VIcons.Warning, action = retry?.let { r -> { TextButton(onClick = r) { Text(stringResource(R.string.retry)) } } })
+    if (error != null) ErrorNote(error, retry = retry)
 }
 
 /* ---------------- the hub ---------------- */
 
-data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: String? = null, val proposals: Int = 0)
+data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: Said? = null, val proposals: Int = 0)
 
 class HostHubActions(
     val back: () -> Unit,
@@ -138,7 +145,7 @@ val PERMISSION_KINDS = listOf("files", "commands", "risky", "install", "send", "
 
 data class HostPermissions(val rules: Map<String, String>, val preset: String)
 
-data class HostPermissionsState(val host: HostView, val data: HostPermissions?, val busy: Boolean = false, val error: String? = null)
+data class HostPermissionsState(val host: HostView, val data: HostPermissions?, val busy: Boolean = false, val error: Said? = null)
 
 class HostPermissionsActions(val back: () -> Unit, val preset: (String) -> Unit, val rule: (kind: String, rule: String) -> Unit, val retry: () -> Unit)
 
@@ -210,7 +217,7 @@ private fun PresetCard(name: String, body: String, chosen: Boolean, enabled: Boo
 
 /* ---------------- providers ---------------- */
 
-data class HostProvidersState(val host: HostView, val data: HostProviders?, val cheap: String, val busy: Boolean = false, val error: String? = null)
+data class HostProvidersState(val host: HostView, val data: HostProviders?, val cheap: String, val busy: Boolean = false, val error: Said? = null)
 
 class HostProvidersActions(val back: () -> Unit, val open: (String) -> Unit, val add: () -> Unit, val retry: () -> Unit)
 
@@ -444,7 +451,7 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
 
 /* ---------------- agent settings (B2) ---------------- */
 
-data class HostAgentState(val host: HostView, val data: HostAgentSettings?, val busy: Boolean = false, val error: String? = null)
+data class HostAgentState(val host: HostView, val data: HostAgentSettings?, val busy: Boolean = false, val error: Said? = null)
 
 class HostAgentActions(val back: () -> Unit, val patch: (org.json.JSONObject) -> Unit, val retry: () -> Unit)
 
@@ -639,13 +646,13 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
 /* ---------------- connectors ---------------- */
 
 /** A browser sign-in waiting on this screen: where to approve, and where the browser lands afterwards. */
-data class HostLoginUi(val connectorId: String, val authUrl: String, val redirectUri: String, val error: String? = null)
+data class HostLoginUi(val connectorId: String, val authUrl: String, val redirectUri: String, val error: Said? = null)
 
 data class HostConnectorsState(
     val host: HostView,
     val data: List<HostConnector>?,
     val busy: Boolean = false,
-    val error: String? = null,
+    val error: Said? = null,
     val login: HostLoginUi? = null,
 )
 
@@ -751,7 +758,7 @@ fun HostConnectorsScreen(s: HostConnectorsState, a: HostConnectorsActions) {
                                 }
                                 Text(c.description, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
                                 if (c.added && c.status == "error" && c.error.isNotBlank()) {
-                                    Text(c.error, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, maxLines = 3, modifier = Modifier.padding(top = 2.dp))
+                                    Text(toolSaid(c.problem, c.error).title, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, modifier = Modifier.padding(top = 2.dp))
                                 }
                             }
                         }
@@ -784,11 +791,12 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
                             !c.enabled -> stringResource(R.string.cn_off)
                             c.status == "ready" -> stringResource(R.string.cn_ready, c.tools)
                             c.status == "connecting" -> stringResource(R.string.cn_connecting)
-                            c.status == "error" -> c.error.ifBlank { stringResource(R.string.cn_failed) }
+                            c.status == "error" -> stringResource(R.string.cn_failed)
                             else -> stringResource(R.string.cn_added)
                         }
                         Text(line, style = MaterialTheme.typography.bodyMedium, color = if (c.status == "error" && c.enabled) Vara.colors.failed else Vara.colors.done, modifier = Modifier.padding(top = 6.dp))
                     }
+                    if (c.added && c.enabled && c.status == "error" && c.error.isNotBlank()) ErrorNote(toolSaid(c.problem, c.error), Modifier.padding(top = 6.dp))
                     if (c.checked.isNotBlank()) {
                         Text(c.checked, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
                     }
@@ -821,7 +829,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
                                 )
                                 Text(stringResource(R.string.cn_signin_paste_help, login.redirectUri), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(vertical = 6.dp))
                                 if (login.error != null) {
-                                    Text(login.error, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.failed, modifier = Modifier.padding(bottom = 6.dp))
+                                    ErrorNote(login.error)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(enabled = pasted.isNotBlank() && !s.busy, onClick = { a.submitPasted(pasted); pasted = "" }) { Text(stringResource(R.string.cn_signin_submit)) }
@@ -878,7 +886,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
 
 /* ---------------- messaging gateways ---------------- */
 
-data class HostGatewaysState(val host: HostView, val data: HostGateways?, val busy: Boolean = false, val error: String? = null)
+data class HostGatewaysState(val host: HostView, val data: HostGateways?, val busy: Boolean = false, val error: Said? = null)
 
 class HostGatewaysActions(
     val back: () -> Unit,
@@ -998,7 +1006,7 @@ fun HostGatewaysScreen(s: HostGatewaysState, a: HostGatewaysActions) {
 
 /* ---------------- memory ---------------- */
 
-data class HostMemoryState(val host: HostView, val data: HostMemory?, val busy: Boolean = false, val error: String? = null)
+data class HostMemoryState(val host: HostView, val data: HostMemory?, val busy: Boolean = false, val error: Said? = null)
 
 class HostMemoryActions(
     val back: () -> Unit,

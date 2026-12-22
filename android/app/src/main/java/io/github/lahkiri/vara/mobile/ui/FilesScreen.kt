@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 import io.github.lahkiri.vara.mobile.engine.FileTree
 
 /** What an opened file shows: its text, its picture, or why there is no preview (then Open with / Save). */
@@ -62,7 +63,7 @@ data class FilesState(
     val open: FileEntry? = null,
     val preview: FilePreview? = null,
     val loading: Boolean = false,
-    val error: String? = null,
+    val error: Said? = null,
 )
 
 class FilesActions(
@@ -110,7 +111,7 @@ fun FilesScreen(s: FilesState, a: FilesActions) {
             SearchBox(s.query, a.search)
             if (s.results == null) PathBar(s.title, s.dir, a.openDir)
             HorizontalDivider(color = Vara.colors.line)
-            if (s.error != null) Text(s.error, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+            if (s.error != null) ErrorNote(s.error)
             val rows = s.results ?: s.entries
             LazyColumn(Modifier.fillMaxSize()) {
                 if (rows.isEmpty() && s.loading && s.results == null) item {

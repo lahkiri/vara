@@ -1,5 +1,6 @@
 package io.github.lahkiri.vara.mobile
 
+import io.github.lahkiri.vara.mobile.ui.AgentRun
 import io.github.lahkiri.vara.mobile.ui.Approval
 import io.github.lahkiri.vara.mobile.ui.ApprovalFact
 import io.github.lahkiri.vara.mobile.ui.ProofView
@@ -11,6 +12,7 @@ import io.github.lahkiri.vara.mobile.ui.ChatState
 import io.github.lahkiri.vara.mobile.ui.Conn
 import io.github.lahkiri.vara.mobile.ui.InboxItem
 import io.github.lahkiri.vara.mobile.ui.Place
+import io.github.lahkiri.vara.mobile.ui.PlanPoint
 import io.github.lahkiri.vara.mobile.ui.Question
 import io.github.lahkiri.vara.mobile.ui.SessionItem
 import org.json.JSONArray
@@ -180,18 +182,34 @@ class RemoteTranscript(
     var outside: Outside? = null
     /** The folder's own files this chat runs without (the owner has not trusted them as they are now). */
     var projectOff: List<String> = emptyList()
+    var problem: Problem? = null
+    /** Every mode this person may switch the session to; empty when they may not. */
+    var modes: List<String> = emptyList()
+    var canSetModel = false
+    var agentRuns: List<AgentRun> = emptyList()
+        private set
+    private var plan: List<PlanPoint> = emptyList()
+    /** The number of the last event the loaded view holds, or null on a host that does not say. */
+    var seq: Long? = null
+        private set
 
     private fun k(p: String) = p + (n++)
 
     fun load(view: JSONObject) {
-        items.clear(); tools.clear(); approvals.clear(); question = null; live = -1
+        items.clear(); tools.clear(); approvals.clear(); question = null; live = -1; agentRuns = emptyList()
+        seq = if (view.has("seq")) view.optLong("seq") else null
         title = view.optString("objective")
         state = view.optString("state")
         reason = view.optString("stateReason").ifEmpty { null }
         mode = view.optJSONObject("config")?.optString("mode")?.ifEmpty { null } ?: view.optString("mode").ifEmpty { null }
         model = view.optJSONObject("config")?.optString("model")?.ifEmpty { null } ?: view.optString("model").ifEmpty { null }
         permissions = view.optString("permissions").ifEmpty { null }
-        canSetPermissions = view.optJSONObject("can")?.optBoolean("setPermissions") ?: false
+        val can = view.optJSONObject("can")
+        canSetPermissions = can?.optBoolean("setPermissions") ?: false
+        canSetModel = can?.optBoolean("setModel") ?: false
+        modes = if (can?.optBoolean("setMode") == true) files(view.optJSONArray("modeChoices")) else emptyList()
+        view.optString("customMode").ifEmpty { null }?.let { mode = it }
+        standing(view)
         agents = Mentions.parse(view.optJSONArray("agents"))
         projectOff = files(view.optJSONArray("projectOff"))
         outside = view.optString("outside").ifEmpty { null }?.let { Outside(view.optString("outsideKind"), view.optString("outsideDetail").ifEmpty { null }, it) }
@@ -204,7 +222,7 @@ class RemoteTranscript(
         for (i in 0 until t.length()) {
             val m = t.getJSONObject(i)
             when (m.optString("role")) {
-                "user" -> items += ChatItem.User(k("u"), Attachments.displayText(m.optString("content")))
+                "user" -> items += ChatItem.User(k("u"), Attachments.displayText(m.optString("content")), queued = m.optBoolean("queued"))
                 "assistant" -> {
                     if (m.optString("content").isNotBlank()) items += ChatItem.Assistant(k("a"), m.optString("content"))
                     val calls = m.optJSONArray("toolCalls")
@@ -221,6 +239,10 @@ class RemoteTranscript(
                             continue
                         }
                         val (adds, dels) = Steps.lines(name, args)
+                        if (name == "delegate") {
+                            val run = AgentRuns.plan(call.optString("id"), args, live = answer == null && open)
+                            agentRuns = AgentRuns.add(agentRuns, if (answer != null) AgentRuns.finish(run, text) else run)
+                        }
                         if (answer == null && open) tools[call.optString("id")] = items.size
                         items += ChatItem.Tool(
                             k("t"), name, ToolRows.detail(name, args),
@@ -231,6 +253,8 @@ class RemoteTranscript(
                 }
             }
         }
+        // What the model has written so far in the message it is writing now: the live stream goes on from here.
+        view.optString("draft").ifEmpty { null }?.let { live = items.size; items += ChatItem.Assistant(k("a"), it, streaming = true) }
         val pa = view.optJSONArray("pendingApprovals") ?: JSONArray()
         for (i in 0 until pa.length()) approval(pa.getJSONObject(i))
         view.optJSONObject("pendingQuestion")?.let { question = Question(it.optString("id"), it.optString("text")) }
@@ -262,9 +286,16 @@ class RemoteTranscript(
         return true
     }
 
-    /** After a run stops: what it cost, and what it proved. */
+    /** What stopped it and what it plans, as the host says now. */
+    private fun standing(view: JSONObject) {
+        problem = view.optJSONObject("problem")?.let { Problem(it.optString("code"), it.optString("detail").ifEmpty { null }) }
+        plan = view.optJSONArray("plan")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { PlanPoint(it.optString("text"), it.optString("status")) } } } ?: emptyList()
+    }
+
+    /** After a run stops: what it cost, what it proved, and why it stopped if it was not done. */
     fun refresh(view: JSONObject) {
         usage(view)
+        standing(view)
         closing(view)
     }
 
@@ -284,6 +315,18 @@ class RemoteTranscript(
     private fun approval(r: JSONObject) {
         approvals[r.getString("id")] = approvalFromJson(r)
     }
+
+    /** An event the loaded view already holds, seen again: only the agents still at work need it (the view does not keep their steps). */
+    fun past(e: JSONObject) {
+        val run = agentRuns.lastOrNull()?.takeIf { it.live } ?: return
+        when (e.optString("type")) {
+            "tool_start" -> if (e.optString("id") == run.key) seenStart = run.key
+            "subagent" -> if (seenStart == run.key) agentRuns = agentRuns.dropLast(1) + AgentRuns.event(run, e, at(e))
+        }
+    }
+    private var seenStart: String? = null
+
+    private fun at(e: JSONObject): Long = runCatching { Instant.parse(e.optString("at")).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
 
     /** Applies one live event. Returns true when the screen should re-read the session (cost, resync). */
     fun event(e: JSONObject): Boolean {
@@ -315,9 +358,13 @@ class RemoteTranscript(
                 tools[e.optString("id")] = items.size
                 val args = e.opt("args") ?: e.opt("input") ?: e.opt("arguments")
                 val (adds, dels) = Steps.lines(e.optString("name"), args)
+                if (e.optString("name") == "delegate") agentRuns = AgentRuns.add(agentRuns, AgentRuns.plan(e.optString("id"), args, live = true))
                 items += ChatItem.Tool(k("t"), e.optString("name"), ToolRows.detail(e.optString("name"), args), "running", adds = adds, dels = dels, startedAt = System.currentTimeMillis())
             }
+            "subagent" -> agentRuns.lastOrNull()?.let { run -> agentRuns = agentRuns.dropLast(1) + AgentRuns.event(run, e, at(e)) }
             "tool_end" -> tools[e.optString("id")]?.let { i ->
+                val id = e.optString("id")
+                agentRuns = agentRuns.map { r -> if (r.key == id) AgentRuns.finish(r, e.optString("output").ifEmpty { e.optString("summary") }) else r }
                 val t = items[i] as ChatItem.Tool
                 items[i] = t.copy(status = if (e.optBoolean("ok")) "ok" else "failed", output = e.optString("output").ifEmpty { e.optString("summary") }, ms = t.startedAt?.let { System.currentTimeMillis() - it })
             }
@@ -325,6 +372,7 @@ class RemoteTranscript(
                 state = e.optString("state")
                 reason = e.optString("reason").ifEmpty { null }
                 if (state != "running") { endLive(); return true }
+                problem = null
             }
             "approval_request" -> approval(e.getJSONObject("request"))
             "approval_resolved" -> {
@@ -386,6 +434,9 @@ class RemoteTranscript(
             agents = agents,
             outside = outside,
             projectOff = projectOff,
+            problem = problem?.takeIf { state != "running" },
+            agentRuns = agentRuns,
+            plan = plan,
         )
     }
 

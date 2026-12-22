@@ -67,6 +67,14 @@ class Prefs(context: Context) : HostConfig {
         get() = p.getFloat("budgetUsd", 0.5f).toDouble()
         set(v) = p.edit().putFloat("budgetUsd", v.toFloat()).apply()
 
+    /** Sessions whose outside-text note the person put away (the rule itself stays; a shield says so). */
+    fun noteHidden(session: String): Boolean = session in (p.getStringSet("notesHidden", null) ?: emptySet())
+    fun hideNote(session: String, hidden: Boolean) {
+        val now = LinkedHashSet(p.getStringSet("notesHidden", null) ?: emptySet())
+        if (hidden) now += session else now -= session
+        p.edit().putStringSet("notesHidden", now.toList().takeLast(200).toSet()).apply()
+    }
+
     val hasKey: Boolean get() = sealedKey != null
 
     /** The phone's Linux VARA: its owner token, sealed (SecretBox.LINUX); never shown, never sent off the phone. */

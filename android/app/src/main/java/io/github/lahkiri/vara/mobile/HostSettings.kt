@@ -94,7 +94,7 @@ sealed interface HostPage {
 /**
  * The native settings of one VARA host (the computer or the phone's Linux). Holds what the screens show and makes
  * every change through [ManageApi]; the host checks each one. Errors are said in the person's language
- * ([problemText]) and never lose the last good data.
+ * ([problemOf]) and never lose the last good data.
  */
 class HostSettings(private val act: MainActivity, val target: HostTarget, private val api: ManageApi, private val name: () -> String) {
     var providers by mutableStateOf<HostProviders?>(null)
@@ -144,22 +144,26 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         private set
     var busy by mutableStateOf(false)
         private set
-    var error by mutableStateOf<String?>(null)
+    var error by mutableStateOf<Said?>(null)
         private set
 
     val view: HostView get() = HostView(target, name())
     private val shownName: String get() = if (target == HostTarget.LINUX) act.getString(R.string.hs_linux_name) else name()
 
-    fun problemText(e: Throwable): String {
+    fun problemOf(e: Throwable): Said {
         val f = manageFailure(e)
         return when (f.problem) {
-            ManageProblem.OFF -> act.getString(R.string.mg_off, shownName)
-            ManageProblem.OLD_HOST -> act.getString(R.string.mg_old, shownName)
-            ManageProblem.DENIED -> act.getString(R.string.mg_denied)
-            ManageProblem.UNREACHABLE -> act.getString(if (target == HostTarget.LINUX) R.string.mg_linux_down else R.string.err_unreachable)
-            ManageProblem.REFUSED -> f.message ?: act.getString(R.string.err_generic)
+            ManageProblem.OFF -> Said(act.getString(R.string.mg_off, shownName))
+            ManageProblem.OLD_HOST -> Said(act.getString(R.string.mg_old, shownName))
+            ManageProblem.DENIED -> Said(act.getString(R.string.mg_denied))
+            ManageProblem.UNREACHABLE -> Said(act.getString(if (target == HostTarget.LINUX) R.string.mg_linux_down else R.string.err_unreachable))
+            ManageProblem.REFUSED -> Problems.of(act, e)
         }
     }
+
+    /** Why a browser sign-in did not finish. */
+    private fun signInProblem(st: HostLoginStatus, otherwise: Int): Said =
+        if (st.error.isBlank()) Said(act.getString(otherwise)) else Problems.say(act, Problem(st.code ?: "signin_again", st.error))
 
     /** One call to the host: busy while it runs, the error shown on the screen, [done] with the answer. */
     private fun <T> run(job: () -> T, done: (T) -> Unit = {}) {
@@ -169,7 +173,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
             val r = runCatching(job)
             App.main.post {
                 busy = false
-                r.fold(done) { e -> error = problemText(e) }
+                r.fold(done) { e -> error = problemOf(e) }
             }
         }
     }
@@ -297,20 +301,10 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     }
 
     private fun pickThinking(provider: String, m: HostModel) {
-        val names = m.thinkingLevels.map { thinkingLabel(it) }
+        val names = m.thinkingLevels.map { thinkingWord(act, it) }
         act.showDialog(DialogSpec.Choice(act.getString(R.string.pr_set_thinking), names, m.thinkingLevels.indexOf(m.thinking ?: ""), { i ->
             applying({ api.thinking(provider, m.id, m.thinkingLevels[i]) }) { act.getString(R.string.saved) }
         }))
-    }
-
-    private fun thinkingLabel(level: String): String = when (level) {
-        "off" -> act.getString(R.string.think_off)
-        "low" -> act.getString(R.string.think_low)
-        "medium" -> act.getString(R.string.think_medium)
-        "high" -> act.getString(R.string.think_high)
-        "xhigh" -> act.getString(R.string.think_xhigh)
-        "max" -> act.getString(R.string.think_max)
-        else -> level
     }
 
     private fun editContext(provider: String, m: HostModel) {
@@ -680,7 +674,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
                             "done" -> finishLogin(name, nav)
                             "error" -> {
                                 loginState = "error"
-                                error = st.error.ifBlank { act.getString(R.string.err_generic) }
+                                error = signInProblem(st, R.string.err_generic)
                             }
                             else -> {
                                 loginPoll = this
@@ -787,7 +781,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
                     val st = r.getOrNull()
                     when (st?.state) {
                         "done" -> finishLogin()
-                        "error" -> login = login?.copy(error = st.error.ifBlank { act.getString(R.string.cn_signin_failed) })
+                        "error" -> login = login?.copy(error = signInProblem(st, R.string.cn_signin_failed))
                         "none" -> login = null
                         else -> pollLogin(id, gen)
                     }
@@ -804,7 +798,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
 
     private fun submitLoginCode(id: String, pasted: String) = run({ api.loginCode(id, pasted) }) { st ->
         // "pending": the host is still finishing; the poll above notices "done".
-        if (st.state == "error") login = login?.copy(error = st.error.ifBlank { act.getString(R.string.cn_signin_failed) })
+        if (st.state == "error") login = login?.copy(error = signInProblem(st, R.string.cn_signin_failed))
         else if (st.state == "done") finishLogin()
     }
 

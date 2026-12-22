@@ -1,0 +1,422 @@
+package io.github.lahkiri.vara.mobile
+
+import android.content.Context
+import io.github.lahkiri.vara.mobile.ui.ChangedFile
+import io.github.lahkiri.vara.mobile.ui.ChangesState
+import io.github.lahkiri.vara.mobile.ui.ChatActions
+import io.github.lahkiri.vara.mobile.ui.Conn
+import io.github.lahkiri.vara.mobile.ui.DialogSpec
+import io.github.lahkiri.vara.mobile.ui.Place
+import io.github.lahkiri.vara.mobile.ui.PreviewState
+import io.github.lahkiri.vara.mobile.ui.SpendState
+import io.github.lahkiri.vara.mobile.ui.WorkActions
+import io.github.lahkiri.vara.mobile.ui.WorkState
+import io.github.lahkiri.vara.mobile.ui.WorkTab
+import io.github.lahkiri.vara.mobile.ui.shortModel
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Mode and thinking names outside a composable (the choice dialogs). */
+fun modeWord(c: Context, mode: String): String = when (mode) {
+    "plan" -> c.getString(R.string.mode_plan) + ": " + c.getString(R.string.mode_plan_help)
+    "build" -> c.getString(R.string.mode_build) + ": " + c.getString(R.string.mode_build_help)
+    else -> mode
+}
+
+fun thinkingWord(c: Context, level: String): String = when (level) {
+    "off" -> c.getString(R.string.think_off)
+    "low" -> c.getString(R.string.think_low)
+    "medium" -> c.getString(R.string.think_medium)
+    "high" -> c.getString(R.string.think_high)
+    "xhigh" -> c.getString(R.string.think_xhigh)
+    "max" -> c.getString(R.string.think_max)
+    else -> level
+}
+
+/**
+ * A session on a VARA, wherever it runs: its view, the live stream on top, and everything the person can do in it.
+ * The computer ([RemoteChat]) and this phone's Linux ([LinuxChat]) are the same engine behind the same routes; they
+ * differ only in how a request gets there and in what is kept for when the computer is away.
+ */
+abstract class HostChat(protected val act: MainActivity, protected val model: AppModel, protected val id: String, prefix: String, target: HostTarget) : ChatCtl("$prefix:$id") {
+    protected val app = act.app
+    protected val rc = RemoteTranscript(
+        { ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id,
+        if (target == HostTarget.LINUX) Place.PHONE else Place.COMPUTER,
+        checkLabel = { if (it != null) act.getString(R.string.checked_by, it) else act.getString(R.string.not_checked) },
+        proofLabel = { proofLines(act, it) }, proofDecisionLabel = { proofDecisionLine(act, it) },
+    )
+    private val api = ManageApi(target) { m, p, b -> call(m, p, b) }
+    private var stream: EventStream? = null
+    private var unsent: Pair<String, String>? = null
+    private var providers: HostProviders? = null
+    private var relay: PreviewRelay? = null
+    @Volatile protected var closed = false
+
+    protected abstract val source: StreamSource
+    protected abstract fun call(method: String, path: String, body: JSONObject? = null): String
+    protected abstract fun upload(name: String, bytes: ByteArray): String
+    /** The page of a preview the host runs at [url], as an address this phone can open. */
+    protected abstract fun relayed(url: String): PreviewRelay?
+    /** Messages written while the computer is away; null where nothing is kept. */
+    protected open val outbox: Outbox? = null
+    /** The host answered with the whole session: keep a copy. */
+    protected open fun keep(view: JSONObject) {}
+    protected open fun kept(): Pair<JSONObject, String>? = null
+    protected open fun flush(): List<String> = emptyList()
+
+    protected fun s(path: String = "") = "/api/sessions/$id$path"
+
+    override fun start() = load()
+
+    override fun close() {
+        closed = true
+        stream?.stop()
+        stream = null
+        relay?.close()
+        App.main.removeCallbacks(previewPoll)
+    }
+
+    private fun active(): HostProvider? = providers?.let { p -> p.providers.firstOrNull { it.active } ?: p.providers.firstOrNull { it.name == p.activeName } }
+    private fun modelRow(): HostModel? = active()?.models?.firstOrNull { it.id == rc.model }
+
+    protected fun publish() {
+        state = rc.state(outbox?.forSession(id) ?: emptyList()).copy(
+            outsideHidden = app.prefs.noteHidden(key),
+            provider = active()?.label,
+            thinking = modelRow()?.takeIf { it.thinkingLevels.isNotEmpty() }?.let { it.thinking ?: it.thinkingLevels.first() },
+        )
+    }
+
+    protected fun load() {
+        stream?.stop()
+        App.io.execute {
+            val r = runCatching {
+                var view = JSONObject(call("GET", s()))
+                // An older host does not number its view: take the number first, then the view, so nothing falls between.
+                var from = 0L
+                if (!view.has("seq")) {
+                    from = JSONObject(call("GET", s("/log?since=0&limit=1"))).optLong("lastSeq", 0)
+                    view = JSONObject(call("GET", s()))
+                }
+                view to from
+            }
+            r.onSuccess { (view, _) -> keep(view) }
+            val skills = if (r.isSuccess) runCatching { Slash.parse(JSONArray(call("GET", "/api/manage/skills"))) }.getOrDefault(emptyList()) else emptyList()
+            val known = if (r.isSuccess) runCatching { api.providers() }.getOrNull() else null
+            App.main.post {
+                if (closed) return@post
+                r.onSuccess { (view, from) ->
+                    rc.load(view)
+                    rc.skills = skills
+                    if (known != null) providers = known
+                    rc.copyFrom = null
+                    rc.conn = Conn.CONNECTING
+                    publish()
+                    openStream(rc.seq ?: from, known = rc.seq != null)
+                    if (work.tab != WorkTab.TALK) loadTab(work.tab)
+                }
+                r.onFailure { e ->
+                    val copy = kept()
+                    if (copy != null) {
+                        rc.load(copy.first)
+                        rc.copyFrom = copy.second
+                    } else {
+                        if (state == null) rc.problem = null
+                        act.toast(friendly(act, e))
+                    }
+                    rc.conn = Conn.OFFLINE
+                    publish()
+                }
+            }
+        }
+    }
+
+    /** From the last event the view holds. A little before it when the host numbers its views: agents still at work say again where they are. */
+    private fun openStream(lastSeq: Long, known: Boolean) {
+        val from = if (known) maxOf(0, lastSeq - LOOK_BACK) else lastSeq
+        stream = EventStream(source, s("/events"), from.toString(), { _, eventId, data ->
+            App.main.post {
+                if (closed) return@post
+                val e = try { JSONObject(data) } catch (_: Exception) { return@post }
+                when (e.optString("type")) {
+                    "revoked" -> {
+                        act.toast(act.getString(R.string.pb_signed_out))
+                        stream?.stop()
+                        return@post
+                    }
+                    "resync" -> return@post load()
+                }
+                val n = eventId?.toLongOrNull()
+                if (n != null && n <= lastSeq) rc.past(e)
+                else if (rc.event(e)) refresh()
+                publish()
+            }
+        }, { ok, _ ->
+            val refused = if (ok && outbox?.forSession(id)?.isNotEmpty() == true) flush() else emptyList()
+            App.main.post {
+                if (closed) return@post
+                rc.conn = if (ok) Conn.LIVE else Conn.OFFLINE
+                refused.forEach { act.toast(act.getString(R.string.outbox_refused) + " " + it) }
+                publish()
+            }
+        }).start()
+    }
+
+    /** After a run stops: the cost changed, the offline copy is brought up to date, and so is the tab in front. */
+    private fun refresh() {
+        App.io.execute {
+            val r = runCatching { JSONObject(call("GET", s())) }
+            r.onSuccess(::keep)
+            App.main.post {
+                r.onSuccess {
+                    if (closed) return@onSuccess
+                    rc.refresh(it)
+                    publish()
+                    if (work.tab != WorkTab.TALK) loadTab(work.tab)
+                    model.refresh()
+                }
+            }
+        }
+    }
+
+    /** A request that changes the session; the screen reads it again when [reload] says so. */
+    private fun post(path: String, body: JSONObject? = null, reload: Boolean = false, done: (String) -> Unit = {}) =
+        act.work({ call("POST", s(path), body) }, { done(it); if (reload && !closed) load() })
+
+    /** What only one of the two places can do ("continue on the phone"). */
+    protected open fun more(nav: Nav, base: ChatActions): ChatActions = base
+
+    override fun actions(nav: Nav): ChatActions = more(nav, ChatActions(
+        back = nav::back,
+        send = { text, picks -> send(text, picks) },
+        decide = { aid, ok, decision -> post("/approvals/$aid", JSONObject().put("approved", ok).put("decision", decisionJson(decision))) { model.refresh() } },
+        pause = { post("/pause") { act.toast(act.getString(R.string.paused_done)) } },
+        stop = { post("/stop") { act.toast(act.getString(R.string.stopped_done)) } },
+        files = { nav.openFiles(key) },
+        retry = { load() },
+        setPermissions = if (rc.canSetPermissions) ::pickPermissions else null,
+        setMode = if (rc.modes.size > 1) ::pickMode else null,
+        pickModel = if (rc.canSetModel && providers != null) ({ pickModel(nav) }) else null,
+        setThinking = if (modelRow()?.thinkingLevels?.isNotEmpty() == true) ::pickThinking else null,
+        // The host refuses anyone but the owner; the banner shows only to the owner (the view says so only to them).
+        trustFolder = { post("/trust-folder", reload = true) { act.toast(act.getString(R.string.chat_trusted)) } },
+        undoAll = { act.confirmUndoAll { undo(JSONObject().put("all", true)) } },
+        undoLast = { undo(JSONObject().put("count", 1)) },
+        shorten = ::shorten,
+        export = ::export,
+        hideOutside = { app.prefs.hideNote(key, it); publish() },
+        goOn = { send(act.getString(R.string.er_continue_say)) },
+        models = { nav.openModels(key) },
+        work = WorkActions(
+            tab = ::show,
+            reloadChanges = ::loadChanges,
+            undoFile = { f -> act.showDialog(DialogSpec.Confirm(act.getString(R.string.ch_undo_q, f.path.substringAfterLast('/')), act.getString(R.string.ch_undo_file), true) { undo(JSONObject().put("path", f.path)) }) },
+            startPreview = ::startPreview,
+            stopPreview = ::stopPreview,
+            cancelAgents = { agent -> post("/agents/cancel", JSONObject().apply { if (agent != null) put("id", agent) }) },
+            shorten = ::shorten,
+        ),
+    ))
+
+    private fun pick(title: Int, values: List<String>, labels: List<String>, current: String?, body: Int? = null, go: (String) -> Unit) =
+        act.showDialog(DialogSpec.Choice(act.getString(title), labels, values.indexOf(current ?: ""), { go(values[it]) }, body?.let(act::getString)))
+
+    /** The four modes, said plainly. Enforced by the host's engine; only the owner's devices may change it. */
+    private fun pickPermissions() {
+        val modes = listOf("ask", "risky", "auto", "bypass")
+        val labels = listOf(R.string.perm_ask_long, R.string.perm_risky_long, R.string.perm_auto_long, R.string.perm_bypass_long).map(act::getString)
+        pick(R.string.perm_title, modes, labels, rc.permissions ?: "risky", R.string.perm_body) { m ->
+            post("/permissions", JSONObject().put("permissions", m)) { rc.permissions = m; publish() }
+        }
+    }
+
+    private fun pickMode() = pick(R.string.ns_mode, rc.modes, rc.modes.map { modeWord(act, it) }, rc.mode) { m ->
+        post("/mode", JSONObject().put("mode", m)) { rc.mode = m; publish() }
+    }
+
+    private fun pickThinking() {
+        val p = active() ?: return
+        val m = modelRow() ?: return
+        pick(R.string.pr_set_thinking, m.thinkingLevels, m.thinkingLevels.map { thinkingWord(act, it) }, m.thinking) { level ->
+            act.work({ api.thinking(p.name, m.id, level) }, { providers = it; publish() })
+        }
+    }
+
+    /** Every model of every provider that has a key here; one of another provider makes that provider the active one. */
+    private fun pickModel(nav: Nav) {
+        val state = providers ?: return
+        val on = active()
+        val options = state.providers.filter { it.active || it.keyless || it.key != "none" }.sortedByDescending { it.active }
+            .flatMap { p -> p.models.filter { it.status != "failed" || it.id == rc.model }.map { p to it } }
+        val many = options.map { it.first.name }.distinct().size > 1
+        val labels = options.map { (p, m) -> "⁨" + shortModel(m.id) + "⁩" + if (many) ", ⁨" + p.label + "⁩" else "" } + act.getString(R.string.models_more)
+        act.showDialog(DialogSpec.Choice(act.getString(R.string.pv_model), labels, options.indexOfFirst { (p, m) -> p.name == on?.name && m.id == rc.model }, { i ->
+            val (p, m) = options.getOrNull(i) ?: return@Choice nav.openModels(key)
+            act.work({
+                val next = if (p.name != on?.name) api.activate(p.name, m.id) else null
+                call("POST", s("/model"), JSONObject().put("model", m.id))
+                next
+            }, { next -> if (next != null) providers = next; rc.model = m.id; rc.problem = null; publish() })
+        }, if (many) act.getString(R.string.models_switch) else null))
+    }
+
+    private fun undo(body: JSONObject) = post("/undo", body) { answer ->
+        val r = JSONObject(answer)
+        val failed = r.optJSONArray("failed")?.length() ?: 0
+        val none = failed == 0 && (r.optJSONArray("restored")?.length() ?: 0) == 0
+        act.toast(act.getString(if (none) R.string.ch_undo_none else if (failed > 0) R.string.ch_undo_part else R.string.ch_undone, failed))
+        if (!closed) load()
+    }
+
+    /** Old tool output is put away so the conversation takes less room and costs less from here on. */
+    private fun shorten() = post("/compact", JSONObject()) { answer ->
+        val r = runCatching { JSONObject(answer) }.getOrNull()
+        act.toast(if (r == null) act.getString(R.string.compact_none) else act.getString(R.string.compact_done, io.github.lahkiri.vara.mobile.ui.tokenCount(r.optLong("savedTokens"))))
+        if (work.tab == WorkTab.COST) loadTab(WorkTab.COST)
+    }
+
+    private fun export() = act.work({ JSONObject(call("GET", s("/export"))) }, { act.shareFile(it.optString("filename").ifBlank { "session.md" }, it.optString("markdown"), "text/markdown") })
+
+    // ---- the work beside the conversation ----
+
+    private fun show(t: WorkTab) {
+        work = work.copy(tab = t)
+        App.main.removeCallbacks(previewPoll)
+        if (t != WorkTab.TALK) loadTab(t)
+    }
+
+    private fun loadTab(t: WorkTab) {
+        when (t) {
+            WorkTab.CHANGES -> loadChanges()
+            WorkTab.PREVIEW -> { App.main.removeCallbacks(previewPoll); previewPoll.run() }
+            WorkTab.COST -> act.work({ SpendState.of(JSONObject(call("GET", s("/insights")))) }, { work = work.copy(spend = it, spendError = null) }, { work = work.copy(spendError = it) })
+            else -> Unit
+        }
+    }
+
+    private fun loadChanges() {
+        work = work.copy(changes = work.changes.copy(error = null, busy = true))
+        act.work({ ChangedFile.list(JSONObject(call("GET", s("/changes")))) }, { work = work.copy(changes = ChangesState(it)) }, { work = work.copy(changes = work.changes.copy(error = it, busy = false)) })
+    }
+
+    private val previewPoll = object : Runnable {
+        override fun run() {
+            if (closed || work.tab != WorkTab.PREVIEW) return
+            App.io.execute {
+                val r = runCatching { JSONObject(call("GET", s("/preview"))) }
+                App.main.post {
+                    if (closed || work.tab != WorkTab.PREVIEW) return@post
+                    r.onSuccess(::preview).onFailure { work = work.copy(preview = work.preview.copy(loaded = true, error = Problems.of(act, it))) }
+                    App.main.removeCallbacks(this)
+                    App.main.postDelayed(this, 2500)
+                }
+            }
+        }
+    }
+
+    private fun preview(o: JSONObject) {
+        val p = o.optJSONObject("preview")
+        val running = p?.optString("state") == "running"
+        val url = p?.optString("url")?.ifBlank { null }
+        if (!running) { relay?.close(); relay = null } else if (url != null && relay == null) relay = relayed(url)
+        work = work.copy(preview = PreviewState(
+            loaded = true, state = p?.optString("state"), command = p?.optString("command"), logs = o.optString("logs"),
+            url = if (running) relay?.url ?: url else null,
+            error = p?.optString("error")?.ifBlank { null }?.let { Said(act.getString(R.string.pw_failed), null, it) },
+        ))
+    }
+
+    private fun startPreview(command: String) {
+        work = work.copy(preview = work.preview.copy(busy = true, error = null, command = command))
+        act.work({ JSONObject(call("POST", s("/preview"), JSONObject().put("command", command))) }, ::preview, { work = work.copy(preview = work.preview.copy(busy = false, error = it)) })
+    }
+
+    private fun stopPreview() = act.work({ call("DELETE", s("/preview")) }, { relay?.close(); relay = null; work = work.copy(preview = PreviewState(loaded = true)) })
+
+    // ---- sending ----
+
+    protected fun send(msg: String, picks: List<PickedFile> = emptyList()) {
+        // The same text sent again after a failure keeps its id: the host delivers it once.
+        val clientMsgId = unsent?.takeIf { it.first == msg }?.second ?: Protocol.clientMsgId()
+        unsent = msg to clientMsgId
+        rc.problem = null
+        rc.addOwn(msg, clientMsgId, queued = true)
+        if (work.tab != WorkTab.TALK) show(WorkTab.TALK)
+        publish()
+        App.io.execute {
+            val box = outbox
+            val outcome: String? = try {
+                if (box != null) {
+                    if (box.forSession(id).isNotEmpty()) flush()
+                    if (box.forSession(id).isNotEmpty()) throw java.io.IOException("still offline")
+                }
+                val body = JSONObject().put("text", msg).put("clientMsgId", clientMsgId)
+                if (picks.isNotEmpty()) {
+                    val ids = JSONArray()
+                    for (pick in picks) ids.put(upload(pick.name, AttachmentIO.read(act, pick)))
+                    body.put("attachments", ids)
+                }
+                call("POST", s("/messages"), body)
+                null
+            } catch (e: Exception) {
+                val answered = e is HttpError || e is io.github.lahkiri.vara.mobile.linux.LinuxLink.Refused
+                when {
+                    answered || box == null || e !is java.io.IOException -> friendly(act, e)
+                    // Attachments are not queued offline (the picker grant may not survive);
+                    // say so instead of pretending the message will go later.
+                    picks.isNotEmpty() -> act.getString(R.string.attach_offline)
+                    else -> { box.add(Outbox.Item(id, msg, clientMsgId)); QUEUED }
+                }
+            }
+            App.main.post {
+                when (outcome) {
+                    null -> { unsent = null; rc.addOwn(msg, clientMsgId, queued = false) }
+                    QUEUED -> unsent = null
+                    else -> act.toast(outcome)
+                }
+                publish()
+            }
+        }
+    }
+
+    companion object {
+        private const val QUEUED = "queued"
+        /** Events read again before the view's own number (the browser uses the same). */
+        private const val LOOK_BACK = 400L
+    }
+}
+
+/** A session on the computer: kept as an offline copy after each change, with messages waiting while it is away. */
+class RemoteChat(act: MainActivity, model: AppModel, id: String) : HostChat(act, model, id, "h", HostTarget.COMPUTER) {
+    override val source: StreamSource get() = app.client
+    override fun call(method: String, path: String, body: JSONObject?): String = app.client.call(method, path, body)
+    override fun upload(name: String, bytes: ByteArray): String = app.client.upload(name, bytes)
+    override fun relayed(url: String): PreviewRelay = PreviewRelay { method, path, headers, body -> app.client.page(method, s("/preview/page") + path, headers, body) }.start()
+    override val outbox: Outbox get() = app.outbox
+    override fun keep(view: JSONObject) { app.mirror.saveSession(id, view) }
+    override fun kept(): Pair<JSONObject, String>? = app.mirror.session(id)
+    override fun flush(): List<String> = app.flushOutbox(id)
+    override fun more(nav: Nav, base: ChatActions) = base.copy(continueHere = { continueHere(nav) })
+
+    /** Spec §4.3, computer → phone: a new phone session from the words so far. The phone's limits apply from here. */
+    private fun continueHere(nav: Nav) {
+        if (!app.prefs.hasKey) {
+            act.toast(act.getString(R.string.need_key))
+            nav.openProvider()
+            return
+        }
+        val title = rc.title
+        val history = rc.history()
+        act.work({ app.local.createFrom(title, history) }, { m -> nav.openChat("p:" + m.id) })
+    }
+}
+
+/** A session in the VARA inside this phone's Linux, over 127.0.0.1 with its owner token. Keyed "l:<id>". */
+class LinuxChat(act: MainActivity, model: AppModel, id: String) : HostChat(act, model, id, "l", HostTarget.LINUX) {
+    override val source: StreamSource get() = app.linuxLink
+    override fun call(method: String, path: String, body: JSONObject?): String = app.linuxLink.call(method, path, body)
+    override fun upload(name: String, bytes: ByteArray): String = app.linuxLink.upload(name, bytes)
+    /** The preview runs on this phone: its own address opens as it is. */
+    override fun relayed(url: String): PreviewRelay? = null
+}

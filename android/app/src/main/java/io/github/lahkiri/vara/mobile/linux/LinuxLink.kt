@@ -2,6 +2,7 @@ package io.github.lahkiri.vara.mobile.linux
 
 import io.github.lahkiri.vara.mobile.ClientIdentity
 import io.github.lahkiri.vara.mobile.HttpError
+import io.github.lahkiri.vara.mobile.Problems
 import io.github.lahkiri.vara.mobile.StreamSource
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,14 +20,16 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         fun request(method: String, url: String, body: JSONObject?, bearer: String): Pair<Int, String>
     }
 
-    class Refused(val status: Int, message: String) : IOException(message)
+    class Refused(val status: Int, message: String, val code: String? = null) : IOException(message)
+
+    private fun refused(status: Int, body: String): Refused = Problems.read(status, body).let { (message, code) -> Refused(status, message, code) }
 
     val base: String get() = "http://127.0.0.1:$port"
 
     fun call(method: String, path: String, body: JSONObject? = null): String {
         require(path.startsWith("/api/") && !path.contains("..") && !path.contains("://")) { "bad path" }
         val (status, text) = http.request(method, base + path, body, token())
-        if (status >= 400) throw Refused(status, runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "HTTP $status")
+        if (status >= 400) throw refused(status, text)
         return text
     }
 
@@ -44,8 +47,8 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         if (status == 200) return c
         val text = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
         c.disconnect()
-        val msg = runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "HTTP $status"
-        throw HttpError(status, msg)
+        val (message, code) = Problems.read(status, text)
+        throw HttpError(status, message, code)
     }
 
     /** Upload one attachment's raw bytes to the Linux VARA; returns the upload id for the message. */
@@ -63,7 +66,7 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
             c.outputStream.use { it.write(bytes) }
             val status = c.responseCode
             val text = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-            if (status >= 400) throw Refused(status, runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "HTTP $status")
+            if (status >= 400) throw refused(status, text)
             return JSONObject(text).getString("id")
         } finally {
             c.disconnect()

@@ -501,6 +501,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (!Number.isInteger(since) || since < 0 || !Number.isInteger(limit) || limit < 1) return json(res, 400, { error: 'since must be a whole number ≥ 0 and limit ≥ 1' })
         return reply(await host.logPage(p, b, since, Math.min(limit, 1000)))
       }
+      // The running page itself, for the owner's phone: any method, any path, one request at a time (preview/manager.ts).
+      if (b && c === 'preview' && parts[4] === 'page') {
+        if (!(await host.previewReadable(p, b))) return json(res, 404, { error: 'no such session' })
+        const at = url.pathname.indexOf('/preview/page') + '/preview/page'.length
+        const sent = method === 'GET' || method === 'HEAD' ? Buffer.alloc(0) : await readRaw(req, MAX_UPLOAD_BYTES)
+        return previews.relay(b, { method, path: (url.pathname.slice(at) || '/') + url.search, headers: req.headers, body: sent }, res)
+      }
       if (b && c === 'preview') {
         if (method === 'GET') return reply(await host.previewState(p, b))
         if (method === 'POST') return reply(await host.previewStart(p, b, str((await readBody(req))['command'], 500)))

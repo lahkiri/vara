@@ -996,6 +996,11 @@ export class VaraHost {
     }
   }
 
+  /** May this person read the running preview of this session? The owner only, from any of their devices. */
+  async previewReadable(p: Principal, id: string): Promise<boolean> {
+    return (await this.previewGate(p, id)) !== null
+  }
+
   async previewStop(p: Principal, id: string): Promise<Result<true>> {
     if (!(await this.previewGate(p, id))) return fail(404, 'no such session')
     await previews.stop(id)

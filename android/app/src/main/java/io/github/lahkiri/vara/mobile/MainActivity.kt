@@ -21,10 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.github.lahkiri.vara.mobile.ui.ChangedFile
-import io.github.lahkiri.vara.mobile.ui.ChangesActions
-import io.github.lahkiri.vara.mobile.ui.ChangesScreen
-import io.github.lahkiri.vara.mobile.ui.ChangesState
 import io.github.lahkiri.vara.mobile.ui.HomeActions
 import io.github.lahkiri.vara.mobile.ui.HostPermissionsScreen
 import androidx.compose.foundation.layout.Box
@@ -37,6 +33,7 @@ import io.github.lahkiri.vara.mobile.ui.DialogSpec
 import io.github.lahkiri.vara.mobile.ui.AuditScreen
 import io.github.lahkiri.vara.mobile.ui.ChatScreen
 import io.github.lahkiri.vara.mobile.ui.CostScreen
+import io.github.lahkiri.vara.mobile.ui.CoreUpdate
 import io.github.lahkiri.vara.mobile.ui.DeviceItem
 import io.github.lahkiri.vara.mobile.ui.DevicesActions
 import io.github.lahkiri.vara.mobile.ui.DevicesScreen
@@ -98,6 +95,7 @@ import io.github.lahkiri.vara.mobile.ui.SettingsState
 import io.github.lahkiri.vara.mobile.ui.Tab
 import io.github.lahkiri.vara.mobile.ui.VaraTheme
 import io.github.lahkiri.vara.mobile.ui.WelcomeScreen
+import io.github.lahkiri.vara.mobile.ui.ago
 import io.github.lahkiri.vara.mobile.ui.money
 import io.github.lahkiri.vara.mobile.ui.LinuxActions
 import io.github.lahkiri.vara.mobile.ui.LinuxScreen
@@ -127,7 +125,6 @@ sealed interface Screen {
     data object Audit : Screen
     data class Files(val sessionId: String) : Screen
     data object Welcome : Screen
-    data class Changes(val key: String) : Screen
     data object Linux : Screen
     data object Terminal : Screen
     data object Updates : Screen
@@ -149,14 +146,14 @@ class MainActivity : ComponentActivity(), Nav {
     private var pair by mutableStateOf(PairState(PairForm()))
     private var providerError by mutableStateOf<String?>(null)
     private var newBusy by mutableStateOf(false)
-    private var newError by mutableStateOf<String?>(null)
+    private var newError by mutableStateOf<Said?>(null)
     private var openFile by mutableStateOf<FileEntry?>(null)
     private var filePreview by mutableStateOf<FilePreview?>(null)
     private var filesDir by mutableStateOf("")
     private var filesQuery by mutableStateOf("")
     private var filesEntries by mutableStateOf<List<FileEntry>?>(null)
     private var filesResults by mutableStateOf<List<FileEntry>?>(null)
-    private var filesError by mutableStateOf<String?>(null)
+    private var filesError by mutableStateOf<Said?>(null)
     private var filesSeq = 0
     /** The file waiting for the person to choose where to save it (the system's own save dialog). */
     private var pendingSave: java.io.File? = null
@@ -303,7 +300,6 @@ class MainActivity : ComponentActivity(), Nav {
         if (gone is Screen.Chat) closeChat()
         if (gone is Screen.Pair) polling = false
         if (gone is Screen.Files) closeFiles()
-        if (gone is Screen.Changes) changes = ChangesState(null)
         (top as? Screen.Chat)?.let { if (chat == null) startChat(it.key) }
         model.refresh()
     }
@@ -311,9 +307,8 @@ class MainActivity : ComponentActivity(), Nav {
     override fun openChat(key: String) {
         // One chat at a time: opening another replaces the open one in the stack. Linux sessions ("l:") are
         // native chats like phone and computer sessions; the web interface is never a session screen.
-        while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top is Screen.Changes || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
+        while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
         closeChat()
-        chatDraft = ""
         push(Screen.Chat(key))
         startChat(key)
     }
@@ -341,44 +336,14 @@ class MainActivity : ComponentActivity(), Nav {
         loadFiles(sessionId)
     }
 
-    // ---- the changes of a session ----
+    /** Undoing is asked once, with what it means. */
+    fun confirmUndoAll(go: () -> Unit) = showDialog(DialogSpec.Confirm(getString(R.string.ch_undo_all_q), getString(R.string.ch_undo_all), true, go))
 
-    private var changes by mutableStateOf(ChangesState(null))
-    /** Words put in the message box of the chat that opens next ("about this file: …"). */
-    private var chatDraft by mutableStateOf("")
-
-    /** A call to the computer ("h:") or to this phone's Linux ("l:"), for one session. */
-    private fun sessionCall(key: String, method: String, path: String, body: JSONObject? = null): String =
-        "/api/sessions/${key.substring(2)}$path".let { if (key.startsWith("l:")) app.linuxLink.call(method, it, body) else app.client.call(method, it, body) }
-
-    override fun openChanges(key: String) {
-        chatDraft = ""
-        push(Screen.Changes(key))
-        loadChanges(key)
+    override fun openModels(key: String) = when {
+        key.startsWith("h:") -> openHost(HostTarget.COMPUTER, HostPage.Providers)
+        key.startsWith("l:") -> openHost(HostTarget.LINUX, HostPage.Providers)
+        else -> openProvider()
     }
-
-    private fun loadChanges(key: String) {
-        changes = changes.copy(error = null, busy = true)
-        work({ ChangedFile.list(JSONObject(sessionCall(key, "GET", "/changes"))) }, { changes = ChangesState(it) }, { changes = changes.copy(error = it, busy = false) })
-    }
-
-    private fun changesActions(key: String) = ChangesActions(
-        back = ::back,
-        retry = { loadChanges(key) },
-        undo = { f ->
-            showDialog(DialogSpec.Confirm(getString(R.string.ch_undo_q, f.path.substringAfterLast('/')), getString(R.string.ch_undo_file), true) { undo(key, JSONObject().put("path", f.path)) { loadChanges(key) } })
-        },
-        ask = { f -> chatDraft = getString(R.string.ch_ask_draft, f.path) + " "; back() },
-    )
-
-    fun confirmUndoAll(key: String, done: () -> Unit) =
-        showDialog(DialogSpec.Confirm(getString(R.string.ch_undo_all_q), getString(R.string.ch_undo_all), true) { undo(key, JSONObject().put("all", true), done) })
-
-    private fun undo(key: String, body: JSONObject, done: () -> Unit) = work({ JSONObject(sessionCall(key, "POST", "/undo", body)) }, { r ->
-        val failed = r.optJSONArray("failed")?.length() ?: 0
-        toast(if (failed > 0) getString(R.string.ch_undo_part, failed) else getString(R.string.ch_undone))
-        done()
-    })
 
     override fun openProvider() {
         providerError = null
@@ -397,8 +362,7 @@ class MainActivity : ComponentActivity(), Nav {
             BackHandler(enabled = stack.size > 1) { back() }
             when (val s = top) {
                 is Screen.Tabs -> Tabs(s.tab)
-                is Screen.Chat -> chat?.let { c -> c.state?.let { st -> ChatScreen(st, c.actions(this), chatDraft) } }
-                is Screen.Changes -> ChangesScreen(changes, changesActions(s.key))
+                is Screen.Chat -> chat?.let { c -> c.state?.let { st -> ChatScreen(st, c.actions(this), c.work) } }
                 Screen.NewSession -> {
                     val linux = linuxCard()
                     val phoneReady = model.phoneReady || (linux.running && linux.hasModel)
@@ -419,7 +383,7 @@ class MainActivity : ComponentActivity(), Nav {
                     onLanguage = ::switchLanguage,
                     linux = linuxCard(),
                 )
-                Screen.Linux -> LinuxScreen(linuxState, LinuxActions(::back, ::installLinux, { app.linux.cancelInstall() }, { LinuxService.start(this) }, { LinuxService.stop(this) }, ::openTerminal, ::updateCore, ::pickChannel, ::removeLinux))
+                Screen.Linux -> LinuxScreen(linuxState, LinuxActions(::back, ::installLinux, { app.linux.cancelInstall() }, { LinuxService.start(this) }, { LinuxService.stop(this) }, ::openTerminal, ::openUpdates, ::removeLinux))
                 Screen.Terminal -> TerminalScreen(
                     getString(R.string.lx_terminal_title, app.linux.status.distro?.label ?: "Linux"), shellLines,
                     TerminalActions(::back, { l -> val sh = app.shell; Thread({ sh?.send(l) }, "vara-shell-send").start() }, { app.shell?.interrupt() }, { app.shell?.clear() }),
@@ -572,7 +536,7 @@ class MainActivity : ComponentActivity(), Nav {
         }, {
             newBusy = false
             // From the new-session form the error shows there; from the home screen's box, as a toast.
-            if (top == Screen.NewSession) newError = it else toast(it)
+            if (top == Screen.NewSession) newError = it else toast(it.line)
         })
     }
 
@@ -619,7 +583,7 @@ class MainActivity : ComponentActivity(), Nav {
                     model.touch()
                     if (v == Updates.Verdict.NEWER && !alreadyReady && app.prefs.autoDownloadUpdates &&
                         autoSuppressedTag != m.tag && !updates.downloading) downloadUpdate()
-                }.onFailure { e -> updates = updates.copy(checking = false, error = if (quiet) updates.error else friendly(this, e)) }
+                }.onFailure { e -> updates = updates.copy(checking = false, error = if (quiet) updates.error else Problems.of(this, e)) }
             }
         }
     }
@@ -637,7 +601,7 @@ class MainActivity : ComponentActivity(), Nav {
                     app.prefs.updateReadyTag = m.tag; app.prefs.updateReadyVersion = m.version; app.prefs.updateReadyFile = f.name
                     updates = updates.copy(downloading = false, ready = true)
                 }
-                    .onFailure { e -> updates = updates.copy(downloading = false, error = if (e is io.github.lahkiri.vara.mobile.linux.Fetch.BadHash) getString(R.string.up_bad_file) else if (cancelDownload) null else friendly(this, e)) }
+                    .onFailure { e -> updates = updates.copy(downloading = false, error = if (e is io.github.lahkiri.vara.mobile.linux.Fetch.BadHash) Said(getString(R.string.up_bad_file)) else if (cancelDownload) null else Problems.of(this, e)) }
             }
         }, "vara-update").start()
     }
@@ -648,7 +612,7 @@ class MainActivity : ComponentActivity(), Nav {
             toast(getString(R.string.up_need_permission))
             return AppUpdate.askPermission(this)
         }
-        runCatching { AppUpdate.install(this, f) }.onFailure { updates = updates.copy(error = friendly(this, it)) }
+        runCatching { AppUpdate.install(this, f) }.onFailure { updates = updates.copy(error = Problems.of(this, it)) }
     }
 
     private fun cancelUpdateDownload() {
@@ -714,8 +678,8 @@ class MainActivity : ComponentActivity(), Nav {
         HostSettings(this, t, ManageApi(t, call), ::computerName)
     }
 
-    private fun openHost(t: HostTarget) {
-        push(Screen.Host(t, HostPage.Hub))
+    private fun openHost(t: HostTarget, page: HostPage = HostPage.Hub) {
+        push(Screen.Host(t, page))
         hostSettings(t).load()
     }
 
@@ -812,11 +776,11 @@ class MainActivity : ComponentActivity(), Nav {
             if (id == null) {
                 // Never a silent web page: the form says what is missing, and the Linux screen is one tap away.
                 val msg = getString(R.string.lx_need_model)
-                if (top == Screen.NewSession) newError = msg else toast(msg)
+                if (top == Screen.NewSession) newError = Said(msg) else toast(msg)
             } else openChat("l:$id")
         }, {
             newBusy = false
-            if (top == Screen.NewSession) newError = it else toast(it)
+            if (top == Screen.NewSession) newError = it else toast(it.line)
         })
     }
 
@@ -1016,7 +980,7 @@ class MainActivity : ComponentActivity(), Nav {
         }, { (addr, req) ->
             pair = pair.copy(status = "waiting", message = getString(R.string.pair_accept_on_computer), ourKey = req.ourFingerprint)
             waitForOwner(addr, remote, fp, req)
-        }, { err -> pair = pair.copy(status = "error", message = err) })
+        }, { err -> pair = pair.copy(status = "error", message = listOfNotNull(err.title, err.help).joinToString("\n")) })
     }
 
     private fun pairHttpProblem(e: HttpError): String = when {
@@ -1129,6 +1093,16 @@ class MainActivity : ComponentActivity(), Nav {
         }
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
     }
+
+    /** Hand a text file to another app: a copy in the cache's own folder, read-only for the app the person picks. */
+    fun shareFile(name: String, text: String, type: String) = work({
+        val dir = java.io.File(cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
+        java.io.File(dir, name.replace('/', '_').replace('\\', '_')).apply { writeText(text) }
+    }, { f ->
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.updates", f)
+        val i = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { startActivity(Intent.createChooser(i, name)) } catch (_: Exception) { toast(getString(R.string.files_no_app)) }
+    })
 
     fun shareText(text: String) {
         val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

@@ -77,7 +77,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         org.junit.Assert.assertEquals(expected, seen)
     }
 
-    private val noLinux = LinuxActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+    private val noLinux = LinuxActions({}, {}, {}, {}, {}, {}, {}, {})
 
     @Test fun linuxChoose() = shot { LinuxScreen(LinuxState(io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.NONE, null, abis = listOf("arm64-v8a")), noLinux) }
 
@@ -116,10 +116,20 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         TerminalScreen("Terminal · Alpine Linux", listOf("$ node --version", "v24.11.1", "$ npm i -g typescript", "added 1 package in 3s", "$ tsc --version", "Version 5.9.3"), TerminalActions({}, {}, {}, {}))
     }
 
+    private val noUpdates = UpdatesActions({}, {}, {}, {}, {}, {}, {}, {}, {})
+    private fun core(behind: Boolean, error: String? = null) = CoreUpdate("v0.8.2-beta.54", "v0.8.2-beta.55", behind, updating = false, auto = true, error = error)
+
     @Test fun updatesAvailable() = shot {
         UpdatesScreen(
-            UpdatesState("0.7.1-beta.1", 7010001, "beta", offer = UpdateOffer("v0.8.0-beta.4", "0.8.0-beta.4", true, true, false, 1_402_394, "- **Linux on the phone.** The full VARA, shell and npm.\n- **Updates inside the app.**"), coreTag = "v0.7.1-beta.1"),
-            UpdatesActions({}, {}, {}, {}, {}, {}, {}, {}, {}),
+            UpdatesState("0.8.2-beta.54", 8020054, "beta", offer = UpdateOffer("v0.8.2-beta.55", "0.8.2-beta.55", true, true, false, 1_902_394, "- **Sessions keep every word.** Nothing is lost while the page reconnects.\n- **The VARA in the phone's Linux updates itself.**"), core = core(true), lastChecked = "5m"),
+            noUpdates,
+        )
+    }
+
+    @Test fun updatesCurrentCoreFailed() = shot {
+        UpdatesScreen(
+            UpdatesState("0.8.2-beta.55", 8020055, "beta", offer = UpdateOffer("v0.8.2-beta.55", "0.8.2-beta.55", true, false, false, 1_902_394, ""), core = core(true, "tar: unexpected end of archive at 18,874,368 of 24,117,248 bytes"), lastChecked = "2m"),
+            noUpdates,
         )
     }
 
@@ -167,7 +177,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         HomeScreen(HomeState(emptyList()), home)
     }
 
-    @Test fun chatProven() = shot { ChatScreen(Fixtures.proven(ar), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, changes = {}, undoAll = {})) }
+    @Test fun chatProven() = shot { ChatScreen(Fixtures.proven(ar), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, undoAll = {}, work = work)) }
 
     @Test fun chatQuestion() = shot {
         ChatScreen(
@@ -176,11 +186,42 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         )
     }
 
-    @Test fun changes() = shot { ChangesScreen(ChangesState(Fixtures.changes), ChangesActions({}, {}, {}, {})) }
+    private val work = WorkActions(tab = {}, undoFile = {})
+    private val host = ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, files = {}, pickModel = {}, setMode = {}, setThinking = {}, setPermissions = {}, goOn = {}, hideOutside = {}, work = work)
+    private fun hostChat(running: Boolean = false) = Fixtures.chat(ar).copy(approvals = emptyList(), running = running, provider = "OpenRouter", thinking = "medium")
+
+    @Test fun changes() = shot { ChatScreen(hostChat(), host, WorkState(WorkTab.CHANGES, changes = ChangesState(Fixtures.changes))) }
+
+    /** The provider refused: who, what to do, and that nothing is lost. The raw message is one tap away. */
+    @Test fun chatProblem() = shot {
+        ChatScreen(hostChat().copy(state = "failed", problem = io.github.lahkiri.vara.mobile.Problem("no_credit", "openrouter HTTP 402: {\"error\":{\"message\":\"This request requires more credits, or fewer max_tokens.\",\"code\":402}}")), host)
+    }
+
+    @Test fun chatAgents() = shot {
+        val now = System.currentTimeMillis()
+        val rows = listOf(
+            AgentRow("t1", if (ar) "راجع طبقة الدفع" else "Review the payment layer", "Audit", "done", steps = 14, calls = 6, costUsd = 0.04, costReported = true, report = "ok", startedAt = now - 96_000, endedAt = now - 40_000),
+            AgentRow("t2", if (ar) "راجع سلة الشراء" else "Review the cart", null, "running", detail = "read_file", steps = 5, startedAt = now - 38_000),
+            AgentRow("t3", if (ar) "اجمع النتائج" else "Put the findings together", "Scribe"),
+        )
+        ChatScreen(hostChat(true).copy(agentRuns = listOf(AgentRun("d1", true, rows))), host, WorkState(WorkTab.AGENTS))
+    }
+
+    @Test fun chatCommands() = shot { ChatScreen(hostChat(), host, WorkState(WorkTab.COMMANDS)) }
+
+    @Test fun chatCost() = shot {
+        ChatScreen(hostChat(), host, WorkState(WorkTab.COST, spend = SpendState(0.42, false, 18, 184_200, 141_000, 9_800, 61_000, 160_000, 1_000_000, 18, 120, 18, 200, 0.31, 22_400, 7, 3, 0)))
+    }
+
+    @Test fun chatPreview() = shot { ChatScreen(hostChat(), host, WorkState(WorkTab.PREVIEW, preview = PreviewState(loaded = true))) }
+
+    @Test fun chatPreviewFailed() = shot {
+        ChatScreen(hostChat(), host, WorkState(WorkTab.PREVIEW, preview = PreviewState(true, "failed", "npm run dev", logs = "sh: vite: not found", error = io.github.lahkiri.vara.mobile.Said(if (ar) "لم يبدأ المشروع" else "The project did not start", null, "the command exited (code 127) before a server started listening"))))
+    }
 
     @Test fun hostPermissions() = shot {
         HostPermissionsScreen(
-            HostPermissionsState(HostView(io.github.lahkiri.vara.mobile.HostTarget.COMPUTER, "wissem-pc"), HostPermissions(mapOf("files" to "allow", "commands" to "allow", "risky" to "ask", "install" to "ask", "send" to "ask", "publish" to "allow", "private" to "never", "self" to "ask"), "custom")),
+            HostPermissionsState(HostView(io.github.lahkiri.vara.mobile.HostTarget.COMPUTER, "studio-pc"), HostPermissions(mapOf("files" to "allow", "commands" to "allow", "risky" to "ask", "install" to "ask", "send" to "ask", "publish" to "allow", "private" to "never", "self" to "ask"), "custom")),
             HostPermissionsActions({}, {}, { _, _ -> }, {}),
         )
     }
@@ -232,13 +273,13 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         ),
         null,
     )
-    private val pc = HostView(io.github.lahkiri.vara.mobile.HostTarget.COMPUTER, "Wissem-PC")
+    private val pc = HostView(io.github.lahkiri.vara.mobile.HostTarget.COMPUTER, "Studio-PC")
     private val provState get() = HostProvidersState(pc, hostProviders, "claude-haiku-5-5")
 
     @Test fun hostHub() = shot { HostHubScreen(HostHubState(pc, "claude-opus-5-5", proposals = 1), HostHubActions({}, {}, {}, {})) }
     @Test fun hostProviders() = shot { HostProvidersScreen(provState, HostProvidersActions({}, {}, {}, {})) }
     @Test fun hostProvider() = shot { HostProviderScreen(provState, "anthropic", HostProviderActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }
-    @Test fun hostProviderNoKey() = shot { HostProviderScreen(provState.copy(error = if (ar) "يشغّل Wissem-PC نسخة أقدم من VARA بلا هذه الشاشة. حدّث VARA هناك ثم حاول مرة أخرى." else "Wissem-PC runs an older VARA without this screen. Update VARA there, then try again."), "openrouter", HostProviderActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }
+    @Test fun hostProviderNoKey() = shot { HostProviderScreen(provState.copy(error = io.github.lahkiri.vara.mobile.Said(if (ar) "يشغّل Studio-PC نسخة أقدم من VARA بلا هذه الشاشة. حدّث VARA هناك ثم حاول مرة أخرى." else "Studio-PC runs an older VARA without this screen. Update VARA there, then try again.")), "openrouter", HostProviderActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }
     @Test fun hostAgent() = shot {
         HostAgentScreen(
             HostAgentState(pc, io.github.lahkiri.vara.mobile.HostAgentSettings(
@@ -254,7 +295,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     }
 
     private val hostWorkspaces = listOf(
-        io.github.lahkiri.vara.mobile.HostWorkspace("w1", if (ar) "متجر وسام" else "Wissem shop", if (ar) "كن مختصرًا. شغّل الاختبارات قبل أي تغيير." else "Be brief. Run the tests before any change.", "/home/wissem/shop", 6, "2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z"),
+        io.github.lahkiri.vara.mobile.HostWorkspace("w1", if (ar) "المتجر" else "Shop", if (ar) "كن مختصرًا. شغّل الاختبارات قبل أي تغيير." else "Be brief. Run the tests before any change.", "/home/dev/shop", 6, "2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z"),
         io.github.lahkiri.vara.mobile.HostWorkspace("w2", if (ar) "دروس الرياضيات" else "Maths lessons", if (ar) "اشرح خطوة بخطوة" else "Explain step by step", "", 12, "2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z"),
     )
     private val guestGrant = io.github.lahkiri.vara.mobile.HostGrant(
@@ -271,8 +312,8 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     private val hostSchedule = io.github.lahkiri.vara.mobile.HostSchedule(
         true, 10, 20, 5, true,
         listOf(
-            io.github.lahkiri.vara.mobile.HostJob("j1", if (ar) "فحص الصباح" else "Morning check", "0 8 * * *", if (ar) "شغّل الاختبارات ولخّص ما فشل" else "Run the tests and summarise what failed", "/home/wissem/shop", "plan", false, true, "2026-12-01T10:00:00Z", "2026-12-22T08:00:00Z", "2026-12-21T08:00:00Z", "2026-12-21T08:03:00Z", "failed", if (ar) "فشل اختباران" else "2 tests failed"),
-            io.github.lahkiri.vara.mobile.HostJob("j2", if (ar) "تقرير الليل" else "Night report", "every 1d", if (ar) "لخّص تغييرات اليوم" else "Summarise today's changes", "/home/wissem/shop", "build", true, false, "2026-12-01T10:00:00Z", "2026-12-22T22:00:00Z", null, null, null, null),
+            io.github.lahkiri.vara.mobile.HostJob("j1", if (ar) "فحص الصباح" else "Morning check", "0 8 * * *", if (ar) "شغّل الاختبارات ولخّص ما فشل" else "Run the tests and summarise what failed", "/home/dev/shop", "plan", false, true, "2026-12-01T10:00:00Z", "2026-12-22T08:00:00Z", "2026-12-21T08:00:00Z", "2026-12-21T08:03:00Z", "failed", if (ar) "فشل اختباران" else "2 tests failed"),
+            io.github.lahkiri.vara.mobile.HostJob("j2", if (ar) "تقرير الليل" else "Night report", "every 1d", if (ar) "لخّص تغييرات اليوم" else "Summarise today's changes", "/home/dev/shop", "build", true, false, "2026-12-01T10:00:00Z", "2026-12-22T22:00:00Z", null, null, null, null),
         ),
     )
 
@@ -298,7 +339,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     @Test fun hostJobEdit() = shot { HostJobEditScreen(HostJobEditState(pc, hostSchedule.jobs[1], false), HostJobEditActions({}, { _, _, _, _, _ -> }, {})) }
     @Test fun hostJobLog() = shot {
         HostJobLogScreen(
-            HostJobLogState(pc, hostSchedule.jobs[0], "2026-12-21T08:00:00Z started (plan)\nRunning npm test in /home/wissem/shop\n2 tests failed: cart total, login redirect\nfinished: failed"),
+            HostJobLogState(pc, hostSchedule.jobs[0], "2026-12-21T08:00:00Z started (plan)\nRunning npm test in /home/dev/shop\n2 tests failed: cart total, login redirect\nfinished: failed"),
             HostJobLogActions({}, {}),
         )
     }
@@ -401,14 +442,14 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         )
     }
     private val rules = listOf(
-        io.github.lahkiri.vara.mobile.RememberedRule("a1", "shell", "allow", "folder", "always", "prefix", "npm test", "/home/wissem/shop", null),
+        io.github.lahkiri.vara.mobile.RememberedRule("a1", "shell", "allow", "folder", "always", "prefix", "npm test", "/home/dev/shop", null),
         io.github.lahkiri.vara.mobile.RememberedRule("a2", "shell", "deny", "all", "day", "exact", "git push origin main", null, "2026-12-22T10:00:00.000Z"),
     )
     @Test fun hostTrust() = shot {
         HostTrustScreen(
             HostTrustState(pc, listOf(
-                io.github.lahkiri.vara.mobile.HostTrustedFolder("C:\\Users\\Wissem\\code\\vara", listOf("AGENTS.md", ".vara/memory.md"), "2026-12-20T09:12:00.000Z", true),
-                io.github.lahkiri.vara.mobile.HostTrustedFolder("/home/wissem/shop", listOf("CLAUDE.md"), "2026-12-18T17:40:00.000Z", false),
+                io.github.lahkiri.vara.mobile.HostTrustedFolder("C:\\Users\\dev\\code\\vara", listOf("AGENTS.md", ".vara/memory.md"), "2026-12-20T09:12:00.000Z", true),
+                io.github.lahkiri.vara.mobile.HostTrustedFolder("/home/dev/shop", listOf("CLAUDE.md"), "2026-12-18T17:40:00.000Z", false),
             ), rules),
             HostTrustActions({}, {}, {}, {}),
         )
@@ -431,7 +472,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
                         stored = true,
                     )),
                     enabled = true, running = true, paired = false,
-                    pairingCode = "483920", pairingExpiresAt = System.currentTimeMillis() + 9 * 60_000, bot = "@wissem_vara_bot",
+                    pairingCode = "483920", pairingExpiresAt = System.currentTimeMillis() + 9 * 60_000, bot = "@my_vara_bot",
                 ),
             ))),
             HostGatewaysActions({}, { _, _ -> }, { _, _ -> }, {}, {}, {}, {}),
@@ -468,11 +509,11 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun devicesUnpaired() = shot { DevicesScreen(DevicesState(null), DevicesActions({}, {}, {}, {}, {})) }
 
-    @Test fun settings() = shot { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1, linux = if (ar) "يعمل (Alpine)" else "Running (Alpine)", computerName = "wissem-pc", computerConn = Conn.LIVE), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, computer = {}, linuxSettings = {})) }
+    @Test fun settings() = shot { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1, linux = if (ar) "يعمل (Alpine)" else "Running (Alpine)", computerName = "studio-pc", computerConn = Conn.LIVE), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, computer = {}, linuxSettings = {})) }
 
     @Test fun provider() = shot { ProviderScreen(Fixtures.provider, Fixtures.choices, ProviderActions({}, { _, _, _, _ -> }, {})) }
 
-    @Test fun pair() = shot { PairScreen(PairState(PairForm(name = "Xiaomi 25028RN03A"), "waiting", if (ar) "اقبل هذا الهاتف على حاسوبك. يعرض مفتاح الهاتف:" else "Accept this phone on your computer. It shows this phone's key:", "Kp4QzR8sW2mN6vX1"), PairActions({}, {}, {}, {})) }
+    @Test fun pair() = shot { PairScreen(PairState(PairForm(name = "Pixel 9"), "waiting", if (ar) "اقبل هذا الهاتف على حاسوبك. يعرض مفتاح الهاتف:" else "Accept this phone on your computer. It shows this phone's key:", "Kp4QzR8sW2mN6vX1"), PairActions({}, {}, {}, {})) }
 
     @Test fun welcome() = shot { WelcomeScreen({}, {}, {}) }
 

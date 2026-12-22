@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -191,8 +192,7 @@ data class ChangedFile(val path: String, val status: String, val adds: Int, val 
     }
 }
 
-data class ChangesState(val files: List<ChangedFile>?, val error: String? = null, val busy: Boolean = false)
-class ChangesActions(val back: () -> Unit, val retry: () -> Unit, val undo: ((ChangedFile) -> Unit)?, val ask: ((ChangedFile) -> Unit)?)
+data class ChangesState(val files: List<ChangedFile>?, val error: Said? = null, val busy: Boolean = false)
 
 @Composable
 fun Counts(adds: Int, dels: Int, modifier: Modifier = Modifier) {
@@ -210,26 +210,14 @@ fun Counts(adds: Int, dels: Int, modifier: Modifier = Modifier) {
 
 /** Every change the session made with the file tools, one file at a time. */
 @Composable
-fun ChangesScreen(s: ChangesState, a: ChangesActions) {
+fun ChangesPane(s: ChangesState, retry: () -> Unit, undo: ((ChangedFile) -> Unit)?, ask: (ChangedFile) -> Unit) {
     var index by rememberSaveable { mutableStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     val files = s.files.orEmpty()
     val f = files.getOrNull(index.coerceIn(0, maxOf(0, files.lastIndex)))
-    Scaffold(
-        topBar = { VaraTopBar(stringResource(R.string.ch_title), onBack = a.back) },
-        bottomBar = {
-            if (f != null && (a.undo != null || a.ask != null)) Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-                Line()
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    a.ask?.let { ask -> OutlinedButton({ ask(f) }, Modifier.weight(1f)) { Text(stringResource(R.string.ch_ask)) } }
-                    a.undo?.let { undo -> OutlinedButton({ undo(f) }, Modifier.weight(1f), enabled = !s.busy) { Text(stringResource(R.string.ch_undo_file), color = Vara.colors.failed) } }
-                }
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            HostStatus(s.busy || (s.files == null && s.error == null), s.error, a.retry)
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f)) {
+            HostStatus(s.busy || (s.files == null && s.error == null), s.error, retry)
             if (s.files != null && files.isEmpty()) EmptyState(VIcons.Pencil, stringResource(R.string.ch_none), stringResource(R.string.ch_none_body))
             if (f == null) return@Column
             Box {
@@ -257,6 +245,13 @@ fun ChangesScreen(s: ChangesState, a: ChangesActions) {
             // Code reads left to right in every language.
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) { itemsIndexed(f.rows) { i, r -> DiffLine(r, partner(f.rows, i)) } }
+            }
+        }
+        if (f != null) {
+            Line()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton({ ask(f) }, Modifier.weight(1f)) { Text(stringResource(R.string.ch_ask)) }
+                if (undo != null) OutlinedButton({ undo(f) }, Modifier.weight(1f), enabled = !s.busy) { Text(stringResource(R.string.ch_undo_file), color = Vara.colors.failed) }
             }
         }
     }

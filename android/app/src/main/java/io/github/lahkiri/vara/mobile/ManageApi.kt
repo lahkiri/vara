@@ -147,6 +147,8 @@ data class HostMcpServer(
     val toolList: List<HostMcpTool>,
     /** Added by a connector: changed under Connectors, not here. */
     val connector: Boolean,
+    /** The kind of [error] (core/problem.ts), on hosts that name it. */
+    val problem: String? = null,
 )
 
 data class HostMcpPreset(val name: String, val label: String, val note: String, val added: Boolean)
@@ -157,7 +159,7 @@ data class HostMcp(val servers: List<HostMcpServer>, val presets: List<HostMcpPr
 data class HostLoginStart(val authUrl: String, val redirectUri: String)
 
 /** none | pending | done | error. */
-data class HostLoginStatus(val state: String, val error: String, val redirectUri: String?)
+data class HostLoginStatus(val state: String, val error: String, val redirectUri: String?, val code: String? = null)
 /* ---------------- connectors ---------------- */
 
 /** One secret a connector needs. [stored] says the vault already has it; the value itself never comes back. */
@@ -191,6 +193,8 @@ data class HostConnector(
     val tools: Int,
     val error: String,
     val oauth: HostConnectorOAuth?,
+    /** The kind of [error] (core/problem.ts), on hosts that name it. */
+    val problem: String? = null,
 )
 
 
@@ -567,6 +571,7 @@ object ManageParse {
                 target = s.str("target"),
                 toolList = s.optJSONArray("toolList").objects().map { HostMcpTool(it.str("name"), it.str("description"), it.optBoolean("readOnly")) },
                 connector = s.optBoolean("connector"),
+                problem = s.strOrNull("problem"),
             )
         },
         presets = o.optJSONArray("presets").objects().map { HostMcpPreset(it.str("name"), it.str("label").ifBlank { it.str("name") }, it.str("note"), it.optBoolean("added")) },
@@ -574,7 +579,7 @@ object ManageParse {
 
     fun loginStart(o: JSONObject): HostLoginStart = HostLoginStart(o.str("authUrl"), o.str("redirectUri"))
 
-    fun loginStatus(o: JSONObject): HostLoginStatus = HostLoginStatus(o.str("state").ifBlank { "none" }, o.str("error"), o.strOrNull("redirectUri"))
+    fun loginStatus(o: JSONObject): HostLoginStatus = HostLoginStatus(o.str("state").ifBlank { "none" }, o.str("error"), o.strOrNull("redirectUri"), o.strOrNull("code"))
     /** Settings -> Connectors (GET /api/manage/connectors answers a bare array). */
     fun connectors(a: JSONArray): List<HostConnector> = a.objects().map { c ->
         val o = c.optJSONObject("oauth")
@@ -603,6 +608,7 @@ object ManageParse {
                     loginError = login?.str("error").orEmpty(),
                 )
             },
+            problem = c.strOrNull("problem"),
         )
     }
 

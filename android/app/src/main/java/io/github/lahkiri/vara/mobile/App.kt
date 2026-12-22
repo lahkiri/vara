@@ -94,23 +94,19 @@ class App : Application() {
 
 val Context.app: App get() = applicationContext as App
 
-/** Run off the main thread, deliver on it. Errors arrive as the host's own message when it gave one. */
-fun <T> Activity.work(job: () -> T, done: (T) -> Unit, failed: (String) -> Unit = { toast(it) }) {
+/** Run off the main thread, deliver on it. A failure arrives in the person's words ([Problems]). */
+fun <T> Activity.work(job: () -> T, done: (T) -> Unit, failed: (Said) -> Unit = { toast(it.line) }) {
     App.io.execute {
         val r = runCatching(job)
         App.main.post {
             if (isFinishing || isDestroyed) return@post
-            r.fold(done) { e -> failed(friendly(this, e)) }
+            r.fold(done) { e -> failed(Problems.of(this, e)) }
         }
     }
 }
 
-fun friendly(c: Context, e: Throwable): String = when {
-    e is HttpError && e.status == 410 -> c.getString(R.string.err_signed_out)
-    e is HttpError -> e.message ?: c.getString(R.string.err_generic)
-    e is java.net.SocketTimeoutException || e is java.net.ConnectException || e is java.net.UnknownHostException -> c.getString(R.string.err_unreachable)
-    else -> e.message ?: c.getString(R.string.err_generic)
-}
+/** A failure in one line, for a message that leaves by itself. */
+fun friendly(c: Context, e: Throwable): String = Problems.of(c, e).line
 
 fun Context.toast(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show()
 
@@ -118,7 +114,8 @@ fun Context.toast(s: String) = android.widget.Toast.makeText(this, s, android.wi
 fun withLanguage(base: Context): Context {
     val lang = Prefs(base).language
     if (lang.isEmpty()) return base
-    val locale = Locale(lang)
+    // Arabic with the digits VARA uses everywhere (1, 2, 3): versions, costs and code stay one system.
+    val locale = if (lang == "ar") Locale.forLanguageTag("ar-u-nu-latn") else Locale(lang)
     Locale.setDefault(locale)
     val cfg = Configuration(base.resources.configuration)
     cfg.setLocale(locale)
