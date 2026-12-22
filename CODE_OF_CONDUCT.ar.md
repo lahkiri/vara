@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # ميثاق السلوك
 
 [English](CODE_OF_CONDUCT.md) · **العربية**
@@ -18,3 +20,5 @@
 - لا تواصل بعد أن يُطلب منك التوقف.
 
 **إن حدث خطأ** فأبلغ عبر [نموذج GitHub نفسه](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam)، أو افتح مسألة تقول فقط إنك تحتاج كلمة خاصة مع المشرف. للمشرف أن يعدّل تعليقًا أو يحذفه أو يغلق نقاشًا أو يحظر حسابًا، ويقول السبب.
+
+</div>

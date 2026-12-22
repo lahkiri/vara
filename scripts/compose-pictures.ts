@@ -54,7 +54,7 @@ const shoot = async (html: string, w: number, h: number, file: string, scale = 2
   await b.go(pathToFileURL(f).href, 700)
   await b.evaluate('document.fonts.ready.then(() => true)')
   await sleep(200)
-  await b.save(file)
+  await b.save(file, true)
 }
 try {
   for (const lang of ['en', 'ar'] as const) {

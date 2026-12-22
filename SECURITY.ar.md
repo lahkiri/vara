@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # الأمان — VARA
 
 [English](SECURITY.md) · **العربية**
@@ -33,3 +35,5 @@
 - **تعليمات المجلد الموثوق هي تعليمات.** لا تثق بمجلد إلا إذا كنت تثق بمن يستطيع تغييره.
 
 التصميم خلف ذلك في [docs/ar/ARCHITECTURE.md](docs/ar/ARCHITECTURE.md).
+
+</div>

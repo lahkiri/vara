@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # محرك التكلفة v2 — حدّ يدوم
 
 [English](../COST.md) · **العربية**
@@ -89,7 +91,7 @@
 
 ## 6. عدّاد الحد وتقرير التوفير
 
-`/limit 5000000 tokens per 5h`، `/limit $20 per month`، `/limit percent 37`، `/limit eco on at 85`، `/limit off` (وكذلك *لوحة التكلفة* في الويب). ما تكتبه هو ما يعدّ VARA مقابله؛ **ولا يدّعي معرفة حصة مزوّدك الخاصة.**
+‏`/limit 5000000 tokens per 5h`، `/limit $20 per month`، `/limit percent 37`، `/limit eco on at 85`، `/limit off` (وكذلك *لوحة التكلفة* في الويب). ما تكتبه هو ما يعدّ VARA مقابله؛ **ولا يدّعي معرفة حصة مزوّدك الخاصة.**
 
 - **التوكنات** موزونة: المدخل + كتابة الذاكرة + المخرج + `cachedWeight` × قراءة الذاكرة (الافتراضي 0.1).
 - **نسبة الخطة**: اكتب النسبة التي يعرضها مزوّدك الآن ثم مرة أخرى لاحقاً. قراءتان تقدّمتا تعلّمان VARA كم توكناً يساوي 1%؛ وحتى ذلك يعرض قراءتك كما كتبتها ويقول إنه لا يستطيع الإسقاط.
@@ -160,6 +162,8 @@
 
 `~/.vara/config.json`:
 
+<div dir="ltr">
+
 ```json
 {
   "routing": {
@@ -177,9 +181,13 @@
 }
 ```
 
+</div>
+
 الطرفية: `/limit` و`/savings` و`/route` و`/cost`. الويب (المالك): `GET/PATCH /api/manage/cost`؛ والصفحة `ui/src/components/CostPage.tsx`.
 
 ## 10. تشغيل الاختبار المرجعي
+
+<div dir="ltr">
 
 ```bash
 npx tsx scripts/cost-bench.ts          # الجداول كما في §7
@@ -187,3 +195,7 @@ npx tsx scripts/cost-bench.ts --json   # الأرقام الخام
 npx vitest run tests/cost-bench.test.ts            # الادّعاءات كاختبارات انحدار (نحو 15 ث)
 VARA_BENCH_LONG=1 npx vitest run tests/cost-bench.test.ts   # + الجلسة الطويلة
 ```
+
+</div>
+
+</div>

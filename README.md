@@ -20,11 +20,19 @@ VARA is a coding agent you run yourself. Say what you want in your own words: it
 
 ## Get it
 
-| | |
-| --- | --- |
-| **Windows** | In PowerShell: `irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 \| iex` |
-| **macOS** (Apple silicon) and **Linux** (x64) | In a terminal: `curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh \| sh` |
-| **Android 8 or newer** | Open the [latest release](https://github.com/lahkiri/vara/releases/latest) on the phone and install the `.apk` |
+**Windows.** Open PowerShell, paste this, press Enter:
+
+```powershell
+irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 | iex
+```
+
+**macOS** (Apple silicon) **and Linux** (x64). In a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sh
+```
+
+**Android 8 or newer.** Open the [latest release](https://github.com/lahkiri/vara/releases/latest) on the phone and install the `.apk`.
 
 Nothing else to install: the package brings what it needs, asks for no administrator rights, and is checked before it runs. Then, in a new terminal window:
 
@@ -46,7 +54,7 @@ An agent that says "done" is easy to build. VARA writes down at the start what m
 - **In the browser,** with the changes line by line, the running app, the files and the cost beside the conversation: `vara ui`.
 - **On Android,** as a full app: follow your computer's sessions, answer what they ask and start new ones from the sofa; or work without a computer, with your own key on the phone. It can even run the complete VARA in a small Linux inside the app.
 
-<p align="center"><img src="docs/img/app.png?v=3" alt="The Android app: what needs you, an approval with its reasons, agents at work, and the proof" width="100%"></p>
+<p align="center"><img src="docs/img/app.png?v=4" alt="The Android app: what needs you, an approval with its reasons, agents at work, and the proof" width="100%"></p>
 
 <p align="center"><img src="docs/brand/banners/part-yours.png" alt="You decide what it may do: allow, ask or never, for each kind of action" width="100%"></p>
 
