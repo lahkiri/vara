@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # ‏VARA مقابل Claude Code: النموذج نفسه، والخلل نفسه، والحَكَم نفسه
 
 [English](../BENCHMARK.md) · **العربية**
@@ -163,6 +165,8 @@
 
 تتوقع أداة القياس هذا الترتيب: نسخة VARA تُؤخذ منها النسخ المجردة (`/root/vara-dev`)، وVARA مبني للاختبار (`/root/vara-wt`)، وملف المفتاح (`/root/.vara-test-key`). غيّر المسارات في أعلى `bench.mjs` و`meter-proxy.mjs`.
 
+<div dir="ltr">
+
 ```bash
 cd bench/2026-12-claude-code
 node bench.mjs snap                    # يبني النسخ السبع ويفحص الحَكَم على كل منها
@@ -172,6 +176,8 @@ node bench.mjs run cc   claude-haiku-5-5 py-interpreter 1 0.10
 node summarize.mjs                     # الجداول من results/*.json
 ```
 
+</div>
+
 استعمل مفتاحاً من مساحة عمل لها حد صرف خاص بها. وشغّل كل مهمة أكثر من مرة إن أردت معدّلاً لا اتجاهاً.
 
 ## ما لم يُقس بعد
@@ -180,3 +186,5 @@ node summarize.mjs                     # الجداول من results/*.json
 - **المهام الصعبة على Sonnet وOpus.** لم تسمح الميزانية بها.
 - **التكرار.** كل زوج شُغّل مرة واحدة.
 - **وكلاء آخرون ومزودون آخرون.** ‏Claude Code على نماذج Claude فقط.
+
+</div>

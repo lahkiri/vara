@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # ‏`vara eval` — هل يوفّر محرك التكلفة المال دون خفض الجودة؟
 
 [English](../EVAL.md) · **العربية**
@@ -31,16 +33,24 @@
 
 بلا اتصال (بلا شبكة ولا تكلفة ولا نموذج — هذا ما يشغّله CI):
 
+<div dir="ltr">
+
 ```bash
 vara eval --offline
 ```
 
+</div>
+
 على مزوّد حقيقي (يستهلك رصيدك — ابدأ صغيراً، و`--yes` مطلوب):
+
+<div dir="ltr">
 
 ```bash
 vara eval --provider openai --model gpt-4o --tasks sum-off-by-one,noisy-test-output --yes
 vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repeat 3 --yes
 ```
+
+</div>
 
 الخيارات: `--tasks a,b` · `--repeat N` (النماذج غير حتمية — استخدم 3 فأكثر للاستنتاج) · `--arms on,off` · `--model a,b` (تُقارَن النماذج كلٌّ على حدة) · `--out DIR`. رمز الخروج 1 إن ضاعت مهمة كان OFF يحلّها (وبلا اتصال إن فشل أي تشغيل)، فيصلح بوابةً في خط CI. الحدود لكل تشغيل: 30 دوراً و80 استدعاء نموذج و10 دقائق.
 
@@ -131,3 +141,5 @@ vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repe
 ## التوسعة
 
 أضف مهمة في `src/eval/tasks.ts` بـ `make({...})`: ملفات التثبيتة وفحصاً وتعديلاً مرجعياً يطابق مرة واحدة. يفشل `tests/eval.test.ts` إن كانت المهمة محلولة مسبقاً أو مستحيلة أو كان تعديلها غامض المطابقة.
+
+</div>

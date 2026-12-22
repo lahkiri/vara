@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # محرك التكلفة v2 — حدّ يدوم
 
 [English](../COST.md) · **العربية**
@@ -160,6 +162,8 @@
 
 `~/.vara/config.json`:
 
+<div dir="ltr">
+
 ```json
 {
   "routing": {
@@ -177,9 +181,13 @@
 }
 ```
 
+</div>
+
 الطرفية: `/limit` و`/savings` و`/route` و`/cost`. الويب (المالك): `GET/PATCH /api/manage/cost`؛ والصفحة `ui/src/components/CostPage.tsx`.
 
 ## 10. تشغيل الاختبار المرجعي
+
+<div dir="ltr">
 
 ```bash
 npx tsx scripts/cost-bench.ts          # الجداول كما في §7
@@ -187,3 +195,7 @@ npx tsx scripts/cost-bench.ts --json   # الأرقام الخام
 npx vitest run tests/cost-bench.test.ts            # الادّعاءات كاختبارات انحدار (نحو 15 ث)
 VARA_BENCH_LONG=1 npx vitest run tests/cost-bench.test.ts   # + الجلسة الطويلة
 ```
+
+</div>
+
+</div>

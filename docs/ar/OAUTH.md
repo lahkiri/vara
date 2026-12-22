@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # تسجيل الدخول إلى موصّلات MCP البعيدة (OAuth)
 
 [English](../OAUTH.md) · **العربية**
@@ -23,9 +25,13 @@
 
 **في الطرفية:**
 
+<div dir="ltr">
+
 ```bash
 vara connectors login notion-remote
 ```
+
+</div>
 
 يطبع VARA العنوان ويحاول فتحه. وافق على الوصول؛ وحين تقول الصفحة إنك سجّلت الدخول ينتهي VARA.
 
@@ -56,11 +62,15 @@ vara connectors login notion-remote
 2. **عنوان التحويل / الـcallback:** `http://127.0.0.1:8765/callback` (وسجّل الدخول دائماً بـ`--port 8765` لأن العنوان يجب أن يطابق تماماً).
 3. انسخ **client id** (و**client secret** إن عرضته الخدمة) واحفظهما — تُسأل عن القيم دون إظهارها:
 
+<div dir="ltr">
+
 ```bash
 vara secret set OAUTH_CLIENT_ID_NOTION_REMOTE
 vara secret set OAUTH_CLIENT_SECRET_NOTION_REMOTE      # فقط إن أعطتك الخدمة سراً
 vara connectors login notion-remote --port 8765
 ```
+
+</div>
 
 الأسماء دائماً `OAUTH_CLIENT_ID_<ID>` و`OAUTH_CLIENT_SECRET_<ID>` ومعرّف الموصّل بأحرف كبيرة وتُحوَّل `-` إلى `_` (`sentry-remote` ← `OAUTH_CLIENT_ID_SENTRY_REMOTE`). بلا السر يدخل VARA كعميل عام مع PKCE.
 
@@ -74,10 +84,14 @@ vara connectors login notion-remote --port 8765
 4. سجّل التطبيق ثم **Generate a new client secret**. انسخه فوراً — يعرضه GitHub مرة واحدة.
 5. احفظ الاثنين:
 
+<div dir="ltr">
+
 ```bash
 vara secret set OAUTH_CLIENT_ID_GITHUB_REMOTE
 vara secret set OAUTH_CLIENT_SECRET_GITHUB_REMOTE
 ```
+
+</div>
 
 6. سجّل الدخول بالمنفذ الثابت: `vara connectors login github-remote --port 8765`. (يقول توثيق GitHub إن عنوان loopback يمكن أن يستعمل أي منفذ، فقد ينجح المنفذ العشوائي أيضاً؛ والثابت هو الخيار الآمن. في واجهة الويب المنفذ عشوائي — فاستعمل أمر الطرفية لـGitHub أول مرة.)
 7. **النطاقات (scopes):** لا تُدخلها عند إنشاء التطبيق. يطلب VARA `repo read:user` عند تسجيل الدخول وتعرضها صفحة موافقة GitHub. و`repo` تشمل الكتابة على المستودعات الخاصة — إن كان هذا أكثر مما تريد فاستعمل موصّل `github` مع **رمز وصول شخصي دقيق (fine-grained)** تحدد فيه المستودعات والصلاحيات بدقة، وهو الخيار الأضيق.
@@ -113,3 +127,5 @@ vara secret set OAUTH_CLIENT_SECRET_GITHUB_REMOTE
 - لا تسجيل دخول لخوادم stdio (npx) — تأخذ رموزها من الخزنة كما كانت.
 - ‏Linear وSlack وGoogle وغيرها من خدمات OAuth ليست في الفهرس؛ لا يُضاف موصّل إلا بعد قراءة عنوانه في توثيقه. تسجيل الدخول يعمل لموصّلات الفهرس فقط؛ خادم MCP مخصَّص لا يستطيع بدء OAuth بعد.
 - موصّلات تسجيل الدخول الأربعة أعلاه **لم يُسجَّل الدخول بها على الخدمات الحقيقية** في هذا الإصدار.
+
+</div>

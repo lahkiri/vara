@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # دليل التطوير — VARA
 
 [English](../DEVELOPMENT.md) · **العربية**
@@ -8,11 +10,15 @@
 
 ## 1. البيئة والتهيئة
 
+<div dir="ltr">
+
 ```bash
 npm install          # Node >= 20 (الـ CI يشغّل Node 20 و22 على Ubuntu وWindows وmacOS)
 npm run check        # البوابة الكاملة: typecheck + test + build
 npm link             # يوفّر الأمر `vara` عالمياً للتجربة اليدوية
 ```
+
+</div>
 
 أوامر فردية:
 
@@ -32,6 +38,8 @@ npm link             # يوفّر الأمر `vara` عالمياً للتجرب�
 ---
 
 ## 2. خريطة المشروع
+
+<div dir="ltr">
 
 ```
 src/
@@ -85,6 +93,8 @@ install.ps1  install.sh      المثبّتات بأمر واحد
 .github/workflows/  ci.yml (3 أنظمة × Node 20/22، والتطبيق)، beta.yml (كل تغيير شيفرة على `dev`)، release.yml (كل وسم)
 ```
 
+</div>
+
 **قواعد كتابة الكود** (ملزمة):
 
 - **لا mutation**: أنشئ كائنات جديدة (`{...obj}`)، لا تعدّل الممرَّرة.
@@ -132,11 +142,15 @@ install.ps1  install.sh      المثبّتات بأمر واحد
 
 كل صورة في الوثائق هي الواجهة الحقيقية على متجر تجريبي؛ والمكتوب مسبقًا هو كلام النموذج فقط. لا شيء مرسوم باليد، ولا يظهر في أي صورة اسم أو مسار أو هاتف حقيقي.
 
+<div dir="ltr">
+
 ```bash
 npx tsx scripts/capture-screens.ts      # docs/img/web-*.png وdemo.gif
 npx tsx scripts/capture-terminal.ts     # docs/img/term-*.png وtui.gif
 SCREENS=<folder> npx tsx scripts/compose-pictures.ts   # التطبيق وبانرات README
 ```
+
+</div>
 
 ‏`SCREENS` هو مرفق CI المفكوك `vara-mobile-screens` (شاشات التطبيق كما ترسمها اختباراته). و`VARA_BROWSER` يسمّي المتصفح حين لا يُعثر على واحد. و`scripts/capture-video-kit.ts <folder>` يلتقط الواجهة نفسها بدقة 4K، كاملة وطبقات، لأجل فيلم.
 
@@ -182,6 +196,8 @@ SCREENS=<folder> npx tsx scripts/compose-pictures.ts   # التطبيق وبان
 
 ### فحوصات حيّة (اختيارية، عند الشك في سلوك المزوّد الحقيقي)
 
+<div dir="ltr">
+
 ```powershell
 $env:VARA_HOME="C:\temp\vara-live-home"   # مجلد قابل للتخلص — لا تستخدم ~/.vara
 $env:VARA_LIVE_KEY_ENV="OPENAI_API_KEY"   # اسم متغيّر البيئة الذي يحمل المفتاح (الافتراضي OPENAI_API_KEY)
@@ -192,6 +208,8 @@ npx tsx scripts\live-flow-check.ts         # تدفق حقيقي كامل: أد�
 npx tsx scripts\live-usage-check.ts        # استدعاء واحد: تطبيع الاستهلاك + التسعير
 ```
 
+</div>
+
 هذه السكربتات تثبت ما لا تثبته الاختبارات المُزيفة: سلوك الـ SSE الحقيقي، صيغ الاستهلاك، ومسار التحقق الفعلي.
 
 ---
@@ -200,10 +218,14 @@ npx tsx scripts\live-usage-check.ts        # استدعاء واحد: تطبيع
 
 لا يقود الـ CI سطح مكتب ولا متصفحاً حقيقيين. شغّل هذه يدوياً على الأجهزة التي تصدر لها:
 
+<div dir="ltr">
+
 ```bash
 npx tsx scripts/browser-smoke.ts     # Chrome/Edge حقيقي: فتح وكتابة ونقر، ورفض كلمة المرور والدفع وعنوان البيانات، ولقطة
 npx tsx scripts/desktop-smoke.ts --move   # شاشة حقيقية: لقطة، عنوان النافذة الأمامية، تحريك المؤشر (لا ينقر ولا يكتب أبداً)
 ```
+
+</div>
 
 سطح المكتب على **macOS** (يحتاج إذن Accessibility وScreen Recording لطرفيتك) و**Linux** (X11 مع `xdotool` و`scrot` أو ImageMagick) مكتوب لكنه لم يُتحقَّق: قبل ادعاء دعمه شغّل `desktop-smoke.ts` ثم جلسة قصيرة تفتح محرر نصوص وتكتب سطراً وتحفظ بـ Ctrl+S، وتأكد أن إيقاف الجلسة مؤقتاً يوقف الإجراء التالي.
 
@@ -242,12 +264,17 @@ npx tsx scripts/desktop-smoke.ts --move   # شاشة حقيقية: لقطة، ع
 
 ## 7.1 كيف تُصدر إصداراً
 
+<div dir="ltr">
+
 ```bash
 # البيتا تُنشر وحدها من dev. أما الإصدار الرسمي (انظر RELEASES.md):
 # 1) ارفع الإصدار في package.json وسجّل التغيير في CHANGELOG.md (وCHANGELOG.ar.md)، وادمج dev في main (CI أخضر).
 # 2) وسم ودفع الوسم — هذا كل شيء:
 git tag v0.4.0 && git push origin v0.4.0
 ```
+
+</div>
+
 الـ workflow (`.github/workflows/release.yml`) يبني ويختبر ويثبّت ويرفع الحزم. **لا تعدّل الوسم بعد نشره**؛ إن فشل شيء أصلح وأصدر رقماً جديداً. تجربة محلية للحزمة: `node scripts/package-release.mjs` ثم فكّ `release/out/*` في مجلد نظيف وشغّل `vara doctor`.
 
 ---
@@ -263,3 +290,5 @@ git tag v0.4.0 && git push origin v0.4.0
 - [ ] لا ملف خارج نطاق التغيير أُعيد تنسيقه أو "تحسينه".
 - ‏[ ] `keymap.test.ts` و`commands.test.ts` لم تُضعف إحداهما.
 - [ ] الوثائق حُدِّثت باللغتين.
+
+</div>

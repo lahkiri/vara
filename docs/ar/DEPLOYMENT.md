@@ -1,3 +1,5 @@
+<div dir="rtl">
+
 # تشغيل VARA في أي مكان — حاسوب، خادم VPS، Docker، جهاز CI
 
 [English](../DEPLOYMENT.md) · **العربية**
@@ -15,17 +17,25 @@
 
 ## ١. خمس دقائق على جهازك
 
+<div dir="ltr">
+
 ```bash
 export OPENAI_API_KEY=sk-...          # أو شغّل `vara setup` مرة واحدة
 vara serve
 ```
 
+</div>
+
 أول تشغيل يطبع **رابط دخول المالك لمرة واحدة**:
+
+<div dir="ltr">
 
 ```
 Owner login — shown ONCE. Open it (or keep the token in a password manager): only its hash is stored, so it cannot be shown again.
   http://127.0.0.1:7777/#token=…
 ```
+
+</div>
 
 افتحه. الرمز يسافر في الجزء بعد `#` من العنوان، وهذا الجزء لا يرسله المتصفح إلى أي خادم. أوقف بـ`Ctrl+C` (إيقاف نظيف: تُحفظ الجلسات).
 
@@ -88,9 +98,13 @@ Owner login — shown ONCE. Open it (or keep the token in a password manager): o
 
 اربط VARA على `127.0.0.1`، ودع الوكيل ينهي TLS، وأخبر VARA باسمه العام:
 
+<div dir="ltr">
+
 ```bash
 VARA_BIND=127.0.0.1 VARA_PUBLIC_HOST=vara.example.com VARA_TRUST_PROXY=1 vara serve
 ```
+
+</div>
 
 ما **يجب** أن يفعله الوكيل (ملفا المثال يفعلانه):
 
@@ -128,6 +142,8 @@ VARA_BIND=127.0.0.1 VARA_PUBLIC_HOST=vara.example.com VARA_TRUST_PROXY=1 vara se
 
 ## ٦. خادم Linux مع systemd
 
+<div dir="ltr">
+
 ```bash
 sudo useradd --system --create-home --home-dir /var/lib/vara --shell /usr/sbin/nologin vara
 sudo install -d -o vara -g vara -m 0750 /var/lib/vara/workspace
@@ -139,11 +155,15 @@ sudo systemctl daemon-reload && sudo systemctl enable --now vara
 journalctl -u vara -n 30              # رابط دخول المالك لمرة واحدة هنا
 ```
 
+</div>
+
 عدّل `ExecStart` إن لم يكن `vara` في `/usr/local/bin/vara`. الوحدة تعمل بمستخدم بلا صلاحيات مع `ProtectSystem=strict` و`NoNewPrivileges` و`/tmp` خاص وبلا وصول إلى المنزل و**`/var/lib/vara` فقط قابل للكتابة**: أضف مجلدات المشاريع التي يجب أن يغيّرها الوكيل إلى `ReadWritePaths=`. `systemctl stop vara` يرسل SIGTERM: تُحفظ الجلسات وتُغلق الاتصالات (حتى 30 ثانية قبل SIGKILL). سطور السجل تحمل أولويات `<6>`/`<4>`/`<3>` فيعرض `journalctl -p warning -u vara` المهم فقط.
 
 الرابط لمرة واحدة موجود في السجل؛ لإبقائه خارجه استعمل `VARA_OWNER_TOKEN_FILE` برمز تولّده أنت (`openssl rand -base64 32 | sudo tee /etc/vara/owner-token` ثم `chmod 640` ومجموعة `vara`).
 
 ## ٧. ‏Docker
+
+<div dir="ltr">
 
 ```bash
 cp deploy/vara.env.example deploy/.env        # اضبط OPENAI_API_KEY (أو متغير مزوّد آخر) وVARA_PUBLIC_HOST…
@@ -151,6 +171,8 @@ mkdir -p deploy/workspace && sudo chown 1000:1000 deploy/workspace
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 docker compose -f deploy/docker-compose.yml logs vara        # رابط المالك لمرة واحدة (سطور JSON)
 ```
+
+</div>
 
 تعمل الصورة بالمستخدم `node` غير الجذر، وتحفظ كل الحالة في الحجم `/data` (`VARA_HOME`) وتعمل على `/workspace`؛ وملف compose ينشر المنفذ على **127.0.0.1 فقط**، ويُسقط كل القدرات، ويجعل نظام الملفات الجذر للقراءة فقط، ويضيف `no-new-privileges`. للصورة **فحص صحة** (`GET /api/health`) فيعرض `docker ps` الحالة `healthy`. داخل الحاوية يجب أن يستمع المضيف على `0.0.0.0` (تضبطه الصورة)؛ وهذا آمن فقط لأن المنفذ المنشور محلي أو خلف وكيلك.
 
@@ -171,9 +193,13 @@ docker compose -f deploy/docker-compose.yml logs vara        # رابط الما
 
 ## ١٠. افحص قبل أن تتركه يعمل
 
+<div dir="ltr">
+
 ```bash
 vara doctor --server
 ```
+
+</div>
 
 يفحص: قراءة الإعدادات، وقابلية الكتابة في مجلد البيانات، ووجود مجلد العمل، وأن المنفذ حر (أو من يشغله)، ومدى انكشاف المضيف، وإعداد رمز المالك، ومفتاح النموذج، والواجهة، وعند ضبط `--public-host` أن `https://<اسمك>/api/health` يجيب فعلاً عبر وكيلك. وداخل الحاوية يلتقط الخطأ الكلاسيكي (الاستماع على `127.0.0.1` داخلها). رمز الخروج 1 يعني أن شيئاً مطلوباً خاطئ.
 
@@ -188,3 +214,5 @@ vara doctor --server
 مُختبر في هذا المستودع (`tests/daemon.test.ts` و`tests/system-privacy.test.ts`): قراءة الأعلام والمتغيرات وكل رفض مذكور أعلاه، ودورة حياة رمز المالك (توليد، حفظ كبصمة، إعادة تشغيل، تدوير، ملف مقدَّم)، وصيغ السجل، والإيقاف المرتب غير المتكرر، ومنطق doctor، وحد الدخول الواعي بالوكيل، وتشغيل حقيقي لـ`serveCommand` → `/api/health` → دخول المالك → إعادة تشغيل → إيقاف في عملية واحدة.
 
 **لم يُشغَّل هنا — لا Docker ولا systemd ولا nginx ولا Caddy على جهاز البناء:** بناء `Dockerfile` وفحص صحته، و`docker-compose.yml`، و`vara.service` (أول ما يُشغَّل `systemd-analyze verify`)، وإعدادا الوكيلين كُتبت بعناية وروجعت لكنها لم تُنفَّذ. ومهمة Windows المجدولة وNSSM غير مجرَّبتين. جرّب كلاً على جهاز تجريبي أولاً وأبلغ بما ينكسر.
+
+</div>
