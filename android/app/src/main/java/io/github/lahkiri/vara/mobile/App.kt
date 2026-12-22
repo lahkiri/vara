@@ -120,8 +120,7 @@ fun Context.toast(s: String) = android.widget.Toast.makeText(this, s, android.wi
 
 /** Every screen follows the app's language choice (Arabic, English, or the phone's), right-to-left included. */
 fun withLanguage(base: Context): Context {
-    val lang = Prefs(base).language
-    if (lang.isEmpty()) return base
+    val lang = Prefs(base).language.ifEmpty { base.resources.configuration.locales[0].language.takeIf { it == "ar" } ?: return base }
     // Arabic with the digits VARA uses everywhere (1, 2, 3): versions, costs and code stay one system.
     val locale = if (lang == "ar") Locale.forLanguageTag("ar-u-nu-latn") else Locale(lang)
     Locale.setDefault(locale)

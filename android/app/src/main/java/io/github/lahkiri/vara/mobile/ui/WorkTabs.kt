@@ -134,7 +134,10 @@ fun WorkTabRow(s: ChatState, w: WorkState, onTab: (WorkTab) -> Unit) {
     val changed = remember(s.items) { s.items.filterIsInstance<ChatItem.Tool>().filter { it.status == "ok" && Steps.kindOf(it.name).let { k -> k == Steps.Kind.CHANGE || k == Steps.Kind.ADD || k == Steps.Kind.DELETE } }.map { it.summary }.distinct().size }
     val counts = mapOf(WorkTab.CHANGES to (w.changes.files?.size ?: changed), WorkTab.AGENTS to (s.agentRuns.lastOrNull()?.agents?.size ?: 0))
     Column {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
+        // The tab in front is always in sight, wherever the row was left.
+        val row = rememberScrollState()
+        LaunchedEffect(w.tab, row.maxValue) { row.animateScrollTo(row.maxValue * w.tab.ordinal / WorkTab.entries.lastIndex) }
+        Row(Modifier.fillMaxWidth().horizontalScroll(row).padding(horizontal = 10.dp)) {
             for (t in WorkTab.entries) {
                 val on = t == w.tab
                 val ink = if (on) MaterialTheme.colorScheme.onSurface else Vara.colors.muted
@@ -282,7 +285,7 @@ private fun AgentsPane(s: ChatState, a: WorkActions) {
                     Column(Modifier.weight(1f)) {
                         Text(pluralStringResource(R.plurals.ag2_n, run.agents.size, run.agents.size), style = MaterialTheme.typography.titleMedium)
                         val known = run.costUsd ?: run.agents.takeIf { l -> l.isNotEmpty() && l.all { it.costUsd != null } }?.sumOf { it.costUsd ?: 0.0 }
-                        val line = listOfNotNull(if (run.live) stringResource(R.string.ag2_left, busy) else null, known?.let { "⁨$" + money(it) + "⁩" })
+                        val line = listOfNotNull(if (run.live) stringResource(R.string.ag2_left, busy) else null, known?.let { "\u2068$" + money(it) + "\u2069" })
                         if (line.isNotEmpty()) Text(line.joinToString(stringResource(R.string.comma)), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
                     }
                     if (run.live) TextButton(onClick = { a.cancelAgents(null) }) { Text(stringResource(R.string.ag2_cancel_all)) }
@@ -304,7 +307,7 @@ private fun AgentsPane(s: ChatState, a: WorkActions) {
                         Text(ms?.let { Steps.took(it) } ?: "", style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
                     }
                     if (on) Column(Modifier.padding(start = 43.dp, end = 20.dp, bottom = 14.dp)) {
-                        val facts = listOfNotNull(agentWord(x), if (x.steps > 0) pluralStringResource(R.plurals.sp_steps, x.steps, x.steps) else null, x.costUsd?.let { "⁨$" + money(it) + "⁩" } ?: if (x.costReported) stringResource(R.string.cost_unknown) else null)
+                        val facts = listOfNotNull(agentWord(x), if (x.steps > 0) pluralStringResource(R.plurals.sp_steps, x.steps, x.steps) else null, x.costUsd?.let { "\u2068$" + money(it) + "\u2069" } ?: if (x.costReported) stringResource(R.string.cost_unknown) else null)
                         Text(facts.joinToString(stringResource(R.string.comma)), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
                         if (x.report != null) Box(Modifier.padding(top = 8.dp)) { Markdown(x.report) }
                         if (x.status == "running") TextButton(onClick = { a.cancelAgents(x.id) }) { Text(stringResource(R.string.ag2_cancel_one)) }
@@ -324,7 +327,7 @@ private fun Meter(label: String, value: Long, max: Long) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 9.dp)) {
         Row {
             Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            Text("⁨" + tokenCount(value) + (if (max > 0) " / " + tokenCount(max) else "") + "⁩", style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
+            Text("\u2068" + tokenCount(value) + (if (max > 0) " / " + tokenCount(max) else "") + "\u2069", style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
         }
         if (max > 0) Box(Modifier.fillMaxWidth().padding(top = 7.dp).height(4.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.extraSmall)) {
             Box(Modifier.fillMaxWidth(maxOf(part, 0.01f)).fillMaxHeight().background(c, MaterialTheme.shapes.extraSmall))

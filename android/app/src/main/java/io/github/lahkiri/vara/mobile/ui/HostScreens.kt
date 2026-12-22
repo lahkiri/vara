@@ -241,7 +241,7 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
                 item { Text(stringResource(if (s.host.target == HostTarget.PHONE) R.string.pr_intro_phone else R.string.pr_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
                 item {
                     Group {
-                        ListRow(stringResource(R.string.pr_main), subtitle = "\u2068${d.activeModel.ifBlank { "—" }}\u2069, ${d.providers.firstOrNull { it.active }?.label ?: d.activeName}", icon = VIcons.Chat)
+                        ListRow(stringResource(R.string.pr_main), subtitle = "\u2068${d.activeModel.ifBlank { "—" }}\u2069, \u2068${d.providers.firstOrNull { it.active }?.label ?: d.activeName}\u2069", icon = VIcons.Chat)
                         if (s.host.target != HostTarget.PHONE) ListRow(stringResource(R.string.pr_cheap), subtitle = if (s.cheap.isBlank()) stringResource(R.string.pr_cheap_none) else "\u2068${s.cheap}\u2069", icon = VIcons.Coin)
                     }
                 }

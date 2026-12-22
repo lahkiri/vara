@@ -93,6 +93,7 @@ import io.github.lahkiri.vara.mobile.ui.Tab
 import io.github.lahkiri.vara.mobile.ui.VaraTheme
 import io.github.lahkiri.vara.mobile.ui.WelcomeScreen
 import io.github.lahkiri.vara.mobile.ui.ago
+import io.github.lahkiri.vara.mobile.ui.apart
 import io.github.lahkiri.vara.mobile.ui.money
 import io.github.lahkiri.vara.mobile.ui.LinuxActions
 import io.github.lahkiri.vara.mobile.ui.LinuxScreen
@@ -491,7 +492,7 @@ class MainActivity : ComponentActivity(), Nav {
         showDialog(DialogSpec.Choice(
             getString(R.string.set_last_crash), listOf(getString(R.string.crash_share), getString(R.string.crash_delete)), -1,
             { i -> if (i == 0) shareText(text) else { Crash.clear(); lastCrash = null } },
-            getString(R.string.crash_body) + "\n\n\u2068" + text.take(1500) + "\u2069",
+            getString(R.string.crash_body) + "\n\n" + apart(text.take(1500)),
         ))
     }
 

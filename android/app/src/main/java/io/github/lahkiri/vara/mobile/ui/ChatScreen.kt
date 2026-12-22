@@ -659,7 +659,7 @@ private fun Composer(s: ChatState, a: ChatActions, draft: String, onDraft: (Stri
                 if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.widthIn(max = 200.dp))
                 if (s.thinking != null) InfoChip(stringResource(R.string.thinking_chip, thinkingName(s.thinking)), a.setThinking)
                 val limit = limitLabel(s.budgetUsd)
-                InfoChip("\u2068" + costShort(s.costUsd, s.costPartial, s.tokens) + "\u2069" + (limit?.let { " / \u2068$it\u2069" } ?: ""), a.setLimit ?: a.work?.let { w -> { w.tab(WorkTab.COST) } })
+                InfoChip(apart(costShort(s.costUsd, s.costPartial, s.tokens)) + (limit?.let { " / " + apart(it) } ?: ""), a.setLimit ?: a.work?.let { w -> { w.tab(WorkTab.COST) } })
             }
         }
     }

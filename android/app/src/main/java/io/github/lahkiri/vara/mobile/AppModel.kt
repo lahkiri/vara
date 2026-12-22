@@ -24,6 +24,7 @@ import io.github.lahkiri.vara.mobile.ui.SessionItem
 import io.github.lahkiri.vara.mobile.ui.StartOption
 import io.github.lahkiri.vara.mobile.ui.StartSet
 import io.github.lahkiri.vara.mobile.ui.WorkState
+import io.github.lahkiri.vara.mobile.ui.apart
 import io.github.lahkiri.vara.mobile.ui.shortModel
 import io.github.lahkiri.vara.mobile.ui.Workspace
 import org.json.JSONArray
@@ -537,7 +538,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
     private fun pickModel(nav: Nav) {
         val list = act.app.models.choices()
         val m = rt.store.meta(id) ?: return
-        val labels = list.map { "\u2068" + io.github.lahkiri.vara.mobile.ui.shortModel(it.model) + "\u2069, \u2068" + it.label + "\u2069" } + act.getString(R.string.models_more)
+        val labels = list.map { apart(shortModel(it.model)) + ", " + apart(it.label) } + act.getString(R.string.models_more)
         act.showDialog(io.github.lahkiri.vara.mobile.ui.DialogSpec.Choice(act.getString(R.string.pv_model), labels, list.indexOfFirst { it.provider == m.provider && it.model == m.model }, { i ->
             val c = list.getOrNull(i)
             if (c == null) nav.openProvider() else App.io.execute { rt.setModel(id, c); App.main.post { reload() } }

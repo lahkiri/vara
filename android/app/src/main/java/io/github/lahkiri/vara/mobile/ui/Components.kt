@@ -123,6 +123,9 @@ fun costShort(costUsd: Double?, partial: Boolean, tokens: Long?): String = when 
     else -> stringResource(R.string.cost_none_short)
 }
 
+/** Text that keeps its own direction inside a line of the other one: a model's name, an amount, a path. */
+fun apart(s: String): String = "\u2068$s\u2069"
+
 /** 950 → "950", 12_340 → "12.3k", 2_500_000 → "2.5M". */
 fun tokenCount(n: Long): String = when {
     n < 1_000 -> n.toString()
@@ -239,7 +242,7 @@ fun ListRow(
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp), color = subtitleColor ?: Vara.colors.muted, maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
-            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColor ?: Vara.colors.soft, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
+            if (value != null) Text(apart(value), style = MaterialTheme.typography.bodyMedium, color = valueColor ?: Vara.colors.soft, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
             if (trailing != null) {
                 Spacer(Modifier.width(12.dp))
                 trailing()
