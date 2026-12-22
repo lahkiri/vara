@@ -36,7 +36,7 @@ When every provider fails you get one message listing why each failed (offline, 
 
 ## Settings
 
-`agent.webSearch` in `~/.vara/config.json` (schema in `src/config/config.ts`): `enabled`, `fetch`, `providers`, `searxngInstances`, `keyNames`, `maxResults`, `maxPageChars`, `cacheMinutes`, `perMinute`. The two switches are in Settings → Agent (browser) and `/settings` (terminal). The provider list and keys are owner-only: the agent cannot change them.
+`agent.webSearch` in `~/.vara/config.json` (schema in `src/config/config.ts`): `enabled`, `fetch`, `providers`, `searxngInstances`, `keyNames`, `maxResults`, `maxPageChars`, `cacheMinutes`, `perMinute`. The two switches are in Settings → How it works (browser) and `/settings` (terminal). The provider list and keys are owner-only: the agent cannot change them.
 
 ## What was verified
 

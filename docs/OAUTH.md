@@ -19,7 +19,7 @@ The endpoints come from each service's own MCP documentation; "expected" means t
 
 ## Signing in
 
-**In the browser interface** (Settings → Connectors): press **Sign in** next to the connector, then **Open the sign-in page**, approve access, and the dialog closes by itself. The connector is added and connects.
+**In the browser interface** (Settings → Tools): press **Sign in** next to the connector, then **Open the sign-in page**, approve access, and the dialog closes by itself. The connector is added and connects.
 
 **In the terminal:**
 
@@ -29,7 +29,7 @@ vara connectors login notion-remote
 
 VARA prints the address and tries to open it. Approve access; when the page says you are signed in, VARA finishes.
 
-**Sign out** (Settings → Connectors → Sign out, or `vara connectors logout <id>`): VARA asks the service to revoke the token when the service offers that, then deletes everything it stored. Removing the connector does the same. If the service has no revocation endpoint VARA says so — then also remove VARA in that service's own settings ("authorized apps").
+**Sign out** (Settings → Tools → Sign out, or `vara connectors logout <id>`): VARA asks the service to revoke the token when the service offers that, then deletes everything it stored. Removing the connector does the same. If the service has no revocation endpoint VARA says so — then also remove VARA in that service's own settings ("authorized apps").
 
 ### When the browser is on another computer (a VPS)
 

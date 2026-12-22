@@ -1,4 +1,4 @@
-# VARA brand kit (proposal)
+# VARA brand kit
 
 The mark is one rod folded into a V. It ends in a separate point: the proof. The point uses the same colors as the session states in the interface.
 

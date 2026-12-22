@@ -9,7 +9,7 @@ VARA has two release channels, so the people who use it are not asked to update 
 | Branch | `main` | `dev` |
 | Tag | `v0.5.9` | `v0.5.9-beta.1`, `v0.5.9-beta.2`, … (made automatically for every push to `dev`) |
 | On GitHub | the "latest" release | a pre-release |
-| Who gets it | every install, the installers, `vara update` | installs set to Beta (Settings → Updates → Update channel), or one run of `vara update --beta` |
+| Who gets it | every install, the installers, `vara update` | installs set to Beta (Settings → About and updates), or one run of `vara update --beta` |
 | How often | about once a week | every change that lands on `dev` (code, not documentation) |
 
 ## The rule (a starting point, not a promise)

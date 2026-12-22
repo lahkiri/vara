@@ -179,7 +179,7 @@ How to read it honestly:
 }
 ```
 
-Terminal: `/limit`, `/savings`, `/route`, `/cost`. Web (owner): `GET/PATCH /api/manage/cost`; components `CostMeter` and `CostBoard` (`ui/src/components/Cost*.tsx`).
+Terminal: `/limit`, `/savings`, `/route`, `/cost`. Web (owner): `GET/PATCH /api/manage/cost`; the page is `ui/src/components/CostPage.tsx`.
 
 ## 10. Running the benchmark
 

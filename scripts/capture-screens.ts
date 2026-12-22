@@ -50,9 +50,11 @@ try {
     await until('Always in this project')
     await grab(14)
     await b.click('Allow')
-    await until('points are proven')
+    await grab(12)
+    await b.click('Proof')
+    await until('All 3 points are proven')
     await grab(6)
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '7', '-i', join(dir, 'f%04d.png'), '-vf', 'scale=1000:-1:flags=lanczos,tpad=stop_mode=clone:stop_duration=4,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle', '-loop', '0', img('demo.gif')], { stdio: 'inherit' })
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '7', '-i', join(dir, 'f%04d.png'), '-vf', 'scale=1000:-1:flags=lanczos,tpad=stop_mode=clone:stop_duration=4,split[a][b];[a]palettegen=max_colors=224:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle', '-loop', '0', img('demo.gif')], { stdio: 'inherit' })
     rmSync(dir, { recursive: true, force: true })
     console.log('saved', img('demo.gif'), 'from', n, 'frames')
   } else {
@@ -72,8 +74,11 @@ try {
     await look('vara', 'ar')
     await at(`/s/${demo.ids.tax}`, 'web-ar.png', () => b.click('الإثبات'))
   }
+} catch (e) {
+  console.error(e)
+  process.exitCode = 1
 } finally {
   await b.close()
   await demo.stop()
-  process.exit(0)
+  process.exit()
 }

@@ -309,7 +309,7 @@ const ConfigSchema = z.object({
   updates: z
     .object({
       check: z.boolean().default(true),
-      /** Minutes between checks while VARA runs (Settings → Agent → Check interval). The phone app keeps its own. */
+      /** Minutes between checks while VARA runs (Settings → About and updates). The phone app keeps its own. */
       intervalMinutes: z.number().int().min(5).max(1440).default(60),
       /** `stable`: tested releases only, about once a week. `beta`: every development build as it is published. */
       channel: z.enum(['stable', 'beta']).default('stable'),

@@ -75,14 +75,14 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       what: 'Web search and reading pages; a real browser and desktop control when the owner turns them on.',
       state: `search ${onOff(cfg.agent.webSearch.enabled)}, fetch ${onOff(cfg.agent.webSearch.fetch)}, browser ${onOff(cfg.agent.browser)}, desktop ${onOff(cfg.agent.desktop)}`,
       agentTools: [...(cfg.agent.webSearch.enabled ? ['web_search'] : []), ...(cfg.agent.webSearch.fetch ? ['web_fetch'] : []), ...(cfg.agent.browser ? ['browser'] : []), ...(cfg.agent.desktop ? ['desktop'] : [])],
-      change: `${host}: Settings → Agent (the owner only)`,
+      change: `${host}: Settings → How it works (the owner only)`,
     },
     {
       feature: 'verification',
       what: 'A task ends with evidence. "Completed" says whether a command checked it (the verify command) or nothing did.',
       state: cfg.defaultVerifyCommand ? 'a default verify command is set' : 'no default verify command (each session may set one)',
       agentTools: ['complete'],
-      change: `${host}: Settings → Agent (the owner only)`,
+      change: `${host}: Settings → How it works (the owner only)`,
     },
     {
       feature: 'schedules',

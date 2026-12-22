@@ -26,12 +26,12 @@ describe('the agent never names a page the person does not have', () => {
   it('in the phone app, other chats is a native agent-settings row, in Arabic, on both hosts', () => {
     for (const rt of ['android-linux', 'computer'] as const) {
       const at = whereIs('otherChats', app, rt)
-      expect(at).toBe('الإعدادات ← حاسوبك ولينكس الهاتف ← إعدادات الوكيل ← المحادثات الأخرى')
+      expect(at).toBe('الإعدادات ← حاسوبك (أو لينكس الهاتف) ← طريقة العمل ← المحادثات الأخرى')
       expect(at).not.toContain('ليست في التطبيق بعد')
     }
     // what the agent is told when reading other chats is off
-    expect(otherChatsOff(app)).toContain('إعدادات الوكيل ← المحادثات الأخرى')
-    expect(otherChatAccess('off', { id: 'a1b2c3', config: { client: app } }, { id: 'zzz999' }, 'read')).toContain('إعدادات الوكيل ← المحادثات الأخرى')
+    expect(otherChatsOff(app)).toContain('طريقة العمل ← المحادثات الأخرى')
+    expect(otherChatAccess('off', { id: 'a1b2c3', config: { client: app } }, { id: 'zzz999' }, 'read')).toContain('طريقة العمل ← المحادثات الأخرى')
   })
   it('every place is native in the app now; no advanced web interface is ever named', () => {
     for (const p of PLACES) for (const rt of ['computer', 'android-linux'] as const) {
@@ -42,20 +42,20 @@ describe('the agent never names a page the person does not have', () => {
     expect(surfaceBlock({ surface: 'android-app', lang: 'en' }, 'android-linux')).not.toContain('advanced')
   })
   it('in the browser and the terminal, each one names its own place', () => {
-    expect(whereIs('otherChats', { surface: 'pc-web' })).toBe('Settings → Agent → Other chats')
-    expect(whereIs('permissions', { surface: 'tui' })).toBe('/permissions')
+    expect(whereIs('otherChats', { surface: 'pc-web' })).toBe('Settings → How it works → Read your other sessions')
+    expect(whereIs('permissions', { surface: 'tui' })).toMatch(/^\/permissions/)
     for (const p of PLACES) for (const s of ['android-app', 'pc-web', 'tui', 'headless', 'gateway'] as const) expect(whereIs(p, { surface: s }).length).toBeGreaterThan(3)
   })
   it('skills and MCP servers are native in the app now, for the computer and phone Linux alike', () => {
     for (const rt of ['computer', 'android-linux'] as const) {
-      expect(whereIs('skills', app, rt)).toBe('الإعدادات ← حاسوبك ولينكس الهاتف ← المهارات')
-      expect(whereIs('mcp', { surface: 'android-app', lang: 'en' }, rt)).toBe('Settings → Your computer and phone Linux → MCP servers')
+      expect(whereIs('skills', app, rt)).toBe('الإعدادات ← حاسوبك (أو لينكس الهاتف) ← المهارات')
+      expect(whereIs('mcp', { surface: 'android-app', lang: 'en' }, rt)).toBe('Settings → your computer (or phone Linux) → Tools')
     }
   })
   it('the facts list the app screens and say where the agent runs', () => {
     const f = surfaceFacts(app, 'android-linux')
     expect(f['runsOn']).toMatch(/Linux of the VARA Android app/)
-    expect((f['screens'] as string[]).join(' ')).toContain('الإعدادات ← لينكس على هذا الهاتف')
+    expect((f['screens'] as string[]).join(' ')).toContain('لينكس على هذا الهاتف')
   })
 })
 
@@ -71,7 +71,7 @@ describe('the system prompt carries the surface', () => {
       expect(p).toContain('Never invent a menu path')
       expect(p).not.toContain("working in the user's terminal")
       expect(p).not.toContain('running in a local terminal')
-      expect(p).not.toContain('(Settings → Agent → Other chats)')
+      expect(p).not.toContain('(Settings → How it works → Read your other sessions)')
     }
     expect(surfaceBlock(undefined)).toContain('assumed')
   })
