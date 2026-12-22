@@ -38,7 +38,7 @@ tap('^Start something$'); mark('typing')
 for c in ASK: shell("cmd input text '" + ('%s' if c == ' ' else c) + "'")
 mark('typed'); time.sleep(1.2); tap('^Send$'); mark('sent')
 end = time.time() + 40 * 60; state = ''
-DONE = r'^(Proven|All|Finished|Done|Waiting for you|Not proven|Paused|Failed|Stopped|Stopped by an error|\d+ of \d+)'
+DONE = r'^(Proven|Partly|Answered|Cut off|All|Finished|Done|Waiting for you|Not proven|Paused|Failed|Stopped|Stopped by an error|\d+ of \d+)'
 while time.time() < end:
     time.sleep(5); nodes = screen()
     if find('^Allow once$', nodes) is not None: mark('asks'); time.sleep(2.5); tap('^Allow once$'); mark('allowed'); continue
