@@ -36,7 +36,7 @@ A beta install moves to the next stable release as soon as that release is newer
 
 ## The release page
 
-Its title and text are made from the newest section of `CHANGELOG.md` (`scripts/release-notes.mjs`), so they are written once: the line `**In short:** …` under the heading becomes the title, the bold start of each entry becomes *What is new*, and a list under `### Known problems` is copied. The page keeps the newest three betas; older beta pages are put away by themselves and their tags stay.
+Its title and text are made from the newest section of `CHANGELOG.md` (`scripts/release-notes.mjs`), so they are written once: the line `**In short:** …` under the heading becomes the title, the bold start of each entry becomes *What is new*, and a list under `### Known problems` is copied. The page keeps one beta, the newest, and only while it is newer than the official version; other beta pages are put away by themselves and their tags stay.
 
 ## Automatic betas and the phone app
 

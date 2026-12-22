@@ -44,8 +44,13 @@ def screen():
         adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
         x = adb('exec-out', 'cat', '/sdcard/ui.xml')
         if x.startswith('<?xml'):
-            try: return list(ET.fromstring(x).iter('node'))
-            except ET.ParseError: pass
+            try: nodes = list(ET.fromstring(x).iter('node'))
+            except ET.ParseError: continue
+            # A slow machine: Android itself says that a part of it hangs. Wait, as a person would.
+            stuck = any("isn't responding" in n.get('text', '') and 'VARA' not in n.get('text', '') for n in nodes)
+            later = next((n for n in nodes if stuck and n.get('text') == 'Wait'), None)
+            if later is None: return nodes
+            adb('shell', 'input', 'tap', *middle(later))
         time.sleep(1)
     return []
 
