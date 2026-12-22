@@ -532,9 +532,9 @@
     <string name="ag_desktop_help">Lets the agent see that screen and use mouse and keyboard. Only on a computer you can watch.</string>
     <string name="ag_swarm">Sub-agent swarm</string>
     <string name="ag_swarm_tasks">Tasks per call</string>
-    <string name="ag_swarm_tasks_help">How many sub-agents one delegate call may start (1-4).</string>
+    <string name="ag_swarm_tasks_help">How many agents one run may start. Usually 4, up to %1$d; more agents spend more at once.</string>
     <string name="ag_swarm_parallel">At the same time</string>
-    <string name="ag_swarm_parallel_help">Sub-agents running together (1-3).</string>
+    <string name="ag_swarm_parallel_help">How many work together. Usually 3, up to %1$d.</string>
     <string name="ag_swarm_calls">Model calls for the whole swarm</string>
     <string name="ag_swarm_calls_help">No new sub-agent starts once this many calls are spent.</string>
     <string name="ag_swarm_cost">Cost cap (USD)</string>

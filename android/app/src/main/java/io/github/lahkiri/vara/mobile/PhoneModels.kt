@@ -140,7 +140,7 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
             }
             o.getJSONArray("providers").put(row)
         }
-        b.optString("apiKey").ifEmpty { null }?.let { setKey(name, it) }
+        b.optString("apiKey").trim().ifEmpty { null }?.let { keep(name, it) }
         // The first provider is the one to use: with a key (or none needed) its models are asked for at once.
         val p = row(read(), name)
         if (usable(p)) runCatching { refresh(name) }
@@ -157,11 +157,13 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         activate(name, usual)
     }
 
+    private fun keep(name: String, key: String) {
+        val sealed = seal(key)
+        change { o -> row(o, name).apply { put("sealed", sealed).put("hint", key.takeLast(4)).put("keyFor", optString("baseUrl")) } }
+    }
+
     private fun setKey(name: String, key: String): Any? {
-        val k = key.trim()
-        if (k.isEmpty()) refuse("Paste the key first.")
-        val sealed = seal(k)
-        change { o -> row(o, name).apply { put("sealed", sealed).put("hint", k.takeLast(4)).put("keyFor", optString("baseUrl")) } }
+        keep(name, key.trim().ifEmpty { refuse("Paste the key first.") })
         val p = row(read(), name)
         if (models(p).isEmpty()) runCatching { refresh(name) }
         begin(name)

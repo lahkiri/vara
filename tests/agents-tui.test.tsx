@@ -88,12 +88,12 @@ describe('TUI — sub-agents are visible', () => {
     expect(resolveKey('x', {} as never, { view: 'session', overlay: 'agents', running: false, escArmed: false }).type).toBe('overlay-input')
     const items = settingItems([])
     for (const id of ['section-agents', 'swarmTasks', 'swarmParallel', 'swarmCalls', 'swarmCost']) expect(items.some((i) => i.id === id), id).toBe(true)
-    // the limits can only be lowered
+    // the size of the team is the owner's, up to what one process carries
     const tasks = items.find((i) => i.id === 'swarmTasks')!
-    expect(tasks.commit!(config, '9')).toMatch(/At most 4/)
+    expect(tasks.commit!(config, '33')).toMatch(/At most 32/)
     expect((tasks.commit!(config, '2') as VaraConfig).swarm.maxTasks).toBe(2)
     const parallel = items.find((i) => i.id === 'swarmParallel')!
-    expect(parallel.commit!(config, '4')).toMatch(/At most 3/)
+    expect(parallel.commit!(config, '17')).toMatch(/At most 16/)
     const cost = items.find((i) => i.id === 'swarmCost')!
     expect((cost.commit!(config, '0.5') as VaraConfig).swarm.maxCostUsd).toBe(0.5)
     expect((cost.commit!({ ...config, swarm: { ...config.swarm, maxCostUsd: 3 } }, '') as VaraConfig).swarm.maxCostUsd).toBeNull()

@@ -7,11 +7,16 @@
  * new ones when the swarm's model-call or cost budget is spent, and merges every
  * report into one answer. It knows nothing about engines: the caller supplies
  * `run` (engine.ts builds the ephemeral sub-agent), so this file is pure and
- * testable. The hard ceilings (4 tasks, 3 parallel) can be lowered, never raised.
+ * testable. A team is 4 agents, 3 at a time, unless the owner sets another size:
+ * any size up to what one VARA process carries comfortably (tests/swarm-load.test.ts).
  */
 
-export const MAX_SWARM_TASKS = 4
-export const MAX_SWARM_PARALLEL = 3
+/** The most the owner may set. Beyond this one process, one folder and one provider account stop keeping up. */
+export const MAX_SWARM_TASKS = 32
+export const MAX_SWARM_PARALLEL = 16
+/** What the merged report may add to the conversation, whatever the team's size. */
+const REPORT_CHARS = 40_000
+const REPORT_EACH = 6_000
 
 export interface RoleDef {
   kind: 'explore' | 'work'
@@ -27,9 +32,9 @@ export const BUILTIN_ROLES: Record<string, RoleDef> = {
 }
 
 export interface SwarmLimits {
-  /** Tasks per delegate call (1..4). */
+  /** Tasks per delegate call. */
   maxTasks: number
-  /** Sub-agents running at the same time (1..3). */
+  /** Sub-agents running at the same time. */
   maxParallel: number
   /** Model calls the whole swarm may spend. The guard that still works when cost is unknown. */
   maxModelCalls: number
@@ -39,7 +44,7 @@ export interface SwarmLimits {
   roles: Record<string, RoleDef>
 }
 
-export const DEFAULT_SWARM: SwarmLimits = { maxTasks: MAX_SWARM_TASKS, maxParallel: MAX_SWARM_PARALLEL, maxModelCalls: 120, maxCostUsd: null, roles: {} }
+export const DEFAULT_SWARM: SwarmLimits = { maxTasks: 4, maxParallel: 3, maxModelCalls: 120, maxCostUsd: null, roles: {} }
 
 const whole = (v: unknown, fallback: number, lo: number, hi: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : fallback)
 
@@ -76,6 +81,8 @@ export interface SwarmTask {
 }
 
 export type PlanResult = { ok: true; tasks: SwarmTask[] } | { ok: false; error: string }
+
+const clip = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max)}\n[cut: ${s.length - max} more characters]`)
 
 /** Validate a plan: ids, roles, dependencies, no cycles. The error is written for the model. */
 export function planSwarm(inputs: SwarmTaskInput[], limits: SwarmLimits, opts: { readOnly?: boolean } = {}): PlanResult {
@@ -221,7 +228,9 @@ export async function runSwarm(opts: SwarmRun): Promise<{ results: TaskResult[];
   const head =
     `## Swarm result: ${count('done')} done, ${count('failed')} failed, ${count('skipped')} skipped · ${calls} model calls · ` +
     (costUsd === null ? (anyCost ? `cost unknown (at least $${knownCost.toFixed(4)})` : 'cost unknown') : `cost $${costUsd.toFixed(4)}`)
-  const body = ordered.map((r) => `### ${r.task.id} · ${r.task.title}${r.task.role ? ` [${r.task.role}]` : ''} — ${r.status.toUpperCase()}\n${r.report.slice(0, 6000)}`)
+  // A large team shares the room: every agent is heard, none of them fills the conversation.
+  const each = Math.max(1_000, Math.min(REPORT_EACH, Math.floor(REPORT_CHARS / Math.max(1, ordered.length))))
+  const body = ordered.map((r) => `### ${r.task.id} · ${r.task.title}${r.task.role ? ` [${r.task.role}]` : ''} — ${r.status.toUpperCase()}\n${clip(r.report, each)}`)
   const changed = ordered.some((r) => r.status === 'done' && r.task.kind === 'work')
   const note = changed ? '\nSub-agents that edit files have finished: check their work (git diff, the tests) before you claim anything.' : ''
   return { results: ordered, merged: [head, ...body].join('\n\n') + note, modelCalls: calls, costUsd }

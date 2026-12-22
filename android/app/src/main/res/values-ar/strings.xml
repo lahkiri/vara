@@ -529,9 +529,9 @@
     <string name="ag_desktop_help">يتيح للوكيل رؤية تلك الشاشة واستعمال الفأرة ولوحة المفاتيح. فقط على جهاز تستطيع مراقبته.</string>
     <string name="ag_swarm">سرب الوكلاء الفرعيين</string>
     <string name="ag_swarm_tasks">مهام في كل استدعاء</string>
-    <string name="ag_swarm_tasks_help">كم وكيلاً فرعياً يبدأ استدعاء delegate واحد (1-4).</string>
+    <string name="ag_swarm_tasks_help">كم وكيلًا يبدأ في المرة الواحدة. المعتاد 4 وحتى %1$d؛ والوكلاء الأكثر ينفقون أكثر في وقت واحد.</string>
     <string name="ag_swarm_parallel">في الوقت نفسه</string>
-    <string name="ag_swarm_parallel_help">وكلاء فرعيون يعملون معاً (1-3).</string>
+    <string name="ag_swarm_parallel_help">كم وكيلًا يعمل معًا. المعتاد 3 وحتى %1$d.</string>
     <string name="ag_swarm_calls">استدعاءات النموذج للسرب كله</string>
     <string name="ag_swarm_calls_help">لا يبدأ وكيل فرعي جديد بعد صرف هذا العدد.</string>
     <string name="ag_swarm_cost">سقف التكلفة (دولار)</string>

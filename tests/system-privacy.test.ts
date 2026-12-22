@@ -185,7 +185,7 @@ describe('changes beyond selfmanage: only what is allowed, only valid', () => {
 
   it('changes an allowed setting after validating it', async () => {
     const { port, applied } = setup()
-    await expect(port.setSetting('swarm.maxParallel', '9')).rejects.toThrow(/whole number from 1 to 3/)
+    await expect(port.setSetting('swarm.maxParallel', '17')).rejects.toThrow(/whole number from 1 to 16/)
     await expect(port.setSetting('agent.defaultMode', 'root')).rejects.toThrow(/plan, build/)
     expect(await port.setSetting('swarm.maxParallel', '2')).toMatch(/2/)
     expect(await port.setSetting('agent.defaultMode', 'plan')).toMatch(/plan/)

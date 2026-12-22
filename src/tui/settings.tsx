@@ -1,3 +1,4 @@
+import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from '../core/swarm.js'
 import React, { useMemo } from 'react'
 import { Box, Text, useInput, useStdout } from 'ink'
 import type { VaraConfig, SidebarSections } from '../config/config.js'
@@ -87,7 +88,7 @@ function swarmNumber(id: string, label: string, help: string, max: number | null
     commit: (c, t) => {
       const n = posInt(t)
       if (n === undefined) return 'Enter a whole number ≥ 1.'
-      if (max !== null && n > max) return `At most ${max} (a built-in ceiling: it can only be lowered).`
+      if (max !== null && n > max) return `At most ${max}.`
       return set(c, n)
     },
   }
@@ -150,8 +151,8 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
       edit: (c) => c.agent.cheapModel,
       commit: (c, t) => ({ ...c, agent: { ...c.agent, cheapModel: t.trim() } }),
     },
-    swarmNumber('swarmTasks', 'Agents in one team', 'How many tasks one delegate call may have (1-4).', 4, (c) => c.swarm.maxTasks, (c, n) => ({ ...c, swarm: { ...c.swarm, maxTasks: n } })),
-    swarmNumber('swarmParallel', 'Working at the same time', 'How many run in parallel (1-3). 1 = one after another.', 3, (c) => c.swarm.maxParallel, (c, n) => ({ ...c, swarm: { ...c.swarm, maxParallel: n } })),
+    swarmNumber('swarmTasks', 'Agents in one team', `How many one run may start (1-${MAX_SWARM_TASKS}). Usually 4; more agents spend more at once.`, MAX_SWARM_TASKS, (c) => c.swarm.maxTasks, (c, n) => ({ ...c, swarm: { ...c.swarm, maxTasks: n } })),
+    swarmNumber('swarmParallel', 'Working at the same time', `How many work together (1-${MAX_SWARM_PARALLEL}). 1 = one after another.`, MAX_SWARM_PARALLEL, (c) => c.swarm.maxParallel, (c, n) => ({ ...c, swarm: { ...c.swarm, maxParallel: n } })),
     swarmNumber('swarmCalls', 'Turns they share', 'Model calls one swarm may spend in total; no new sub-agent starts after it.', null, (c) => c.swarm.maxModelCalls, (c, n) => ({ ...c, swarm: { ...c.swarm, maxModelCalls: n } })),
     {
       id: 'swarmCost',

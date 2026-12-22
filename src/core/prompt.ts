@@ -1,3 +1,4 @@
+import { DEFAULT_SWARM } from './swarm.js'
 import { readFileSync } from 'node:fs'
 import { surfaceBlock } from './surfaces.js'
 import type { Session, SessionIntent } from '../core/types.js'
@@ -22,6 +23,8 @@ export interface PromptOptions {
   subagent?: boolean
   /** The host turned sub-agents off (`VARA_DISABLE=subagents`): no `delegate` in the prompt. */
   noDelegate?: boolean
+  /** How many agents one run may have, and how many work at once (the owner's setting). */
+  team?: { maxTasks: number; maxParallel: number }
   /** Pushing and publishing ask the person each time. */
   publishAsks?: boolean
   /** Limits of the session's custom mode (see modes.ts: describePolicy). */
@@ -324,8 +327,8 @@ You can look at and manage VARA itself, like an assistant that knows its own set
 /**
  * When to split work across sub-agents. Short on purpose: the tool description carries the mechanics.
  */
-export const DELEGATION_NOTE = `# Parallel sub-agents (\`delegate\`)
-Use \`delegate\` when the work splits into pieces that do not need each other's results: researching several areas, reviewing several modules, or implementing separate files. Send ONE call with all the independent tasks (up to 4) so they run at the same time — do not delegate one task at a time, and do not delegate a small job you can finish in a few tool calls yourself.
+export const delegationNote = (team: { maxTasks: number; maxParallel: number } = DEFAULT_SWARM): string => `# Parallel sub-agents (\`delegate\`)
+Use \`delegate\` when the work splits into pieces that do not need each other's results: researching several areas, reviewing several modules, or implementing separate files. Send ONE call with all the independent tasks (up to ${team.maxTasks}; ${team.maxParallel} work at the same time) — do not delegate one task at a time, and do not delegate a small job you can finish in a few tool calls yourself.
 - Give each task a \`role\`: researcher / reviewer (read-only) or implementer / tester (may edit). Never give two agents the same file.
 - Make every prompt self-contained (paths, what to look for, the exact report format): a sub-agent cannot see this conversation.
 - When one task needs another's result, give the first an \`id\` and list it in the second's \`dependsOn\` (for example implementer → tester).
@@ -336,7 +339,7 @@ function capabilityBlock(opts: PromptOptions): string {
   const parts: string[] = []
   if (opts.mcp) parts.push(`# MCP servers (external tools you can call)\n${opts.mcp}`)
   if (!opts.subagent) {
-    if (!opts.noDelegate) parts.push(DELEGATION_NOTE)
+    if (!opts.noDelegate) parts.push(delegationNote(opts.team))
     if (!opts.noDelegate && opts.agents) parts.push(opts.agents)
     if (opts.selfManage) parts.push(SELF_MANAGE_NOTE)
   } else parts.push(SUBAGENT_NOTE.trim())

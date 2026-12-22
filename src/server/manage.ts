@@ -1,3 +1,4 @@
+import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from '../core/swarm.js'
 import { providerProblem, toolProblem } from '../core/problem.js'
 import { findModel } from '../llm/registry.js'
 import type { GatewayControl } from '../gateway/controller.js'
@@ -334,7 +335,7 @@ export class Manager {
       agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, privacy: c.agent.privacy, approvalTimeoutMin: c.agent.approvalTimeoutMin, otherChats: c.agent.otherChats, cheapModel: c.agent.cheapModel, browser: c.agent.browser, desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
       defaultVerifyCommand: c.defaultVerifyCommand,
       allowPublish: c.allowPublish,
-      swarm: { maxTasks: c.swarm.maxTasks, maxParallel: c.swarm.maxParallel, maxModelCalls: c.swarm.maxModelCalls, maxCostUsd: c.swarm.maxCostUsd },
+      swarm: { maxTasks: c.swarm.maxTasks, maxParallel: c.swarm.maxParallel, maxModelCalls: c.swarm.maxModelCalls, maxCostUsd: c.swarm.maxCostUsd, most: { tasks: MAX_SWARM_TASKS, parallel: MAX_SWARM_PARALLEL } },
       updates: { check: c.updates.check, channel: c.updates.channel, intervalMinutes: c.updates.intervalMinutes },
       budgets: { task: b('task'), goal: b('goal') },
       context: { windowTokens: c.context.windowTokens ?? null, maxOutputTokens: c.context.maxOutputTokens },
@@ -369,8 +370,8 @@ export class Manager {
         const swarm = body['swarm'] as Record<string, unknown> | undefined
         if (swarm) {
           const next = { ...n.swarm }
-          if ('maxTasks' in swarm) next.maxTasks = int(swarm['maxTasks'], 1, 4) ?? (() => { throw new Error('Tasks per call: a whole number from 1 to 4.') })()
-          if ('maxParallel' in swarm) next.maxParallel = int(swarm['maxParallel'], 1, 3) ?? (() => { throw new Error('At the same time: a whole number from 1 to 3.') })()
+          if ('maxTasks' in swarm) next.maxTasks = int(swarm['maxTasks'], 1, MAX_SWARM_TASKS) ?? (() => { throw new Error(`Agents per run: a whole number from 1 to ${MAX_SWARM_TASKS}.`) })()
+          if ('maxParallel' in swarm) next.maxParallel = int(swarm['maxParallel'], 1, MAX_SWARM_PARALLEL) ?? (() => { throw new Error(`At the same time: a whole number from 1 to ${MAX_SWARM_PARALLEL}.`) })()
           if ('maxModelCalls' in swarm) next.maxModelCalls = int(swarm['maxModelCalls'], 1, 1_000_000) ?? (() => { throw new Error('Model calls: a whole number >= 1.') })()
           if ('maxCostUsd' in swarm) {
             const v = swarm['maxCostUsd']

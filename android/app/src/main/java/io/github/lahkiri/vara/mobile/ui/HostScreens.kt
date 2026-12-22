@@ -585,10 +585,10 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
             item { SectionLabel(stringResource(R.string.ag_swarm)) }
             item {
                 Group {
-                    CommitRow(stringResource(R.string.ag_swarm_tasks), stringResource(R.string.ag_swarm_tasks_help), d.swarmTasks.toString(), "1-4", true, en) { v ->
+                    CommitRow(stringResource(R.string.ag_swarm_tasks), stringResource(R.string.ag_swarm_tasks_help, d.swarmMostTasks), d.swarmTasks.toString(), "1-${d.swarmMostTasks}", true, en) { v ->
                         v.toIntOrNull()?.let { a.patch(org.json.JSONObject().put("swarm", org.json.JSONObject().put("maxTasks", it))) }
                     }
-                    CommitRow(stringResource(R.string.ag_swarm_parallel), stringResource(R.string.ag_swarm_parallel_help), d.swarmParallel.toString(), "1-3", true, en) { v ->
+                    CommitRow(stringResource(R.string.ag_swarm_parallel), stringResource(R.string.ag_swarm_parallel_help, d.swarmMostParallel), d.swarmParallel.toString(), "1-${d.swarmMostParallel}", true, en) { v ->
                         v.toIntOrNull()?.let { a.patch(org.json.JSONObject().put("swarm", org.json.JSONObject().put("maxParallel", it))) }
                     }
                     CommitRow(stringResource(R.string.ag_swarm_calls), stringResource(R.string.ag_swarm_calls_help), d.swarmCalls.toString(), "", true, en) { v ->

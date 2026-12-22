@@ -88,6 +88,8 @@ data class HostAgentSettings(
     val updatesCheck: Boolean, val updatesChannel: String, val updatesIntervalMinutes: Int,
     val task: HostBudget, val goal: HostBudget,
     val contextWindow: Long?, val contextReserve: Long,
+    /** The largest team this host carries (4 and 3 on hosts that do not say). */
+    val swarmMostTasks: Int = 4, val swarmMostParallel: Int = 3,
 )
 
 data class HostPreset(val name: String, val label: String, val type: String, val baseUrl: String, val keyless: Boolean, val note: String, val added: Boolean)
@@ -441,6 +443,8 @@ object ManageParse {
             allowPublish = o.optBoolean("allowPublish"),
             swarmTasks = sw.optInt("maxTasks", 1),
             swarmParallel = sw.optInt("maxParallel", 1),
+            swarmMostTasks = sw.optJSONObject("most")?.optInt("tasks", 4) ?: 4,
+            swarmMostParallel = sw.optJSONObject("most")?.optInt("parallel", 3) ?: 3,
             swarmCalls = sw.optInt("maxModelCalls"),
             swarmCostUsd = if (sw.has("maxCostUsd") && !sw.isNull("maxCostUsd")) sw.optDouble("maxCostUsd").takeIf { it > 0 } else null,
             updatesCheck = up.optBoolean("check"),

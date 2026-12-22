@@ -68,6 +68,7 @@ import { sessionDir } from '../config/paths.js'
 import { join as joinPath } from 'node:path'
 
 const MAX_TOOL_OUTPUT_CHARS = 12_000
+const WHOLE_OUTPUT: ReadonlySet<string> = new Set(['delegate', 'skill'])
 /** Identical consecutive calls tolerated before the run is paused (the 3rd already warns the model). */
 const LOOP_HARD_STOP = 5
 /** Control tools that cannot change files, so they do not invalidate a verification result. */
@@ -1204,7 +1205,7 @@ export class Engine {
       ...(memoryText ? { memory: memoryText } : {}),
       ...(extra.some((t) => t.name === 'web_search' || t.name === 'web_fetch') && this.intent !== 'chat' ? { web: true } : {}),
       subagent: this.depth > 0,
-      ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}),
+      ...(disabledFeatures().has('subagents') ? { noDelegate: true } : { team: clampLimits(this.options.swarm?.()) }),
       ...(ctx.rules?.publish === 'ask' && ctx.approveCommand ? { publishAsks: true } : {}),
       ...(this.options.admin?.system && this.depth === 0 ? { selfManage: true } : {}),
       ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { agents: agentsBlock(this.agents()) || undefined } : {}),
@@ -1639,7 +1640,7 @@ export class Engine {
         child.config.disabledSkills = this.session.config.disabledSkills
         child.config.disabledMcp = this.session.config.disabledMcp
         // The sub-agent sees the shared plan and what the tasks it waits for found.
-        const deps = Object.entries(ctx.deps).map(([id, r]) => `## Report of ${id}\n${r.slice(0, 3000)}`).join('\n\n')
+        const deps = Object.entries(ctx.deps).map(([id, r]) => `## Report of ${id}\n${r.slice(0, Math.max(600, Math.min(3000, Math.floor(24_000 / Object.keys(ctx.deps).length))))}`).join('\n\n')
         child.config.objective = [task.roleNote, `Team plan (you are ${task.id}):\n${ctx.peers}`, deps, `Your task: ${task.prompt}`].filter(Boolean).join('\n\n')
         child.config.budget = { maxTurns: task.kind === 'work' ? 25 : 12, maxDurationMs: 10 * 60_000, maxModelCalls: Math.min(60, ctx.callsLeft) }
         // The child routes itself (depth 1: research stays cheap, editing sub-agents follow the floor).
@@ -1799,6 +1800,9 @@ export class Engine {
    * repeating it. Without cost settings (older callers) the v0.4.0 cut applies.
    */
   private shapeOutput(callId: string, name: string, output: string): { text: string; fullLength: number } {
+    // Texts that are already cut to size where they are made, and useless with a hole in the middle: every agent's
+    // report, and the steps of a skill.
+    if (WHOLE_OUTPUT.has(name)) return { text: output, fullLength: output.length }
     const fullLength = Math.min(output.length, MAX_TOOL_OUTPUT_CHARS)
     const cs = this.options.costSettings?.()
     if (!cs || cs.compress === false || name === 'read_file') {
