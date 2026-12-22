@@ -129,14 +129,9 @@ type DelegateTask = { id?: string; title: string; prompt: string; kind?: 'explor
 export const delegateTool: Tool<{ tasks: DelegateTask[] }> = {
   name: 'delegate',
   description:
-    'Run sub-agents IN PARALLEL, each with its own fresh context, and get ONE merged report back. ' +
-    'Send every independent task in ONE call: they run at the same time, so one call with 3 tasks is far faster and cheaper than 3 calls. The system prompt says how many tasks one call may have here. ' +
-    'Use it for broad research (several areas of the code at once), reviews of separate modules, or separate pieces of work (never give two agents the same file). Do not use it for a small job you can finish yourself in a few steps. ' +
-    'Name a `role` for each task: researcher / reviewer (read-only), implementer / tester (may change files). ' +
-    'To run tasks in order, give the first an `id` and list it in the next task\'s `dependsOn` (the later task receives the earlier report; if the earlier one fails, the later one is skipped). ' +
-    'Every sub-agent sees the whole task list, so the titles should say who does what. They share one budget of model calls. ' +
-    'Each prompt must be self-contained (paths, what to look for, the report format you want): the sub-agent sees nothing of this conversation, and cannot delegate further. ' +
-    'The user sees the agents live and can cancel them. When the merged report returns, check it (and git diff / the tests if files changed) before you answer.',
+    'Run sub-agents IN PARALLEL, each with its own fresh context, and get ONE merged report back. Send every independent task in ONE call: they run at the same time and share one budget of model calls. ' +
+    'Use it for broad research, reviews of separate modules or separate pieces of work (never the same file twice); not for a small job you can finish yourself in a few steps. ' +
+    'Each prompt must be complete on its own (paths, what to look for, the report you want): the sub-agent sees nothing of this conversation, only the titles of the other tasks.',
   readonly: true,
   schema: z
     .object({

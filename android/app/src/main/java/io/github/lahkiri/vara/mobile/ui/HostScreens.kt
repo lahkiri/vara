@@ -92,6 +92,10 @@ class HostHubActions(
     val gateways: () -> Unit = {},
     val trust: () -> Unit = {},
     val permissions: () -> Unit = {},
+    val agents: () -> Unit = {},
+    val modes: () -> Unit = {},
+    val limits: () -> Unit = {},
+    val about: () -> Unit = {},
 )
 
 /**
@@ -109,6 +113,8 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
                     ListRow(stringResource(R.string.hs_models), subtitle = s.defaultModel?.let { stringResource(R.string.hs_models_sub, "\u2068$it\u2069") }, onClick = a.models)
                     ListRow(stringResource(R.string.hs_permissions), subtitle = stringResource(R.string.hs_permissions_sub), onClick = a.permissions)
                     ListRow(stringResource(R.string.hs_agent_settings), subtitle = stringResource(R.string.hs_agent_sub), onClick = a.agent)
+                    ListRow(stringResource(R.string.hs_agents), subtitle = stringResource(R.string.hs_agents_sub), onClick = a.agents)
+                    ListRow(stringResource(R.string.hs_modes), subtitle = stringResource(R.string.hs_modes_sub), onClick = a.modes)
                     ListRow(stringResource(R.string.hs_memory), subtitle = stringResource(R.string.hs_memory_sub), onClick = a.memory)
                     ListRow(
                         stringResource(R.string.hs_skills),
@@ -130,8 +136,10 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
             item { SectionLabel(stringResource(R.string.hs_usage)) }
             item {
                 Group {
+                    ListRow(stringResource(R.string.hs_limits), subtitle = stringResource(R.string.hs_limits_sub), onClick = a.limits)
                     ListRow(stringResource(R.string.hs_schedule), subtitle = stringResource(R.string.hs_schedule_sub), onClick = a.schedule)
                     ListRow(stringResource(R.string.hs_trust), subtitle = stringResource(R.string.hs_trust_sub), onClick = a.trust)
+                    ListRow(stringResource(R.string.hs_about), subtitle = stringResource(R.string.hs_about_sub), onClick = a.about)
                 }
             }
         }

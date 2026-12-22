@@ -41,7 +41,8 @@ const hostOfUrl = (u: string): string => {
     return u.slice(0, 60)
   }
 }
-import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
+import { findTool, offerTools, toolsFor } from '../tools/registry.js'
+import { FIND_TOOL, openShelf, USE_TOOL } from '../tools/shelf.js'
 import type { CompletionClaim, Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
 import { clampLimits, planSwarm, runSwarm, type SwarmLimits, type SwarmTask, type SwarmTaskInput, type TaskStatus as SwarmStatus } from './swarm.js'
@@ -1173,6 +1174,11 @@ export class Engine {
     const policy = this.options.modePolicy?.()
     const toolSet = { hasSkills, extra, canDelegate: this.depth === 0 && !disabledFeatures().has('subagents'), canManage: !!this.options.admin && this.depth === 0, ...(policy ? { policy } : {}) }
     const allowed = new Set(toolsFor(this.intent, this.session.config.mode, toolSet).map((t) => t.name))
+    const { definitions: toolDefs, shelf } = offerTools(this.session.config.mode, this.intent, toolSet)
+    if (shelf.length) {
+      ctx.shelf = shelf
+      for (const n of [FIND_TOOL, USE_TOOL]) allowed.add(n)
+    }
 
     // Cost routing (core/router.ts): the model for THIS turn, with a visible reason.
     const sessionModel = this.model ?? this.session.config.model ?? ''
@@ -1211,7 +1217,6 @@ export class Engine {
       ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { agents: agentsBlock(this.agents()) || undefined } : {}),
       ...(policy ? { modeNote: describePolicy(policy) } : {}),
     })
-    const toolDefs = toolDefinitions(this.session.config.mode, this.intent, toolSet)
     this.lastOverheadChars = systemPrompt.length + JSON.stringify(toolDefs).length
 
     try {
@@ -1322,11 +1327,12 @@ export class Engine {
     // R4: read-only calls of one turn run side by side. Only calls that passed
     // the SAME checks as below (allowed set, valid JSON, authorize) are started
     // early; results are still appended in call order.
-    const prefetched = this.options.costSettings ? await this.prefetchReads(turn.toolCalls, extra, allowed, ctx) : new Map<string, Promise<ToolResult>>()
+    const prefetched = this.options.costSettings ? await this.prefetchReads(turn.toolCalls.map(openShelf), extra, allowed, ctx) : new Map<string, Promise<ToolResult>>()
 
     for (const rawCall of turn.toolCalls) {
+      // A tool from the shelf is the tool itself from here on: its own rules, approvals and records.
       const call = {
-        ...rawCall,
+        ...openShelf(rawCall),
         id: rawCall.id || `call_${randomUUID().slice(0, 8)}`,
       }
       // Paused or stopped: the remaining steps of this turn do not run (each still gets a result, as the model API requires).

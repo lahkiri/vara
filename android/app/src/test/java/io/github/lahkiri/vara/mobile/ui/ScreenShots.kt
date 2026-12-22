@@ -512,6 +512,24 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun settings() = shot { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1, linux = if (ar) "يعمل (Alpine)" else "Running (Alpine)", computerName = "studio-pc", computerConn = Conn.LIVE), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, computer = {}, linuxSettings = {})) }
 
+    private val own get() = HostOwnState(
+        pc,
+        agents = listOf(
+            io.github.lahkiri.vara.mobile.HostOwnAgent("Audit", false, if (ar) "اقرأ كل تغيير واكتب الملف والسطر والسبب." else "Read every change and write the file, the line and the reason.", "blue", if (ar) "يسجّل كل تغيير" else "Logs every change"),
+            io.github.lahkiri.vara.mobile.HostOwnAgent("Scribe", true, "x", "pink", if (ar) "يكتب ملاحظات الإصدار" else "Writes the release notes"),
+        ),
+        modes = listOf(io.github.lahkiri.vara.mobile.HostMode("review", if (ar) "اقرأ وشغّل الاختبارات فقط" else "Read and run the tests, nothing else", "build", listOf("read_file", "grep", "shell"), emptyList(), listOf("npm test*"), emptyList())),
+        limits = io.github.lahkiri.vara.mobile.HostLimits("usd", 20.0, "month", 0, true, false, 80, true, false, 3.42, 9.1),
+        health = listOf(io.github.lahkiri.vara.mobile.HostHealth("node", true, "22.11.0"), io.github.lahkiri.vara.mobile.HostHealth("git", true, "2.47"), io.github.lahkiri.vara.mobile.HostHealth("rg", false, ""), io.github.lahkiri.vara.mobile.HostHealth("keys", true, "3"), io.github.lahkiri.vara.mobile.HostHealth("browser", true, "")),
+        version = "0.8.2",
+    )
+
+    @Test fun hostAgents() = shot { HostAgentsScreen(own, HostListActions({}, {}, {})) }
+    @Test fun hostAgentEdit() = shot { HostAgentEditScreen(own, "Audit", HostAgentEditActions({}, {}, {})) }
+    @Test fun hostModeEdit() = shot { HostModeEditScreen(own, "review", HostModeEditActions({}, {}, {})) }
+    @Test fun hostLimits() = shot { HostLimitsScreen(own, HostLimitsActions({}, {}, {})) }
+    @Test fun hostAbout() = shot { HostHealthScreen(own, HostListActions({}, {}, {})) }
+
     /** This phone's own providers: the same screens as the computer's. */
     @Test fun phoneProviders() = shot { HostProvidersScreen(provState.copy(host = HostView(io.github.lahkiri.vara.mobile.HostTarget.PHONE, ""), cheap = ""), HostProvidersActions({}, {}, {}, {})) }
 

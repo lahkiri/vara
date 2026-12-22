@@ -1,3 +1,4 @@
+import { openShelf } from '../tools/shelf.js'
 import { personWords } from '../core/follow-up.js'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Text, useApp, useInput } from 'ink'
@@ -1123,7 +1124,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           if (m.role === 'user' && words === null) continue
           if (words !== null) md.push('## You', '', words.split('\n\n[attached files]')[0]!, '')
           else if (m.role === 'assistant' && m.content.trim()) md.push('## VARA', '', m.content, '')
-          for (const c of m.toolCalls ?? []) md.push(`> tool: \`${c.name}\` ${c.arguments.slice(0, 200)}`, '')
+          for (const c of (m.toolCalls ?? []).map(openShelf)) md.push(`> tool: \`${c.name}\` ${c.arguments.slice(0, 200)}`, '')
         }
         void writeFile(file, md.join('\n'), 'utf8')
           .then(() => push({ kind: 'note', text: `exported → ${file}`, color: 'green' }))

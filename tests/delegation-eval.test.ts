@@ -183,7 +183,7 @@ describe('what makes the model delegate well', () => {
     expect(prompt).toMatch(/dependsOn/)
     expect(delegateTool.description).toMatch(/IN PARALLEL/)
     expect(delegateTool.description).toMatch(/ONE call/)
-    expect(delegateTool.description).toMatch(/self-contained/)
+    expect(delegateTool.description).toMatch(/complete on its own/)
   })
 
   it('a sub-agent is told it cannot delegate, and is not even offered the tool', () => {

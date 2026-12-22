@@ -355,6 +355,23 @@ data class HostTrustedFolder(val path: String, val files: List<String>, val at: 
 /** A remembered approval choice: [effect] allow|deny, [scope] folder|all, [kind] exact|prefix|action. */
 data class RememberedRule(val id: String, val action: String, val effect: String, val scope: String, val duration: String, val kind: String, val pattern: String, val folder: String?, val expiresAt: String?)
 
+/* ---------------- your agents and modes, the limit, the computer ---------------- */
+
+/** An agent of the owner's, called with @Name. [work] = it may change files. */
+data class HostOwnAgent(val name: String, val work: Boolean, val instructions: String, val color: String, val description: String)
+
+/** A named restriction of plan or build. */
+data class HostMode(val name: String, val description: String, val base: String, val allowTools: List<String>, val denyTools: List<String>, val allowCommands: List<String>, val denyCommands: List<String>)
+
+/** The owner's limit over every session (GET /api/manage/cost), and the month so far. */
+data class HostLimits(
+    val unit: String, val amount: Double, val window: String, val hours: Int, val stop: Boolean, val autoEco: Boolean, val ecoAt: Int,
+    val smartRead: Boolean, val summarize: Boolean, val spent: Double, val forecast: Double?,
+)
+
+/** One thing VARA leans on there: node | git | rg | keys | browser. */
+data class HostHealth(val key: String, val ok: Boolean, val value: String)
+
 /** Pure JSON → data, tested on the computer against the host's real answers. */
 object ManageParse {
     /** Settings → Permissions: allow, ask or never for each kind of action, and the preset the rules match. */
@@ -362,6 +379,25 @@ object ManageParse {
         val r = o.optJSONObject("rules") ?: JSONObject()
         return HostPermissions(r.keys().asSequence().associateWith { r.optString(it) }, o.optString("preset").ifEmpty { "custom" })
     }
+
+    fun agents(a: JSONArray): List<HostOwnAgent> = a.objects().map { HostOwnAgent(it.str("name"), it.str("kind") == "work", it.str("instructions"), it.str("color"), it.str("description")) }
+
+    fun modes(a: JSONArray): List<HostMode> = a.objects().map {
+        HostMode(it.str("name"), it.str("description"), it.str("base").ifBlank { "build" }, it.optJSONArray("allowTools").strings(), it.optJSONArray("denyTools").strings(), it.optJSONArray("allowCommands").strings(), it.optJSONArray("denyCommands").strings())
+    }
+
+    fun limits(o: JSONObject): HostLimits {
+        val l = o.optJSONObject("limits") ?: JSONObject()
+        val c = o.optJSONObject("context") ?: JSONObject()
+        val m = o.optJSONObject("month") ?: JSONObject()
+        val w = l.optJSONObject("window") ?: JSONObject()
+        return HostLimits(
+            l.str("unit").ifBlank { "none" }, l.optDouble("amount", 0.0), w.str("kind").ifBlank { "month" }, w.optInt("hours"), l.optBoolean("stop"), l.optBoolean("autoEco"), l.optInt("ecoAt"),
+            c.optBoolean("smartRead"), c.optBoolean("summarize"), m.optDouble("spent", 0.0), if (m.isNull("forecast") || !m.has("forecast")) null else m.optDouble("forecast"),
+        )
+    }
+
+    fun health(a: JSONArray): List<HostHealth> = a.objects().map { HostHealth(it.str("key"), it.optBoolean("ok"), it.str("value")) }
 
     fun trustedFolders(o: JSONObject): List<HostTrustedFolder> = o.optJSONArray("folders").objects().map {
         HostTrustedFolder(it.str("path"), it.optJSONArray("files").strings(), it.str("at"), it.optBoolean("current", true))
@@ -700,6 +736,21 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
     fun patchAgentSettings(body: JSONObject): HostAgentSettings = ManageParse.agentSettings(obj("PATCH", "/settings", body))
 
     fun cheapModel(): String = ManageParse.cheapModel(obj("GET", "/settings"))
+
+    fun agents(): List<HostOwnAgent> = ManageParse.agents(arr("GET", "/agents"))
+    fun saveAgent(a: HostOwnAgent): List<HostOwnAgent> =
+        ManageParse.agents(arr("PUT", "/agents/${enc(a.name)}", JSONObject().put("kind", if (a.work) "work" else "explore").put("instructions", a.instructions).put("color", a.color).put("description", a.description)))
+    fun deleteAgent(name: String): List<HostOwnAgent> = ManageParse.agents(arr("DELETE", "/agents/${enc(name)}"))
+
+    fun modes(): List<HostMode> = ManageParse.modes(arr("GET", "/modes"))
+    fun saveMode(m: HostMode): List<HostMode> = ManageParse.modes(arr("PUT", "/modes/${enc(m.name)}", JSONObject().put("description", m.description).put("base", m.base)
+        .put("allowTools", JSONArray(m.allowTools)).put("denyTools", JSONArray(m.denyTools)).put("allowCommands", JSONArray(m.allowCommands)).put("denyCommands", JSONArray(m.denyCommands))))
+    fun deleteMode(name: String): List<HostMode> = ManageParse.modes(arr("DELETE", "/modes/${enc(name)}"))
+
+    fun limits(): HostLimits = ManageParse.limits(obj("GET", "/cost"))
+    fun patchCost(body: JSONObject): HostLimits = ManageParse.limits(obj("PATCH", "/cost", body))
+    fun health(): List<HostHealth> = ManageParse.health(arr("GET", "/health"))
+    fun version(): String? = JSONObject(call("GET", "/api/host", null)).optString("version").ifBlank { null }
     /** The model sub-tasks and summaries use ("" = the main model). */
     fun setCheapModel(id: String): String = ManageParse.cheapModel(obj("PATCH", "/settings", JSONObject().put("agent", JSONObject().put("cheapModel", id))))
 

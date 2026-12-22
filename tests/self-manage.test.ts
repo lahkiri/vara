@@ -101,10 +101,13 @@ describe('self-management needs a yes', () => {
     const names = (a.provider.requests[0]!.tools as Array<{ function: { name: string } }>).map((t) => t.function.name)
     expect(names).not.toContain('mcp_manage')
     expect(names).not.toContain('switch_mode')
+    expect(names).not.toContain('find_tool')
     const s2 = session()
     const b = await drive(s2, [ask], { answer: null, admin: stubPort([]) })
     const names2 = (b.provider.requests[0]!.tools as Array<{ function: { name: string } }>).map((t) => t.function.name)
-    expect(names2).toEqual(expect.arrayContaining(['skill_write', 'skill_toggle', 'mcp_manage', 'switch_mode']))
+    // Changing VARA itself is rare: these wait on the shelf (tools/shelf.ts), one lookup away.
+    expect(names2).toEqual(expect.arrayContaining(['switch_mode', 'find_tool', 'use_tool']))
+    expect(names2).not.toContain('mcp_manage')
   })
 
   it('stopping the run while a request waits declines it', async () => {

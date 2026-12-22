@@ -60,7 +60,13 @@ import io.github.lahkiri.vara.mobile.ui.Place
 import io.github.lahkiri.vara.mobile.ui.HostAddMcpScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddSkillScreen
+import io.github.lahkiri.vara.mobile.ui.HostAgentEditScreen
 import io.github.lahkiri.vara.mobile.ui.HostAgentScreen
+import io.github.lahkiri.vara.mobile.ui.HostAgentsScreen
+import io.github.lahkiri.vara.mobile.ui.HostHealthScreen
+import io.github.lahkiri.vara.mobile.ui.HostLimitsScreen
+import io.github.lahkiri.vara.mobile.ui.HostModeEditScreen
+import io.github.lahkiri.vara.mobile.ui.HostModesScreen
 import io.github.lahkiri.vara.mobile.ui.HostConnectorScreen
 import io.github.lahkiri.vara.mobile.ui.HostConnectorsScreen
 import io.github.lahkiri.vara.mobile.ui.HostGatewaysScreen
@@ -401,6 +407,12 @@ class MainActivity : ComponentActivity(), Nav {
                     val h = hostSettings(s.target)
                     val nav: (HostPage?) -> Unit = { p -> if (p == null) back() else push(Screen.Host(s.target, p)) }
                     when (val pg = s.page) {
+                        HostPage.Agents -> HostAgentsScreen(h.ownState(), h.agentsActions(nav))
+                        is HostPage.AgentEdit -> HostAgentEditScreen(h.ownState(), pg.name, h.agentEditActions(nav))
+                        HostPage.Modes -> HostModesScreen(h.ownState(), h.modesActions(nav))
+                        is HostPage.ModeEdit -> HostModeEditScreen(h.ownState(), pg.name, h.modeEditActions(nav))
+                        HostPage.Limits -> HostLimitsScreen(h.ownState(), h.limitsActions(nav))
+                        HostPage.About -> HostHealthScreen(h.ownState(), h.aboutActions(nav))
                         HostPage.Hub -> HostHubScreen(h.hubState(), h.hubActions(nav))
                         HostPage.Providers -> HostProvidersScreen(h.providersState(), h.providersActions(nav))
                         is HostPage.Provider -> HostProviderScreen(h.providersState(), pg.name, h.providerActions(pg.name, nav))

@@ -1,3 +1,4 @@
+import { openShelf } from '../tools/shelf.js'
 import { disabledFeatures } from './features.js'
 import { tooWide, listDir, rawFile, readText, searchTree, type TreeEntry } from './file-tree.js'
 import { sameClient, type ClientInfo } from '../core/surfaces.js'
@@ -767,7 +768,7 @@ export class VaraHost {
         .map((m) => ({
           role: m.role,
           content: scrubAll(m.content),
-          ...(m.toolCalls ? { toolCalls: m.toolCalls.map((c) => ({ ...c, arguments: scrubAll(c.arguments) })) } : {}),
+          ...(m.toolCalls ? { toolCalls: m.toolCalls.map(openShelf).map((c) => ({ ...c, arguments: scrubAll(c.arguments) })) } : {}),
           ...(m.toolName ? { toolName: m.toolName } : {}),
           ...(m.toolCallId ? { toolCallId: m.toolCallId } : {}),
           ...((m as { queued?: boolean }).queued ? { queued: true } : {}),
@@ -1466,7 +1467,7 @@ export class VaraHost {
       if (m.role === 'user' && words === null) continue
       if (words !== null) md.push('## You', '', scrubAll(words.split('\n\n[attached files]')[0]!), '')
       else if (m.role === 'assistant' && m.content.trim()) md.push('## VARA', '', scrubAll(m.content), '')
-      for (const c of m.toolCalls ?? []) md.push(`> tool: \`${c.name}\` ${scrubAll(c.arguments).slice(0, 200)}`, '')
+      for (const c of (m.toolCalls ?? []).map(openShelf)) md.push(`> tool: \`${c.name}\` ${scrubAll(c.arguments).slice(0, 200)}`, '')
     }
     return { ok: true, value: { filename: `vara-${s.id}.md`, markdown: md.join('\n') } }
   }

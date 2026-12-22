@@ -22,6 +22,11 @@ import io.github.lahkiri.vara.mobile.ui.HostMemoryActions
 import io.github.lahkiri.vara.mobile.ui.HostMemoryState
 import io.github.lahkiri.vara.mobile.ui.HostHubActions
 import io.github.lahkiri.vara.mobile.ui.HostHubState
+import io.github.lahkiri.vara.mobile.ui.HostAgentEditActions
+import io.github.lahkiri.vara.mobile.ui.HostLimitsActions
+import io.github.lahkiri.vara.mobile.ui.HostListActions
+import io.github.lahkiri.vara.mobile.ui.HostModeEditActions
+import io.github.lahkiri.vara.mobile.ui.HostOwnState
 import io.github.lahkiri.vara.mobile.ui.HostPermissions
 import io.github.lahkiri.vara.mobile.ui.HostPermissionsActions
 import io.github.lahkiri.vara.mobile.ui.HostPermissionsState
@@ -89,6 +94,12 @@ sealed interface HostPage {
     data object Gateways : HostPage
     data object Trust : HostPage
     data object Permissions : HostPage
+    data object Agents : HostPage
+    data class AgentEdit(val name: String?) : HostPage
+    data object Modes : HostPage
+    data class ModeEdit(val name: String?) : HostPage
+    data object Limits : HostPage
+    data object About : HostPage
 }
 
 /**
@@ -228,7 +239,34 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         gateways = { loadGateways(); nav(HostPage.Gateways) },
         trust = { loadTrust(); nav(HostPage.Trust) },
         permissions = { loadPermissions(); nav(HostPage.Permissions) },
+        agents = { loadAgents(); nav(HostPage.Agents) },
+        modes = { loadModes(); nav(HostPage.Modes) },
+        limits = { loadLimits(); nav(HostPage.Limits) },
+        about = { loadHealth(); nav(HostPage.About) },
     )
+
+    // ---- your agents, your modes, the limit, the computer ----
+
+    private var own by mutableStateOf(HostOwnState(view))
+    fun ownState(): HostOwnState = own.copy(host = view, busy = busy, error = error)
+
+    private fun loadAgents() = run({ api.agents() }) { own = own.copy(agents = it) }
+    private fun loadModes() = run({ api.modes() }) { own = own.copy(modes = it) }
+    private fun loadLimits() = run({ api.limits() }) { own = own.copy(limits = it) }
+    private fun loadHealth() = run({ api.version() to api.health() }) { (v, h) -> own = own.copy(version = v, health = h) }
+
+    fun agentsActions(nav: (HostPage?) -> Unit) = HostListActions({ nav(null) }, { error = null; nav(HostPage.AgentEdit(it)) }, ::loadAgents)
+    fun agentEditActions(nav: (HostPage?) -> Unit) = HostAgentEditActions(
+        { nav(null) }, { x -> run({ api.saveAgent(x) }) { own = own.copy(agents = it); act.toast(act.getString(R.string.saved)); nav(null) } },
+        { n -> act.showDialog(DialogSpec.Confirm(act.getString(R.string.oa_delete_q, n), act.getString(R.string.oa_delete), true) { run({ api.deleteAgent(n) }) { own = own.copy(agents = it); nav(null) } }) },
+    )
+    fun modesActions(nav: (HostPage?) -> Unit) = HostListActions({ nav(null) }, { error = null; nav(HostPage.ModeEdit(it)) }, ::loadModes)
+    fun modeEditActions(nav: (HostPage?) -> Unit) = HostModeEditActions(
+        { nav(null) }, { m -> run({ api.saveMode(m) }) { own = own.copy(modes = it); act.toast(act.getString(R.string.saved)); nav(null) } },
+        { n -> act.showDialog(DialogSpec.Confirm(act.getString(R.string.om_delete_q, n), act.getString(R.string.om_delete), true) { run({ api.deleteMode(n) }) { own = own.copy(modes = it); nav(null) } }) },
+    )
+    fun limitsActions(nav: (HostPage?) -> Unit) = HostLimitsActions({ nav(null) }, { b -> run({ api.patchCost(b) }) { own = own.copy(limits = it) } }, ::loadLimits)
+    fun aboutActions(nav: (HostPage?) -> Unit) = HostListActions({ nav(null) }, {}, ::loadHealth)
 
     private fun loadPermissions() = run({ api.permissions() }) { permissions = it }
 
