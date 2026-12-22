@@ -1,0 +1,43 @@
+name: Live
+# The released app with a real model on an emulator, recorded from the screen.
+on:
+  push:
+    branches: [media/film]
+    paths: ['shoot/live.txt']
+permissions: { contents: read }
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy: { fail-fast: false, matrix: { what: [tip, snake], take: [1, 2] } }
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: dev, path: app }
+      - run: gh release download v0.9.0 -R lahkiri/vara -p '*.apk' -D got && ls -la got
+      - name: Meter
+        env: { DEMO_API_KEY: '${{ secrets.DEMO_API_KEY }}' }
+        run: |
+          nohup node shoot/meter.mjs "$RUNNER_TEMP/ledger.jsonl" > /dev/null 2>&1 &
+          sleep 1; curl -sf http://127.0.0.1:18991/health
+      - name: Start an Android 14 phone
+        timeout-minutes: 12
+        env: { ANDROID_AVD_HOME: '${{ github.workspace }}/../avd' }
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"; I='system-images;android-34;google_apis;x86_64'
+          yes | "$SDK/sdkmanager" --install emulator platform-tools "$I" > /dev/null
+          echo no | "$SDK/avdmanager" create avd -n phone -k "$I" -d pixel_6 --force
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"; A="$ANDROID_HOME/platform-tools/adb"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 -partition-size 6000 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 180 "$A" wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+          for i in $(seq 1 120); do [ "$("$A" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && exit 0; sleep 3; done; exit 1
+      - run: python3 shoot/live.py got/*.apk app/android/emulator/drive.py "$RUNNER_TEMP/out" ${{ matrix.what }}
+      - run: cp "$RUNNER_TEMP/ledger.jsonl" "$RUNNER_TEMP/out/" || true
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'live-${{ matrix.what }}-${{ matrix.take }}', path: '${{ runner.temp }}/out' }
