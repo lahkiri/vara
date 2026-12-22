@@ -35,4 +35,4 @@ export const DISK_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'dele
 
 export const WIDE_FOLDER_REFUSAL = (cwd: string): string =>
   `Refused: this chat points at ${cwd}, a home, root or system folder. VARA no longer works there, because the whole machine (keys, backups, other projects) would be in reach. ` +
-  'Tell the user: start a new chat (it gets a folder of its own) or open a project folder (cd into the project, or Settings → folder).'
+  'Tell the user in one sentence to choose the project folder for this chat (the button above the message box, or a new chat in the project), then stop: nothing else works until they do.'
