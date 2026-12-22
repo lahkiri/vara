@@ -73,6 +73,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -240,6 +241,7 @@ private fun OnThread(icon: androidx.compose.ui.graphics.vector.ImageVector, join
 private fun StepRow(g: Steps.Step, joined: Boolean) {
     var open by rememberSaveable(g.key) { mutableStateOf(false) }
     val first = g.items.first()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val failed = g.status == "failed" || g.status == "denied"
     val names = g.items.map { Steps.name(it.summary) }.filter { it.isNotEmpty() }.distinct()
     val words = when (g.kind) {
@@ -252,7 +254,7 @@ private fun StepRow(g: Steps.Step, joined: Boolean) {
         Steps.Kind.WEB -> stringResource(R.string.sp_web)
         Steps.Kind.AGENTS -> stringResource(R.string.sp_agents)
         Steps.Kind.ASK -> stringResource(R.string.sp_ask)
-        Steps.Kind.TOOL -> ToolRows.title(first.name, LocalLayoutDirection.current == LayoutDirection.Rtl)
+        Steps.Kind.TOOL -> ToolRows.title(first.name, rtl)
     }
     val file = g.kind == Steps.Kind.CHANGE || g.kind == Steps.Kind.ADD || g.kind == Steps.Kind.DELETE
     val subject = when {
@@ -271,6 +273,7 @@ private fun StepRow(g: Steps.Step, joined: Boolean) {
                 subject,
                 style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr, fontFamily = if (file || g.kind == Steps.Kind.RUN) VaraMono else VaraSans, fontSize = if (file || g.kind == Steps.Kind.RUN) 13.5.sp else 15.sp),
                 color = if (file) MaterialTheme.colorScheme.onSurface else Vara.colors.muted,
+                textAlign = if (rtl) TextAlign.Right else TextAlign.Left,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 7.dp).weight(1f),
             )
             when {
@@ -558,7 +561,7 @@ private fun Composer(s: ChatState, a: ChatActions, initial: String) {
                 if (s.permissions != null) InfoChip(permName(s.permissions), a.setPermissions)
                 if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.widthIn(max = 200.dp))
                 val limit = limitLabel(s.budgetUsd)
-                InfoChip(costShort(s.costUsd, s.costPartial, s.tokens) + (limit?.let { " / $it" } ?: ""), a.setLimit)
+                InfoChip("\u2068" + costShort(s.costUsd, s.costPartial, s.tokens) + "\u2069" + (limit?.let { " / \u2068$it\u2069" } ?: ""), a.setLimit)
             }
         }
     }

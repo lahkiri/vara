@@ -5,7 +5,7 @@
     <string name="err_unreachable">لا يمكن الوصول إلى الحاسوب (نفس شبكة Wi-Fi أو رابطه العام).</string>
     <string name="loading">جارٍ التحميل…</string>
     <string name="pair_title">ربط حاسوب</string>
-    <string name="pair_intro">اربط هذا الهاتف بـVARA على حاسوبك لترى جلساته وتوجّهها. ملفات الحاسوب ومفاتيح موديلاته تبقى عليه، وهذا الهاتف يحفظ مفتاح جهازه فقط.</string>
+    <string name="pair_intro">اربط هذا الهاتف بـVARA على حاسوبك لترى جلساته وتوجّهها. ملفات الحاسوب ومفاتيح نماذجه تبقى عليه، وهذا الهاتف يحفظ مفتاح جهازه فقط.</string>
     <string name="pair_address">العنوان (http://192.168.…:port)</string>
     <string name="pair_code">رمز الربط</string>
     <string name="pair_fingerprint">مفتاح المضيف (16 حرفًا)</string>
@@ -138,17 +138,17 @@
     <string name="clear">مسح</string>
     <string name="continue_here">أكمل على هذا الهاتف</string>
     <string name="cost_title">التكلفة</string>
-    <string name="cost_note">جلسات الهاتف تُحسب من سجل الهاتف نفسه لكل نداء موديل، وجلسات الحاسوب مما يبلغ عنه الحاسوب. الموديل الذي لا يُعرف سعره يُحسب «غير معروف»، لا مجانيًا.</string>
+    <string name="cost_note">جلسات الهاتف تُحسب من سجل الهاتف نفسه لكل نداء نموذج، وجلسات الحاسوب مما يبلغ عنه الحاسوب. النموذج الذي لا يُعرف سعره يُحسب «غير معروف»، لا مجانيًا.</string>
     <string name="cost_by_session">الجلسات</string>
     <string name="cost_none">لا إنفاق بعد</string>
-    <string name="cost_none_body">يُسجَّل كل نداء موديل بعدد رموزه وسعره أثناء عمل الجلسات.</string>
+    <string name="cost_none_body">يُسجَّل كل نداء نموذج بعدد رموزه وسعره أثناء عمل الجلسات.</string>
     <string name="d_connected">متصل، %1$s</string>
     <string name="d_connecting">جارٍ الاتصال…</string>
     <string name="d_local">العنوان على نفس الشبكة</string>
     <string name="d_no_computer">لا حاسوب مقترن</string>
     <string name="d_no_computer_body">اقرن VARA على حاسوبك لترى جلساته هنا، وتبدأ مهامًا عليه، وتوافق على أفعاله، وتنقل إليه جلسات الهاتف.</string>
     <string name="d_offline">لا يمكن الوصول إليه: %1$s</string>
-    <string name="d_phone_no_key">أضف مفتاح موديل لتشغيل الجلسات هنا دون حاسوب.</string>
+    <string name="d_phone_no_key">أضف مفتاح نموذج لتشغيل الجلسات هنا دون حاسوب.</string>
     <string name="d_version">الإصدار</string>
     <string name="end_session">إنهاء الجلسة</string>
     <string name="files">الملفات</string>
@@ -161,8 +161,8 @@
     <string name="inbox_answer_in_chat">افتح الجلسة لتجيب.</string>
     <string name="mode_plan">تخطيط</string>
     <string name="mode_build">تنفيذ</string>
-    <string name="mode_plan_help">قراءة وتفكير فقط: لا يستطيع الوكيل تغيير أي ملف.</string>
-    <string name="mode_build_help">يمكن للوكيل تغيير الملفات، وكل تغيير ينتظر موافقتك أولًا.</string>
+    <string name="mode_plan_help">يقرأ ويفكر فقط</string>
+    <string name="mode_build_help">يغيّر الملفات ويشغّل الأوامر، ضمن صلاحياتك</string>
     <string name="more">المزيد</string>
     <string name="move_to_computer">انقلها إلى حاسوبي</string>
     <string name="moved_to">نُقلت إلى %1$s</string>
@@ -171,7 +171,7 @@
     <string name="ns_where">أين تعمل</string>
     <string name="ns_phone_body">%1$s بمفتاحك. ملفات في مجلد التطبيق، بلا shell.</string>
     <string name="ns_phone_linux_body">VARA كامل: shell وnpm وgit — النواة تعمل في لينكس على هذا الهاتف.</string>
-    <string name="ns_phone_linux_needs_model">لينكس يعمل لكن بلا موديل. أضف مفتاح الهاتف ليُشاركه، أو اضبط الموديل داخل لينكس.</string>
+    <string name="ns_phone_linux_needs_model">لينكس يعمل لكن بلا نموذج. أضف مفتاح الهاتف ليُشاركه، أو اضبط النموذج داخل لينكس.</string>
     <string name="ns_phone_linux_stopped">لينكس مثبّت لكنه متوقف. شغّله للحصول على shell وnpm وgit.</string>
     <string name="ns_linux_title">لينكس على هذا الهاتف</string>
     <string name="ns_linux_install_body">ثبّت Alpine داخل VARA (نحو 150 ميغابايت مع Node.js وgit) لتشغيل shell وnpm وgit هنا.</string>
@@ -180,7 +180,7 @@
     <string name="ns_linux_installing">جارٍ تثبيت لينكس: %1$s</string>
     <string name="ns_linux_failed">فشلت آخر خطوة في لينكس: %1$s</string>
     <string name="ns_start_linux">ابدأ في VARA كامل</string>
-    <string name="ns_phone_needs_key">تحتاج مفتاح موديل أولًا.</string>
+    <string name="ns_phone_needs_key">تحتاج مفتاح نموذج أولًا.</string>
     <string name="ns_computer_body">مشاريعك، مع الأوامر وgit والاختبارات</string>
     <string name="ns_computer_needs_pair">اقرن حاسوبك أولًا.</string>
     <string name="ns_mode">الوضع</string>
@@ -195,9 +195,9 @@
     <string name="place_phone">هذا الهاتف</string>
     <string name="place_computer">حاسوبي</string>
     <string name="place_server">الخادم</string>
-    <string name="pv_intro">جلسات الهاتف تنادي الموديل مباشرة من هذا الهاتف بمفتاحك. لا حاسوب ولا خادم VARA في الوسط.</string>
+    <string name="pv_intro">جلسات الهاتف تنادي النموذج مباشرة من هذا الهاتف بمفتاحك. لا حاسوب ولا خادم VARA في الوسط.</string>
     <string name="pv_provider">المزوّد</string>
-    <string name="pv_model">الموديل</string>
+    <string name="pv_model">النموذج</string>
     <string name="pv_base">العنوان</string>
     <string name="pv_base_help">أي خدمة تتكلم صيغة OpenAI chat-completions عبر HTTPS (OpenRouter وGroq وDeepSeek…).</string>
     <string name="pv_compatible">متوافق مع OpenAI</string>
@@ -208,7 +208,7 @@
     <string name="pv_remove">احذف المفتاح من هذا الهاتف</string>
     <string name="queued">يُرسل حين يعود الاتصال</string>
     <string name="retry">إعادة المحاولة</string>
-    <string name="set_model_key">الموديل والمفتاح</string>
+    <string name="set_model_key">النموذج والمفتاح</string>
     <string name="set_budget">حد الإنفاق لكل جلسة</string>
     <string name="set_cost_body">اليوم وهذا الشهر، حسب الجلسة</string>
     <string name="set_audit_body">الموافقات والاقترانات والنقل التي تمت من هذا الهاتف</string>
@@ -271,7 +271,7 @@
     <string name="no_limit">بلا حد</string>
     <string name="amount_help">بالدولار، مثل 3 أو 0.75</string>
     <string name="budget_custom">مبلغ آخر…</string>
-    <string name="budget_explain">تتوقف جلسة الهاتف عن مناداة الموديل حين تبلغ تكلفتها المعروفة الحد. بلا حد، لا يوقفها إلا رصيدك عند المزوّد.</string>
+    <string name="budget_explain">تتوقف جلسة الهاتف عن مناداة النموذج حين تبلغ تكلفتها المعروفة الحد. بلا حد، لا يوقفها إلا رصيدك عند المزوّد.</string>
     <string name="budget_this_session">حد الإنفاق لهذه الجلسة</string>
     <string name="thinking">يفكر…</string>
     <string name="chat_empty_title">لا شيء هنا بعد</string>
@@ -681,7 +681,7 @@
     <string name="ws_deleted">حُذفت مساحة العمل؛ وبقيت محادثاتها</string>
     <string name="ws_delete">حذف مساحة العمل</string>
     <string name="ws_delete_q">أحذف %1$s؟ ستبقى محادثاتها ولن تنتمي إلى أي مساحة عمل.</string>
-    <string name="tm_title">الفريق والضيوف</string>
+    <string name="tm_title">الفريق</string>
     <string name="tm_intro">ادعُ أشخاصًا لمشاهدة محادثة مشتركة أو الكتابة فيها، أو للعمل في جلستهم الخاصة على %1$s — ضمن الحدود التي تضعها. الضيف لا يحصل أبدًا على مفاتيحك ولا ملفاتك الخاصة ولا ذاكرتك.</string>
     <string name="tm_create">إنشاء دعوة</string>
     <string name="tm_guests">الضيوف</string>
@@ -948,7 +948,7 @@
     <string name="ch_large">أكبر من أن يُعرض هنا.</string>
     <string name="ch_unsaved">كان أكبر من أن تُحفظ نسخته السابقة، فلا شيء للمقارنة.</string>
     <string name="pv_one">مُثبَت</string>
-    <string name="pv_all">النقاط كلها مُثبَتة، وعددها %1$d</string>
+    <string name="pv_all">كل النقاط مُثبَتة (%1$d)</string>
     <string name="pv_some">المُثبَت %1$d من %2$d نقاط</string>
     <string name="pv_none">انتهى، ولم يُثبَت شيء</string>
     <string name="pv_all_body">شغّل VARA كل فحص بنفسه.</string>
@@ -1059,4 +1059,7 @@
         <item quantity="many">غيّر %1$d ملفًا</item>
         <item quantity="other">غيّر %1$d ملف</item>
     </plurals>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="pv_two">النقطتان مُثبَتتان</string>
 </resources>

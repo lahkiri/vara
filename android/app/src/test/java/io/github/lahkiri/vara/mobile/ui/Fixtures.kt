@@ -29,7 +29,7 @@ object Fixtures {
             ChatItem.Assistant("a2", if (ar) "وجدت السبب: الشرط في `src/auth.ts` يعيد **نجاحًا** لتوكن منتهي.\n\n```ts\nif (token.expiresAt < now) return { ok: false }\n```\n\nسأطبق التعديل ثم أشغّل `npm test`." else "Found it: the check in `src/auth.ts` returns **success** for an expired token.\n\n```ts\nif (token.expiresAt < now) return { ok: false }\n```\n\nI'll apply the change, then run `npm test`."),
             ChatItem.Tool("t3", "edit_file", "src/auth.ts", "ok", "- if (token.expiresAt < now) return { ok: true }\n+ if (token.expiresAt < now) return { ok: false }"),
             ChatItem.Proof("pf1", listOf(
-                if (ar) "تشغيل أمر shell — وافقتَ من هذا الهاتف · انتظرت 0:42 · هذه المحادثة · حتى نهاية اليوم · بالضبط: npm test" else "Run a shell command — Approved by this phone · waited 0:42 · this chat · until the end of the day · exactly: npm test",
+                if (ar) "تشغيل أمر shell — وافقتَ من هذا الهاتف, انتظرت 0:42, هذه المحادثة, حتى نهاية اليوم, بالضبط: npm test" else "Run a shell command — Approved by this phone, waited 0:42, this chat, until the end of the day, exactly: npm test",
                 if (ar) "2/2 من سجلات الأدلة نجحت" else "2/2 evidence records passed",
             ), true),
         ),

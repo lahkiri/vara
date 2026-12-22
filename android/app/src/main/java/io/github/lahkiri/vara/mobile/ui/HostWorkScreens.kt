@@ -89,7 +89,7 @@ private fun FieldRow(
     singleLine: Boolean = true, ltr: Boolean = false, number: Boolean = false, decimal: Boolean = false,
     enabled: Boolean = true, minLines: Int = 1, placeholder: String? = null,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
         OutlinedTextField(
             value, onChange, singleLine = singleLine, enabled = enabled, minLines = minLines,
             label = { Text(label) },
@@ -137,7 +137,7 @@ fun HostWorkspacesScreen(s: HostWorkspacesState, a: HostWorkspacesActions) {
                 item {
                     Button(
                         onClick = { a.open(null) }, enabled = !s.busy,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 52.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 52.dp),
                     ) { Text(stringResource(R.string.ws_new)) }
                 }
             }
@@ -320,7 +320,7 @@ fun HostTeamScreen(s: HostTeamState, a: HostTeamActions) {
                 item {
                     Button(
                         onClick = a.create, enabled = !s.busy,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 52.dp),
                     ) { Text(stringResource(R.string.tm_create)) }
                 }
                 item { SectionLabel(stringResource(R.string.tm_guests)) }
@@ -330,9 +330,10 @@ fun HostTeamScreen(s: HostTeamState, a: HostTeamActions) {
                     item {
                         Group {
                             for (g in data.guests) {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                                Line()
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(g.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                        Text(g.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                                         Pill(presetName(g.grant.preset), MaterialTheme.colorScheme.primary)
                                         if (g.grant.mode == "build") {
                                             Spacer(Modifier.width(6.dp))
@@ -368,7 +369,8 @@ fun HostTeamScreen(s: HostTeamState, a: HostTeamActions) {
                     item {
                         Group {
                             for (i in data.invites) {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                                Line()
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(i.label.ifBlank { presetName(i.grant.preset) }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                                         Pill(presetName(i.grant.preset), MaterialTheme.colorScheme.primary)
@@ -416,7 +418,7 @@ fun HostInviteScreen(s: HostInviteState, a: HostInviteActions) {
             item { HostStatus(s.busy, s.error, a.retry) }
             item {
                 FlowRow(
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     for (p in listOf("viewer", "participant", "collaborator")) {
@@ -543,7 +545,7 @@ fun HostInviteReadyScreen(s: HostInviteReadyState, a: HostInviteReadyActions) {
             }
             item {
                 FlowRow(
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Button(onClick = { a.copy(created.link) }) { Text(stringResource(R.string.tm_copy_link)) }
@@ -613,9 +615,10 @@ fun HostScheduleScreen(s: HostScheduleState, a: HostScheduleActions) {
                 item {
                     Group {
                         for (j in d.jobs) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                            Line()
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(j.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                    Text(j.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                                     if (j.running) Pill(stringResource(R.string.sc_running), MaterialTheme.colorScheme.primary)
                                     else if (j.paused) Pill(stringResource(R.string.sc_paused), Vara.colors.muted)
                                     if (j.mode == "build") {
@@ -664,7 +667,7 @@ fun HostScheduleScreen(s: HostScheduleState, a: HostScheduleActions) {
                 }
                 Button(
                     onClick = a.add, enabled = !s.busy && d.enabled,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 52.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 52.dp),
                 ) { Text(stringResource(R.string.sc_add)) }
             }
         }
@@ -713,7 +716,7 @@ fun HostJobEditScreen(s: HostJobEditState, a: HostJobEditActions) {
                 )
             }
             item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
                     Text(stringResource(R.string.sc_mode), style = MaterialTheme.typography.bodyLarge)
                     FlowRow(
                         Modifier.padding(top = 8.dp),
@@ -757,7 +760,7 @@ fun HostJobLogScreen(s: HostJobLogState, a: HostJobLogActions) {
                             Text(
                                 log,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                             )
                         }
                     }

@@ -128,7 +128,7 @@ fun UpdatesScreen(s: UpdatesState, a: UpdatesActions) {
             val notes = s.offer?.notes?.takeIf { it.isNotBlank() && s.offer.newer }
             if (notes != null) {
                 item { SectionLabel(stringResource(R.string.up_whats_new)) }
-                item { Group { Column(Modifier.padding(16.dp)) { Markdown(notes) } } }
+                item { Group(Modifier.padding(top = 16.dp)) { Column(Modifier.padding(16.dp)) { Markdown(notes) } } }
             }
             if (a.updateCore != null) {
                 item { SectionLabel(stringResource(R.string.lx_title)) }

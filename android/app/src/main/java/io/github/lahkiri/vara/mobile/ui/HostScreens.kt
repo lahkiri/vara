@@ -246,7 +246,7 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
                                 p.label,
                                 subtitle = "${keyText(p)}, ${stringResource(R.string.pr_models_n, p.models.size)}",
                                 icon = VIcons.Server,
-                                iconTint = if (!p.keyless && p.key == "none") Vara.colors.failed else if (p.models.any { it.status == "ok" }) Vara.colors.done else null,
+                                iconTint = if (!p.keyless && p.key == "none") Vara.colors.waiting else if (p.models.any { it.status == "ok" }) Vara.colors.done else null,
                                 onClick = { a.open(p.name) },
                                 trailing = if (p.active) ({ Pill(stringResource(R.string.pr_default), MaterialTheme.colorScheme.primary) }) else null,
                             )
@@ -254,7 +254,7 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
                     }
                 }
                 item {
-                    OutlinedButton(onClick = a.add, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.pr_add)) }
+                    OutlinedButton(onClick = a.add, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.pr_add)) }
                 }
             }
         }
@@ -288,7 +288,8 @@ fun thinkingName(level: String): String = when (level) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelLine(m: HostModel, cheap: Boolean, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp)) {
+    Line()
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(when (m.status) { "ok" -> Vara.colors.done; "failed" -> Vara.colors.failed; else -> Vara.colors.muted })
             Spacer(Modifier.width(10.dp))
@@ -326,8 +327,8 @@ fun HostProviderScreen(s: HostProvidersState, name: String, a: HostProviderActio
             if (!p.keyless) {
                 item { SectionLabel(stringResource(R.string.pr_key)) }
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
-                        Text(keyText(p), style = MaterialTheme.typography.bodyMedium, color = if (p.key == "none") Vara.colors.failed else Vara.colors.done)
+                    Column(Modifier.padding(horizontal = 20.dp)) {
+                        Text(keyText(p), style = MaterialTheme.typography.bodyMedium, color = if (p.key == "none") Vara.colors.waiting else Vara.colors.done)
                         OutlinedTextField(
                             key, { key = it.take(4000) }, singleLine = true,
                             placeholder = { Text(stringResource(if (p.key == "none") R.string.pr_key_paste else R.string.pr_key_replace)) },
@@ -345,7 +346,7 @@ fun HostProviderScreen(s: HostProvidersState, name: String, a: HostProviderActio
             }
             item {
                 @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !s.busy, onClick = a.fetch) { Text(stringResource(R.string.pr_fetch)) }
                     OutlinedButton(enabled = !s.busy && p.models.isNotEmpty(), onClick = a.testAll) { Text(stringResource(R.string.pr_test_all)) }
                     if (!p.active) Button(enabled = !s.busy && p.models.isNotEmpty(), onClick = a.makeDefault) { Text(stringResource(R.string.pr_make_default)) }
@@ -353,7 +354,7 @@ fun HostProviderScreen(s: HostProvidersState, name: String, a: HostProviderActio
             }
             item { SectionLabel(stringResource(R.string.pr_models)) }
             if (p.models.size > 6) item {
-                OutlinedTextField(filter, { filter = it.take(80) }, singleLine = true, placeholder = { Text(stringResource(R.string.pr_filter)) }, textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                OutlinedTextField(filter, { filter = it.take(80) }, singleLine = true, placeholder = { Text(stringResource(R.string.pr_filter)) }, textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
             }
             val shown = p.models.filter { it.id.contains(filter.trim(), ignoreCase = true) }
             if (p.models.isEmpty()) item { Text(stringResource(R.string.pr_no_models), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(20.dp)) }
@@ -387,7 +388,7 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
             item { SectionLabel(stringResource(R.string.pr_presets)) }
             item {
                 @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (p in presets) FilterChip(selected = pick == p.name, onClick = { pick = p.name }, label = { Text(p.label) })
                     FilterChip(selected = pick == "custom", onClick = { pick = "custom" }, label = { Text(stringResource(R.string.pr_custom)) })
                 }
@@ -401,7 +402,7 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
                 }
             } else {
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
                         OutlinedTextField(name, { name = it.lowercase().take(40) }, singleLine = true, label = { Text(stringResource(R.string.pr_name)) }, isError = name.isNotBlank() && !providerNameValid(name), supportingText = { Text(stringResource(R.string.pr_name_help)) }, textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
                             FilterChip(selected = type == "openai", onClick = { type = "openai" }, label = { Text(stringResource(R.string.pr_type_openai)) })
@@ -422,7 +423,7 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
                     placeholder = { Text(stringResource(R.string.pr_key_later)) },
                     visualTransformation = PasswordVisualTransformation(),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
                 )
             }
             item {
@@ -682,7 +683,7 @@ private fun categoryName(category: String): String = stringResource(
 /** One secret to type: masked, left to right, with where to get it (or that the vault already has it). */
 @Composable
 private fun SecretField(label: String, help: String, stored: Boolean, value: String, enabled: Boolean, onChange: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
         OutlinedTextField(
             value, { onChange(it.take(4000)) }, singleLine = true, enabled = enabled,
             label = { Text(label) },
@@ -715,6 +716,7 @@ fun HostConnectorsScreen(s: HostConnectorsState, a: HostConnectorsActions) {
                 item {
                     Group {
                         for (c in rows) {
+                            Line()
                             Column(
                                 Modifier.fillMaxWidth().clickable { a.open(c.id) }.padding(horizontal = 20.dp, vertical = 10.dp),
                             ) {
@@ -802,7 +804,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
             if (c.oauth != null) {
                 item { SectionLabel(stringResource(R.string.cn_signin_section)) }
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
                         if (c.oauth.client == "registered") {
                             Text(stringResource(R.string.cn_oauth_registered), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 8.dp))
                         }
@@ -839,7 +841,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
                 }
             } else if (c.secrets.isEmpty() && !c.added) {
                 item {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
                         Text(stringResource(R.string.cn_nosecret), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
                         Button(enabled = !s.busy, onClick = { a.connect(emptyMap()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(stringResource(R.string.cn_connect)) }
                     }
@@ -859,7 +861,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
                     Button(
                         enabled = !missing && !s.busy,
                         onClick = { if (c.added) a.replaceKeys(typed) else a.connect(typed); values = List(c.secrets.size) { "" } },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 52.dp),
                     ) { Text(stringResource(if (c.added) R.string.save else R.string.cn_connect)) }
                 }
             }
@@ -924,7 +926,7 @@ private fun GatewayCard(g: HostGateway, busy: Boolean, now: Long, a: HostGateway
                 a.saveSecrets(g.id, g.fields.mapIndexed { i, f -> f.name to values.getOrElse(i) { "" } }.toMap())
                 values = List(g.fields.size) { "" }
             },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 52.dp),
         ) { Text(stringResource(R.string.gw_save)) }
         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(stringResource(R.string.gw_pair_title), style = MaterialTheme.typography.bodyLarge)
@@ -1014,7 +1016,7 @@ private fun NotesBox(title: String, file: HostMemoryFile, enabled: Boolean, onSa
     val original = file.notes.joinToString("\n")
     var text by rememberSaveable(original) { mutableStateOf(original) }
     SectionLabel(title)
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column(Modifier.padding(horizontal = 20.dp)) {
         if (file.file.isNotBlank()) {
             Text(file.file, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = Vara.colors.muted, modifier = Modifier.padding(bottom = 6.dp))
         }

@@ -202,7 +202,7 @@ fun ListRow(
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
-                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp), color = subtitleColor ?: Vara.colors.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp), color = subtitleColor ?: Vara.colors.muted, maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
             if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColor ?: Vara.colors.soft, maxLines = 1, modifier = Modifier.padding(start = 12.dp))
             if (trailing != null) {

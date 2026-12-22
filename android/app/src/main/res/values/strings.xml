@@ -164,8 +164,8 @@
     <string name="inbox_answer_in_chat">Open the session to answer.</string>
     <string name="mode_plan">Plan</string>
     <string name="mode_build">Build</string>
-    <string name="mode_plan_help">Read and think only: the agent cannot change any file.</string>
-    <string name="mode_build_help">The agent may change files. Each change waits for your approval first.</string>
+    <string name="mode_plan_help">It only reads and thinks</string>
+    <string name="mode_build_help">It may change files and run commands, within your permissions</string>
     <string name="more">More</string>
     <string name="move_to_computer">Move to my computer</string>
     <string name="moved_to">Moved to %1$s</string>
@@ -684,7 +684,7 @@
     <string name="ws_deleted">Workspace deleted; its chats are kept</string>
     <string name="ws_delete">Delete workspace</string>
     <string name="ws_delete_q">Delete %1$s? Its chats are kept and belong to no workspace again.</string>
-    <string name="tm_title">Team and guests</string>
+    <string name="tm_title">Team</string>
     <string name="tm_intro">Invite people to watch or write in a shared chat, or to work in their own session on %1$s — within the limits you set. A guest never gets your keys, private files or memory.</string>
     <string name="tm_create">Create invite</string>
     <string name="tm_guests">Guests</string>
@@ -743,7 +743,7 @@
     <string name="tm_invite_once">This link is shown once. Share it only with the person you invite.</string>
     <string name="tm_loopback">This link only works on that computer itself. To invite someone on your network, that VARA must be reachable there (for example started with --lan).</string>
     <string name="tm_done">Done</string>
-    <string name="sc_title">Scheduling</string>
+    <string name="sc_title">Schedule</string>
     <string name="sc_intro">A job runs a prompt by itself, headless, on %1$s. Nobody approves a scheduled run, so whatever needs a yes is refused. Jobs run while that VARA is running; one that came due while it was stopped runs once when it returns.</string>
     <string name="sc_enabled">Scheduling on</string>
     <string name="sc_enabled_help">Off: jobs are kept but nothing runs, and no new job can be added.</string>
@@ -1050,4 +1050,7 @@
         <item quantity="one">changed %1$d file</item>
         <item quantity="other">changed %1$d files</item>
     </plurals>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="pv_two">Both points are proven</string>
 </resources>

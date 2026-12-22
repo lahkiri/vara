@@ -132,7 +132,7 @@ fun FilesScreen(s: FilesState, a: FilesActions) {
 @Composable
 private fun SearchBox(query: String, onChange: (String) -> Unit) {
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().heightIn(min = 40.dp)
+        Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().heightIn(min = 40.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -165,13 +165,14 @@ private fun PathBar(title: String, dir: String, openDir: (String) -> Unit) {
                 maxLines = 1,
                 modifier = Modifier.let { if (last) it else it.clickable { openDir(path) } }.padding(horizontal = 6.dp, vertical = 8.dp),
             )
-            if (!last) Icon(VIcons.Chevron, null, tint = Vara.colors.muted, modifier = Modifier.size(16.dp))
+            if (!last) Icon(VIcons.Go, null, tint = Vara.colors.muted, modifier = Modifier.size(16.dp))
         }
     }
 }
 
 @Composable
 private fun FileRow(f: FileEntry, showPath: Boolean, onClick: () -> Unit) {
+    Line()
     val kind = if (f.dir) "dir" else FileTree.kind(f.name)
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 8.dp),
@@ -180,7 +181,7 @@ private fun FileRow(f: FileEntry, showPath: Boolean, onClick: () -> Unit) {
         Icon(
             when (kind) { "dir" -> VIcons.Folder; "image" -> VIcons.Image; "video" -> VIcons.Movie; else -> VIcons.File },
             null,
-            tint = if (f.dir) MaterialTheme.colorScheme.primary else Vara.colors.muted,
+            tint = if (f.dir) Vara.colors.soft else Vara.colors.muted,
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(16.dp))
@@ -191,7 +192,7 @@ private fun FileRow(f: FileEntry, showPath: Boolean, onClick: () -> Unit) {
             val sub = if (showPath && f.path.contains('/')) "${FileTree.parent(f.path)}/, $meta" else meta
             Text(sub, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (f.dir) Icon(VIcons.Chevron, null, tint = Vara.colors.muted, modifier = Modifier.size(18.dp))
+        if (f.dir) Icon(VIcons.Go, null, tint = Vara.colors.muted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -202,7 +203,7 @@ private fun Preview(modifier: Modifier, f: FileEntry, p: FilePreview?, a: FilesA
             "${FileTree.size(f.size)}, ${shortTime(f.modified)}, ${f.path}",
             style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
             color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
         )
         when (p) {
             is FilePreview.Text -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {

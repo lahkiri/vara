@@ -104,6 +104,7 @@ fun ProofCard(v: ProofView, onChanges: (() -> Unit)?, onUndoAll: (() -> Unit)?) 
             Text(
                 when {
                     all && v.total == 1 -> stringResource(R.string.pv_one)
+                    all && v.total == 2 -> stringResource(R.string.pv_two)
                     all -> stringResource(R.string.pv_all, v.total)
                     v.proven > 0 -> stringResource(R.string.pv_some, v.proven, v.total)
                     else -> stringResource(R.string.pv_none)
@@ -233,9 +234,10 @@ fun ChangesScreen(s: ChangesState, a: ChangesActions) {
             if (f == null) return@Column
             Box {
                 Row(Modifier.fillMaxWidth().clickable(enabled = files.size > 1) { menu = true }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(Steps.name(f.path), style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Counts(f.adds, f.dels, Modifier.padding(start = 10.dp))
-                    Spacer(Modifier.weight(0.1f))
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text(Steps.name(f.path), style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Counts(f.adds, f.dels, Modifier.padding(start = 10.dp))
+                    }
                     if (files.size > 1) {
                         Text(stringResource(R.string.ch_of, files.indexOf(f) + 1, files.size), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted)
                         Icon(VIcons.Down, null, tint = Vara.colors.muted, modifier = Modifier.padding(start = 8.dp).size(17.dp))

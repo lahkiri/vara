@@ -52,17 +52,17 @@ fun ProviderScreen(current: ProviderInfo?, choices: List<ProviderChoice>, a: Pro
         Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
             Text(stringResource(R.string.pv_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             SectionLabel(stringResource(R.string.pv_provider))
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (c in choices) FilterChip(selected = provider == c.id, onClick = { provider = c.id }, label = { Text(providerName(c.id)) })
             }
             SectionLabel(stringResource(R.string.pv_model))
-            OutlinedTextField(model, { model = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr))
-            if (choice.models.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(model, { model = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr))
+            if (choice.models.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (m in choice.models) FilterChip(selected = model == m, onClick = { model = m }, label = { Text(m, style = MaterialTheme.typography.labelMedium) })
             }
             if (provider == "compatible" || provider == "openrouter") {
                 SectionLabel(stringResource(R.string.pv_base))
-                OutlinedTextField(base, { base = it }, singleLine = true, placeholder = { Text("https://…/v1") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr))
+                OutlinedTextField(base, { base = it }, singleLine = true, placeholder = { Text("https://…/v1") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr))
                 Text(stringResource(R.string.pv_base_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             }
             SectionLabel(stringResource(R.string.pv_key))
@@ -70,7 +70,7 @@ fun ProviderScreen(current: ProviderInfo?, choices: List<ProviderChoice>, a: Pro
                 key, { key = it }, singleLine = true,
                 placeholder = { Text(if (current?.hasKey == true && current.provider == provider) stringResource(R.string.pv_key_saved, current.keyHint ?: "") else stringResource(R.string.pv_key_paste)) },
                 visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
             )
             Text(stringResource(R.string.pv_key_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
