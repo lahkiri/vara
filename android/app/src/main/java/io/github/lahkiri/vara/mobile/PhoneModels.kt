@@ -127,7 +127,9 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         val custom = b.optJSONObject("custom")
         val name = preset ?: custom?.optString("name")?.trim()?.lowercase().orEmpty()
         change { o ->
-            if (rows(o).any { it.optString("name") == name }) refuse("\"$name\" is already added.")
+            // There already: a second try, with a better address or key. Its models stay.
+            val had = rows(o).firstOrNull { it.optString("name") == name }
+            if (had != null && (preset != null || PRESETS.any { it.name == name })) refuse("\"$name\" is already added.")
             val row = if (preset != null) {
                 val p = PRESETS.firstOrNull { it.name == preset } ?: refuse("Unknown provider \"$preset\".")
                 JSONObject().put("name", p.name).put("label", p.label).put("type", p.type).put("baseUrl", p.baseUrl).put("models", JSONArray(p.models.map { JSONObject().put("id", it).put("status", "unknown") }))
@@ -138,7 +140,8 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
                 if (!base.startsWith("https://") && !(keyless && base.startsWith("http://"))) refuse("The address must start with https://, so your key is never sent in the clear.")
                 JSONObject().put("name", name).put("label", name).put("type", if (custom?.optString("type") == "anthropic") "anthropic" else "openai").put("baseUrl", base).put("keyless", keyless).put("models", JSONArray())
             }
-            o.getJSONArray("providers").put(row)
+            // The stored key stays with it, bound to the address it was typed for (keyFor).
+            if (had != null) { for (k in listOf("type", "baseUrl", "keyless")) had.put(k, row.get(k)) } else o.getJSONArray("providers").put(row)
         }
         b.optString("apiKey").trim().ifEmpty { null }?.let { keep(name, it) }
         // The first provider is the one to use: with a key (or none needed) its models are asked for at once.

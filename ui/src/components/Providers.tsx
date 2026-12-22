@@ -62,10 +62,13 @@ export function AddProviderDialog({ state, onClose, onAdded }: { state: Provider
   const [url, setUrl] = useState('')
   const [keyless, setKeyless] = useState(false)
 
+  // A name that is there already: this corrects that provider, so a first try with a wrong key is not a dead end.
+  const again = tab === 'custom' ? state.providers.find((p) => p.name === name.trim().toLowerCase()) : undefined
+
   const submit = async (): Promise<void> => {
     const body = tab === 'preset' && pick ? { preset: pick.name, apiKey: key } : { custom: { name: name.trim().toLowerCase(), type, baseUrl: url.trim(), keyless }, apiKey: key }
     const added = tab === 'preset' && pick ? pick.name : name.trim().toLowerCase()
-    const r = await act('add', () => api<ProvidersState>('POST', BASE, body), t('p_added'))
+    const r = await act('add', () => api<ProvidersState>('POST', BASE, body), t(again ? 'saved' : 'p_added'))
     if (!r) return
     onAdded(r, added)
     // Fetch the real model list right away: that is what the user wants next, and it proves the key.
@@ -103,6 +106,7 @@ export function AddProviderDialog({ state, onClose, onAdded }: { state: Provider
             <input value={url} onChange={(e) => setUrl(e.target.value)} dir="ltr" placeholder="https://api.example.com/v1" />
           </Field>
           <Switch checked={keyless} onChange={setKeyless} label={t('p_keyless')} />
+          {again ? <p className="t3" role="status">{t('p_again', { p: again.label })}</p> : null}
         </>
       )}
       {needsKey ? (
@@ -115,7 +119,7 @@ export function AddProviderDialog({ state, onClose, onAdded }: { state: Provider
           {t('cancel')}
         </Button>
         <Button kind="primary" onClick={() => void submit()} disabled={!ready || !!busy}>
-          {busy ? t('working') : t('p_add')}
+          {busy ? t('working') : t(again ? 'save' : 'p_add')}
         </Button>
       </div>
     </Dialog>

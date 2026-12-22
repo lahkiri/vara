@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Provider, ProviderEvent, AssistantTurn } from '../src/llm/provider.js'
 import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
-import { ensureProviders } from '../src/config/providers.js'
+import { activate, ensureProviders } from '../src/config/providers.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
@@ -111,6 +111,28 @@ describe('manager — providers and models', () => {
     expect(await manager.addProvider({ custom: { name: 'mine', baseUrl: 'ftp://x' } })).toMatchObject({ ok: false, error: expect.stringContaining('http') })
     expect((await manager.addProvider({ custom: { name: 'mine', type: 'openai', baseUrl: 'https://llm.example.com/v1/' } })).ok).toBe(true)
     expect(config.providers['mine']!.baseUrl).toBe('https://llm.example.com/v1')
+  })
+
+  it('a second try under the same name corrects the provider instead of refusing it', async () => {
+    const add = (custom: object, apiKey?: string) => manager.addProvider({ custom: { type: 'openai', ...custom }, ...(apiKey ? { apiKey } : {}) })
+    expect((await add({ name: 'ktai', baseUrl: 'https://wrong.example.com/v1' }, 'first-key-123')).ok).toBe(true)
+    await manager.refresh('ktai')
+    // Another server never gets the stored key by itself.
+    expect(await add({ name: 'ktai', baseUrl: 'https://right.example.com/v1' })).toMatchObject({ ok: false, error: expect.stringContaining('key again') })
+    expect(config.providers['ktai']!.baseUrl).toBe('https://wrong.example.com/v1')
+    expect((await add({ name: 'KTAI', baseUrl: 'https://right.example.com/v1/' }, 'second-key-456')).ok).toBe(true)
+    expect(config.providers['ktai']!.baseUrl).toBe('https://right.example.com/v1')
+    expect(keys.get(config.providers['ktai']!.apiKeySecret)).toBe('second-key-456')
+    expect(Object.keys(config.providers['ktai']!.models)).toContain('big-model')
+    // Same server, new path: the key may stay. The provider in use changes at once.
+    const before = config
+    config = activate(config, 'ktai', 'big-model')
+    expect((await add({ name: 'ktai', baseUrl: 'https://right.example.com/api/v1' })).ok).toBe(true)
+    expect(config.provider).toMatchObject({ name: 'ktai', model: 'big-model', baseUrl: 'https://right.example.com/api/v1' })
+    // A built-in provider keeps its own address.
+    expect(await add({ name: 'groq', baseUrl: 'https://elsewhere.example.com/v1' }, 'k-123456')).toMatchObject({ ok: false, error: expect.stringContaining('another name') })
+    config = before
+    await manager.removeProvider('ktai')
   })
 
   it('fetches the provider model list and keeps manual settings', async () => {

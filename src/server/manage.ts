@@ -14,6 +14,7 @@ import {
   activate,
   activeProviderName,
   addCustomProvider,
+  correctCustomProvider,
   addModel,
   addProviderFromPreset,
   contextOrigin,
@@ -195,6 +196,9 @@ export class Manager {
     const apiKey = text(body['apiKey'], 4_000)
     let name = ''
     const res = await this.guard(async () => {
+      // There already: this is a second try, with a better key or address.
+      const again = text((body['custom'] as Record<string, unknown> | undefined)?.['name'], 40).toLowerCase()
+      if (!text(body['preset'], 40) && this.d.config().providers[again]) return this.correctProvider(again, body['custom'] as Record<string, unknown>, apiKey)
       await this.update((c) => {
         const presetName = text(body['preset'], 40)
         if (presetName) {
@@ -212,6 +216,17 @@ export class Manager {
       if (apiKey) await this.setKey(name, apiKey)
     })
     return res.ok ? good(await this.providers()) : res
+  }
+
+  private async correctProvider(name: string, custom: Record<string, unknown>, apiKey: string): Promise<void> {
+    const preset = findPreset(name)
+    if (preset) throw new Error(`"${name}" is the name of ${preset.label}, which is added already. Choose another name.`)
+    const input = { name, type: custom['type'] === 'anthropic' ? ('anthropic' as const) : ('openai' as const), baseUrl: text(custom['baseUrl'], 300), keyless: custom['keyless'] === true }
+    const fix = (c: VaraConfig): VaraConfig => correctCustomProvider(c, input, !!apiKey)
+    // Checked first, then the key, then the address: the old key never meets a new server.
+    fix(this.d.config())
+    if (apiKey && !input.keyless) await this.d.saveKey(secretNameFor(name), apiKey)
+    await this.update(fix)
   }
 
   private async setKey(name: string, key: string): Promise<void> {

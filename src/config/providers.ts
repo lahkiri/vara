@@ -99,6 +99,33 @@ export function addCustomProvider(config: VaraConfig, input: CustomProviderInput
   return { ...config, providers: { ...config.providers, [input.name]: entry } }
 }
 
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+/**
+ * Adding a provider under a name that is there already corrects it: the first try may have had a wrong address or key,
+ * and the name must not be a dead end. Its models and their settings stay. A stored key only goes to the server it was
+ * given for, so another server needs the key again (`newKey`).
+ */
+export function correctCustomProvider(config: VaraConfig, input: CustomProviderInput, newKey: boolean): VaraConfig {
+  const had = config.providers[input.name]
+  if (!had) return addCustomProvider(config, input)
+  const { [input.name]: _old, ...others } = config.providers
+  const fresh = addCustomProvider({ ...config, providers: others }, input).providers[input.name]!
+  const moved = hostOf(had.baseUrl) !== hostOf(fresh.baseUrl)
+  if (moved && !newKey && !fresh.keyless && !had.keyless) throw new Error('This address is on another server: paste the key again with it.')
+  const models = Object.fromEntries(Object.entries(had.models).map(([id, m]) => [id, moved ? { ...m, status: 'unknown' as const, statusDetail: undefined, checkedAt: undefined } : m]))
+  // Each entry keeps its place in the list.
+  const providers = Object.fromEntries(Object.entries(config.providers).map(([n, p]) => [n, n === input.name ? { ...had, ...fresh, ...(newKey || fresh.keyless || !had.apiKeySecret ? {} : { apiKeySecret: had.apiKeySecret }), models: { ...models, ...fresh.models } } : p]))
+  const next = { ...config, providers }
+  return input.name === activeProviderName(config) ? activate(next, input.name, config.provider.model) : next
+}
+
 export function removeProvider(config: VaraConfig, name: string): VaraConfig {
   if (name === activeProviderName(config)) throw new Error('Cannot remove the provider in use — switch to another one first.')
   const { [name]: _removed, ...rest } = config.providers
