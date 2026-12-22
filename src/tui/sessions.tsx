@@ -1,158 +1,75 @@
 import React, { useEffect, useState } from 'react'
-import { Box, Text, useInput } from 'ink'
-import { listSessions } from '../core/store.js'
-import { formatUsd } from '../llm/cost.js'
+import { Box, Text, useInput, useStdout } from 'ink'
+import { listSessions, type SessionSummary } from '../core/store.js'
+import { SessionLine, sessionRow, type RecentSession } from './home.js'
+import { Field, Screen } from './screen.js'
 import { theme } from './theme.js'
 
-export interface SessionRow {
-  id: string
-  state: string
-  kind: string
-  mode?: string
-  objective: string
-  cwd: string
-  updatedAt: string
-  costUsd: number | null
-  unpricedCalls: number
-  currentId?: string
-}
+type Row = RecentSession & { cwd: string }
 
-/**
- * /sessions overlay: search and switch sessions without leaving the TUI.
- * Scoped to the current directory by default; "all" toggles every directory.
- */
-export function SessionBrowser({
-  cwd,
-  currentId,
-  showAllInitially,
-  onSwitch,
-  onClose,
-}: {
+/** /sessions: every session of this folder, or of every folder, found by name or id while you type. */
+export function SessionBrowser({ cwd, currentId, showAllInitially, maxRows = 14, onSwitch, onClose }: {
   cwd: string
   currentId: string
   showAllInitially?: boolean
+  maxRows?: number
   onSwitch: (id: string) => void
   onClose: () => void
 }): React.ReactElement {
-  const [rows, setRows] = useState<SessionRow[]>([])
+  const [all, setAll] = useState<SessionSummary[] | null>(null)
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
-  const [showAll, setShowAll] = useState(showAllInitially ?? false)
+  const [everywhere, setEverywhere] = useState(showAllInitially ?? false)
+  const { stdout } = useStdout()
+  const width = Math.max(40, (stdout?.columns ?? 100) - 4)
 
   useEffect(() => {
-    void listSessions().then((sessions) => {
-      const here = normalize(cwd)
-      setRows(
-        sessions
-          .filter((s) => showAll || normalize(s.cwd) === here)
-          .map((s) => ({
-            id: s.id,
-            state: s.state,
-            kind: s.kind,
-            objective: s.objective,
-            cwd: s.cwd,
-            updatedAt: s.updatedAt,
-            costUsd: s.costUsd,
-            unpricedCalls: s.unpricedCalls,
-          })),
-      )
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showAll])
+    void listSessions().then(setAll, () => setAll([]))
+  }, [])
 
-  const filtered = rows.filter((r) => r.id.includes(query.toLowerCase()) || r.objective.toLowerCase().includes(query.toLowerCase()))
-  // Cap the rendered rows to the terminal, and keep the selection INSIDE the
-  // visible slice — before this, the highlight could sit on an off-screen row
-  // while Enter opened a session the user never saw selected.
-  const MAX_SHOWN = 12
-  const shown = filtered.slice(0, MAX_SHOWN)
-  const selected = Math.min(index, Math.max(0, shown.length - 1))
+  const here = normalize(cwd)
+  const rows: Row[] = (all ?? []).filter((s) => everywhere || normalize(s.cwd) === here).map((s) => ({ ...sessionRow(s), cwd: s.cwd }))
+  const q = query.toLowerCase()
+  const found = rows.filter((r) => r.id.includes(q) || r.objective.toLowerCase().includes(q))
+  const sel = Math.min(index, Math.max(0, found.length - 1))
+  // The window follows the choice, so the row Enter opens is always one that can be seen.
+  const start = Math.max(0, Math.min(sel - Math.floor(maxRows / 2), found.length - maxRows))
+  const row = found[sel]
 
   useInput((raw, key) => {
-    if (key.escape) {
-      onClose()
-      return
-    }
-    if (key.tab) {
-      setShowAll((v) => !v)
-      setIndex(0)
-      return
-    }
-    if (key.return) {
-      const row = shown[selected]
-      if (row) onSwitch(row.id)
-      return
-    }
-    if (key.upArrow) {
-      setIndex((i) => Math.max(0, i - 1))
-      return
-    }
-    if (key.downArrow) {
-      setIndex((i) => Math.min(shown.length - 1, i + 1))
-      return
-    }
-    // Windows Terminal sends Backspace as \x7f — ink classifies it `delete`.
-    if (key.backspace || key.delete) {
-      setQuery((q) => q.slice(0, -1))
-      setIndex(0)
-      return
-    }
-    if (raw && !key.ctrl && !key.meta && raw >= ' ') {
-      setQuery((q) => q + raw)
-      setIndex(0)
-    }
+    if (key.escape) return onClose()
+    if (key.tab) return setEverywhere((v) => !v), setIndex(0)
+    if (key.return) return void (row && onSwitch(row.id))
+    if (key.upArrow) return setIndex(Math.max(0, sel - 1))
+    if (key.downArrow) return setIndex(Math.min(found.length - 1, sel + 1))
+    // Windows Terminal sends Backspace as \x7f, which ink calls `delete`.
+    if (key.backspace || key.delete) return setQuery((x) => x.slice(0, -1)), setIndex(0)
+    if (raw && !key.ctrl && !key.meta && raw >= ' ') setQuery((x) => x + raw), setIndex(0)
   })
 
+  const folder = cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={theme.user} paddingX={1} marginBottom={1}>
-      <Text bold color={theme.user}>
-        Sessions {showAll ? '(all directories)' : '(this directory)'} <Text dimColor>[Tab toggles scope]</Text>
-      </Text>
-      <Box>
-        <Text color={theme.user}>▸ </Text>
-        <Text>{query || <Text dimColor>type to filter by id or objective…</Text>}</Text>
+    <Screen
+      title="Sessions"
+      right={all ? `${rows.length} in ${everywhere ? 'every folder' : folder}` : 'reading'}
+      keys={[['↑↓', 'move'], ['Enter', 'open'], ['Tab', everywhere ? 'only this folder' : 'every folder'], ['Esc', 'back']]}
+      foot={row ? (
+        <>
+          <Text bold wrap="truncate-end">{row.objective}</Text>
+          <Text color={theme.muted} wrap="truncate-end">{row.id === currentId ? 'open now, ' : ''}{row.id}, {row.cwd}, last used {new Date(row.updatedAt).toLocaleString()}</Text>
+        </>
+      ) : null}
+    >
+      <Field value={query} hint="type part of a name" />
+      <Box flexDirection="column" marginTop={1}>
+        {all && !found.length ? <Text color={theme.muted}>{rows.length ? 'No session has that name.' : 'No sessions here yet.'}</Text> : null}
+        {found.slice(start, start + maxRows).map((r, i) => <SessionLine key={r.id} r={r} chosen={start + i === sel} width={width} />)}
       </Box>
-      <Box flexDirection="column" marginY={1}>
-        {filtered.length === 0 ? (
-          <Text dimColor>No sessions match.</Text>
-        ) : (
-          shown.map((r, i) => (
-            <Text key={r.id} inverse={i === selected}>
-              <Text>{i === selected ? ' ▸ ' : '   '}</Text>
-              <Text bold>{r.id}</Text>
-              {r.id === currentId ? <Text color={theme.brand}> (current)</Text> : null}
-              <Text dimColor> · </Text>
-              <Text color={sessColor(r.state)}>{r.state}</Text>
-              <Text dimColor> · {r.kind}</Text>
-              <Text> {truncate(r.objective, 60)}</Text>
-              <Text dimColor>
-                {'  '}
-                {r.cwd} · {new Date(r.updatedAt).toLocaleString()} · cost{' '}
-                <Text color={r.costUsd === null || r.unpricedCalls > 0 ? theme.warn : undefined}>
-                  {r.costUsd === null ? 'unknown' : `${formatUsd(r.costUsd)}${r.unpricedCalls > 0 ? '+' : ''}`}
-                </Text>
-              </Text>
-            </Text>
-          ))
-        )}
-        {filtered.length > MAX_SHOWN ? <Text dimColor>… {filtered.length - MAX_SHOWN} more — keep typing to narrow</Text> : null}
-      </Box>
-      <Text dimColor>↑/↓ move · Enter open · Tab scope · Esc close</Text>
-    </Box>
+    </Screen>
   )
 }
 
 function normalize(dir: string): string {
   const d = dir.replace(/[\\/]+$/, '')
   return process.platform === 'win32' ? d.toLowerCase() : d
-}
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? text.slice(0, max - 1) + '…' : text
-}
-
-import { stateColor as sessColorBase } from './theme.js'
-import type { SessionState } from '../core/types.js'
-function sessColor(state: string): string {
-  return sessColorBase(state as SessionState)
 }

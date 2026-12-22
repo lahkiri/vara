@@ -30,12 +30,12 @@ async function uiRenders(): Promise<{ ok: boolean; detail: string }> {
   let text = ''
   out.on('data', (c: Buffer) => (text += c.toString('utf8')))
   const app = render(
-    <HomeScreen input="" kind="auto" mode="build" providerName="doctor" model="self-test" cwd={process.cwd()} recent={[]} selected={-1} columns={100} version={VERSION} />,
+    <HomeScreen input="" kind="auto" mode="build" permissions="Ask when risky" model="self-test" cwd={process.cwd()} recent={[]} selected={-1} columns={100} version={VERSION} />,
     { stdout: out as never, stdin: new PassThrough() as never, patchConsole: false, exitOnCtrlC: false, debug: true },
   )
   await new Promise((r) => setTimeout(r, 150))
   app.unmount()
-  const ok = text.includes('Ask anything')
+  const ok = text.includes('Describe a task')
   return { ok, detail: ok ? 'start screen rendered' : 'the interface did not render' }
 }
 

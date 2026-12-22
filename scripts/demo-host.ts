@@ -10,6 +10,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import type { VaraConfig } from '../src/config/config.js'
+import type { Provider } from '../src/llm/provider.js'
 
 export interface DemoHost {
   url: string
@@ -19,11 +21,14 @@ export interface DemoHost {
   /** Answer what the main session waits for, and wait until it is finished. */
   finish: () => Promise<void>
   stop: () => Promise<void>
+  /** For the terminal demo, which runs the main story itself. */
+  config: () => VaraConfig
+  teller: Provider
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-export async function startDemoHost(opts: { port?: number; pace?: number; firstRun?: boolean; outOfCredit?: boolean } = {}): Promise<DemoHost> {
+export async function startDemoHost(opts: { port?: number; pace?: number; firstRun?: boolean; outOfCredit?: boolean; seedOnly?: boolean } = {}): Promise<DemoHost> {
   // The data folder must be chosen before any VARA module loads: paths are fixed at import time.
   const work = mkdtempSync(join(tmpdir(), 'vara-demo-'))
   process.env['VARA_HOME'] = join(work, 'home')
@@ -45,7 +50,7 @@ export async function startDemoHost(opts: { port?: number; pace?: number; firstR
 
 
   await ensureStore()
-  let config = ensureProviders({ ...DEFAULT_CONFIG, provider: { ...DEFAULT_CONFIG.provider, name: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' } })
+  let config = ensureProviders({ ...DEFAULT_CONFIG, provider: { ...DEFAULT_CONFIG.provider, name: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKeyEnv: 'DEEPSEEK_API_KEY', apiKeySecret: 'DEEPSEEK_API_KEY' } })
   // Another provider with a key and one without, so every state of the Models page can be seen.
   for (const n of ['openrouter', 'groq']) config = addProviderFromPreset(config, findPreset(n)!)
   if (config.providers['openrouter']) config.providers['openrouter'].models = { 'qwen/qwen3-coder': { status: 'ok' } } as never
@@ -98,7 +103,8 @@ export async function startDemoHost(opts: { port?: number; pace?: number; firstR
   }
   const settled = (v: { state: string }): boolean => ['completed', 'ready', 'waiting_user', 'paused', 'failed'].includes(v.state)
 
-  if (opts.firstRun) return { url: `http://127.0.0.1:${server.port}/#token=${token}`, project, ids: { tax: '', move: '', speed: '' }, finish: async () => {}, stop: async () => server.close() }
+  const shared = { config: () => config, teller }
+  if (opts.firstRun) return { ...shared, url: `http://127.0.0.1:${server.port}/#token=${token}`, project, ids: { tax: '', move: '', speed: '' }, finish: async () => {}, stop: async () => server.close() }
 
   // Finished work first, moved back in time so the list looks like a week of use.
   for (const { story, hoursAgo } of PAST) {
@@ -113,9 +119,10 @@ export async function startDemoHost(opts: { port?: number; pace?: number; firstR
   await until(move, settled)
   const speed = await start(SPEED.ask)
   if (opts.outOfCredit) await until(await start(CREDIT.ask), settled)
-  const tax = await start(TAX.ask)
-  await until(tax, (v) => v.pendingApprovals.length > 0 || settled(v))
+  const tax = opts.seedOnly ? '' : await start(TAX.ask)
+  if (tax) await until(tax, (v) => v.pendingApprovals.length > 0 || settled(v))
   return {
+    ...shared,
     url: `http://127.0.0.1:${server.port}/#token=${token}`,
     project,
     ids: { tax, move, speed },

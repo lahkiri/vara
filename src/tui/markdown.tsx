@@ -33,10 +33,43 @@ export function parseInline(line: string): Inline[] {
   return out
 }
 
-function Runs({ line, color, bold }: { line: string; color?: string; bold?: boolean }): React.ReactElement {
+/**
+ * Break runs into lines of at most `width` columns, between words. ink's own wrapping leaves the space it broke at in
+ * front of the next line, which makes a paragraph look ragged. Text with double-width characters is left to ink.
+ */
+export function wrapRuns(runs: Inline[], width: number): Inline[][] {
+  if (runs.some((r) => /[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff\uff00-\uffef\ud800-\udfff]/.test(r.text))) return [runs]
+  const lines: Inline[][] = [[]]
+  let used = 0
+  // A word can cross runs ("**bold**,"), so words are gathered first and placed whole.
+  let word: Inline[] = []
+  let gap = ''
+  const place = (): void => {
+    if (!word.length) return
+    const size = word.reduce((n, r) => n + r.text.length, 0)
+    if (used && used + gap.length + size > width) (lines.push([]), (used = 0), (gap = ''))
+    if (gap) lines.at(-1)!.push({ ...word[0]!, text: gap })
+    lines.at(-1)!.push(...word)
+    used += gap.length + size
+    ;(word = []), (gap = '')
+  }
+  for (const r of runs) {
+    for (const part of r.text.split(/(\s+)/)) {
+      if (!part) continue
+      if (/^\s+$/.test(part)) (place(), (gap += part))
+      else word.push({ ...r, text: part })
+    }
+  }
+  place()
+  return lines
+}
+
+function Runs({ line, color, bold, width }: { line: string; color?: string; bold?: boolean; width?: number }): React.ReactElement {
+  const parsed = parseInline(line)
+  const runs = width ? wrapRuns(parsed, width).flatMap((l, i): Inline[] => (i ? [{ text: '\n' }, ...l] : l)) : parsed
   return (
     <>
-      {parseInline(line).map((r, i) => (
+      {runs.map((r, i) => (
         <Text
           key={i}
           bold={bold || r.bold}
@@ -106,19 +139,19 @@ export function Markdown({ text, width }: { text: string; width?: number }): Rea
     <Box flexDirection="column" width={width} flexShrink={0}>
       {clean.map((b, i) => (
         <Box key={i} flexShrink={0} flexDirection="column">
-          {renderBlock(b)}
+          {renderBlock(b, width)}
         </Box>
       ))}
     </Box>
   )
 }
 
-function renderBlock(b: Block): React.ReactElement {
+function renderBlock(b: Block, width?: number): React.ReactElement {
   switch (b.kind) {
     case 'heading':
       return (
         <Text bold color={b.level <= 2 ? theme.brand : theme.accent}>
-          <Runs line={b.text} bold />
+          <Runs line={b.text} bold width={width} />
         </Text>
       )
     case 'bullet':
@@ -129,7 +162,7 @@ function renderBlock(b: Block): React.ReactElement {
           </Box>
           <Box flexShrink={1}>
             <Text>
-              <Runs line={b.text} />
+              <Runs line={b.text} width={width && width - b.indent * 2 - b.marker.length - 1} />
             </Text>
           </Box>
         </Box>
@@ -139,7 +172,7 @@ function renderBlock(b: Block): React.ReactElement {
         <Box>
           <Text color={theme.border}>▎ </Text>
           <Text color={theme.muted} italic>
-            <Runs line={b.text} color={theme.muted} />
+            <Runs line={b.text} color={theme.muted} width={width && width - 2} />
           </Text>
         </Box>
       )
@@ -165,7 +198,7 @@ function renderBlock(b: Block): React.ReactElement {
     default:
       return (
         <Text>
-          <Runs line={b.text} />
+          <Runs line={b.text} width={width} />
         </Text>
       )
   }

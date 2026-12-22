@@ -410,7 +410,11 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 
 ## 9. Terminal UI
 
-- **Ink** (React for the terminal). State lives in `App.tsx`; rendering is in small components (`home`, `palette`, `sessions`, `entries`, `markdown`, `sidebar`, `tabs`, `settings`, `providers`, `mcp`, `format`). **Theme** `theme.ts`: a live palette swapped in place (`applyTheme`).
+- **Ink** (React for the terminal). State lives in `App.tsx`; rendering is in small components. **Theme** `theme.ts`: a live palette swapped in place (`applyTheme`); the first three palettes carry the values of `design/tokens.mjs`, and `tests/tui-design.test.ts` compares them.
+- **The thread (`steps.ts`, `entries.tsx`):** the transcript is one line from the request to the proof. `toView` turns tool calls into steps in plain words (`Read 6 files`, `Changed src/tax.ts +9 −2`, `Ran npm test 45 passed`), the same words the browser uses; only the newest change shows its lines, `/diff` (`changes.tsx`) shows them all. The line turns amber where something waits and green where the points are proven (`core/proof.ts`). The heading of the closing card never says more than that record.
+- **What waits for you (`Gate`):** the card at the end of the thread shows the command, why, what it touches and which network it opens. A message that is only `y`, `a` or `n`, then Enter, answers it. Enter is required on purpose: a message that merely starts with one of these letters can never allow anything.
+- **Screens (`screen.tsx`):** settings, models, tools, sessions, help, cost, changes and agents each take the whole frame with the same head and the same line of keys. `Ctrl K` (`palette.tsx`) finds commands, settings and sessions in one place.
+- **The side panel** opens by itself from 140 columns; `Ctrl B` shows it from 100.
 - **Frame stability:** full-screen mode (alternate buffer) with a frame of `rows-1` height (a frame as tall as the terminal makes Ink redraw everything); fixed rows are `flexShrink={0}`, otherwise they are squeezed when content overflows. Streaming updates are batched every 80 ms. Scrolling: mouse wheel (SGR 1006) or arrow keys.
 - **`resolveKey` in `keymap.ts` is the only input policy:** every key becomes one `KeyAction`; labels and tests derive from it. No competing scattered handlers.
 - **Documented design lesson:** `useInput` is re-attached on every render and a key can arrive before effects run, so a bound handler could read a stale closure. The fix: **ref mirrors** written every render (`overlayRef`, `escArmedRef`, `draftKindRef`…) from which the handler reads exclusively.
@@ -473,6 +477,7 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
 | `/think` | Thinking menu in the message box | same |
 | `/gateway` | Settings → Messaging apps: token, pairing code and switch on one page | same |
 | `/undo` | /undo; Undo on a file in Changes; Undo all in Proof | same |
+| `/diff` | The Changes tab beside the conversation | same |
 | `/checkpoints` | The list is not shown in the browser yet; /undo works | planned |
 | `/compact` | /compact in the message box or the palette; auto-compact runs on its own | same |
 | `/autocompact` | On by default; the web switch for it is not built yet (config context.autoCompact) | planned |
@@ -506,6 +511,7 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
 | `overlay-input` | Dialogs and menus own the keyboard while open | same |
 | `close-overlay` | Esc closes a dialog or menu | same |
 | `open-palette` | Ctrl K | same |
+| `open-help` | /help, or the menu of the account | adapted |
 | `open-settings` | Ctrl O | same |
 | `open-home` | Ctrl Shift O (the browser keeps Ctrl N) | adapted |
 | `close-home` | Close the tab, or open a session | same |
@@ -539,6 +545,8 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
 | Models: n add · x remove | Add a model field, Remove | same |
 | Models: / filter | Filter field above the model list (more than six models) | same |
 | MCP: Enter add · t on/off · r reconnect · d remove | Settings → Tools: Add, switch, Reconnect, Remove | same |
+| Changes (/diff): ↑↓ file · Space scroll | The Changes tab: the files on the left, the lines on the right | same |
+| Cost (/cost): l change the limit | Settings → Cost and limits | same |
 | Sessions overlay: type to filter · Tab scope · Enter open | Search (Ctrl K) · the folder menu in the sidebar · Enter opens the first match | same |
 | Settings: theme, mode, verify command, cheap model, budgets, context, skills | Settings → How it works, Models, Skills, Appearance | same |
 | Start screen: recent sessions, Ctrl N tabs | Home page, the sidebar, and session tabs when switched on in Appearance | same |

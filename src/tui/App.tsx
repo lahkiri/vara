@@ -13,8 +13,9 @@ import { createSession, CreateSessionInput } from '../core/session.js'
 import { contextStatus, estimateSessionTokens, formatTokens } from '../core/context.js'
 import { formatUsd } from '../llm/cost.js'
 import { configFile } from '../config/paths.js'
-import { StateBadge, formatElapsed } from './format.js'
-import { EntryView, entryRows, firstLine, truncate, type Entry } from './entries.js'
+import { formatElapsed } from './format.js'
+import { EntryView, Gate, Thread, answerOf, entryRows, firstLine, gateRows, truncate, type Entry } from './entries.js'
+import { nameOf, standingWords, toView } from './steps.js'
 import { appendEntry, replayTranscript, resumeBanner } from './history.js'
 import { CommandPalette } from './palette.js'
 import { SessionBrowser } from './sessions.js'
@@ -26,8 +27,11 @@ import { TabBar, nextTabId, type TabInfo } from './tabs.js'
 import { Sidebar, SIDEBAR_WIDTH } from './sidebar.js'
 import { PromptBox } from './prompt.js'
 import { applyTheme, findTheme, glyph, SPINNER, tailRows, theme, THEMES, wrappedRows } from './theme.js'
-import { HomeScreen, type DraftKind, type RecentSession } from './home.js'
-import { SettingsScreen, type SkillRow } from './settings.js'
+import { Footer, HomeScreen, sessionRow, toneColor, type DraftKind, type RecentSession } from './home.js'
+import { gitBranch } from '../core/git-branch.js'
+import { proofOf } from '../core/proof.js'
+import { isWorkIntent } from '../core/intent.js'
+import { SettingsScreen, type Page, type SkillRow } from './settings.js'
 import { memoryReply, proposalReply } from './memory-commands.js'
 import { scanForOrders } from '../security/project-trust.js'
 import { discoverAllSkills, discoverSkills, scaffoldSkill, type Skill } from '../core/skills.js'
@@ -53,8 +57,10 @@ import { keySource } from '../runtime.js'
 import { CONNECTORS, connectorServer, findConnector } from '../mcp/connectors.js'
 import { listSecrets } from '../security/vault.js'
 import { resolveKey, type Overlay } from './keymap.js'
-import { agentLine, agentsText, applyAgentEvent, isBusy, swarmSummaryLine, type SwarmView } from './agents.js'
+import { agentNote, agentsText, applyAgentEvent, isBusy, swarmSummaryLine, type SwarmView } from './agents.js'
 import { AgentsScreen } from './agents-view.js'
+import { ChangesScreen } from './changes.js'
+import { CostScreen, money } from './cost-view.js'
 import { costCommand, sessionEngineLines } from '../core/cost-report.js'
 import { ofLimit, runUsage } from '../core/budget.js'
 
@@ -118,7 +124,11 @@ export function App({ session, provider: initialProvider, config: initialConfig,
   const [termRows, setTermRows] = useState(process.stdout.rows ?? 30)
   const [termColumns, setTermColumns] = useState(process.stdout.columns ?? 100)
   const [helpQuery, setHelpQuery] = useState('')
-  const [sidebarOn, setSidebarOn] = useState(true)
+  /** The page the settings open on, and whether /sessions starts with every folder. */
+  const [settingsPage, setSettingsPage] = useState<Page>('How it works')
+  const [sessionsAll, setSessionsAll] = useState(false)
+  /** The side panel comes by itself only where there is room to spare; Ctrl+B shows it from 100 columns. */
+  const [sidebarOn, setSidebarOn] = useState((process.stdout.columns ?? 100) >= 140)
   // --- start screen: shown with no session, or as a "+ New" tab (Ctrl+N) ---
   const [homeOpen, setHomeOpen] = useState(false)
   const [recent, setRecent] = useState<RecentSession[]>([])
@@ -144,6 +154,8 @@ export function App({ session, provider: initialProvider, config: initialConfig,
   const streamingRef = useRef(false)
   const lastActivityRef = useRef<number>(Date.now())
   const activeToolRef = useRef<string | null>(null)
+  /** When each running call began, so the thread can say how long it took. */
+  const toolStartRef = useRef<Record<string, number>>({})
   const escTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastToolOutputRef = useRef<string>('')
   /** Mirror of `input` so async callbacks read the real current draft. */
@@ -237,7 +249,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
             thinkingRef.current = ''
             setThinking('')
           }
-          if (event.reason) push({ kind: 'note', text: event.reason, color: 'gray', group: 'state' })
+          if (event.reason && !event.reason.startsWith('Approval needed')) push({ kind: 'note', text: event.reason, color: 'gray', group: 'state' })
           break
         case 'intent':
           setIntent(event.intent)
@@ -250,8 +262,8 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           if (row) {
             push({
               kind: 'note',
-              text: `agent #${event.swarm ?? 1} · ${agentLine(row, Date.now())}`,
-              color: event.status === 'failed' ? 'red' : event.status === 'done' ? 'green' : event.status === 'waiting' || event.status === 'skipped' ? 'gray' : 'cyan',
+              text: agentNote(row),
+              color: event.status === 'failed' ? 'red' : event.status === 'done' ? 'green' : event.status === 'running' ? 'run' : 'gray',
               group: `sub-${event.swarm ?? 1}-${event.id}`,
             })
           }
@@ -266,15 +278,9 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           break
         }
         case 'approval_request':
-          push({
-            kind: 'note',
-            text: `┌ The agent asks permission\n│ ${event.request.title}\n${event.request.detail.split('\n').slice(0, 12).map((l) => `│ ${l}`).join('\n')}\n│ ${event.request.alwaysAsk ? 'Always asks: this answer is for this action only.' : `Rule: ${event.request.rule.kind} ${event.request.rule.pattern.slice(0, 120)}`}${event.request.editable ? ' · editable in the web/app card' : ''}\n└ /approve to allow once · /deny to decline (scope, duration, rule and edit: web/app card)`,
-            color: 'yellow',
-            group: `approval-${event.request.id}`,
-          })
-          break
+          break // the card at the end of the thread shows it (entries.tsx Gate)
         case 'approval_resolved':
-          push({ kind: 'note', text: event.approved ? `${glyph.ok} approved` : `${glyph.fail} declined`, color: event.approved ? 'green' : 'red', group: `approval-${event.id}` })
+          push({ kind: 'note', text: event.approved ? `You allowed it${event.autoRule ? ' (a choice you saved)' : ''}` : event.expired ? 'Nobody answered, so it was declined' : 'You declined it', color: event.approved ? 'gray' : 'yellow', group: `approval-${event.id}` })
           break
         case 'thinking':
           thinkingRef.current = (thinkingRef.current + event.text).slice(-400)
@@ -290,14 +296,17 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           setThinking('')
           flushStream(push, setStream)
           activeToolRef.current = event.name
+          toolStartRef.current[event.id] = Date.now()
           push({ kind: 'tool', id: event.id, name: event.name, args: event.args })
           break
         case 'tool_end': {
           activeToolRef.current = null
           lastToolOutputRef.current = `[${event.name}] ${event.output}`
+          const began = toolStartRef.current[event.id]
+          delete toolStartRef.current[event.id]
           setEntries((prev) => {
             const next = prev.map((e) =>
-              e.kind === 'tool' && e.id === event.id ? { ...e, ok: event.ok, output: event.output } : e,
+              e.kind === 'tool' && e.id === event.id ? { ...e, ok: event.ok, output: event.output, ...(began ? { ms: Date.now() - began } : {}) } : e,
             )
             const id = activeIdRef.current
             if (id) entriesCacheRef.current[id] = next
@@ -314,7 +323,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         case 'verification':
           push({
             kind: 'note',
-            text: event.ok ? `verification passed: ${firstLine(event.detail)}` : `verification failed: ${firstLine(event.detail)}`,
+            text: event.ok ? 'Every point was checked' : `Not accepted yet: ${firstLine(event.detail)}`,
             color: event.ok ? 'green' : 'red',
             group: 'verification',
           })
@@ -323,31 +332,19 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           flushStream(push, setStream)
           break
         case 'session_summary': {
-          const verifiedCount = event.requirements.filter((r) => r.verified).length
-          const evidence = event.evidence
-            .filter((e) => e.kind === 'command' || e.kind === 'verification' || e.kind === 'git_status')
-            .slice(-6)
-            .map((e) => `${e.ok ? '✓' : '✗'} ${e.output?.split('\n')[0] ?? e.kind}`)
+          const cur = sessionRef.current
           push({
             kind: 'summary',
-            // The engine sets the state before emitting the summary — the
-            // heading must mirror it, not claim completion blindly.
-            state: sessionRef.current?.state ?? 'idle',
+            // The engine sets the state before emitting the summary: the heading must mirror it, not claim completion blindly.
+            state: cur?.state ?? 'idle',
             text: event.summary,
-            requirements: event.requirements,
-            evidence,
-            ...(event.checkedBy !== undefined ? { checkedBy: event.checkedBy } : {}),
-            stats:
-              `${verifiedCount}/${event.requirements.length} requirements verified · ` +
-              `${event.turns} turns · ${event.toolCalls} tool calls · ${formatElapsed(event.elapsedMs / 1000)}` +
-              (event.costUsd === null || event.costUsd === undefined
-                ? ' · cost unknown'
-                : ` · cost ${formatUsd(event.costUsd)}${event.costPartial ? '+' : ''}`),
+            ...(cur && isWorkIntent(cur.intent ?? cur.config.kind) ? { proof: proofOf(cur) } : {}),
+            stats: `${formatElapsed(event.elapsedMs / 1000)}, ${event.turns} turns, ${event.toolCalls} tool calls${event.costUsd === null || event.costUsd === undefined ? ', cost unknown' : `, ${money(event.costUsd)}${event.costPartial ? '+' : ''}`}`,
           })
           break
         }
         case 'waiting':
-          push({ kind: 'note', text: `waiting for you: ${event.reason}`, color: 'yellow', group: 'waiting' })
+          if (!event.reason.startsWith('Approval needed')) push({ kind: 'note', text: event.reason, color: 'yellow', group: 'waiting' })
           break
         case 'budget_warning':
           push({ kind: 'note', text: event.message, color: 'yellow' })
@@ -509,11 +506,13 @@ export function App({ session, provider: initialProvider, config: initialConfig,
     try {
       const all = await listSessions()
       const here = process.cwd().replace(/[\\/]+$/, '').toLowerCase()
+      const rank = { need: 0, work: 1, recent: 2 }
       setRecent(
         all
           .filter((x) => x.cwd.replace(/[\\/]+$/, '').toLowerCase() === here)
-          .slice(0, 5)
-          .map((x) => ({ id: x.id, objective: cleanTitle(x.objective), state: x.state as SessionState, updatedAt: x.updatedAt })),
+          .map(sessionRow)
+          .sort((a, b) => rank[a.group] - rank[b.group])
+          .slice(0, Math.max(5, Math.min(12, (process.stdout.rows ?? 30) - 18))),
       )
     } catch {
       setRecent([])
@@ -760,6 +759,15 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         runCommandRef.current(value)
         return
       }
+      // Something waits for a yes and the message is only y, a or n: that is the answer. It takes Enter, so a message
+      // that merely starts with one of these letters can never allow anything.
+      const asked = activeRef.current?.pendingApprovals?.[0]
+      const answer = asked ? answerOf(value, asked) : null
+      if (asked && answer) {
+        runnerRef.current?.resolveApproval(asked.id, answer !== 'no', undefined, 'owner', answer === 'always' ? { scope: 'folder', duration: 'always', ruleKind: asked.rule.kind, rulePattern: asked.rule.pattern } : undefined)
+        refresh()
+        return
+      }
       const sendCwd = activeRef.current?.config.cwd ?? process.cwd()
       const extra = pendingAttachRef.current.map((a) => a.block)
       pendingAttachRef.current = []
@@ -821,6 +829,10 @@ export function App({ session, provider: initialProvider, config: initialConfig,
       case 'open-settings':
         void loadSkillRows()
         setOverlay('settings')
+        return
+      case 'open-help':
+        setHelpQuery('')
+        setOverlay('help')
         return
       case 'open-home':
         openHome()
@@ -1197,11 +1209,13 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         push({ kind: 'note', text: `auto-compact ${next.context.autoCompact ? `on, at ${Math.round(next.context.autoCompactAt * 100)}%` : 'off'}`, color: 'gray' })
         return
       }
+      case 'diff': {
+        if (!cur) push({ kind: 'note', text: 'no session yet', color: 'gray' })
+        else setOverlay('changes')
+        return
+      }
       case 'cost': {
-        if (!cur) {
-          push({ kind: 'note', text: 'no session yet', color: 'gray' })
-          return
-        }
+        if (!cur || !/^detail/.test(rest[0] ?? '')) return setOverlay('cost')
         push({ kind: 'note', text: [costReport(cur), ...sessionEngineLines(cur)].join('\n'), color: 'gray' })
         return
       }
@@ -1236,6 +1250,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         return
       }
       case 'sessions':
+        setSessionsAll(rest.includes('--all'))
         setOverlay('sessions')
         return
       case 'quit':
@@ -1558,39 +1573,46 @@ export function App({ session, provider: initialProvider, config: initialConfig,
   runCommandRef.current = runCommand
 
   /* ---------------- overlays (rendered on the start screen AND in a session) ---------------- */
-  const overlayRows = Math.max(4, Math.min(14, termRows - 14))
-  const overlays =
-    overlay === 'palette' ? (
-      <CommandPalette
-        onPick={(insert) => {
-          setOverlay(null)
-          setInput(insert)
-          inputRef.current = insert
-        }}
-        onClose={() => setOverlay(null)}
-      />
-    ) : overlay === 'help' ? (
-      <HelpView columns={termColumns} rows={Math.max(6, termRows - 12)} initialQuery={helpQuery} onClose={() => setOverlay(null)} />
+  // A screen of its own takes the whole frame: its title, foot and keys need about eight rows.
+  const screenRows = Math.max(4, termRows - 9)
+  const close = (): void => setOverlay(null)
+  const palette = overlay === 'palette' ? (
+    <CommandPalette
+      config={config}
+      maxRows={Math.max(5, Math.min(16, termRows - 14))}
+      onPick={(pick) => {
+        setOverlay(null)
+        if (pick.kind === 'setting') return void (setSettingsPage(pick.page), setOverlay('settings'))
+        if (pick.kind === 'session') return void (setHomeOpen(false), switchToSession(pick.id))
+        setInput(pick.insert)
+        inputRef.current = pick.insert
+      }}
+      onClose={close}
+    />
+  ) : null
+  const screen =
+    overlay === 'help' ? (
+      <HelpView columns={termColumns} rows={screenRows + 2} initialQuery={helpQuery} onClose={close} />
     ) : overlay === 'providers' || overlay === 'models' ? (
       <ProviderManager
         config={config}
         initial={overlay === 'models' ? 'models' : 'list'}
-        maxRows={overlayRows}
+        maxRows={Math.max(4, screenRows - 3)}
         onChange={onProvidersChange}
         onUse={(next) => void useConfig(next)}
-        onClose={() => setOverlay(null)}
+        onClose={close}
       />
     ) : overlay === 'mcp' ? (
-      <McpScreen config={config} hub={hubRef.current} maxRows={overlayRows} onChange={onProvidersChange} onClose={() => setOverlay(null)} />
+      <McpScreen config={config} hub={hubRef.current} maxRows={Math.max(4, screenRows - 3)} onChange={onProvidersChange} onClose={close} />
     ) : overlay === 'settings' ? (
       <SettingsScreen
         config={config}
         skills={skillRows}
-        maxRows={overlayRows}
+        maxRows={Math.max(6, termRows - 13)}
+        initialPage={settingsPage}
         onChange={(next) => {
           applyTheme(next.ui.theme)
           onProvidersChange(next)
-          setDraftMode((m) => (m === configRef.current.agent.defaultMode ? m : m))
         }}
         onAction={(id) => {
           if (id === 'providers') setOverlay('providers')
@@ -1602,17 +1624,28 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         }}
       />
     ) : overlay === 'agents' ? (
-      <AgentsScreen swarms={agents} maxRows={overlayRows} onCancel={(id) => runnerRef.current?.cancelAgents(id) ?? false} onClose={() => setOverlay(null)} />
+      <AgentsScreen swarms={agents} maxRows={Math.max(4, screenRows - 2)} onCancel={(id) => runnerRef.current?.cancelAgents(id) ?? false} onClose={close} />
+    ) : overlay === 'cost' ? (
+      <CostScreen
+        config={config}
+        {...(active ? { session: `This session  ${costLabel(active.usage)}, ${active.usage.turns} turns, ${active.usage.modelCalls} model calls. /cost details shows what was saved in it.` } : {})}
+        onLimit={() => (setSettingsPage('Cost and limits'), setOverlay('settings'))}
+        onClose={close}
+      />
+    ) : overlay === 'changes' && active ? (
+      <ChangesScreen sessionId={active.id} maxRows={Math.max(4, screenRows - 2)} onClose={close} />
     ) : overlay === 'sessions' ? (
       <SessionBrowser
         cwd={active?.config.cwd ?? process.cwd()}
         currentId={active?.id ?? ''}
+        showAllInitially={sessionsAll}
+        maxRows={Math.max(4, screenRows - 5)}
         onSwitch={(id) => {
           setOverlay(null)
           setHomeOpen(false)
           switchToSession(id)
         }}
-        onClose={() => setOverlay(null)}
+        onClose={close}
       />
     ) : null
 
@@ -1626,33 +1659,42 @@ export function App({ session, provider: initialProvider, config: initialConfig,
     state: s.id === activeId ? state : s.state,
   }))
 
+  if (screen) {
+    return (
+      <Box flexDirection="column" paddingX={2} height={frameHeight}>
+        {screen}
+      </Box>
+    )
+  }
+
   /* ---------------- start screen ---------------- */
   if (showHome) {
     const notes = entries.slice(-3)
     return (
       <Box flexDirection="column" paddingX={1} height={frameHeight}>
         {tabs.length > 0 ? <TabBar tabs={tabInfos} activeId={activeId} homeActive onSelect={selectTab} onNew={openHome} /> : null}
-        {overlays ? (
-          overlays
+        {palette ? (
+          <Box marginTop={2}>{palette}</Box>
         ) : (
           <HomeScreen
             input={input}
             kind={draftKind}
             mode={draftMode}
-            providerName={activeProviderName(config)}
             model={config.provider.model}
             cwd={process.cwd()}
+            branch={gitBranch(process.cwd())}
+            permissions={PERMISSION_WORDS[draftPermissionsRef.current ?? permissionsFromSetting(config.agent.shellApproval)]}
             recent={recent}
             selected={homeSel}
             columns={termColumns}
             version={VERSION}
-            notice={keyMissing ? `No API key for ${activeProviderName(config)} — type /providers to connect a model` : undefined}
+            notice={keyMissing ? `No key for ${activeProviderName(config)} yet. Type /providers to choose what VARA thinks with.` : undefined}
           />
         )}
         {notes.length > 0 && !overlay ? (
           <Box flexDirection="column" height={Math.min(6, notes.reduce((n, e) => n + entryRows(e, termColumns - 2), 0))} overflow="hidden">
             {notes.map((entry, i) => (
-              <EntryView key={i} entry={entry} />
+              <EntryView key={i} entry={entry} width={termColumns - 4} />
             ))}
           </Box>
         ) : null}
@@ -1662,126 +1704,72 @@ export function App({ session, provider: initialProvider, config: initialConfig,
 
   /* ---------------- session view: fit the tail into the terminal rows ---------------- */
   const sidebarVisible = config.ui.sidebar && sidebarOn && termColumns >= 100 && termRows >= SIDEBAR_MIN_ROWS
-  const rule = glyph.rule.repeat(Math.max(10, termColumns - 2))
+  const width = Math.max(20, termColumns - 4)
   const showTabs = tabs.length > 1
-  const inputRows = Math.min(6, wrappedRows(input || ' ', Math.max(10, termColumns - 10)))
-  // Fixed chrome: tabs (0/1) + header 1 + status 1 (no sidebar) + rule 1 +
-  // working line 1 + prompt (border 2 + input rows) + footer 1 + scroll hint 1.
-  const chromeRows = (showTabs ? 1 : 0) + (sidebarVisible ? 0 : 1) + 6 + 2 + inputRows
-  const contentWidth = Math.max(20, termColumns - 2 - (sidebarVisible ? SIDEBAR_WIDTH + 1 : 0))
+  const inputRows = Math.min(6, wrappedRows(input || ' ', Math.max(10, width - 4)))
+  const contentWidth = Math.max(20, width - (sidebarVisible ? SIDEBAR_WIDTH + 1 : 0))
+  const asking = active.pendingApprovals?.[0]
+  const helpful = completionsFor(input)
+  // Fixed chrome: tabs, the title and the line under it, one row of activity, the message, a gap and the footer.
+  const chromeRows = (showTabs ? 1 : 0) + 2 + 1 + 1 + inputRows + 2 + helpful.length
   const bodyRows = Math.max(4, (frameHeight ?? termRows) - chromeRows)
+  const cardRows = asking ? gateRows(asking, contentWidth) : 0
   const streamShown = stream ? tailRows(stream, contentWidth - 4, Math.max(2, Math.floor(bodyRows / 2))) : ''
   const streamRows = streamShown ? wrappedRows(streamShown, contentWidth - 4) + 1 : 0
-  const entryBudget = Math.max(2, bodyRows - streamRows - (scrollOffset > 0 ? 1 : 0))
+  const entryBudget = Math.max(2, bodyRows - streamRows - cardRows - (scrollOffset > 0 ? 1 : 0))
+  // A call that waits for a yes has not run yet: the card stands for it.
+  const view = toView(entries).filter((e) => !(asking && e.kind === 'step' && e.state === 'running'))
 
   // Walk back from the newest visible entry, filling the row budget. A row
   // budget (not an entry count) keeps the frame inside the terminal.
-  const maxOffset = Math.max(0, entries.length - 1)
+  const maxOffset = Math.max(0, view.length - 1)
   const offset = Math.min(scrollOffset, maxOffset)
-  const endIndex = entries.length - offset
+  const endIndex = view.length - offset
   let startIndex = endIndex
   let used = 0
   // An entry taller than what is left is still included (the body clips it at
   // the top, so its END stays visible) — skipping it hid long answers entirely.
   while (startIndex > 0 && used < entryBudget) {
-    used += entryRows(entries[startIndex - 1]!, contentWidth)
+    used += entryRows(view[startIndex - 1]!, contentWidth)
     startIndex--
   }
-  const visibleEntries = entries.slice(startIndex, endIndex)
+  const visibleEntries = view.slice(startIndex, endIndex)
 
-  const promptAccent = state === 'running' ? theme.ok : theme.brand
-  const promptLabel = `${state === 'running' ? spin : glyph.prompt} `
-  const promptPlaceholder = state === 'running' ? 'send a follow-up…' : state === 'ready' ? 'reply, or ask for work…' : 'message, or /help'
-  const wide = termColumns >= 110
-  const hints = wide
-    ? 'Ctrl+N new · Ctrl+K cmds · Ctrl+O settings · Alt+←/→ tabs · Ctrl+B panel · Ctrl+C quit'
-    : termColumns >= 70
-      ? 'Ctrl+N new · Ctrl+K cmds · Ctrl+O settings'
-      : 'Ctrl+K cmds · Ctrl+C quit'
-  const shownIntent = intent ?? active.config.kind
-  const intentColor = shownIntent === 'chat' ? theme.chat : shownIntent === 'question' ? theme.question : shownIntent === 'goal' ? theme.goal : theme.task
+  const promptPlaceholder = asking ? 'Reply, or type / for commands' : state === 'running' ? 'Add something, it is read at the next step' : state === 'waiting_user' ? 'Answer in your own words' : state === 'completed' ? 'Ask for a change, or start something new' : 'Reply, or type / for commands'
   const thinkingTail = config.ui.showThinking && thinking ? thinking.replace(/\s+/g, ' ').trim().slice(-90) : ''
+  const branch = gitBranch(active.config.cwd)
+  const proof = state === 'completed' ? proofOf(active) : null
+  const stand = standingWords({ state, intent: active.intent, ...(proof?.total ? { proof: { proven: proof.proven, total: proof.total } } : {}) } as Parameters<typeof standingWords>[0])
+  const right = [branch, `${ctxPercent}%${ctx.source === 'fallback' ? ' of an assumed window' : ''}`, active.usage.costUsd === null ? 'cost unknown' : `${money(active.usage.costUsd)}${active.usage.costPartial || active.usage.unpricedCalls > 0 ? '+' : ''}`].filter(Boolean).join('    ')
+  const titleRoom = Math.max(12, width - right.length - stand.text.length - 6)
 
   return (
-    <Box flexDirection="column" paddingX={1} height={frameHeight}>
+    <Box flexDirection="column" paddingX={2} height={frameHeight}>
       {showTabs ? <TabBar tabs={tabInfos} activeId={activeId} onSelect={selectTab} onNew={openHome} /> : null}
-      {/* Header: identity + state, always visible */}
-      <Box justifyContent="space-between" flexShrink={0}>
-        <Box flexShrink={1}>
-          <Text bold color={theme.brand}>
-            VARA
-          </Text>
-          <Text color={theme.muted} wrap="truncate-end">
-            {' '}
-            {glyph.sep} {truncate(cleanTitle(active.config.objective), Math.max(10, termColumns - 46))}
-          </Text>
+      <Box justifyContent="space-between" flexShrink={0} marginBottom={1}>
+        <Text wrap="truncate-end">
+          <Text bold>{truncate(nameOf(cleanTitle(active.config.objective)), titleRoom)}</Text>
+          <Text color={toneColor(stand.tone)}>  {asking ? 'waiting for you' : stand.text}</Text>
+        </Text>
+        <Box flexShrink={0} marginLeft={2}>
+          <Text color={ctxPercent > 80 ? theme.warn : theme.muted}>{right}</Text>
         </Box>
-        <Box flexShrink={0}>
-          <Text>
-            <Text bold color={intentColor}>
-              {shownIntent.toUpperCase()}
-            </Text>
-            <Text color={theme.muted}> {glyph.sep} </Text>
-            <Text color={active.config.mode === 'plan' ? theme.plan : theme.build} bold>
-              {modeLabel(active.config).toUpperCase()}
-            </Text>
-            <Text color={theme.muted}> {glyph.sep} </Text>
-          </Text>
-          <StateBadge state={state} />
-        </Box>
-      </Box>
-      {/* Second status line only when the sidebar is hidden — no duplication. */}
-      {!sidebarVisible ? (
-        <Box justifyContent="space-between" flexShrink={0}>
-          <Text color={theme.muted} wrap="truncate-end">
-            {activeProviderName(config)} · {model} · turn {active.usage.turns}
-            {' · cost '}
-            <Text color={active.usage.costPartial || active.usage.unpricedCalls > 0 ? theme.warn : undefined}>
-              {costLabel(active.usage)}
-            </Text>
-          </Text>
-          <Text color={theme.muted} wrap="truncate-end">
-            ctx ~{formatTokens(usedTokens)}/{formatTokens(ctx.requestBudgetTokens)}{' '}
-            <Text color={ctxPercent > 80 ? theme.err : undefined}>
-              ({ctxPercent}%{ctx.source === 'fallback' ? ', assumed window' : ''})
-            </Text>
-          </Text>
-        </Box>
-      ) : null}
-      <Box flexShrink={0}>
-        <Text color={theme.border}>{rule}</Text>
       </Box>
 
       {/* Body: an overlay, or the conversation + optional side panel. flexGrow
-          pins the prompt to the bottom whatever the transcript length. */}
+          pins the message to the bottom whatever the transcript length. */}
       <Box flexGrow={1} flexShrink={1} flexBasis={0} minHeight={0} flexDirection="row" overflow="hidden">
-        {overlays ? (
-          <Box flexDirection="column" flexGrow={1}>
-            {overlays}
-          </Box>
-        ) : (
+        {palette ?? (
           <>
             <Box flexDirection="column" flexGrow={1} flexShrink={1} justifyContent="flex-end" overflow="hidden" marginRight={sidebarVisible ? 1 : 0}>
-              {offset > 0 ? (
-                <Text color={theme.warn}>
-                  {'▼'} {offset} newer entries below {glyph.sep} scroll down or Ctrl+G for the latest
-                </Text>
-              ) : null}
+              {offset > 0 ? <Text color={theme.warn}>{offset} newer below, Ctrl+G for the latest</Text> : null}
               {visibleEntries.map((entry, i) => (
                 <Box key={startIndex + i} flexShrink={0} flexDirection="column">
-                  <EntryView entry={entry} compact={!config.ui.toolDetails} />
+                  <EntryView entry={entry} compact={!config.ui.toolDetails} width={contentWidth} />
                 </Box>
               ))}
-              {streamShown ? (
-                <Box marginTop={1} flexShrink={0}>
-                  <Box width={2} flexShrink={0}>
-                    <Text color={theme.assistant}>{glyph.dot}</Text>
-                  </Box>
-                  <Box flexGrow={1} flexShrink={1}>
-                    <Markdown text={streamShown} />
-                  </Box>
-                </Box>
-              ) : null}
+              {streamShown ? <Thread gap={1}><Markdown text={streamShown} width={contentWidth - 3} /></Thread> : null}
+              {asking && offset === 0 ? <Gate r={asking} more={(active.pendingApprovals?.length ?? 1) - 1} typed={input} width={contentWidth} /> : null}
             </Box>
             {sidebarVisible ? (
               <Sidebar session={active} config={config} ctx={ctx} usedTokens={usedTokens} sections={config.ui.sections} skillNames={skillNames} think={thinkingFor(config, model).level} mcpReady={hubRef.current.tools(new Set(active.config.disabledMcp ?? [])).length} agents={agents} now={Date.now()} />
@@ -1790,54 +1778,42 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         )}
       </Box>
 
-      {/* Live activity line — always one row so the layout never jumps. */}
+      {/* Live activity: always one row, so the layout never jumps. */}
       <Box flexShrink={0}>
-        {workingLabel ? (
-          <Text color={theme.ok} wrap="truncate-end">
+        {workingLabel && !asking && !palette ? (
+          <Text color={theme.run} wrap="truncate-end">
             {spin} {workingLabel}
             <Text color={theme.muted}>
-              {' '}
-              {glyph.sep} {formatElapsed(elapsedSec)} {glyph.sep} Esc Esc to interrupt
-              {thinkingTail ? ` ${glyph.sep} ${thinkingTail}` : ''}
+              {'  '}{formatElapsed(elapsedSec)}, Esc twice to pause{thinkingTail ? `   ${thinkingTail}` : ''}
             </Text>
           </Text>
         ) : (
-          <Text color={theme.muted}> </Text>
+          <Text> </Text>
         )}
       </Box>
 
-      {/* Input */}
-      {completionsFor(input).length > 0 ? (
-        <Box flexDirection="column" paddingLeft={2}>
-          {completionsFor(input).map((c, i) => (
-            <Text key={c.label} dimColor={i > 0}>
-              <Text color={theme.brand}>{c.label}</Text>
-              <Text dimColor>  {c.detail.slice(0, Math.max(10, termColumns - c.label.length - 20))}</Text>
-              {i === 0 ? <Text dimColor>   (Tab)</Text> : null}
-            </Text>
-          ))}
-        </Box>
-      ) : null}
-      <PromptBox
-        value={input}
-        label={promptLabel}
-        placeholder={promptPlaceholder}
-        accent={promptAccent}
-        width={Math.max(20, termColumns - 2)}
-      />
-
-      {/* Footer */}
-      <Box justifyContent="space-between" flexShrink={0}>
-        <Text color={theme.muted} wrap="truncate-end">
-          {active.id} {glyph.sep} {truncate(active.config.cwd, wide ? 36 : 20)} {glyph.sep} {formatElapsed(elapsedSec)} {glyph.sep} {active.usage.toolCalls} tools
-        </Text>
-        <Text color={theme.muted} wrap="truncate-end">
-          {hints}
-        </Text>
-      </Box>
+      {palette ? null : (
+        <>
+          {helpful.length > 0 ? (
+            <Box flexDirection="column" flexShrink={0}>
+              {helpful.map((c, i) => (
+                <Text key={c.label} wrap="truncate-end" {...(i === 0 ? { backgroundColor: theme.sel } : {})}>
+                  {'  '}{c.label.padEnd(22)}<Text color={theme.soft}>{c.detail}</Text>{i === 0 ? <Text color={theme.muted}>   Tab</Text> : null}
+                </Text>
+              ))}
+            </Box>
+          ) : null}
+          <PromptBox value={input} label={`${glyph.prompt} `} placeholder={promptPlaceholder} width={width} />
+          <Box flexShrink={0} marginTop={1}>
+            <Footer mode={modeLabel(active.config).replace(/^./, (x) => x.toUpperCase())} permissions={PERMISSION_WORDS[active.config.permissions ?? permissionsFromSetting(config.agent.shellApproval)]} model={active.config.model ?? config.provider.model} width={width} />
+          </Box>
+        </>
+      )}
     </Box>
   )
 }
+
+const PERMISSION_WORDS: Record<PermissionMode, string> = { ask: 'Ask before commands', risky: 'Ask when risky', auto: 'Auto', bypass: 'Bypass' }
 
 /** Plain-text cost report: spend, tokens, cache hit rate and what the cost engine saved. */
 function costReport(s: Session): string {

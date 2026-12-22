@@ -27,8 +27,8 @@ export const PRESETS: ProviderPreset[] = [
   { name: 'mistral', label: 'Mistral', type: 'openai', baseUrl: 'https://api.mistral.ai/v1', apiKeyEnv: 'MISTRAL_API_KEY', suggestedModels: ['mistral-large-latest'], note: 'console.mistral.ai/api-keys' },
   { name: 'xai', label: 'xAI', type: 'openai', baseUrl: 'https://api.x.ai/v1', apiKeyEnv: 'XAI_API_KEY', suggestedModels: [], note: 'console.x.ai' },
   { name: 'together', label: 'Together AI', type: 'openai', baseUrl: 'https://api.together.xyz/v1', apiKeyEnv: 'TOGETHER_API_KEY', suggestedModels: [], note: 'api.together.ai/settings/api-keys' },
-  { name: 'ollama', label: 'Ollama (local)', type: 'openai', baseUrl: 'http://localhost:11434/v1', apiKeyEnv: '', keyless: true, flavor: 'ollama', suggestedModels: [], note: 'no key — start `ollama serve`' },
-  { name: 'lmstudio', label: 'LM Studio (local)', type: 'openai', baseUrl: 'http://localhost:1234/v1', apiKeyEnv: '', keyless: true, suggestedModels: [], note: 'no key — start the LM Studio server' },
+  { name: 'ollama', label: 'Ollama (local)', type: 'openai', baseUrl: 'http://localhost:11434/v1', apiKeyEnv: '', keyless: true, flavor: 'ollama', suggestedModels: [], note: 'no key, runs on this computer' },
+  { name: 'lmstudio', label: 'LM Studio (local)', type: 'openai', baseUrl: 'http://localhost:1234/v1', apiKeyEnv: '', keyless: true, suggestedModels: [], note: 'no key, runs on this computer' },
 ]
 
 export function findPreset(name: string): ProviderPreset | undefined {

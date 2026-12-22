@@ -1502,6 +1502,8 @@ const en = {
   cmd_savingsHelp: 'An estimate, and how it is counted',
   cmd_routeHelp: 'Strong, standard and cheap',
   cmd_scheduleHelp: 'Work that starts on its own',
+  cmd_diff: 'Changes',
+  cmd_diffHelp: 'Every change this session made to the files, line by line',
 } as const
 
 export type Key = keyof typeof en
@@ -3001,6 +3003,8 @@ const ar: Record<Key, string> = {
   cmd_savingsHelp: 'تقدير، وكيف يُحسب',
   cmd_routeHelp: 'قوي وعادي ورخيص',
   cmd_scheduleHelp: 'عمل يبدأ من تلقاء نفسه',
+  cmd_diff: 'التغييرات',
+  cmd_diffHelp: 'كل ما غيّرته هذه الجلسة في الملفات، سطرًا سطرًا',
 }
 
 const dictionaries: Record<Lang, Record<Key, string>> = { en, ar }

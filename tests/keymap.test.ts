@@ -76,7 +76,6 @@ describe('resolveKey — global chords', () => {
     // Ctrl+A arrives as raw 'a' with ctrl:true; it must not insert a letter.
     expect(resolveKey('a', key({ ctrl: true }), session)).toEqual({ type: 'none' })
     expect(resolveKey('x', key({ meta: true }), session)).toEqual({ type: 'none' })
-    expect(resolveKey('', key({ meta: true }), ctx({ overlay: 'new-session' }))).toEqual({ type: 'none' })
   })
 })
 
@@ -99,13 +98,12 @@ describe('resolveKey — text entry', () => {
   it('Enter submits in every entry context', () => {
     expect(resolveKey('\r', key({ return: true }), welcome)).toEqual({ type: 'submit' })
     expect(resolveKey('\r', key({ return: true }), session)).toEqual({ type: 'submit' })
-    expect(resolveKey('\r', key({ return: true }), ctx({ overlay: 'new-session' }))).toEqual({ type: 'submit' })
     // A running session submits a follow-up — never a second engine start.
     expect(resolveKey('\r', key({ return: true }), ctx({ running: true }))).toEqual({ type: 'submit' })
   })
 
   it('Backspace (ink classifies \\x7f as key.delete) deletes one character', () => {
-    for (const c of [welcome, session, ctx({ overlay: 'new-session' })]) {
+    for (const c of [welcome, session]) {
       expect(resolveKey('\x7f', key({ delete: true }), c)).toEqual({ type: 'delete-back' })
       expect(resolveKey('\b', key({ backspace: true }), c)).toEqual({ type: 'delete-back' })
     }
@@ -114,7 +112,6 @@ describe('resolveKey — text entry', () => {
   it('Ctrl+J inserts a newline and NEVER submits (terminals send a bare "\\n")', () => {
     expect(resolveKey('\n', key({}), welcome)).toEqual({ type: 'newline' })
     expect(resolveKey('\n', key({}), session)).toEqual({ type: 'newline' })
-    expect(resolveKey('\n', key({}), ctx({ overlay: 'new-session' }))).toEqual({ type: 'newline' })
   })
 
   it('a multi-character paste keeps its text and line breaks (printable branch)', () => {
@@ -124,10 +121,14 @@ describe('resolveKey — text entry', () => {
     expect(resolveKey('a\rb', key({}), welcome)).toEqual({ type: 'text', text: 'a\rb' })
   })
 
+  it('? on an empty message opens the keys; inside a message it is a question mark', () => {
+    expect(resolveKey('?', key({}), ctx({ view: 'session', inputEmpty: true }))).toEqual({ type: 'open-help' })
+    expect(resolveKey('?', key({}), ctx({ view: 'session', inputEmpty: false }))).toEqual({ type: 'text', text: '?' })
+  })
+
   it('plain characters become text in every entry context', () => {
     expect(resolveKey('a', key({}), welcome)).toEqual({ type: 'text', text: 'a' })
     expect(resolveKey('a', key({}), session)).toEqual({ type: 'text', text: 'a' })
-    expect(resolveKey('a', key({}), ctx({ overlay: 'new-session' }))).toEqual({ type: 'text', text: 'a' })
   })
 })
 

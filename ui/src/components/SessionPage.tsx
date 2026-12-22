@@ -180,6 +180,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
     add({ id: 'context', slash: 'context', group: 'session', title: t('cmd_context'), description: t('cmd_contextHelp'), run: () => openWork('cost') })
     add({ id: 'status', slash: 'status', group: 'session', title: t('cmd_status'), description: t('cmd_statusHelp'), run: () => openWork('proof') })
     add({ id: 'evidence', slash: 'evidence', group: 'session', title: t('cmd_evidence'), description: t('cmd_evidenceHelp'), run: () => openWork('proof') })
+    add({ id: 'diff', slash: 'diff', group: 'session', title: t('cmd_diff'), description: t('cmd_diffHelp'), run: () => openWork('changes') })
     add({ id: 'last', slash: 'last', group: 'session', title: t('cmd_last'), description: t('cmd_lastHelp'), run: () => openWork('terminal') })
     if (isOwner)
       add({
