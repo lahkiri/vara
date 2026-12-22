@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Provider, ProviderEvent, AssistantTurn } from '../src/llm/provider.js'
 import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
-import { activate, ensureProviders } from '../src/config/providers.js'
+import { activate, addProviderFromPreset, defaultModelFor, ensureProviders, mergeDiscovered } from '../src/config/providers.js'
+import { findPreset } from '../src/llm/presets.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
@@ -111,6 +112,12 @@ describe('manager — providers and models', () => {
     expect(await manager.addProvider({ custom: { name: 'mine', baseUrl: 'ftp://x' } })).toMatchObject({ ok: false, error: expect.stringContaining('http') })
     expect((await manager.addProvider({ custom: { name: 'mine', type: 'openai', baseUrl: 'https://llm.example.com/v1/' } })).ok).toBe(true)
     expect(config.providers['mine']!.baseUrl).toBe('https://llm.example.com/v1')
+  })
+
+  it('OpenRouter starts with its free router, never with whatever its long list begins with', () => {
+    let c = addProviderFromPreset({ ...DEFAULT_CONFIG, providers: {} }, findPreset('openrouter')!)
+    c = mergeDiscovered(c, 'openrouter', [{ id: '~vendor/dearest-latest' }, { id: 'vendor/other' }, { id: 'openrouter/free' }])
+    expect(defaultModelFor(c.providers['openrouter']!)).toBe('openrouter/free')
   })
 
   it('a second try under the same name corrects the provider instead of refusing it', async () => {
