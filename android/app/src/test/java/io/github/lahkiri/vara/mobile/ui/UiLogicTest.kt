@@ -78,4 +78,13 @@ class UiLogicTest {
         assertFalse(ruleCovers(ap, d("prefix", "npm test", "npm testify")))
         assertTrue(ruleCovers(ap, d("action", "shell", "anything")))
     }
+
+    @Test fun `what a program prints can be read in both themes`() {
+        for (theme in listOf(TermColors.DARK, TermColors.LIGHT)) {
+            for (ground in listOf(theme.ground, theme.text) + theme.named.toList()) for (c in theme.named.toList() + theme.text)
+                if (c != ground) assertTrue(TermColors.contrast(theme.legible(c, ground), ground) >= TermColors.READABLE)
+            assertEquals("text hidden on purpose stays hidden", theme.named[1], theme.legible(theme.named[1], theme.named[1]))
+            assertEquals("a colour that can be read is left as it is", theme.named[2], theme.legible(theme.named[2], theme.ground))
+        }
+    }
 }

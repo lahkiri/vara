@@ -36,7 +36,31 @@ class TermColors(val ground: Int, val text: Int, val cursor: Int, val select: In
         else -> { val v = 8 + (c - 232) * 10; argb(v, v, v) }
     }
 
+    /**
+     * [c] as it can be read on [ground]: moved towards white or black until it stands out. Programs choose their colours
+     * for a black screen; "white on red" must stay readable in the light theme too. A program that gives text the colour
+     * of its ground means to hide it, and is left alone.
+     */
+    fun legible(c: Int, ground: Int): Int {
+        if (c == ground || contrast(c, ground) >= READABLE) return c
+        val pole = if (contrast(WHITE, ground) >= contrast(BLACK, ground)) WHITE else BLACK
+        for (part in 1..9) blend(c, pole, part / 10f).let { if (contrast(it, ground) >= READABLE) return it }
+        return pole
+    }
+
     companion object {
+        const val READABLE = 3.2
+        private const val WHITE = 0xFFFFFFFF.toInt()
+        private const val BLACK = 0xFF000000.toInt()
+        private fun light(c: Int): Double {
+            fun part(s: Int): Double = ((c shr s and 255) / 255.0).let { if (it <= 0.04045) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+            return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+        }
+        fun contrast(a: Int, b: Int): Double { val x = light(a); val y = light(b); return (maxOf(x, y) + 0.05) / (minOf(x, y) + 0.05) }
+        fun blend(a: Int, b: Int, part: Float): Int {
+            fun of(s: Int): Int = Math.round((a shr s and 255) * (1 - part) + (b shr s and 255) * part) shl s
+            return BLACK or of(16) or of(8) or of(0)
+        }
         private fun step(v: Int): Int = if (v == 0) 0 else 55 + v * 40
         private fun argb(r: Int, g: Int, b: Int) = 0xFF000000.toInt() or (r shl 16) or (g shl 8) or b
         private fun list(vararg v: Long) = IntArray(v.size) { (0xFF000000 or v[it]).toInt() }
@@ -127,6 +151,8 @@ class TerminalView(context: Context, private val session: TermSession, private v
 
     override fun onDraw(canvas: Canvas) = term.read {
         val reversed = term.reversed
+        // Only its own place: a view inside a Compose screen is not clipped, and would paint over the title above it.
+        canvas.clipRect(0, 0, width, height)
         canvas.drawColor(if (reversed) colors.text else colors.ground)
         // Looking back stays where it was while new lines arrive.
         val now = term.historySize
@@ -180,8 +206,11 @@ class TerminalView(context: Context, private val session: TermSession, private v
         val at = l.attrs[i]
         if (at and Terminal.HIDDEN != 0) return
         val inv = (at and Terminal.INVERSE != 0) != reversed
+        val under = if (inv) colors.of(l.fg[i], colors.text) else colors.of(l.bg[i], colors.ground)
         var c = if (inv) colors.of(l.bg[i], colors.ground) else colors.of(l.fg[i], colors.text)
-        if (at and Terminal.DIM != 0) c = mix(c, if (inv) colors.of(l.fg[i], colors.text) else colors.of(l.bg[i], colors.ground))
+        // Lines and blocks are drawings, in the colours the program chose.
+        if (l.chars[i] !in 0x2500..0x259F) c = colors.legible(c, under)
+        if (at and Terminal.DIM != 0) c = TermColors.blend(c, under, 0.4f)
         ink.color = c
         ink.typeface = if (at and Terminal.BOLD != 0) strong else regular
         ink.textSkewX = if (at and Terminal.ITALIC != 0) -0.2f else 0f
@@ -212,11 +241,6 @@ class TerminalView(context: Context, private val session: TermSession, private v
         val l = term.line(term.y) ?: return
         val c = l.chars[term.x]
         if (c > 32) { ink.color = colors.ground; ink.typeface = regular; ink.textSkewX = 0f; ink.isUnderlineText = false; ink.isStrikeThruText = false; canvas.drawText(l.text(term.x, term.x + 1), x, top + base, ink) }
-    }
-
-    private fun mix(a: Int, b: Int): Int {
-        fun part(s: Int): Int = (((a shr s) and 255) * 3 + ((b shr s) and 255) * 2) / 5 shl s
-        return 0xFF000000.toInt() or part(16) or part(8) or part(0)
     }
 
     // ---- fingers ----

@@ -750,7 +750,7 @@ private fun AgentHints(hints: List<AgentHint>, pick: (AgentHint) -> Unit) {
         for (h in hints) {
             Row(Modifier.fillMaxWidth().clickable { pick(h) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 AgentTag(h)
-                val about = listOfNotNull(h.description.ifEmpty { null }, if (h.chatOnly) stringResource(R.string.agent_chat_only) else null).joinToString(", ")
+                val about = listOfNotNull(h.description.ifEmpty { null }, if (h.chatOnly) stringResource(R.string.agent_chat_only) else null).joinToString(stringResource(R.string.comma))
                 if (about.isNotEmpty()) Text(about, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).weight(1f))
             }
         }

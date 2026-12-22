@@ -247,7 +247,7 @@
     <string name="chat_empty_title">Nothing here yet</string>
     <string name="chat_empty_body">Write a message to start.</string>
     <string name="home_greeting">What shall we work on?</string>
-    <string name="home_greeting_body">Write below and send. The place under it says where it runs.</string>
+    <string name="home_greeting_body">Write below and send. The button under your words says where it runs.</string>
     <string name="home_compose_hint">Start something</string>
     <string name="lang_switch">العربية</string>
 
@@ -930,7 +930,7 @@
     <string name="cost_today_is">Today: %1$s</string>
     <string name="d_key_label">Host key</string>
     <string name="home_add_key">Add a model key</string>
-    <string name="home_add_key_body">Run small sessions on this phone, with your own key</string>
+    <string name="home_add_key_body">Work on this phone itself, with your own key</string>
     <string name="home_answer_all">Answer all %1$d</string>
     <string name="home_today">Today</string>
     <string name="home_earlier">Earlier</string>

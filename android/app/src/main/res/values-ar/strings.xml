@@ -244,7 +244,7 @@
     <string name="chat_empty_title">لا شيء هنا بعد</string>
     <string name="chat_empty_body">اكتب رسالة لتبدأ.</string>
     <string name="home_greeting">على ماذا نشتغل اليوم؟</string>
-    <string name="home_greeting_body">اكتب في الأسفل وأرسل. والمكان المكتوب تحته يقول أين يعمل.</string>
+    <string name="home_greeting_body">اكتب في الأسفل وأرسل. والزر تحت كلامك يقول أين يعمل.</string>
     <string name="home_compose_hint">ابدأ شيئًا</string>
     <string name="lang_switch">English</string>
 
@@ -927,7 +927,7 @@
     <string name="cost_today_is">اليوم: %1$s</string>
     <string name="d_key_label">مفتاح المضيف</string>
     <string name="home_add_key">أضف مفتاح نموذج</string>
-    <string name="home_add_key_body">لتشغيل جلسات صغيرة على هذا الهاتف بمفتاحك</string>
+    <string name="home_add_key_body">للعمل على هذا الهاتف نفسه بمفتاحك</string>
     <string name="home_answer_all">أجب عنها كلها (%1$d)</string>
     <string name="home_today">اليوم</string>
     <string name="home_earlier">قبل ذلك</string>

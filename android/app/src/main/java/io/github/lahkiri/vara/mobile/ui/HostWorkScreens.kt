@@ -129,7 +129,7 @@ fun HostWorkspacesScreen(s: HostWorkspacesState, a: HostWorkspacesActions) {
                                     stringResource(R.string.ws_chats, w.sessions),
                                     w.folder.ifBlank { null }?.let { "\u2068$it\u2069" },
                                     w.instructions.lineSequence().firstOrNull { it.isNotBlank() },
-                                ).joinToString(", ")
+                                ).joinToString(stringResource(R.string.comma))
                                 ListRow(w.name, subtitle = sub, icon = VIcons.Folder, onClick = { a.open(w.id) })
                             }
                         }
@@ -352,7 +352,7 @@ fun HostTeamScreen(s: HostTeamState, a: HostTeamActions) {
                                         if (g.running > 0) stringResource(R.string.tm_running_n, g.running) else null,
                                         costText,
                                         g.grant.expiresAt?.let { stringResource(R.string.tm_access_ends, whenText(it)) },
-                                    ).joinToString(", ")
+                                    ).joinToString(stringResource(R.string.comma))
                                     Text(sub, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TextButton(onClick = { a.edit(g) }, enabled = !s.busy) { Text(stringResource(R.string.tm_edit_guest, g.name)) }

@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,7 +97,7 @@ fun TerminalScreen(title: String, session: TermSession, textSp: Float, a: Termin
         AndroidView(
             factory = { c -> TerminalView(c, session, mods).also { v -> v.textSp = textSp; v.onTextSize = a.textSize; v.onSelection = { selected = it }; view = v } },
             update = { it.colors = colors },
-            modifier = Modifier.weight(1f).fillMaxWidth().background(Color(colors.ground)),
+            modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds().background(Color(colors.ground)),
         )
         KeyRows(held.let { mods }, mods.ctrl, mods.alt, press = { k -> view?.press(k) }, type = { s -> view?.type(s) })
     }
