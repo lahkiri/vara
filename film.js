@@ -8,7 +8,7 @@ const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)), col=(a,b,p)=>{const x=
 const C={bg:'#0E0F10',txt:'#ECEDEE',t2:'#ABADB1',mut:'#8B8E93',ok:'#5CC492',warn:'#E7B450',run:'#A695FF',ink:'#131415',light:'#F2F3F3'}
 // ---------- the frame: 16:9 as made, or 9:16 laid out again (?v=1); and the short cuts (?cut=15, ?cut=6)
 const Q=new URLSearchParams(location.search),VT=Q.get('v')==='1',CUT=+(Q.get('cut')??30),o=(wide,tall)=>VT?tall:wide,CXM=o(960,540)
-if(VT){$('#stage').style.width='1080px';$('#stage').style.height='1920px';Object.assign($('#note').style,{left:'92px',top:'1430px',fontSize:'30px'})}
+if(VT){$('#stage').style.width='1080px';$('#stage').style.height='1920px';Object.assign($('#note').style,{left:'84px',top:CUT===30?'1430px':'1488px',fontSize:'30px'})}
 /** What each cut keeps of the film, in film seconds. The score is cut from the same list (music.py). */
 const KEEP={30:[[0,30]],15:[[0,3],[15,21.5],[24,25.5],[25.5,29.5]],6:[[1.5,3],[16.5,18.5],[26,28.5]]}[CUT]
 let last=''; const st=(el,o)=>{for(const p in o){const v=String(o[p]);if(el['_'+p]!==v){el['_'+p]=v;el.style[p]=v}}}
@@ -118,7 +118,7 @@ const circle=(el,x,y,r)=>st(el,{clipPath:`circle(${Math.max(0,r).toFixed(2)}px a
 window.DUR=KEEP.reduce((n,[a,b])=>n+b-a,0)
 /** Output time to film time, and where the dot was when a cut happened: it travels across the cut instead of jumping. */
 const where=x=>{let n=0;for(let i=0;i<KEEP.length;i++){const[a,b]=KEEP[i];if(x<n+b-a||i===KEEP.length-1)return{t:a+x-n,since:x-n,from:i&&KEEP[i-1][1]!==a?KEEP[i-1][1]-1e-4:null};n+=b-a}}
-const SHORT=CUT===6
+const SHORT=CUT===6,w0=t=>t-KEEP[1][0]
 let dotAt=null
 window.seek=x=>{const w=where(x);let from=null;if(w.from!==null&&w.since<.45){film(w.from);from=dotAt}film(w.t,from,k(w.since,0,.45,E.io))}
 const film=(t,from=null,over=1)=>{
@@ -140,7 +140,7 @@ const film=(t,from=null,over=1)=>{
     const f=$('.bad',aFail),q=k(t,8.75,9.25,E.spring);st(f,{display:'inline-block',opacity:t>=8.75?1:0,transform:`scale(${mix(1.9,1,q).toFixed(4)})`,transformOrigin:'0 60%'})}
   if(t>3.9&&t<6.1){const u=k(t,4.05,5.0,E.out),d=k(t,5.4,6.0,E.io);st($('#behind'),{width:o('1340px','912px'),left:o('290px','84px'),top:(mix(o(430,900),o(92,540),u)-d*560).toFixed(2)+'px',transform:`scale(${mix(1,1.5,d).toFixed(4)})`})}
   const xo={dout:.2,ostep:.008};play(finds,t,5.75,7.2,xo);play(tests,t,7.46,9.12,xo);play(fixes,t,9.46,11.62)
-  show($('#note'),t>6&&t<11.6);if(t>6)st($('#note'),{opacity:(k(t,6.1,6.6,E.soft)*(1-k(t,11.1,11.4,E.soft))).toFixed(3)})
+  const nt=CUT===30?t>6&&t<11.6:t>=15&&t<18.8;show($('#note'),nt);if(CUT!==30){if(nt)st($('#note'),{opacity:(k(w0(t),0,.4,E.soft)*(1-k(t,18.4,18.7,E.soft))).toFixed(3)})}else if(t>6)st($('#note'),{opacity:(k(t,6.1,6.6,E.soft)*(1-k(t,11.1,11.4,E.soft))).toFixed(3)})
   const bOn=t>=9.44&&t<12.1;show($('#B'),bOn)
   if(bOn){const e=k(t,9.44,10.05,E.out),z=o(2.02,1.86);cam($('#B'),z,bh.x,bh.y,mix(o(2100,1200),o(798,38),e),o(118,590)-k(t,10.2,11.4,E.soft)*10)
     dels.forEach((o,i)=>{const q=k(t,10.0+i*.045,10.3+i*.045,E.io);st(o.e,{background:`linear-gradient(90deg,#2D1B1E ${(q*100).toFixed(2)}%,transparent ${(q*100).toFixed(2)}%)`});$$('em',o.e).forEach(m=>st(m,{backgroundColor:`rgb(106 43 51/${q.toFixed(3)})`}));st($('u',o.e),{opacity:q.toFixed(3)})})
