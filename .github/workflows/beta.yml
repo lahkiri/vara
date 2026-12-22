@@ -40,7 +40,7 @@ jobs:
       tag: ${{ needs.tag.outputs.tag }}
     secrets: inherit
 
-  # The releases page keeps the newest three betas, so a visitor finds the official versions. Tags are never removed.
+  # The releases page keeps only the newest beta, so a visitor finds the official versions. Tags are never removed.
   tidy:
     name: put old beta pages away
     needs: release

@@ -73,13 +73,17 @@ export function notes(tag, changelog, files = {}) {
   ].join('\n')
 }
 
-/** Betas whose page can go: all but the newest `keep`. Their tags stay, and pages of anything else are never named. */
-export function oldBetas(tags, keep = 3) {
+/**
+ * Betas whose page can go: all but the newest `keep`, and every one that an official version has overtaken. A visitor
+ * then sees the official version first. Tags stay, and pages of anything else are never named.
+ */
+export function oldBetas(tags, keep = 1) {
   const key = (t) => /^v(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$/.exec(t)?.slice(1).map(Number)
-  return tags
-    .filter(key)
-    .sort((a, b) => { const x = key(a), y = key(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || y[3] - x[3] })
-    .slice(keep)
+  const by = (x, y) => y[0] - x[0] || y[1] - x[1] || y[2] - x[2]
+  const official = tags.map((t) => /^v(\d+)\.(\d+)\.(\d+)$/.exec(t)?.slice(1).map(Number)).filter(Boolean).sort(by)[0]
+  const betas = tags.filter(key).sort((a, b) => by(key(a), key(b)) || key(b)[3] - key(a)[3])
+  const ahead = betas.filter((t) => !official || by(key(t), official) < 0)
+  return betas.filter((t) => !ahead.slice(0, keep).includes(t))
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
