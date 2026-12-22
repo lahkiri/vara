@@ -13,12 +13,13 @@ jobs:
   # The request names the agents to run: "vara opencode", or one of them.
   plan:
     runs-on: ubuntu-latest
-    outputs: { agents: '${{ steps.p.outputs.agents }}' }
+    outputs: { agents: '${{ steps.p.outputs.agents }}', ref: '${{ steps.p.outputs.ref }}' }
     steps:
       - uses: actions/checkout@v4
       - id: p
         run: |
           echo "agents=$(head -1 bench/2026-12-opencode/request.txt | sed 's/^[^:]*: *//' | tr -s ' ' '\n' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          echo "ref=$(sed -n 2p bench/2026-12-opencode/request.txt)" >> "$GITHUB_OUTPUT"
   run:
     needs: plan
     name: ${{ matrix.agent }} ${{ matrix.task }} ${{ matrix.rep }}
@@ -35,11 +36,11 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: actions/checkout@v4
-        with: { ref: v0.9.0, path: vara }
+        with: { ref: '${{ needs.plan.outputs.ref }}', path: vara }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: sudo apt-get install -y -qq ripgrep || (sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep)
-      - name: Build VARA 0.9.0
+      - name: Build VARA
         working-directory: vara
         run: npm ci --no-audit --no-fund && npm run build
       - run: npm i -g --no-audit --no-fund opencode-ai@1.19.6 && opencode --version

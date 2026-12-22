@@ -1,2 +1,3 @@
-2: opencode
-
+3: vara
+batch/prove-any-project
+the agent keeps what it read
