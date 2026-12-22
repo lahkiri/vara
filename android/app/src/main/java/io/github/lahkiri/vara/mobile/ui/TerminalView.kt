@@ -49,7 +49,7 @@ class TermColors(val ground: Int, val text: Int, val cursor: Int, val select: In
     }
 
     companion object {
-        const val READABLE = 3.2
+        const val READABLE = 4.5
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val BLACK = 0xFF000000.toInt()
         private fun light(c: Int): Double {
