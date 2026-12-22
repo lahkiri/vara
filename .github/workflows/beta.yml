@@ -39,3 +39,19 @@ jobs:
     with:
       tag: ${{ needs.tag.outputs.tag }}
     secrets: inherit
+
+  # The releases page keeps the newest three betas, so a visitor finds the official versions. Tags are never removed.
+  tidy:
+    name: put old beta pages away
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | node scripts/release-notes.mjs old-betas | while read -r OLD; do
+            gh release delete "$OLD" --yes
+            echo "put away $OLD"
+          done
