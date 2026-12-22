@@ -20,7 +20,7 @@ jobs:
         env: { DEMO_API_KEY: '${{ secrets.DEMO_API_KEY }}' }
         run: |
           nohup node shoot/meter.mjs "$RUNNER_TEMP/ledger.jsonl" > /dev/null 2>&1 &
-          sleep 1; curl -sf http://127.0.0.1:18991/health
+          curl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:18991/health
       - name: Start an Android 14 phone
         timeout-minutes: 12
         env: { ANDROID_AVD_HOME: '${{ github.workspace }}/../avd' }
