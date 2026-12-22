@@ -139,6 +139,9 @@ class AppModel(private val act: MainActivity) {
 
     val phoneReady: Boolean get() = prefs.hasKey
 
+    /** A session in the phone's Linux is at work or waits for an answer: its VARA must not restart now. */
+    val linuxWorking: Boolean get() = linuxInbox.isNotEmpty() || linuxSessions.any { it.state == "running" }
+
     fun hostOffline(): HostInfo? = if (!prefs.paired) null else HostInfo(prefs.hostName ?: prefs.localUrl ?: "", null, prefs.hostFingerprint, prefs.localUrl, prefs.remoteUrl, Conn.CONNECTING, null)
 
     private fun combine() {

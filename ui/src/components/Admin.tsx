@@ -1,3 +1,4 @@
+import { ErrorNote } from './ErrorNote'
 import qrcode from 'qrcode-generator'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
@@ -109,7 +110,7 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
   const [hours, setHours] = useState(24)
   const [uses, setUses] = useState(1)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [created, setCreated] = useState<CreatedInvite | null>(null)
 
   const pick = (p: typeof preset): void => {
@@ -124,7 +125,7 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
       setCreated(inv)
       onCreated()
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     } finally {
       setBusy(false)
     }
@@ -176,7 +177,7 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
         </Field>
       </div>
       <GrantForm grant={grant} onChange={setGrant} models={models} />
-      {error ? <div className="inline-error" role="alert">{error}</div> : null}
+      <ErrorNote error={error} />
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>
           {t('cancel')}
@@ -192,20 +193,20 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
 function EditDialog({ guest, models, onClose, onSaved }: { guest: GuestRecord; models: ModelsInfo | null; onClose: () => void; onSaved: () => void }) {
   const t = useT()
   const [grant, setGrant] = useState<Grant>(guest.grant)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const save = async (): Promise<void> => {
     try {
       await api('PATCH', `/api/admin/guests/${guest.id}`, { grant: { ...grant, maxModelCalls: grant.maxModelCalls ?? null, maxCostUsd: grant.maxCostUsd ?? null } })
       onSaved()
       onClose()
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     }
   }
   return (
     <Dialog title={`${t('edit')} · ${guest.name}`} onClose={onClose} wide>
       <GrantForm grant={grant} onChange={setGrant} models={models} />
-      {error ? <div className="inline-error" role="alert">{error}</div> : null}
+      <ErrorNote error={error} />
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>
           {t('cancel')}
@@ -227,12 +228,12 @@ export function TeamPage({ models, onOpenSession }: { models: ModelsInfo | null;
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<GuestRecord | null>(null)
   const [sure, setSure] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
 
   const load = useCallback(() => {
     Promise.all([api<Overview>('GET', '/api/admin/overview'), api<GuestRecord[]>('GET', '/api/admin/guests'), api<InviteRecord[]>('GET', '/api/admin/invites')])
       .then(([o, g, i]) => (setOverview(o), setRecords(g), setInvites(i), setError(null)))
-      .catch((e: Error) => setError(e.message))
+      .catch((e: unknown) => setError(e))
   }, [])
   usePolling(load, 5000)
 
@@ -241,7 +242,7 @@ export function TeamPage({ models, onOpenSession }: { models: ModelsInfo | null;
   const can = (g: Grant): string => t(g.ownSession ? 'te_work' : g.sendShared ? 'te_join' : 'te_watch')
   return (
     <Page title={t('t_team')} about={t('te_about')} action={<Button kind="primary" onClick={() => setCreating(true)}>{t('createInvite')}</Button>}>
-      {error ? <div className="inline-error" role="alert">{error}</div> : null}
+      <ErrorNote error={error} />
       <Part title={t('te_guests')} about={guests.length ? undefined : t('noGuests')}>
         {guests.length ? (
           <div className="table-wrap">

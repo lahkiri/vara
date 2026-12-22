@@ -49,6 +49,8 @@ export interface HostedHints {
   signin?: string
   /** Days a browser stays signed in after the owner's link was opened once (VARA_REMEMBER_DAYS). */
   remember?: number
+  /** The command that prints a new secret link on this host. */
+  renew?: string
   /** The hosting operator's name, for "managed by …" and "in …'s panel" (VARA_OPERATOR). */
   operator?: string
   /** What the person's folder is, for the simple interface's words: a bot or a project (VARA_SUBJECT). */

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
- * Remembered devices (hosted plans, `VARA_REMEMBER_DAYS`). The owner proves who they are once with the secret link;
+ * Remembered browsers (`VARA_REMEMBER_DAYS`). The owner proves who they are once with the secret link;
  * the browser then trades that link for a token of its own and keeps only that. A device token:
  *   - acts as the owner, but is not the owner's token (that never stays in the browser);
  *   - expires after `days` without use, and each use moves the expiry forward;
@@ -35,7 +35,7 @@ export class DeviceStore {
   constructor(
     dir: string,
     private readonly ownerDigest: Buffer,
-    private readonly days: number,
+    readonly days: number,
     private readonly now: () => number = Date.now,
   ) {
     this.file = join(dir, 'devices.json')
@@ -130,9 +130,15 @@ export class DeviceStore {
   }
 }
 
-/** Days a hosted device stays signed in without use (`VARA_REMEMBER_DAYS`, 1-365); 0 = off. */
+/**
+ * Days a browser stays signed in without use (`VARA_REMEMBER_DAYS`, 1-365; 0 turns it off). On a person's own host it
+ * is on by default: having to find the secret link again for every new tab is no protection, it only spreads the link.
+ * A branded host decides for its customers, so there it is off until it is set.
+ */
 export function rememberDays(env: NodeJS.ProcessEnv = process.env): number {
-  const n = Number(env['VARA_REMEMBER_DAYS'])
+  const set = env['VARA_REMEMBER_DAYS']?.trim()
+  if (!set) return env['VARA_BRAND']?.trim() ? 0 : 90
+  const n = Number(set)
   return Number.isInteger(n) && n >= 1 && n <= 365 ? n : 0
 }
 

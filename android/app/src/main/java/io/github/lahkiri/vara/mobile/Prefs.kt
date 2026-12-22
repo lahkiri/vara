@@ -84,6 +84,16 @@ class Prefs(context: Context) : HostConfig {
     var autoDownloadUpdates: Boolean
         get() = p.getBoolean("autoDownloadUpdates", true)
         set(v) = p.edit().putBoolean("autoDownloadUpdates", v).apply()
+
+    /** Keep the VARA in the phone's Linux on the newest release of the channel, without asking (Settings → Updates). */
+    var autoUpdateCore: Boolean
+        get() = p.getBoolean("autoUpdateCore", true)
+        set(v) = p.edit().putBoolean("autoUpdateCore", v).apply()
+
+    /** The newest release the last check saw, so starting Linux knows whether to update first without waiting for the network. */
+    var newestTag: String?
+        get() = p.getString("newestTag", null)
+        set(v) = p.edit().putString("newestTag", v).apply()
     /** The newer release already downloaded and verified, waiting for the person to install it. */
     var updateReadyTag: String?
         get() = p.getString("updateReadyTag", null)

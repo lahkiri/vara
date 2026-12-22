@@ -1,3 +1,4 @@
+import { personWords } from '../core/follow-up.js'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Text, useApp, useInput } from 'ink'
 import type { EngineEvent, Mode, Session, SessionIntent, SessionKind, SessionState } from '../core/types.js'
@@ -1118,8 +1119,9 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         const file = join(cur.config.cwd, rest[0] ?? `vara-${cur.id}.md`)
         const md = [`# ${cleanTitle(cur.config.objective)}`, '', `session ${cur.id} · ${cur.config.model ?? ''} · ${cur.state}`, '']
         for (const m of cur.transcript) {
-          if (m.role === 'user' && /^\[(ENGINE|SYSTEM|STATE|BUDGET|FOLLOW-UP INSTRUCTION)/.test(m.content)) continue
-          if (m.role === 'user') md.push('## You', '', m.content.split('\n\n[attached files]')[0]!, '')
+          const words = m.role === 'user' ? personWords(m.content) : null
+          if (m.role === 'user' && words === null) continue
+          if (words !== null) md.push('## You', '', words.split('\n\n[attached files]')[0]!, '')
           else if (m.role === 'assistant' && m.content.trim()) md.push('## VARA', '', m.content, '')
           for (const c of m.toolCalls ?? []) md.push(`> tool: \`${c.name}\` ${c.arguments.slice(0, 200)}`, '')
         }

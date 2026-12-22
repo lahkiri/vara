@@ -11,6 +11,17 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPInputStream
 
 /**
+ * Read a program's output line by line until it ends. Stopping the program closes the stream under the reader, and on
+ * Android that read then throws (InterruptedIOException): it is the end of the output, not a failure. Left uncaught on a
+ * thread of its own it closed the whole app each time the phone's VARA was stopped or updated.
+ */
+internal fun readLines(input: java.io.InputStream, each: (String) -> Unit) {
+    try {
+        input.bufferedReader().forEachLine(each)
+    } catch (_: IOException) { }
+}
+
+/**
  * A real Linux on the phone (no root): an official Alpine or Ubuntu system unpacked into the app's own folder and
  * run with proot. Inside it runs the same VARA the computer runs (`vara serve`, from the release's vara.mjs), with
  * the whole project: shell, npm, git, MCP, skills, permission modes. The app reaches it on 127.0.0.1 only, with a
@@ -169,36 +180,67 @@ class LinuxEnv(
         }
     }
 
+    private fun core(d: Distro) = File(rootfs(d), "opt/vara/vara.mjs")
+
     /** Fetch vara.mjs for [channel] (checked against update.json) into /opt/vara. Returns the release tag. */
     fun installCore(d: Distro, channel: Updates.Channel): String {
         set(status.copy(step = "Downloading the VARA agent (${channel.id})"))
         val m = Updates.latest(channel)
-        val core = m.core ?: throw IOException("release ${m.tag} has no vara.mjs")
-        say("core ${m.tag} ${core.sha256}")
-        val dest = File(rootfs(d), "opt/vara/vara.mjs")
+        val asset = m.core ?: throw IOException("release ${m.tag} has no vara.mjs")
+        say("core ${m.tag} ${asset.sha256}")
         val tmp = File(home, "downloads/vara-${m.tag}.mjs")
-        download(d, "Downloading the VARA agent ${m.tag}", Source(m.url(core), core.sha256), tmp)
-        dest.parentFile!!.mkdirs()
-        tmp.copyTo(dest, overwrite = true)
-        tmp.delete()
-        run(d, "node /opt/vara/vara.mjs --version")
+        download(d, "Downloading the VARA agent ${m.tag}", Source(m.url(asset), asset.sha256), tmp)
+        placeCore(d, tmp)
         return m.tag
     }
 
-    /** Update the agent core in place (the server restarts if it was running). */
-    fun updateCore(channel: Updates.Channel) {
-        val (d, _) = installed() ?: return
-        val wasRunning = server?.isAlive == true
+    /** Put [new] in place of the agent and try it. When it does not even start, the one before it comes back. */
+    internal fun placeCore(d: Distro, new: File, works: () -> Unit = { run(d, "node /opt/vara/vara.mjs --version") }) {
+        val dest = core(d)
+        val before = File(dest.path + ".before")
+        dest.parentFile!!.mkdirs()
+        if (dest.isFile) dest.copyTo(before, overwrite = true)
         try {
+            new.copyTo(dest, overwrite = true)
+            works()
+        } catch (e: Exception) {
+            if (before.isFile) before.copyTo(dest, overwrite = true)
+            throw e
+        } finally {
+            before.delete()
+            new.delete()
+        }
+    }
+
+    /**
+     * Bring the agent to the newest release of [channel]. The server keeps working while the file downloads and
+     * restarts only to change over. A failed update leaves the VARA that was there, running if it was running:
+     * the reason is in the log and, when the person asked for the update ([quiet] false), on the screen.
+     */
+    fun updateCore(channel: Updates.Channel, quiet: Boolean = false) {
+        val (d, had) = installed() ?: return
+        val wasRunning = running
+        var why: String? = null
+        var tag = had
+        try {
+            val m = Updates.latest(channel)
+            if (!Updates.behind(had, m.tag)) return refresh()
+            val asset = m.core ?: throw IOException("release ${m.tag} has no vara.mjs")
+            val tmp = File(home, "downloads/vara-${m.tag}.mjs")
+            val src = Source(m.url(asset), asset.sha256)
+            if (quiet) Fetch.file(src, tmp, { _, _ -> }, { cancel }) else download(d, "Downloading the VARA agent ${m.tag}", src, tmp)
             stop()
             set(Status(Phase.INSTALLING, d, "Updating the VARA agent"))
-            val tag = installCore(d, channel)
-            marker.writeText("distro=${d.id}\ncore=$tag\n")
-            set(Status(Phase.READY, d, coreTag = tag))
-            if (wasRunning) start()
+            placeCore(d, tmp)
+            marker.writeText("distro=${d.id}\ncore=${m.tag}\n")
+            tag = m.tag
+            say("VARA is now ${m.tag}")
         } catch (e: Exception) {
-            fail(d, e.message ?: e.toString())
+            say("update failed: ${e.message ?: e}")
+            if (!quiet) why = e.message ?: e.toString()
         }
+        set(Status(if (running) Phase.RUNNING else Phase.READY, d, error = why, coreTag = tag))
+        if (wasRunning && !running) start()
     }
 
     private fun prepare(d: Distro, root: File) {
@@ -224,7 +266,7 @@ class LinuxEnv(
     fun run(d: Distro, script: String, vars: Map<String, String> = emptyMap()) {
         say("$ $script")
         val p = process(d, script, vars)
-        p.inputStream.bufferedReader().forEachLine { say(it) }
+        readLines(p.inputStream) { say(it) }
         val code = p.waitFor()
         if (code != 0) throw IOException("\"${script.take(60)}\" failed (exit $code); see the log")
     }
@@ -250,7 +292,11 @@ class LinuxEnv(
             val script = "mkdir -p /root/work && exec node /opt/vara/vara.mjs serve --local --port $PORT --cwd /root/work"
             val p = process(d, script, mapOf("VARA_OWNER_TOKEN" to token(), "VARA_LOG" to "text", "VARA_ALLOW_NO_PROVIDER" to "1", "VARA_RUNTIME" to RUNTIME))
             server = p
-            Thread({ p.inputStream.bufferedReader().forEachLine { say(it) }; say("VARA stopped (exit ${runCatching { p.exitValue() }.getOrNull()})"); refresh() }, "vara-linux-log").start()
+            Thread({
+                readLines(p.inputStream) { say(it) }
+                // A newer server may have taken its place already (an update): then this one has nothing more to say.
+                if (server === p) { say("VARA stopped (exit ${runCatching { p.exitValue() }.getOrNull()})"); refresh() }
+            }, "vara-linux-log").start()
             val end = System.currentTimeMillis() + 90_000
             while (System.currentTimeMillis() < end) {
                 if (!p.isAlive) throw IOException("VARA exited during start; see the log")

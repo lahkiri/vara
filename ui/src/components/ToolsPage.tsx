@@ -1,3 +1,4 @@
+import { ErrorNote } from './ErrorNote'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useResource } from '../hooks'
@@ -43,7 +44,7 @@ export function ToolRow({ s, c, busy, onToggle, onOpen, onReconnect, onRemove, o
         <td className={s.status === 'ready' ? '' : 't3'}>{s.status === 'ready' ? writes ? t('to_writes', { n: s.tools, m: writes }) : t('m_tools', { n: s.tools }) : t('to_later')}</td>
         <td>
           {s.needsAuth ? <span className="wait" role="alert">{t(oauth ? 'to_signin' : 'to_key')}</span>
-            : s.status === 'error' ? <span className="bad" title={s.error}>{t('to_stopped')}<span className="clip to-error">{s.error}</span></span>
+            : s.status === 'error' ? <span className="bad" title={s.error}>{t(`pb_${s.problem ?? 'tool_down'}` as Key)}</span>
             : <span className={`state st-${s.status === 'ready' ? 'ok' : s.status === 'connecting' ? 'run' : 'idle'}`}><i className="dot" />{t(`m_st_${s.status}` as Key)}</span>}
         </td>
         <td>
@@ -104,7 +105,7 @@ export function ToolsPage({ me }: { me: Me }) {
   ]
   return (
     <Page title={t('t_tools')} about={t('to_about')} action={mcp.data ? <Button onClick={() => setOpen({ kind: 'add' })}>{t('to_custom')}</Button> : null}>
-      {mcp.error ? <p className="bad">{mcp.error}</p> : null}
+      <ErrorNote error={mcp.error}><Button onClick={mcp.reload}>{t('er_again')}</Button></ErrorNote>
       <Part title={t('to_connected')} about={mcp.data && !servers.length ? t('to_none') : undefined}>
         {servers.length ? (
           <div className="table-wrap">

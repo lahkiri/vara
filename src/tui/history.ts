@@ -1,3 +1,4 @@
+import { personWords } from '../core/follow-up.js'
 import type { Session, TranscriptMessage } from '../core/types.js'
 import type { Entry } from './entries.js'
 
@@ -65,12 +66,12 @@ export function replayTranscript(session: Session, limit = REPLAY_LIMIT): Entry[
   messages.forEach((m: TranscriptMessage, i) => {
     if (m.role === 'user') {
       // Engine-injected control messages are not something the user said.
-      if (/^\[(ENGINE|SYSTEM|BUDGET|FOLLOW-UP INSTRUCTION)/.test(m.content)) return
-      entries.push({ kind: 'user', text: m.content })
+      const words = personWords(m.content)
+      if (words !== null) entries.push({ kind: 'user', text: words })
       return
     }
     if (m.role === 'assistant') {
-      if (m.content.trim()) entries.push({ kind: 'assistant', text: m.content })
+      if (m.content.trim() && (m.content !== '(no output)' || m.toolCalls?.length)) entries.push({ kind: 'assistant', text: m.content })
       for (const call of m.toolCalls ?? []) {
         const trimmed = i < trimBefore
         entries.push({

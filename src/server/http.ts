@@ -8,6 +8,7 @@ import qrcode from 'qrcode-generator'
 import { PRESETS, presetGrant, type GrantPatch, type GrantPreset, type Principal } from './access.js'
 import { brandPage, featureMap, hostLang, hostedHints } from './features.js'
 import { taskCaps } from '../config/hosted.js'
+import { problemCode } from '../core/problem.js'
 import type { DeviceStore } from './devices.js'
 import { pairingLink, type PairedDevices, type PairedDevice } from './paired.js'
 import type { StampedEvent, VaraHost } from './host.js'
@@ -47,7 +48,7 @@ export interface ServerOptions {
   ownerToken?: string
   /** SHA-256 of the owner's token (a headless host keeps only this, never the token). Takes precedence over `ownerToken`. */
   ownerTokenDigest?: Buffer
-  /** Remembered devices (hosted plans): device tokens that act as the owner. See devices.ts. */
+  /** Remembered browsers: device tokens that act as the owner. See devices.ts. */
   devices?: DeviceStore
   /** Paired devices (the phone app): keys of their own, QR pairing, revocable. See paired.ts. */
   paired?: PairedDevices
@@ -178,7 +179,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const OFF_MESSAGE = 'That feature is turned off on this host.'
 
   const json = (res: ServerResponse, status: number, body: unknown): void => {
-    const text = JSON.stringify(body)
+    // Every refusal says its kind (core/problem.ts), so each interface can put it in the person's words.
+    const said = status >= 400 && body !== null && typeof body === 'object' ? (body as { error?: unknown; code?: unknown }) : null
+    const text = JSON.stringify(said && typeof said.error === 'string' && said.code === undefined ? { ...said, code: problemCode(said.error, status) } : body)
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text) })
     res.end(text)
   }
@@ -311,7 +314,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
     /* ---- the page ---- */
     if (method === 'GET' && (url.pathname === '/' || url.pathname.startsWith('/join/'))) {
-      const page = brandPage(opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE, hostedHints())
+      const page = brandPage(opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE, { ...hostedHints(), ...(opts.devices ? { remember: opts.devices.days, renew: opts.ownerTokenDigest ? 'vara serve --rotate-token' : 'vara ui' } : {}) })
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return void res.end(page)
     }

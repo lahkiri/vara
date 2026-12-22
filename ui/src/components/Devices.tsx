@@ -1,3 +1,4 @@
+import { ErrorNote } from './ErrorNote'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { usePolling, useResource } from '../hooks'
@@ -44,7 +45,7 @@ export function DevicesPage() {
   const [sure, setSure] = useState<string | null>(null)
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const [requests, setRequests] = useState<PairRequest[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
 
   const start = async (): Promise<void> => {
@@ -53,7 +54,7 @@ export function DevicesPage() {
     try {
       setPairing(await api<Pairing>('POST', '/api/pair/start'))
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     } finally {
       setBusy(false)
     }
@@ -79,7 +80,7 @@ export function DevicesPage() {
       if (accept) setPairing(null)
       reload()
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     }
   }
   const revoke = async (d: DeviceRow): Promise<void> => {
@@ -88,14 +89,14 @@ export function DevicesPage() {
       await api('DELETE', `/api/devices/${encodeURIComponent(d.id)}`)
       reload()
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     }
   }
 
   const minutes = pairing ? Math.max(1, Math.round((pairing.expiresAt - Date.now()) / 60_000)) : 0
   return (
     <Page title={t('t_devices')} about={t('dv_about')} action={pairing ? null : <Button kind="primary" onClick={() => void start()} disabled={busy}>{t('dv_pairTitle')}</Button>}>
-      {error ? <div className="inline-error" role="alert">{error}</div> : null}
+      <ErrorNote error={error} />
       {requests.map((r) => (
         <Ask key={r.id} title={t('dv_asks', { name: `\u2068${r.name}\u2069` })} actions={<><Button kind="primary" onClick={() => void decide(r, true)}>{t('dv_accept')}</Button><Button kind="ghost" onClick={() => void decide(r, false)}>{t('dv_reject')}</Button></>}>
           <p className="t2">{t('dv_checkKey')} <bdi dir="ltr" className="m">{r.keyFingerprint}</bdi></p>

@@ -46,6 +46,7 @@ export async function startDemoHost(opts: { port?: number; pace?: number; firstR
   const { VaraHost } = await import('../src/server/host.js')
   const { newOwnerToken, startServer } = await import('../src/server/http.js')
   const { Manager } = await import('../src/server/manage.js')
+  const { DeviceStore } = await import('../src/server/devices.js')
 
 
 
@@ -78,7 +79,7 @@ export async function startDemoHost(opts: { port?: number; pace?: number; firstR
     mapLimit: async (items, _limit, fn) => Promise.all(items.map(fn)),
   })
   const token = newOwnerToken()
-  const server = await startServer({ host, manager, ownerToken: token, port: opts.port ?? 7790, bind: '127.0.0.1', onError: (e) => console.error('[demo]', e) })
+  const server = await startServer({ host, manager, ownerToken: token, devices: new DeviceStore(work, Buffer.from('demo'), 1), port: opts.port ?? 7790, bind: '127.0.0.1', onError: (e) => console.error('[demo]', e) })
   const owner = { kind: 'owner' as const }
   access.createInvite(presetGrant('collaborator'), { label: 'Contractor', ttlMs: 48 * 3_600_000, maxUses: 1 })
 

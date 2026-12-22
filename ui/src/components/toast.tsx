@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
-import { ApiError } from '../api'
+import { useT } from '../i18n'
+import { oneLine } from './ErrorNote'
 import { Icon } from './ui'
 
 type Tone = 'ok' | 'err' | 'info'
@@ -9,14 +10,18 @@ interface ToastItem {
   tone: Tone
 }
 
-const ToastCtx = createContext<(text: string, tone?: Tone) => void>(() => {})
+const ToastCtx = createContext<(text: unknown, tone?: Tone) => void>(() => {})
 
 /** Short confirmations and errors that answer an action. They leave by themselves (errors stay longer). */
 export function ToastHost({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([])
   const next = useRef(1)
-  const push = useCallback((text: string, tone: Tone = 'ok') => {
+  const words = useRef(useT())
+  words.current = useT()
+  /** A text to show, or the failure itself: it is put in the person's words here. */
+  const push = useCallback((said: unknown, tone: Tone = 'ok') => {
     const id = next.current++
+    const text = typeof said === 'string' ? said : oneLine(said, words.current)
     setItems((l) => [...l.slice(-3), { id, text, tone }])
     setTimeout(() => setItems((l) => l.filter((t) => t.id !== id)), tone === 'err' ? 7000 : 2800)
   }, [])
@@ -35,7 +40,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
   )
 }
 
-export const useToast = (): ((text: string, tone?: Tone) => void) => useContext(ToastCtx)
+export const useToast = (): ((text: unknown, tone?: Tone) => void) => useContext(ToastCtx)
 
 /** Save a text file from the browser (used by export). */
 export function downloadText(filename: string, text: string, type = 'text/markdown'): void {
@@ -64,7 +69,7 @@ export function useAct(): { busy: string | null; act: <T>(label: string, fn: () 
         if (okText) toast(okText, 'ok')
         return r
       } catch (e) {
-        toast(e instanceof ApiError || e instanceof Error ? e.message : String(e), 'err')
+        toast(e, 'err')
         return undefined
       } finally {
         setBusy(null)

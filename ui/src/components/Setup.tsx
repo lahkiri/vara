@@ -1,10 +1,11 @@
+import { ErrorNote } from './ErrorNote'
 import { useState } from 'react'
 import { api } from '../api'
 import { useResource } from '../hooks'
 import { useT } from '../i18n'
 import type { ProvidersState } from '../types'
 import { Wordmark } from './Logo'
-import { AddProviderDialog, errorWords } from './Providers'
+import { AddProviderDialog } from './Providers'
 import { Button, Field, Icon } from './ui'
 
 const BASE = '/api/manage/providers'
@@ -22,7 +23,7 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
   const [other, setOther] = useState(false)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const preset = (name: string): Pick | null => {
     const p = state.presets.find((x) => x.name === name)
     return p ? { name: p.name, label: p.label.replace(/ \(.*\)$/, ''), note: p.note } : null
@@ -41,11 +42,11 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
       s = await api<ProvidersState>('POST', `${BASE}/activate`, { name })
       s = await api<ProvidersState>('POST', `${url}/test`, { model: s.active.model })
       const m = s.providers.find((p) => p.name === name)?.models.find((x) => x.id === s.active.model)
-      if (m?.status === 'fail') return setError(`${t(errorWords(m.statusDetail ?? ''))}. ${m.statusDetail ?? ''}`)
+      if (m?.status === 'fail') return setError({ code: m.problem ?? 'unknown', detail: m.statusDetail ?? '' })
       set(s)
       onDone()
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     } finally {
       setBusy(false)
     }
@@ -68,7 +69,7 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
             <Field label={t('p_keyLabel')} hint={<bdi dir="ltr">{pick.note}</bdi>}>
               <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" autoFocus placeholder={t('p_keyPlaceholder')} />
             </Field>
-            {error ? <p className="bad" role="alert" dir="auto">{error}</p> : null}
+            <ErrorNote error={error} />
             <div className="bar">
               <Button type="submit" kind="primary" disabled={!key.trim() || busy}>{busy ? t('su_checking') : t('su_use')}</Button>
               <Button kind="ghost" onClick={() => (setPick(null), setKey(''), setError(null))}>{t('back')}</Button>
@@ -84,7 +85,7 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
             {preset('openrouter') ? row('OpenRouter', t('su_openrouter'), <Button onClick={() => setPick(preset('openrouter'))}>{t('mo_addKey')}</Button>) : null}
             {row(t('su_own'), t('su_ownHelp'), NAMED.map(preset).filter((p): p is Pick => !!p).map((p) => <Button key={p.name} small onClick={() => setPick(p)}>{p.label.replace('Google ', '')}</Button>))}
             {row(t('su_other'), t('su_otherHelp'), <Button onClick={() => setOther(true)}>{t('su_choose')}</Button>)}
-            {error ? <p className="bad" role="alert" dir="auto">{error}</p> : null}
+            <ErrorNote error={error} />
             <p className="t3 setup-foot"><Icon name="key" size={14} />{t('su_foot')}</p>
           </>
         )}

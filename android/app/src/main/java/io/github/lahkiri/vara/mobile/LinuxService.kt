@@ -35,12 +35,15 @@ class LinuxService : Service() {
         if (intent?.action == INSTALL || intent?.action == CORE) {
             val distro = Distro.of(intent.getStringExtra("distro"))
             Thread({
-                if (intent.action == INSTALL && distro != null) env.install(distro, ch) else env.updateCore(ch)
+                if (intent.action == INSTALL && distro != null) env.install(distro, ch) else env.updateCore(ch, intent.getBooleanExtra("quiet", false))
                 App.main.post { if (!env.running) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } }
             }, "vara-linux-install").start()
             return START_NOT_STICKY
         }
         if (!env.running) Thread({
+            // The moment nobody is working in it: change to the newer VARA first. A failed update starts the one that is there.
+            if (app.prefs.autoUpdateCore && app.prefs.newestTag?.let { Updates.behind(env.installed()?.second, it) } == true)
+                env.updateCore(Updates.Channel.of(app.prefs.channel), quiet = true)
             env.start()
             if (!env.running) App.main.post { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
         }, "vara-linux-start").start()
@@ -73,6 +76,6 @@ class LinuxService : Service() {
         fun start(c: Context) = c.startForegroundService(Intent(c, LinuxService::class.java))
         fun stop(c: Context) = c.startService(Intent(c, LinuxService::class.java).setAction(STOP))
         fun install(c: Context, d: Distro, ch: Updates.Channel) = c.startForegroundService(Intent(c, LinuxService::class.java).setAction(INSTALL).putExtra("distro", d.id).putExtra("channel", ch.id))
-        fun updateCore(c: Context, ch: Updates.Channel) = c.startForegroundService(Intent(c, LinuxService::class.java).setAction(CORE).putExtra("channel", ch.id))
+        fun updateCore(c: Context, ch: Updates.Channel, quiet: Boolean = false) = c.startForegroundService(Intent(c, LinuxService::class.java).setAction(CORE).putExtra("channel", ch.id).putExtra("quiet", quiet))
     }
 }

@@ -1,3 +1,4 @@
+import { ErrorNote } from './ErrorNote'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useT, type Key } from '../i18n'
@@ -28,7 +29,7 @@ export function Preview({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<PreviewState>({ preview: null, logs: '' })
   const [command, setCommand] = useState('npm run dev')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [showLogs, setShowLogs] = useState(false)
   const [nonce, setNonce] = useState(0)
   const [size, setSize] = useState<keyof typeof WIDTHS>('computer')
@@ -55,7 +56,7 @@ export function Preview({ sessionId }: { sessionId: string }) {
     try {
       setState(await api<PreviewState>('POST', `/api/sessions/${encodeURIComponent(sessionId)}/preview`, { command }))
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     } finally {
       setBusy(false)
     }
@@ -114,7 +115,7 @@ export function Preview({ sessionId }: { sessionId: string }) {
           {p ? <button className="link" onClick={() => setShowLogs((v) => !v)}>{showLogs ? t('pv_hideLogs') : t('pv_logs')}</button> : null}
         </div>
       )}
-      {error ? <p className="bad">{error}</p> : null}
+      <ErrorNote error={error} />
       {p && showLogs ? <pre className="preview-logs" dir="ltr">{state.logs || '…'}</pre> : null}
     </section>
   )

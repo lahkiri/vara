@@ -28,6 +28,8 @@ import { proofOf, type Proof } from '../core/proof.js'
 import { sessionChanges } from '../core/session-changes.js'
 import { findSessionByUid, listSessions, loadSession, saveSession, standing, type SessionSummary } from '../core/store.js'
 import { sessionLog, type LogEvent, type LogRecord } from '../core/event-log.js'
+import { personWords } from '../core/follow-up.js'
+import { sessionProblem, type ProblemCode } from '../core/problem.js'
 import { cleanWorkspaceInput, createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, updateWorkspace, type Workspace } from '../core/workspaces.js'
 import type { SharedNote } from '../core/chat-inbox.js'
 import { SessionRunner } from '../core/runner.js'
@@ -168,6 +170,8 @@ export interface SessionView {
   objective: string
   state: string
   stateReason?: string
+  /** Why it stopped before it was done, as a kind every interface has words for (core/problem.ts); `detail` is the exact message. */
+  problem?: { code: ProblemCode; detail?: string }
   kind: string
   mode: string
   /** Name of the custom mode, when the session runs in one (`mode` is then its base). */
@@ -217,7 +221,11 @@ export interface SessionView {
   /** What the REQUESTING principal may do here — the UI shows controls from this, never from guesses. */
   can: { send: boolean; pause: boolean; setMode: boolean; setModel: boolean; manage: boolean; setPermissions: boolean }
   updatedAt: string
-  transcript: Array<{ role: string; content: string; toolCalls?: Array<{ id: string; name: string; arguments: string }>; toolName?: string; toolCallId?: string; at: string }>
+  /** The number of the last event this view holds: take the view, then every event after it, and nothing is missing or doubled. */
+  seq: number
+  /** What the model has written so far in the message it is writing now (absent when it writes none). */
+  draft?: string
+  transcript: Array<{ role: string; content: string; toolCalls?: Array<{ id: string; name: string; arguments: string }>; toolName?: string; toolCallId?: string; queued?: boolean; at: string }>
 }
 
 function refOf(s: Pick<Session, 'id' | 'participant' | 'shared'>): SessionRef {
@@ -680,12 +688,17 @@ export class VaraHost {
 
   private view(s: Session, p: Principal): SessionView {
     const ref = refOf(s)
+    const { seq, draft } = sessionLog(s.id).position()
+    // The finished message joins the transcript a moment before the next event says so: never show it twice.
+    const stopped = sessionProblem(s.state, s.stateReason)
+    const written = [...s.transcript].reverse().find((m) => m.role === 'assistant')?.content ?? ''
     const branch = gitBranch(s.config.cwd)
     return {
       id: s.id,
       objective: cleanTitle(scrubAll(s.config.objective)),
       state: s.state,
       ...(s.stateReason ? { stateReason: scrubAll(s.stateReason) } : {}),
+      ...(stopped ? { problem: { code: stopped.code, ...(stopped.detail ? { detail: scrubAll(stopped.detail) } : {}) } } : {}),
       kind: s.config.kind,
       mode: s.config.mode,
       ...(s.config.customMode ? { customMode: s.config.customMode } : {}),
@@ -740,14 +753,24 @@ export class VaraHost {
         setPermissions: p.kind === 'owner',
       },
       updatedAt: s.updatedAt,
+      seq,
+      ...(draft && scrubAll(written) !== draft ? { draft } : {}),
       transcript: s.transcript
-        .filter((m) => !(m.role === 'user' && /^\[(ENGINE|STATE|SYSTEM|BUDGET|FOLLOW-UP INSTRUCTION)/.test(m.content)))
+        .flatMap((m) => {
+          const words = m.role === 'user' ? personWords(m.content) : m.content
+          return words === null ? [] : [{ ...m, content: words }]
+        })
+        // Sent while the agent works and not read by it yet: the person sees their message at once, marked as waiting.
+        .concat(s.followUps.filter((f) => f.queued && f.appliedAtTurn === undefined).map((f) => ({ role: 'user' as const, content: f.text, at: f.at, queued: true })))
+        // What the engine keeps where a model answered nothing (the provider failed): the reason is in `stateReason`.
+        .filter((m) => !(m.role === 'assistant' && m.content === '(no output)' && !m.toolCalls?.length))
         .map((m) => ({
           role: m.role,
           content: scrubAll(m.content),
           ...(m.toolCalls ? { toolCalls: m.toolCalls.map((c) => ({ ...c, arguments: scrubAll(c.arguments) })) } : {}),
           ...(m.toolName ? { toolName: m.toolName } : {}),
           ...(m.toolCallId ? { toolCallId: m.toolCallId } : {}),
+          ...((m as { queued?: boolean }).queued ? { queued: true } : {}),
           at: m.at,
         })),
     }
@@ -1434,8 +1457,9 @@ export class VaraHost {
     const s = live.session
     const md = [`# ${cleanTitle(scrubAll(s.config.objective))}`, '', `session ${s.id} · ${s.config.model ?? ''} · ${s.state}`, '']
     for (const m of s.transcript) {
-      if (m.role === 'user' && /^\[(ENGINE|SYSTEM|STATE|BUDGET|FOLLOW-UP INSTRUCTION)/.test(m.content)) continue
-      if (m.role === 'user') md.push('## You', '', scrubAll(m.content.split('\n\n[attached files]')[0]!), '')
+      const words = m.role === 'user' ? personWords(m.content) : null
+      if (m.role === 'user' && words === null) continue
+      if (words !== null) md.push('## You', '', scrubAll(words.split('\n\n[attached files]')[0]!), '')
       else if (m.role === 'assistant' && m.content.trim()) md.push('## VARA', '', scrubAll(m.content), '')
       for (const c of m.toolCalls ?? []) md.push(`> tool: \`${c.name}\` ${scrubAll(c.arguments).slice(0, 200)}`, '')
     }

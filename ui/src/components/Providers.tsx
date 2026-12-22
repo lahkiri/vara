@@ -3,7 +3,7 @@ import { api } from '../api'
 import { useResource } from '../hooks'
 import { useT, type Key } from '../i18n'
 import { formatTokens } from '../transcript'
-import type { CostView, ModelRow, PresetRow, ProviderRow, ProvidersState } from '../types'
+import type { CostView, ModelRow, ProblemCode, PresetRow, ProviderRow, ProvidersState } from '../types'
 import { Page, Part, Row, Rows, Seg, Toggle } from './rows'
 import { useAct, useToast } from './toast'
 import { Button, Dialog, Field, Icon, Menu, MenuItem, Switch } from './ui'
@@ -122,16 +122,9 @@ export function AddProviderDialog({ state, onClose, onAdded }: { state: Provider
   )
 }
 
-const PROVIDER_ERRORS: Array<[RegExp, Key]> = [
-  [/402|credit|quota|insufficient|billing|balance/i, 'mo_noCredit'],
-  [/401|403|invalid.*key|unauthori/i, 'mo_badKey'],
-  [/404|not found|retired/i, 'mo_gone'],
-  [/429|rate/i, 'mo_busy'],
-]
-/** A provider's error in three words; the exact text stays in the title. */
-export function errorWords(detail: string): Key {
-  return PROVIDER_ERRORS.find(([re]) => re.test(detail))?.[1] ?? 'mo_error'
-}
+/** Why a model does not work, in three words for a table; the exact text stays in the title. */
+const SHORT: Partial<Record<ProblemCode, Key>> = { no_credit: 'mo_noCredit', key_refused: 'mo_badKey', model_gone: 'mo_gone', provider_busy: 'mo_busy' }
+const errorWords = (m: ModelRow): Key => (m.problem && SHORT[m.problem]) || 'mo_error'
 
 /** How the last test of a provider went: its best model speaks for it. */
 function LastTest({ p }: { p: ProviderRow }) {
@@ -139,7 +132,7 @@ function LastTest({ p }: { p: ProviderRow }) {
   const good = p.models.find((m) => m.status === 'ok')
   const bad = p.models.find((m) => m.status === 'fail')
   if (good) return <span className="state st-ok"><i className="dot" />{t('mo_works')}</span>
-  if (bad) return <span className="bad" title={bad.statusDetail}>{t(errorWords(bad.statusDetail ?? ''))}</span>
+  if (bad) return <span className="bad" title={bad.statusDetail}>{t(errorWords(bad))}</span>
   return <span className="t3">{t('mo_untested')}</span>
 }
 
@@ -171,7 +164,7 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
                       <i className={`dot st-${m.status === 'ok' ? 'ok' : m.status === 'fail' ? 'bad' : 'idle'}`} title={m.status === 'ok' ? t('p_works') : m.status === 'fail' ? m.statusDetail : t('p_untested')} />
                       <bdi dir="ltr" className="m">{m.id}</bdi>
                     </span>
-                    {m.status === 'fail' ? <div className="bad small" title={m.statusDetail}>{t(errorWords(m.statusDetail ?? ''))}</div> : null}
+                    {m.status === 'fail' ? <div className="bad small" title={m.statusDetail}>{t(errorWords(m))}</div> : null}
                   </td>
                   <td><button className="link num" onClick={() => setCtx(m)} title={t('p_editContext')}>{formatTokens(m.contextTokens)}</button></td>
                   <td>{m.thinking ? <Picker value={m.thinking.level} options={m.thinking.levels.map((l) => ({ value: l, label: t(`think_${l}` as 'think_off') }))} onChange={(v) => void send('think', 'POST', '/model', { action: 'thinking', id: m.id, level: v }, t('saved'))} label={t('p_thinking')} title={m.thinking.note} search={false} /> : <span className="t3">{t('mo_noThink')}</span>}</td>

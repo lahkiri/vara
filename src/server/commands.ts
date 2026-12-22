@@ -231,9 +231,10 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   const wantShare = args.includes('--share')
   const allowedHosts: string[] = publicHost ? [publicHost] : []
   const publicHosts: string[] = []
-  // Hosted plans: a browser may trade the owner's link for its own remembered device token (VARA_REMEMBER_DAYS).
+  // A browser trades the owner's link for a token of its own, so it stays signed in (VARA_REMEMBER_DAYS; Settings → Devices
+  // signs one out). `vara ui` makes a new owner token on every start, which must not sign the person's own browser out.
   const remember = rememberDays()
-  const devices = remember ? new DeviceStore(hostDir, auth ? auth.digest : createHash('sha256').update(ownerToken!).digest(), remember) : undefined
+  const devices = remember ? new DeviceStore(hostDir, auth ? auth.digest : createHash('sha256').update('vara ui').digest(), remember) : undefined
   const disabled = disabledFeatures()
   if (disabled.size) say(`Turned off on this host: ${[...disabled].join(', ')}`)
   let sharing: Sharing | null = null

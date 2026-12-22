@@ -1,3 +1,4 @@
+import { toolProblem, type ProblemCode } from '../core/problem.js'
 import { wrapUntrusted } from '../browser/policy.js'
 import type { Tool, ToolResult } from '../tools/types.js'
 import { McpClient, type McpServerConfig, type McpStatus } from './client.js'
@@ -37,6 +38,8 @@ export interface ServerView {
   status: McpStatus
   tools: number
   error: string
+  /** The kind of that error, for the interfaces' own words (core/problem.ts). */
+  problem?: ProblemCode
   /** Refused for want of a sign-in or a key (HTTP 401/403, or the key is not in the vault). */
   needsAuth: boolean
   config: McpServerConfig
@@ -107,6 +110,7 @@ export class McpHub {
         status: config.enabled === false ? 'disabled' : (c?.status ?? 'connecting'),
         tools: c?.status === 'ready' ? c.tools.length : 0,
         error: c?.error ?? '',
+        ...(c?.error ? { problem: toolProblem(c.error) } : {}),
         needsAuth: c?.needsAuth ?? false,
       }
     })

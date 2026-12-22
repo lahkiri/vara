@@ -1,3 +1,5 @@
+import { ErrorNote } from './ErrorNote'
+import type { ProblemCode } from '../types'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useT } from '../i18n'
@@ -62,7 +64,7 @@ export function SignInDialog({ title, lede, note, footnote, base, onClose, onFin
   const t = useT()
   const [authUrl, setAuthUrl] = useState('')
   const [redirect, setRedirect] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState<unknown>(null)
   const [starting, setStarting] = useState(false)
   const [pasted, setPasted] = useState('')
   const alive = useRef(true)
@@ -82,11 +84,11 @@ export function SignInDialog({ title, lede, note, footnote, base, onClose, onFin
   useEffect(() => {
     if (!authUrl) return
     const timer = window.setInterval(() => {
-      void api<{ state: string; error: string }>('GET', base)
+      void api<{ state: string; error: string; code?: ProblemCode }>('GET', base)
         .then((s) => {
           if (!alive.current) return
           if (s.state === 'done') finish()
-          else if (s.state === 'error') setError(s.error)
+          else if (s.state === 'error') setError({ code: s.code ?? 'tool_down', detail: s.error })
         })
         .catch(() => {})
     }, 1500)
@@ -94,7 +96,7 @@ export function SignInDialog({ title, lede, note, footnote, base, onClose, onFin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUrl])
   const start = async (): Promise<void> => {
-    setError('')
+    setError(null)
     setStarting(true)
     // Opened synchronously so the browser's pop-up blocker lets it through; pointed at the service once we have the address.
     const w = window.open('', '_blank')
@@ -105,18 +107,18 @@ export function SignInDialog({ title, lede, note, footnote, base, onClose, onFin
       if (w) w.location.href = r.authUrl
     } catch (e) {
       w?.close()
-      setError((e as Error).message)
+      setError(e)
     } finally {
       setStarting(false)
     }
   }
   const submit = async (): Promise<void> => {
-    setError('')
+    setError(null)
     try {
       await api('POST', `${base}/code`, { pasted })
       finish()
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     }
   }
   return (
@@ -143,11 +145,7 @@ export function SignInDialog({ title, lede, note, footnote, base, onClose, onFin
           </Button>
         </>
       )}
-      {error ? (
-        <p className="bad" role="alert" dir="auto">
-          {error}
-        </p>
-      ) : null}
+      <ErrorNote error={error} />
       {footnote ? <p className="t3 small">{footnote}</p> : null}
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>

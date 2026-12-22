@@ -426,8 +426,10 @@ class MainActivity : ComponentActivity(), Nav {
                 )
                 Screen.Rules -> PhoneRulesScreen(phoneRules, ::back) { r -> if (app.local.store.forgetApprovalRule(r.id)) toast(getString(R.string.rr_forgotten)); phoneRules = readPhoneRules() }
                 Screen.Updates -> UpdatesScreen(
-                    updates.copy(channel = app.prefs.channel, coreTag = linuxState.coreTag, intervalMinutes = app.prefs.updateIntervalMinutes, autoDownload = app.prefs.autoDownloadUpdates),
-                    UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, ::cancelUpdateDownload, ::installUpdate, if (app.linux.installed() != null) ::updateCore else null, ::pickUpdateInterval, ::setAutoDownload),
+                    updates.copy(channel = app.prefs.channel, intervalMinutes = app.prefs.updateIntervalMinutes, autoDownload = app.prefs.autoDownloadUpdates,
+                        lastChecked = app.prefs.updateCheckedAt.takeIf { it > 0 }?.let { ago(java.time.Instant.ofEpochMilli(it).toString()) },
+                        core = app.linux.installed()?.let { (_, tag) -> CoreUpdate(tag, app.prefs.newestTag, app.prefs.newestTag?.let { n -> Updates.behind(tag, n) } == true, linuxState.phase == LinuxEnv.Phase.INSTALLING, app.prefs.autoUpdateCore, linuxState.error) }),
+                    UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, ::cancelUpdateDownload, ::installUpdate, ::updateCore, ::pickUpdateInterval, ::setAutoDownload) { on -> app.prefs.autoUpdateCore = on; model.touch(); if (on) keepCoreNew(Updates.Channel.of(app.prefs.channel)) },
                 )
                 is Screen.Host -> {
                     val h = hostSettings(s.target)
@@ -603,6 +605,8 @@ class MainActivity : ComponentActivity(), Nav {
                 app.prefs.updateCheckedAt = System.currentTimeMillis()
                 r.onSuccess { m ->
                     offer = m
+                    app.prefs.newestTag = m.tag
+                    keepCoreNew(ch)
                     val v = Updates.verdict(m, BuildConfig.VERSION_CODE.toLong())
                     // The background watcher may have downloaded it while this screen was away.
                     if (app.prefs.updateReadyTag == m.tag) app.prefs.updateReadyFile?.let { name ->
@@ -610,7 +614,7 @@ class MainActivity : ComponentActivity(), Nav {
                         if (f.isFile) apkFile = f
                     }
                     val alreadyReady = v == Updates.Verdict.NEWER && app.prefs.updateReadyTag == m.tag && apkFile?.isFile == true
-                    updates = updates.copy(checking = false, error = null, lastChecked = java.time.LocalTime.now().withNano(0).toString(), ready = alreadyReady,
+                    updates = updates.copy(checking = false, error = null, ready = alreadyReady,
                         offer = UpdateOffer(m.tag, m.version, m.prerelease, v == Updates.Verdict.NEWER, v == Updates.Verdict.OLDER, m.apk?.size ?: 0, m.notes))
                     model.touch()
                     if (v == Updates.Verdict.NEWER && !alreadyReady && app.prefs.autoDownloadUpdates &&
@@ -748,6 +752,17 @@ class MainActivity : ComponentActivity(), Nav {
     private fun updateCore() {
         val ch = Updates.Channel.of(app.prefs.channel)
         LinuxService.updateCore(this, ch)
+    }
+
+    /** The phone's VARA follows the channel by itself, but never while one of its sessions is working. */
+    private fun keepCoreNew(ch: Updates.Channel) {
+        val (_, tag) = app.linux.installed() ?: return
+        val newest = app.prefs.newestTag ?: return
+        val phase = app.linux.status.phase
+        if (!app.prefs.autoUpdateCore || !Updates.behind(tag, newest) || model.linuxWorking) return
+        if (phase == LinuxEnv.Phase.INSTALLING || phase == LinuxEnv.Phase.STARTING) return
+        // Android refuses a service start from an app that just went to the background: the next check tries again.
+        runCatching { LinuxService.updateCore(this, ch, quiet = true) }
     }
 
     private fun pickChannel() = showDialog(DialogSpec.Choice(

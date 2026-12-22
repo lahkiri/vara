@@ -1,3 +1,4 @@
+import { providerProblem, toolProblem } from '../core/problem.js'
 import { findModel } from '../llm/registry.js'
 import type { GatewayControl } from '../gateway/controller.js'
 import { existsSync, statSync } from 'node:fs'
@@ -170,6 +171,7 @@ export class Manager {
             id,
             status: m.status,
             ...(m.statusDetail ? { statusDetail: scrubAll(m.statusDetail) } : {}),
+            ...(m.status === 'fail' ? { problem: providerProblem(m.statusDetail ?? '') } : {}),
             ...(m.checkedAt ? { checkedAt: m.checkedAt } : {}),
             active: name === active && id === cfg.provider.model,
             contextTokens: ctx.windowTokens,
@@ -752,7 +754,7 @@ export class Manager {
                 signedIn: !!st?.signedIn,
                 canRefresh: !!st?.canRefresh,
                 ...(st?.expiresAt ? { expiresAt: st.expiresAt } : {}),
-                login: login ? { state: login.state, error: login.error } : null,
+                login: login ? { state: login.state, error: login.error, ...(login.error ? { code: toolProblem(login.error) } : {}) } : null,
               },
             }
           : {}),

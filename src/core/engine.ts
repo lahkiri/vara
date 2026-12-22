@@ -63,6 +63,7 @@ import { compressToolOutput, contentHash, OutputStore, shrinkForCompaction } fro
 import { planSummary, renderForSummary, SUMMARY_SYSTEM, summaryMessage } from './summarize.js'
 import { naiveInputTokens, recordFromCall, type LimitsConfig, type UsageMeter, DEFAULT_LIMITS, windowStart } from './usage-meter.js'
 import { invalidateRepoMap } from './repomap.js'
+import { wrapFollowUp } from './follow-up.js'
 import { sessionDir } from '../config/paths.js'
 import { join as joinPath } from 'node:path'
 
@@ -851,6 +852,11 @@ export class Engine {
     if (saved > 0) this.savings().compactedChars += saved
   }
 
+  /** A reply cut short (paused, or the connection dropped) stays in the conversation: the person has already read it. */
+  private keepUnfinished(text: string): void {
+    if (text.trim()) this.addMessage({ role: 'assistant', content: text })
+  }
+
   private addMessage(message: Omit<TranscriptMessage, 'at'>): void {
     // "@skill", "@server", "@agents", "@web" in the user's words become an explicit instruction to the model.
     if (message.role === 'user' && message.content.includes('@')) {
@@ -892,11 +898,7 @@ export class Engine {
       this.session.activeRequirements.push(`[follow-up ${f.id.slice(0, 4)}] ${f.text}`)
       this.addMessage({
         role: 'user',
-        content:
-          `[FOLLOW-UP INSTRUCTION — applies from now on; it is now an ACTIVE REQUIREMENT ` +
-          `numbered ${this.session.activeRequirements.length}]\n${f.text}\n\n` +
-          `Re-evaluate the current plan. State in one line what changes, then continue. ` +
-          `When you later claim completion you must list this requirement's number in verifiedRequirements.`,
+        content: wrapFollowUp(f.text, this.session.activeRequirements.length),
       })
       this.emit({ type: 'followup_applied', id: f.id, turn })
     }
@@ -1234,6 +1236,7 @@ export class Engine {
             // The request was in flight: tokens may have been consumed but
             // none were reported — record the attempt with UNKNOWN usage.
             this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
+            this.keepUnfinished(assistantText)
             this.setState('paused', 'Paused by you. State saved; send a message to resume.')
             await this.save()
             return 'stop'
@@ -1252,12 +1255,14 @@ export class Engine {
     } catch (err) {
       if (this.abort.signal.aborted) {
         this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
+        this.keepUnfinished(assistantText)
         this.setState('paused', 'Paused by you. State saved; send a message to resume.')
         await this.save()
         return 'stop'
       }
       const message = (err as Error).message
       this.recordModelCall(undefined, `Request failed: ${message}`)
+      this.keepUnfinished(assistantText)
       this.setState('paused', `Run interrupted: ${message}`)
       await this.save()
       return 'stop'

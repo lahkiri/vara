@@ -1,3 +1,4 @@
+import { ErrorNote } from './ErrorNote'
 import { Setup } from './Setup'
 import { askedTitle } from '../approval-words'
 import { useContext, useState } from 'react'
@@ -12,7 +13,7 @@ import { parseQuestion } from './Approvals'
 import { Composer } from './Composer'
 import { Count } from './Thread'
 import { VaraNotice, homeWords, isSimple } from './Simple'
-import type { Route } from './Sidebar'
+import { folderOf, type Route } from './Sidebar'
 import { useToast } from './toast'
 import { Ask } from './rows'
 import { Button, Icon, PermissionSelect, StatusText } from './ui'
@@ -31,8 +32,28 @@ const SUGGESTIONS: Record<Lang, Array<{ text: string; note: Key }>> = {
   ],
 }
 
+/** Sessions as rows: name, how it stands, what it changed, its folder when there are several. */
+export function SessionRows({ sessions, onPick, cost = true }: { sessions: SessionSummary[]; onPick: (id: string) => void; cost?: boolean }) {
+  const many = new Set(sessions.map((s) => s.cwd)).size > 1
+  return (
+    <ul className="lt lt-recent">
+      {sessions.map((s) => (
+        <li key={s.id}>
+          <button onClick={() => onPick(s.id)}>
+            <span className="clip" dir="auto">{nameOf(s.objective)}{many ? <bdi dir="ltr" className="t3 lt-dir" title={s.cwd}>{folderOf(s.cwd)}</bdi> : null}</span>
+            <StatusText status={{ ...statusOf(s), asks: undefined }} dot={false} />
+            {s.changed ? <Count adds={s.changed.adds} dels={s.changed.dels} /> : <span className="lt-count" />}
+            <span className="t3 num">{cost ? (formatCost(s.costUsd, s.unpricedCalls > 0) ?? '') : ''}</span>
+            <span className="t3 num">{relativeTime(s.updatedAt)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** The start screen: type anything, nothing else is required. */
-export function Home({ me, models, sessions, commands, go, onOpen, onToggleSidebar, workspace }: { me: Me; models: ModelsInfo | null; sessions: SessionSummary[]; commands: Cmd[]; go: (r: Route) => void; onOpen: (id: string) => void; onToggleSidebar: () => void; /** New chats start in this workspace. */ workspace?: Workspace }) {
+export function Home({ me, models, sessions, commands, go, onOpen, onToggleSidebar, workspace, place }: { me: Me; models: ModelsInfo | null; sessions: SessionSummary[]; commands: Cmd[]; go: (r: Route) => void; onOpen: (id: string) => void; onToggleSidebar: () => void; /** New chats start in this workspace. */ workspace?: Workspace; /** Where new sessions work, and the folders to switch to (owner). */ place?: { current: string; recent: string[]; pick: (path: string) => void; more: () => void } }) {
   const t = useT()
   const toast = useToast()
   const owner = me.role === 'owner'
@@ -46,7 +67,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
   const [mode, setMode] = useState<string>(guest ? guest.grant.mode : 'build')
   const [model, setModel] = useState<string>('')
   const [perm, setPerm] = useState<string>('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const canPickMode = !guest || (guest.grant.canChangeMode && guest.grant.mode === 'build')
   const modelList = models && models.allowed !== 'any' ? models.allowed : []
   const canPickModel = !guest || guest.grant.modelPolicy !== 'locked'
@@ -63,7 +84,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
       const v = await api<SessionView>('POST', '/api/sessions', { message, ...choice, ...(attachments.length ? { attachments } : {}), ...(workspace ? { workspaceId: workspace.id } : {}) })
       onOpen(v.id)
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
       throw e
     }
   }
@@ -104,6 +125,14 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
               controls={
                 simple ? null : (
                   <>
+                    {place && !workspace ? (
+                      <Picker
+                        value={place.current}
+                        options={[...new Set([place.current, ...place.recent])].map((p) => ({ value: p, label: folderOf(p) || p, hint: p })).concat({ value: '', label: t('f_other'), hint: '' })}
+                        onChange={(p) => (p ? place.pick(p) : place.more())}
+                        label={t('f_where')}
+                      />
+                    ) : null}
                     {canPickMode ? (
                       <Picker
                         value={mode}
@@ -123,7 +152,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
                 )
               }
             />
-            {error ? <div className="inline-error" role="alert">{error}</div> : null}
+            <ErrorNote error={error} />
           </>
         ) : (
           <p className="note">{t('guestBanner_viewer')}</p>
@@ -150,19 +179,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
         {recent.length ? (
           <section>
             <h2>{t('hm_recent')}</h2>
-            <ul className="lt lt-recent">
-              {recent.map((s) => (
-                <li key={s.id}>
-                  <button onClick={() => onOpen(s.id)}>
-                    <span className="clip" dir="auto">{nameOf(s.objective)}</span>
-                    <StatusText status={{ ...statusOf(s), asks: undefined }} dot={false} />
-                    {s.changed ? <Count adds={s.changed.adds} dels={s.changed.dels} /> : <span className="lt-count" />}
-                    <span className="t3 num">{simple ? '' : (formatCost(s.costUsd, s.unpricedCalls > 0) ?? '')}</span>
-                    <span className="t3 num">{relativeTime(s.updatedAt)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <SessionRows sessions={recent} onPick={onOpen} cost={!simple} />
           </section>
         ) : null}
 
