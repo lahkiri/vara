@@ -401,7 +401,7 @@ class RemoteChat(act: MainActivity, model: AppModel, id: String) : HostChat(act,
 
     /** Spec §4.3, computer → phone: a new phone session from the words so far. The phone's limits apply from here. */
     private fun continueHere(nav: Nav) {
-        if (!app.prefs.hasKey) {
+        if (app.models.active() == null) {
             act.toast(act.getString(R.string.need_key))
             nav.openProvider()
             return

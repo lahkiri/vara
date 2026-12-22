@@ -198,17 +198,7 @@
     <string name="place_phone">This phone</string>
     <string name="place_computer">My computer</string>
     <string name="place_server">Server</string>
-    <string name="pv_intro">Phone sessions call the model directly from this phone with your own key. No computer or VARA server is in between.</string>
-    <string name="pv_provider">Provider</string>
     <string name="pv_model">Model</string>
-    <string name="pv_base">Address</string>
-    <string name="pv_base_help">Any service that speaks the OpenAI chat-completions format over HTTPS (OpenRouter, Groq, DeepSeek…).</string>
-    <string name="pv_compatible">OpenAI-compatible</string>
-    <string name="pv_key">API key</string>
-    <string name="pv_key_paste">Paste your key</string>
-    <string name="pv_key_saved">Saved, ends with %1$s (type to replace)</string>
-    <string name="pv_key_help">Encrypted on this phone with a key held by Android\'s Keystore. It is sent only to the address above and never shown again.</string>
-    <string name="pv_remove">Remove the key from this phone</string>
     <string name="queued">Will be sent when it is back</string>
     <string name="retry">Retry</string>
     <string name="set_model_key">Model and key</string>
@@ -243,10 +233,6 @@
     <string name="n_expired">Expired without an answer (%1$s)</string>
     <string name="n_agent_working">VARA is working on this phone</string>
     <string name="ch_agent">Phone agent at work</string>
-    <string name="pv_need_key">Paste your key.</string>
-    <string name="pv_need_model">Choose or type a model.</string>
-    <string name="pv_https">The address must start with https:// (the key is never sent unencrypted).</string>
-    <string name="pv_need_base">Type the address of your OpenAI-compatible service.</string>
     <string name="pair_accept_on_computer">Accept this phone on your computer. It shows this phone\'s key:</string>
     <string name="paired_done">Paired with %1$s.</string>
     <string name="ap_write">Write a file</string>
@@ -1181,4 +1167,8 @@
         <item quantity="one">One model request</item>
         <item quantity="other">%1$d model requests</item>
     </plurals>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="pr_intro_phone">The providers and models of this phone\'s own sessions. Each key is kept encrypted on this phone and goes only to its provider.</string>
+    <string name="pr_pick_first">Choose the model new sessions use: open a provider and tap a model.</string>
 </resources>

@@ -155,7 +155,8 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             1, {}, null)) {}
     }
 
-    private val home = HomeActions({}, {}, {}, {}, {}, {}, {}, { _, _, _ -> })
+    private val home = HomeActions({}, {}, {}, {}, {}, {}, {}, { _, _, _, _ -> })
+    private val start = StartSet(listOf(StartOption("claude-sonnet-5-5", "claude-sonnet-5-5", "anthropic")), "claude-sonnet-5-5", folders = listOf("/home/dev/shop", "/home/dev/site"))
 
     @Test fun homeStart() = shot {
         HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), home)
@@ -170,7 +171,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     }
 
     @Test fun home() = shot {
-        HomeScreen(HomeState(Fixtures.sessions(ar), host = Fixtures.host, phoneReady = true, today = "2026-12-19", waiting = 2, startPlace = Place.COMPUTER, now = java.time.Instant.parse("2026-12-19T14:07:00Z").toEpochMilli()), home)
+        HomeScreen(HomeState(Fixtures.sessions(ar), host = Fixtures.host, phoneReady = true, today = "2026-12-19", waiting = 2, startPlace = Place.COMPUTER, hostStart = start, now = java.time.Instant.parse("2026-12-19T14:07:00Z").toEpochMilli()), home)
     }
 
     @Test fun homeEmpty() = shot {
@@ -511,7 +512,8 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun settings() = shot { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1, linux = if (ar) "يعمل (Alpine)" else "Running (Alpine)", computerName = "studio-pc", computerConn = Conn.LIVE), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, computer = {}, linuxSettings = {})) }
 
-    @Test fun provider() = shot { ProviderScreen(Fixtures.provider, Fixtures.choices, ProviderActions({}, { _, _, _, _ -> }, {})) }
+    /** This phone's own providers: the same screens as the computer's. */
+    @Test fun phoneProviders() = shot { HostProvidersScreen(provState.copy(host = HostView(io.github.lahkiri.vara.mobile.HostTarget.PHONE, ""), cheap = ""), HostProvidersActions({}, {}, {}, {})) }
 
     @Test fun pair() = shot { PairScreen(PairState(PairForm(name = "Pixel 9"), "waiting", if (ar) "اقبل هذا الهاتف على حاسوبك. يعرض مفتاح الهاتف:" else "Accept this phone on your computer. It shows this phone's key:", "Kp4QzR8sW2mN6vX1"), PairActions({}, {}, {}, {})) }
 

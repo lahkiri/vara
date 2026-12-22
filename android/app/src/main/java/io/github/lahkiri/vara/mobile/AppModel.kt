@@ -21,7 +21,10 @@ import io.github.lahkiri.vara.mobile.ui.Place
 import io.github.lahkiri.vara.mobile.ui.ProviderInfo
 import io.github.lahkiri.vara.mobile.ui.Question
 import io.github.lahkiri.vara.mobile.ui.SessionItem
+import io.github.lahkiri.vara.mobile.ui.StartOption
+import io.github.lahkiri.vara.mobile.ui.StartSet
 import io.github.lahkiri.vara.mobile.ui.WorkState
+import io.github.lahkiri.vara.mobile.ui.shortModel
 import io.github.lahkiri.vara.mobile.ui.Workspace
 import org.json.JSONArray
 import org.json.JSONObject
@@ -136,12 +139,48 @@ class AppModel(private val act: MainActivity) {
     fun touch() { version++ }
 
     val provider: ProviderInfo?
-        get() = if (!prefs.hasKey) null else ProviderInfo(prefs.provider, prefs.model, prefs.baseUrl, true, prefs.keyHint)
+        get() = app.models.active()?.let { ProviderInfo(it.label, it.model) }
 
-    val phoneReady: Boolean get() = prefs.hasKey
+    val phoneReady: Boolean get() = app.models.active() != null
 
     /** A session in the phone's Linux is at work or waits for an answer: its VARA must not restart now. */
     val linuxWorking: Boolean get() = linuxInbox.isNotEmpty() || linuxSessions.any { it.state == "running" }
+
+    var hostStart by mutableStateOf(StartSet())
+        private set
+    private var linuxStart by mutableStateOf(StartSet())
+    private var startAt = 0L
+
+    /** What a new session here can start with: this phone's own models, or those of its Linux while that runs. */
+    val phoneStart: StartSet
+        get() = if (app.linux.running) linuxStart else app.models.active().let { on ->
+            StartSet(app.models.choices().map { StartOption(it.provider + "\n" + it.model, shortModel(it.model), it.label) }, on?.let { it.provider + "\n" + it.model })
+        }
+
+    /** Models, modes and folders of the computer and the Linux: read at most once a minute, quietly. */
+    private fun loadStarts() {
+        if (System.currentTimeMillis() - startAt < 60_000) return
+        startAt = System.currentTimeMillis()
+        if (prefs.paired) App.io.execute { startSet { m, p -> app.client.call(m, p) }?.let { s -> App.main.post { hostStart = s } } }
+        if (app.linux.running) App.io.execute { startSet { m, p -> app.linuxLink.call(m, p) }?.let { s -> App.main.post { linuxStart = s } } }
+    }
+
+    /** The next look reads them again: a model or folder was changed from here. */
+    fun startsChanged() { startAt = 0 }
+
+    private fun startSet(call: (String, String) -> String): StartSet? {
+        val m = runCatching { JSONObject(call("GET", "/api/models")) }.getOrNull() ?: return null
+        val names = m.optJSONArray("allowed")
+        val modes = runCatching { JSONArray(call("GET", "/api/manage/modes")) }.getOrNull()
+        val f = runCatching { JSONObject(call("GET", "/api/folder")) }.getOrNull()
+        val recent = f?.optJSONArray("recent")
+        return StartSet(
+            if (names == null) emptyList() else List(names.length()) { i -> names.getString(i).let { StartOption(it, shortModel(it), m.optString("provider").ifBlank { null }) } },
+            m.optString("current").ifBlank { null },
+            listOf("plan", "build") + if (modes == null) emptyList() else List(modes.length()) { modes.getJSONObject(it).optString("name") }.filter { it.isNotBlank() && it != "plan" && it != "build" },
+            listOfNotNull(f?.optString("current")?.ifBlank { null }) + if (recent == null) emptyList() else List(recent.length()) { recent.getString(it) },
+        )
+    }
 
     fun hostOffline(): HostInfo? = if (!prefs.paired) null else HostInfo(prefs.hostName ?: prefs.localUrl ?: "", null, prefs.hostFingerprint, prefs.localUrl, prefs.remoteUrl, Conn.CONNECTING, null)
 
@@ -173,6 +212,7 @@ class AppModel(private val act: MainActivity) {
     fun refresh() {
         refreshLocal()
         refreshLinux()
+        loadStarts()
         if (!prefs.paired) {
             host = null
             remoteSessions = emptyList()
@@ -487,11 +527,32 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             val current = rt.store.meta(id)?.budgetUsd ?: act.app.prefs.budgetUsd
             act.pickLimit(R.string.budget_this_session, current) { v -> App.io.execute { rt.engine.setBudget(id, v); App.main.post { reload() } } }
         },
-        pickModel = nav::openProvider,
+        pickModel = { pickModel(nav) },
+        setMode = ::pickMode,
+        goOn = { send(act.getString(R.string.er_continue_say), emptyList(), nav) },
+        models = nav::openProvider,
     )
 
+    /** This session's model, from every provider with a key on this phone. New sessions keep their own default. */
+    private fun pickModel(nav: Nav) {
+        val list = act.app.models.choices()
+        val m = rt.store.meta(id) ?: return
+        val labels = list.map { "\u2068" + io.github.lahkiri.vara.mobile.ui.shortModel(it.model) + "\u2069, \u2068" + it.label + "\u2069" } + act.getString(R.string.models_more)
+        act.showDialog(io.github.lahkiri.vara.mobile.ui.DialogSpec.Choice(act.getString(R.string.pv_model), labels, list.indexOfFirst { it.provider == m.provider && it.model == m.model }, { i ->
+            val c = list.getOrNull(i)
+            if (c == null) nav.openProvider() else App.io.execute { rt.setModel(id, c); App.main.post { reload() } }
+        }))
+    }
+
+    private fun pickMode() {
+        val modes = listOf("plan", "build")
+        act.showDialog(io.github.lahkiri.vara.mobile.ui.DialogSpec.Choice(act.getString(R.string.ns_mode), modes.map { modeWord(act, it) }, modes.indexOf(rt.store.meta(id)?.mode ?: "build"), { i ->
+            App.io.execute { rt.setMode(id, modes[i]); App.main.post { reload() } }
+        }))
+    }
+
     private fun send(text: String, picks: List<PickedFile>, nav: Nav) {
-        if (!act.app.prefs.hasKey) {
+        if (act.app.models.choices().isEmpty()) {
             act.toast(act.getString(R.string.need_key))
             nav.openProvider()
             return

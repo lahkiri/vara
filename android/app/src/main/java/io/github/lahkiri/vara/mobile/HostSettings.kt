@@ -148,7 +148,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         private set
 
     val view: HostView get() = HostView(target, name())
-    private val shownName: String get() = if (target == HostTarget.LINUX) act.getString(R.string.hs_linux_name) else name()
+    private val shownName: String get() = when (target) { HostTarget.LINUX -> act.getString(R.string.hs_linux_name); HostTarget.PHONE -> act.getString(R.string.place_phone); HostTarget.COMPUTER -> name() }
 
     fun problemOf(e: Throwable): Said {
         val f = manageFailure(e)
@@ -173,7 +173,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
             val r = runCatching(job)
             App.main.post {
                 busy = false
-                r.fold(done) { e -> error = problemOf(e) }
+                r.fold({ done(it); if (target == HostTarget.PHONE) act.phoneModelsChanged() }) { e -> error = problemOf(e) }
             }
         }
     }
@@ -184,6 +184,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     }
 
     fun load() {
+        if (target == HostTarget.PHONE) return run({ api.providers() }) { providers = it }
         run({ Triple(api.providers(), runCatching { api.agentSettings() }.getOrNull(), runCatching { api.cheapModel() }.getOrDefault("")) }) { (p, a, c) ->
             providers = p
             if (a != null) agent = a
@@ -285,7 +286,8 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         val isCheap = cheap.isNotBlank() && cheap == m.id
         val acts = mutableListOf<Pair<String, () -> Unit>>()
         if (!m.active) acts += act.getString(R.string.pr_use_main) to { applying({ api.activate(provider, m.id) }) { act.getString(R.string.pr_now_default, m.id) } }
-        acts += if (isCheap) act.getString(R.string.pr_cheap_clear) to { chooseCheap("") } else act.getString(R.string.pr_use_cheap) to { chooseCheap(m.id) }
+        // The phone's light engine has one model per session; the cheaper one is for the full VARA.
+        if (target != HostTarget.PHONE) acts += if (isCheap) act.getString(R.string.pr_cheap_clear) to { chooseCheap("") } else act.getString(R.string.pr_use_cheap) to { chooseCheap(m.id) }
         acts += act.getString(R.string.pr_test) to { applying({ api.test(provider, m.id) }) { p -> p.providers.firstOrNull { it.name == provider }?.models?.firstOrNull { it.id == m.id }?.let { act.getString(if (it.status == "ok") R.string.pr_test_ok else R.string.pr_test_failed, m.id) } } }
         if (m.thinkingLevels.isNotEmpty()) acts += act.getString(R.string.pr_set_thinking) to { pickThinking(provider, m) }
         acts += act.getString(R.string.pr_set_context) to { editContext(provider, m) }

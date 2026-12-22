@@ -57,10 +57,6 @@ import io.github.lahkiri.vara.mobile.ui.PairForm
 import io.github.lahkiri.vara.mobile.ui.PairScreen
 import io.github.lahkiri.vara.mobile.ui.PairState
 import io.github.lahkiri.vara.mobile.ui.Place
-import io.github.lahkiri.vara.mobile.ui.ProviderActions
-import io.github.lahkiri.vara.mobile.ui.ProviderChoice
-import io.github.lahkiri.vara.mobile.ui.ProviderInfo
-import io.github.lahkiri.vara.mobile.ui.ProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddMcpScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddSkillScreen
@@ -92,6 +88,7 @@ import io.github.lahkiri.vara.mobile.ui.HostSkillsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsActions
 import io.github.lahkiri.vara.mobile.ui.SettingsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsState
+import io.github.lahkiri.vara.mobile.ui.StartChoice
 import io.github.lahkiri.vara.mobile.ui.Tab
 import io.github.lahkiri.vara.mobile.ui.VaraTheme
 import io.github.lahkiri.vara.mobile.ui.WelcomeScreen
@@ -120,7 +117,6 @@ sealed interface Screen {
     data class Chat(val key: String) : Screen
     data object NewSession : Screen
     data object Pair : Screen
-    data object Provider : Screen
     data object Cost : Screen
     data object Audit : Screen
     data class Files(val sessionId: String) : Screen
@@ -144,7 +140,6 @@ class MainActivity : ComponentActivity(), Nav {
     private val stack = mutableStateListOf<Screen>()
     private var chat by mutableStateOf<ChatCtl?>(null)
     private var pair by mutableStateOf(PairState(PairForm()))
-    private var providerError by mutableStateOf<String?>(null)
     private var newBusy by mutableStateOf(false)
     private var newError by mutableStateOf<Said?>(null)
     private var openFile by mutableStateOf<FileEntry?>(null)
@@ -345,9 +340,16 @@ class MainActivity : ComponentActivity(), Nav {
         else -> openProvider()
     }
 
+    /** This phone's own providers; straight to adding one while there is none. */
     override fun openProvider() {
-        providerError = null
-        push(Screen.Provider)
+        openHost(HostTarget.PHONE, HostPage.Providers)
+        if (app.models.choices().isEmpty()) push(Screen.Host(HostTarget.PHONE, HostPage.AddProvider))
+    }
+
+    /** A provider, key or model of this phone changed: the screens and new sessions follow. */
+    fun phoneModelsChanged() {
+        model.startsChanged()
+        model.touch()
     }
 
     /** Settings, what waits and the connection open over the sessions; Back returns to where you were. */
@@ -367,12 +369,11 @@ class MainActivity : ComponentActivity(), Nav {
                     val linux = linuxCard()
                     val phoneReady = model.phoneReady || (linux.running && linux.hasModel)
                     NewSessionScreen(
-                        NewSessionState(phoneReady, if (model.phoneReady) app.prefs.model else null, model.host, model.workspaces, if (phoneReady || !app.prefs.paired) Place.PHONE else Place.COMPUTER, newBusy, newError, linux),
+                        NewSessionState(phoneReady, model.provider?.model, model.host, model.workspaces, if (phoneReady || !app.prefs.paired) Place.PHONE else Place.COMPUTER, newBusy, newError, linux),
                         NewSessionActions(::back, ::startSession, ::openProvider, { push(Screen.Pair) }, installLinux = { installLinux(Distro.ALPINE) }, startLinux = { LinuxService.start(this) }, openLinux = ::openLinux),
                     )
                 }
                 Screen.Pair -> PairScreen(pair, PairActions(if (stack.size > 1) ::back else null, { pair = pair.copy(form = it) }, ::pastePair, ::doPair))
-                Screen.Provider -> ProviderScreen(model.provider ?: ProviderInfo(app.prefs.provider, app.prefs.model, app.prefs.baseUrl, false), CHOICES, ProviderActions(::back, ::saveProvider, ::removeKey), providerError)
                 Screen.Cost -> CostScreen(model.costSummary(), ::back)
                 Screen.Audit -> AuditScreen(model.audit(), ::back)
                 is Screen.Files -> FilesScreen(filesState(s.sessionId), filesActions(s.sessionId))
@@ -447,10 +448,11 @@ class MainActivity : ComponentActivity(), Nav {
                     HomeState(
                         model.sessions, model.host, model.phoneReady || (app.linux.running && model.linuxHasModel), LocalDate.now().toString(), model.loading,
                         startPlace = if (model.host == null) Place.PHONE else Place.COMPUTER, waiting = model.inbox.size,
+                        phoneStart = model.phoneStart, hostStart = model.hostStart,
                     ),
                     HomeActions(
                         open = { openChat(it.key) }, options = ::newSession, refresh = { model.refresh() }, settings = { open(Tab.SETTINGS) }, inbox = { open(Tab.INBOX) },
-                        connect = { push(Screen.Pair) }, addKey = ::openProvider, start = { place, text, picks -> startSession(place, "build", text, null, picks) },
+                        connect = { push(Screen.Pair) }, addKey = ::openProvider, start = { place, c, text, picks -> startSession(place, c.mode, text, null, picks, c) }, models = { openModels(if (it == Place.COMPUTER) "h:" else if (app.linux.running) "l:" else "p:") },
                     ),
                 )
                 Tab.INBOX -> InboxScreen(model.inbox, { openChat(it.sessionKey) }, model::decide, ::back)
@@ -502,18 +504,19 @@ class MainActivity : ComponentActivity(), Nav {
         push(Screen.NewSession)
     }
 
-    private fun startSession(place: Place, mode: String, text: String, workspaceId: String?, picks: List<PickedFile> = emptyList()) {
+    private fun startSession(place: Place, mode: String, text: String, workspaceId: String?, picks: List<PickedFile> = emptyList(), choice: StartChoice = StartChoice()) {
         if (text.isBlank() && picks.isEmpty()) return
         newError = null
         val message = text.ifBlank { "(see the attached files)" }
-        if (place == Place.PHONE && app.linux.running) return startOnLinux(mode, message, picks)
+        if (place == Place.PHONE && app.linux.running) return startOnLinux(mode, message, picks, choice)
         if (place == Place.PHONE) {
-            if (!app.prefs.hasKey) {
+            if (app.models.active() == null) {
                 toast(getString(R.string.need_key))
                 return openProvider()
             }
             val title = text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80) ?: picks.firstOrNull()?.name ?: message
-            val m = app.local.create(title, mode)
+            val own = choice.model?.split('\n')?.takeIf { it.size == 2 }?.let { (p, id) -> app.models.find(p, id) }
+            val m = app.local.create(title, mode, own)
             app.local.send(m.id, text, Protocol.clientMsgId(), picks)
             openChat("p:" + m.id)
             (chat as? LocalChat)?.expect(text.ifBlank { getString(R.string.attach_sending) })
@@ -523,7 +526,9 @@ class MainActivity : ComponentActivity(), Nav {
         newBusy = true
         val body = JSONObject().put("message", message).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
         if (workspaceId != null) body.put("workspaceId", workspaceId)
+        if (choice.model != null) body.put("model", choice.model)
         work({
+            choice.folder?.let { c.call("POST", "/api/folder", JSONObject().put("path", it)) }
             if (picks.isNotEmpty()) {
                 val ids = JSONArray()
                 for (pick in picks) ids.put(c.upload(pick.name, AttachmentIO.read(this, pick)))
@@ -674,8 +679,23 @@ class MainActivity : ComponentActivity(), Nav {
     private fun computerName(): String = model.host?.name?.ifBlank { null } ?: getString(R.string.hs_computer_name)
 
     private fun hostSettings(t: HostTarget): HostSettings = hosts.getOrPut(t) {
-        val call: (String, String, JSONObject?) -> String = if (t == HostTarget.COMPUTER) { m, p, b -> app.client.call(m, p, b) } else { m, p, b -> app.linuxLink.call(m, p, b) }
+        val call: (String, String, JSONObject?) -> String = when (t) {
+            HostTarget.COMPUTER -> { m, p, b -> app.client.call(m, p, b) }
+            HostTarget.LINUX -> { m, p, b -> app.linuxLink.call(m, p, b) }
+            HostTarget.PHONE -> { m, p, b -> app.models.call(m, p, b).also { logModels(m, p, b) } }
+        }
         HostSettings(this, t, ManageApi(t, call), ::computerName)
+    }
+
+    /** The activity log says when a key or the model of new sessions changed on this phone; never the key. */
+    private fun logModels(method: String, path: String, body: JSONObject?) {
+        val name = path.substringAfter("/providers/", "").substringBefore('/')
+        val log = app.local.store
+        when {
+            path.endsWith("/activate") -> "${body?.optString("name")}, ${body?.optString("model")}".let { log.auditAdd("Model set: $it", "this phone", "model", it) }
+            path.endsWith("/key") && method == "DELETE" -> log.auditAdd("Model key removed", "this phone", "key_removed")
+            path.endsWith("/key") || body?.optString("apiKey")?.isNotEmpty() == true -> name.ifEmpty { body?.optString("preset").orEmpty() }.let { log.auditAdd("Model key saved: $it", "this phone", "model_key", it) }
+        }
     }
 
     private fun openHost(t: HostTarget, page: HostPage = HostPage.Hub) {
@@ -756,11 +776,14 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     /** A session in the phone's Linux VARA (the full agent), then its page. The owner token goes to 127.0.0.1 only. */
-    private fun startOnLinux(mode: String, text: String, picks: List<PickedFile> = emptyList()) {
+    private fun startOnLinux(mode: String, text: String, picks: List<PickedFile> = emptyList(), choice: StartChoice = StartChoice()) {
         newBusy = true
         val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
+        // A name with a line break is one of this phone's own models, chosen before Linux started.
+        choice.model?.takeIf { '\n' !in it }?.let { body.put("model", it) }
         work({
             val link = app.linuxLink
+            choice.folder?.let { link.call("POST", "/api/folder", JSONObject().put("path", it)) }
             // No model in the Linux VARA yet: give it this phone's, or send the person to its model settings.
             if (!link.hasModel() && !app.shareModelWithLinux()) null
             else {
@@ -782,44 +805,6 @@ class MainActivity : ComponentActivity(), Nav {
             newBusy = false
             if (top == Screen.NewSession) newError = it else toast(it.line)
         })
-    }
-
-    // ---- model key: sealed by the Keystore, sent only to the chosen provider ----
-
-    private fun saveProvider(provider: String, modelId: String, base: String?, key: String?) {
-        val prefs = app.prefs
-        val k = key?.trim()?.takeIf { it.isNotEmpty() }
-        val b = base?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
-        // A saved key is reused only for the provider and address it was typed for, never sent somewhere new.
-        val reuse = prefs.hasKey && Validate.keyMatches(prefs.keyFor, provider, b)
-        providerError = Validate.provider(provider, modelId, b, k != null || reuse)?.let { getString(it) }
-        if (providerError != null) return
-        try {
-            if (k != null) {
-                prefs.sealedKey = SecretBox.seal(k)
-                prefs.keyHint = k.takeLast(4)
-                prefs.keyFor = Validate.target(provider, b)
-            }
-        } catch (e: Exception) {
-            providerError = e.message ?: getString(R.string.err_generic)
-            return
-        }
-        prefs.provider = provider
-        prefs.model = modelId.trim()
-        prefs.baseUrl = b
-        app.local.store.auditAdd("Model set: $provider, ${modelId.trim()}" + (if (k != null) " (new key)" else ""), "this phone", if (k != null) "model_key" else "model", "$provider, ${modelId.trim()}")
-        model.touch()
-        toast(getString(R.string.saved))
-        back()
-    }
-
-    private fun removeKey() {
-        app.prefs.sealedKey = null
-        app.prefs.keyHint = null
-        app.prefs.keyFor = null
-        SecretBox.delete()
-        app.local.store.auditAdd("Model key removed", "this phone", "key_removed")
-        model.touch()
     }
 
     // ---- files (a real browser: folders, search, preview, share, save) ----
@@ -1201,39 +1186,5 @@ class MainActivity : ComponentActivity(), Nav {
     companion object {
         const val EXTRA_OPEN = "open"
         const val EXTRA_UPDATES = "updates"
-
-        /** Model suggestions per provider; any model name can be typed. */
-        val CHOICES = listOf(
-            ProviderChoice("anthropic", "https://api.anthropic.com", listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")),
-            ProviderChoice("openai", "https://api.openai.com/v1", listOf()),
-            ProviderChoice("openrouter", "https://openrouter.ai/api/v1", listOf()),
-            ProviderChoice("compatible", null, listOf()),
-        )
     }
-}
-
-/** Checks on the model settings, kept apart from Android so they are unit-tested. Returns a message id or null. */
-object Validate {
-    fun provider(provider: String, model: String, baseUrl: String?, hasKey: Boolean): Int? = when {
-        !hasKey -> R.string.pv_need_key
-        model.isBlank() -> R.string.pv_need_model
-        // The key travels with every request: only over HTTPS, so it is never sent in the clear.
-        baseUrl != null && !baseUrl.startsWith("https://") -> R.string.pv_https
-        provider == "compatible" && baseUrl == null -> R.string.pv_need_base
-        provider !in setOf("anthropic", "openai", "openrouter", "compatible") -> R.string.err_generic
-        else -> null
-    }
-
-    fun defaultBase(provider: String): String? = when (provider) {
-        "anthropic" -> "https://api.anthropic.com"
-        "openai" -> "https://api.openai.com/v1"
-        "openrouter" -> "https://openrouter.ai/api/v1"
-        else -> null
-    }
-
-    /** Where a key is for: the provider and the exact address its requests go to. */
-    fun target(provider: String, baseUrl: String?): String = provider + "|" + (baseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: defaultBase(provider) ?: "")
-
-    /** A saved key may be used only for the provider and address it was saved for. */
-    fun keyMatches(savedFor: String?, provider: String, baseUrl: String?): Boolean = savedFor != null && savedFor == target(provider, baseUrl)
 }

@@ -42,27 +42,14 @@ class Prefs(context: Context) : HostConfig {
         get() = p.getBoolean("onboarded", false)
         set(v) = p.edit().putBoolean("onboarded", v).apply()
 
-    // The model for phone sessions. The key itself is stored only sealed by SecretBox, never in plain text.
-    var provider: String
-        get() = p.getString("provider", "anthropic") ?: "anthropic"
-        set(v) = p.edit().putString("provider", v).apply()
-    var model: String
-        get() = p.getString("model", "claude-opus-5-5") ?: "claude-opus-5-5"
-        set(v) = p.edit().putString("model", v).apply()
-    var baseUrl: String?
-        get() = p.getString("baseUrl", null)
-        set(v) = p.edit().putString("baseUrl", v).apply()
-    var sealedKey: String?
-        get() = p.getString("sealedKey", null)
-        set(v) = p.edit().putString("sealedKey", v).apply()
-    /** Where the sealed key may be sent: "provider|base URL" at the time it was typed (see Validate.target). */
-    var keyFor: String?
-        get() = p.getString("keyFor", null)
-        set(v) = p.edit().putString("keyFor", v).apply()
-    /** The last four characters, to tell keys apart. Not enough to use the key. */
-    var keyHint: String?
-        get() = p.getString("keyHint", null)
-        set(v) = p.edit().putString("keyHint", v).apply()
+    // The one provider of the phone's sessions up to 0.8.2, read once to bring it into the list (PhoneModels.adopt).
+    val provider: String get() = p.getString("provider", null) ?: "anthropic"
+    val model: String get() = p.getString("model", null) ?: "claude-opus-5-5"
+    val baseUrl: String? get() = p.getString("baseUrl", null)
+    val sealedKey: String? get() = p.getString("sealedKey", null)
+    val keyFor: String? get() = p.getString("keyFor", null)
+    val keyHint: String? get() = p.getString("keyHint", null)
+    fun dropOldProvider() = p.edit().remove("provider").remove("model").remove("baseUrl").remove("sealedKey").remove("keyFor").remove("keyHint").apply()
     var budgetUsd: Double
         get() = p.getFloat("budgetUsd", 0.5f).toDouble()
         set(v) = p.edit().putFloat("budgetUsd", v.toFloat()).apply()
@@ -74,8 +61,6 @@ class Prefs(context: Context) : HostConfig {
         if (hidden) now += session else now -= session
         p.edit().putStringSet("notesHidden", now.toList().takeLast(200).toSet()).apply()
     }
-
-    val hasKey: Boolean get() = sealedKey != null
 
     /** The phone's Linux VARA: its owner token, sealed (SecretBox.LINUX); never shown, never sent off the phone. */
     var linuxToken: String?

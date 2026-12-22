@@ -7,8 +7,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 
-/** Which VARA the settings screens change: the paired computer, or the VARA inside this phone's Linux. */
-enum class HostTarget { COMPUTER, LINUX }
+/** What the settings screens change: the paired computer, the VARA inside this phone's Linux, or this phone's own sessions (models only). */
+enum class HostTarget { COMPUTER, LINUX, PHONE }
 
 /**
  * Why a settings call failed, in a form each screen can say plainly. Both hosts answer the same `/api/manage/…`
@@ -59,6 +59,8 @@ data class HostModel(
     val maxOutputTokens: Long?,
     val thinkingLevels: List<String>,
     val thinking: String?,
+    /** The kind of [statusDetail] when the check failed (core/problem.ts). */
+    val problem: String? = null,
 )
 
 data class HostProvider(
@@ -390,7 +392,8 @@ object ManageParse {
                         val t = m.optJSONObject("thinking")
                         HostModel(
                             id = m.str("id"),
-                            status = m.str("status").ifBlank { "unknown" },
+                            // The host says "fail"; the screens say what they always did.
+                            status = when (val v = m.str("status")) { "fail" -> "failed"; "" -> "unknown"; else -> v },
                             statusDetail = m.strOrNull("statusDetail"),
                             active = m.optBoolean("active"),
                             contextTokens = m.longOrNull("contextTokens"),
@@ -398,6 +401,7 @@ object ManageParse {
                             maxOutputTokens = m.longOrNull("maxOutputTokens"),
                             thinkingLevels = t?.optJSONArray("levels").strings(),
                             thinking = t?.strOrNull("level"),
+                            problem = m.strOrNull("problem"),
                         )
                     },
                 )

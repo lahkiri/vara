@@ -195,17 +195,7 @@
     <string name="place_phone">هذا الهاتف</string>
     <string name="place_computer">حاسوبي</string>
     <string name="place_server">الخادم</string>
-    <string name="pv_intro">جلسات الهاتف تنادي النموذج مباشرة من هذا الهاتف بمفتاحك. لا حاسوب ولا خادم VARA في الوسط.</string>
-    <string name="pv_provider">المزوّد</string>
     <string name="pv_model">النموذج</string>
-    <string name="pv_base">العنوان</string>
-    <string name="pv_base_help">أي خدمة تتكلم صيغة OpenAI chat-completions عبر HTTPS (OpenRouter وGroq وDeepSeek…).</string>
-    <string name="pv_compatible">متوافق مع OpenAI</string>
-    <string name="pv_key">مفتاح API</string>
-    <string name="pv_key_paste">الصق مفتاحك</string>
-    <string name="pv_key_saved">محفوظ، ينتهي بـ %1$s (اكتب لتستبدله)</string>
-    <string name="pv_key_help">مشفّر على هذا الهاتف بمفتاح يحفظه Keystore أندرويد. لا يُرسل إلا إلى العنوان أعلاه، ولا يُعرض مرة أخرى.</string>
-    <string name="pv_remove">احذف المفتاح من هذا الهاتف</string>
     <string name="queued">يُرسل حين يعود الاتصال</string>
     <string name="retry">إعادة المحاولة</string>
     <string name="set_model_key">النموذج والمفتاح</string>
@@ -240,10 +230,6 @@
     <string name="n_expired">انتهت دون جواب (%1$s)</string>
     <string name="n_agent_working">VARA يعمل على هذا الهاتف</string>
     <string name="ch_agent">وكيل الهاتف أثناء العمل</string>
-    <string name="pv_need_key">الصق مفتاحك.</string>
-    <string name="pv_need_model">اختر نموذجًا أو اكتب اسمه.</string>
-    <string name="pv_https">يجب أن يبدأ العنوان بـ https:// (لا يُرسل المفتاح دون تشفير أبدًا).</string>
-    <string name="pv_need_base">اكتب عنوان خدمتك المتوافقة مع OpenAI.</string>
     <string name="pair_accept_on_computer">اقبل هذا الهاتف على حاسوبك. يعرض مفتاح الهاتف:</string>
     <string name="paired_done">تم الربط مع %1$s.</string>
     <string name="ap_write">كتابة ملف</string>
@@ -1198,4 +1184,8 @@
         <item quantity="many">%1$d طلبًا للنموذج</item>
         <item quantity="other">%1$d طلب للنموذج</item>
     </plurals>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="pr_intro_phone">مزوّدو ونماذج جلسات هذا الهاتف. كل مفتاح محفوظ مشفّرًا على هذا الهاتف ولا يذهب إلا إلى مزوّده.</string>
+    <string name="pr_pick_first">اختر نموذج الجلسات الجديدة: افتح مزوّدًا واضغط على نموذج.</string>
 </resources>

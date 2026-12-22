@@ -164,26 +164,6 @@ class RemoteTranscriptTest {
         assertEquals(0L, m.bytes())
     }
 
-    @Test fun modelSettingsAreChecked() {
-        assertEquals(R.string.pv_need_key, Validate.provider("anthropic", "claude-opus-5-5", null, hasKey = false))
-        assertEquals(R.string.pv_need_model, Validate.provider("anthropic", " ", null, true))
-        assertEquals("the key is never sent over plain http", R.string.pv_https, Validate.provider("compatible", "m", "http://192.168.1.5:8000/v1", true))
-        assertEquals(R.string.pv_need_base, Validate.provider("compatible", "m", null, true))
-        assertEquals(R.string.err_generic, Validate.provider("evil", "m", "https://x.example", true))
-        assertNull(Validate.provider("openrouter", "some/model", "https://openrouter.ai/api/v1", true))
-    }
-
-    @Test fun aSavedKeyGoesOnlyWhereItWasSavedFor() {
-        val saved = Validate.target("anthropic", "https://api.anthropic.com/")
-        assertTrue(Validate.keyMatches(saved, "anthropic", null))
-        assertTrue(Validate.keyMatches(saved, "anthropic", "https://api.anthropic.com"))
-        // Switching provider or address without typing a new key must not carry the old key along.
-        assertFalse("provider changed", Validate.keyMatches(saved, "compatible", "https://api.anthropic.com"))
-        assertFalse("address changed", Validate.keyMatches(saved, "anthropic", "https://proxy.example.com"))
-        assertFalse("to an attacker's compatible host", Validate.keyMatches(saved, "compatible", "https://anything.example"))
-        assertFalse("nothing saved", Validate.keyMatches(null, "anthropic", null))
-        assertFalse("a compatible key does not move to another compatible host", Validate.keyMatches(Validate.target("compatible", "https://a.example/v1"), "compatible", "https://b.example/v1"))
-    }
 
     @Test fun linuxSessionIsANativePhoneChatWithShellNpmAndGitSteps() {
         val r = RemoteTranscript({ ok, by -> (if (ok) "approved by " else "declined by ") + by }, "s1", Place.PHONE)

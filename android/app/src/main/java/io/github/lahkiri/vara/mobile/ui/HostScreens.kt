@@ -60,7 +60,7 @@ import io.github.lahkiri.vara.mobile.Said
 data class HostView(val target: HostTarget, val name: String)
 
 @Composable
-fun hostName(h: HostView): String = if (h.target == HostTarget.LINUX) stringResource(R.string.hs_linux_name) else h.name
+fun hostName(h: HostView): String = when (h.target) { HostTarget.LINUX -> stringResource(R.string.hs_linux_name); HostTarget.PHONE -> stringResource(R.string.place_phone); HostTarget.COMPUTER -> h.name }
 
 /** Why a tool server or connector does not work, in the person's words. A host that names no kind still sends its message. */
 @Composable
@@ -238,13 +238,14 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
             item { HostStatus(s.busy, s.error, a.retry) }
             val d = s.data
             if (d != null) {
-                item { Text(stringResource(R.string.pr_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
+                item { Text(stringResource(if (s.host.target == HostTarget.PHONE) R.string.pr_intro_phone else R.string.pr_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
                 item {
                     Group {
                         ListRow(stringResource(R.string.pr_main), subtitle = "\u2068${d.activeModel.ifBlank { "—" }}\u2069, ${d.providers.firstOrNull { it.active }?.label ?: d.activeName}", icon = VIcons.Chat)
-                        ListRow(stringResource(R.string.pr_cheap), subtitle = if (s.cheap.isBlank()) stringResource(R.string.pr_cheap_none) else "\u2068${s.cheap}\u2069", icon = VIcons.Coin)
+                        if (s.host.target != HostTarget.PHONE) ListRow(stringResource(R.string.pr_cheap), subtitle = if (s.cheap.isBlank()) stringResource(R.string.pr_cheap_none) else "\u2068${s.cheap}\u2069", icon = VIcons.Coin)
                     }
                 }
+                if (d.activeModel.isBlank() && d.providers.any { it.key != "none" || it.keyless }) item { Banner(stringResource(R.string.pr_pick_first), "warn", VIcons.Warning) }
                 item { SectionLabel(stringResource(R.string.pr_list)) }
                 item {
                     Group {
@@ -315,7 +316,7 @@ private fun ModelLine(m: HostModel, cheap: Boolean, onClick: () -> Unit) {
             }
             m.thinking?.let { Text(stringResource(R.string.pr_think, thinkingName(it)), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted) }
         }
-        if (m.status == "failed" && m.statusDetail != null) Text(m.statusDetail, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, maxLines = 3, modifier = Modifier.padding(start = 18.dp, top = 2.dp))
+        if (m.status == "failed" && m.statusDetail != null) Text(Problems.say(androidx.compose.ui.platform.LocalContext.current, Problem(m.problem ?: "unknown", m.statusDetail)).let { it.help?.takeIf { _ -> m.problem == null } ?: it.title }, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, modifier = Modifier.padding(start = 18.dp, top = 2.dp))
     }
 }
 

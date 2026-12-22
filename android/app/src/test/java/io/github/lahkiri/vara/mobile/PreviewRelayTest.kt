@@ -1,6 +1,5 @@
 package io.github.lahkiri.vara.mobile
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -8,7 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.net.HttpURLConnection
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URL
 import java.util.concurrent.ConcurrentLinkedQueue
 
@@ -16,22 +16,31 @@ import java.util.concurrent.ConcurrentLinkedQueue
 class PreviewRelayTest {
     private data class Seen(val method: String, val path: String, val cookie: String?, val body: String)
     private val seen = ConcurrentLinkedQueue<Seen>()
-    private lateinit var computer: HttpServer
+    private lateinit var computer: ServerSocket
     private lateinit var relay: PreviewRelay
 
     @Before fun up() {
-        computer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        computer.createContext("/") { x ->
-            seen += Seen(x.requestMethod, x.requestURI.toString(), x.requestHeaders.getFirst("x-page-cookie"), x.requestBody.readBytes().decodeToString())
-            val body = "<h1>shop</h1>".toByteArray()
-            x.responseHeaders.add("content-type", "text/html")
-            x.responseHeaders.add("content-security-policy", "sandbox; default-src 'none'")
-            x.sendResponseHeaders(200, body.size.toLong())
-            x.responseBody.use { it.write(body) }
-        }
-        computer.start()
+        computer = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        Thread {
+            while (!computer.isClosed) {
+                val s = try { computer.accept() } catch (_: Exception) { break }
+                s.use {
+                    val i = it.getInputStream()
+                    val head = StringBuilder()
+                    while (!head.endsWith("\r\n\r\n")) { val c = i.read(); if (c < 0) break; head.append(c.toChar()) }
+                    val lines = head.toString().trim().split("\r\n")
+                    val headers = lines.drop(1).associate { l -> l.substringBefore(':').lowercase() to l.substringAfter(':').trim() }
+                    val body = ByteArray(headers["content-length"]?.toInt() ?: 0)
+                    var at = 0
+                    while (at < body.size) at += i.read(body, at, body.size - at)
+                    val (method, path) = lines[0].split(' ')
+                    seen += Seen(method, path, headers["x-page-cookie"], body.decodeToString())
+                    it.getOutputStream().write("HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-security-policy: sandbox; default-src 'none'\r\ncontent-length: 13\r\nconnection: close\r\n\r\n<h1>shop</h1>".toByteArray())
+                }
+            }
+        }.apply { isDaemon = true }.start()
         relay = PreviewRelay { method, path, headers, body ->
-            (URL("http://127.0.0.1:${computer.address.port}$path").openConnection() as HttpURLConnection).apply {
+            (URL("http://127.0.0.1:${computer.localPort}$path").openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 for ((k, v) in headers) setRequestProperty(k, v)
                 if (body.isNotEmpty()) { doOutput = true; outputStream.use { it.write(body) } }
@@ -39,7 +48,7 @@ class PreviewRelayTest {
         }.start()
     }
 
-    @After fun down() { relay.close(); computer.stop(0) }
+    @After fun down() { relay.close(); computer.close() }
 
     private fun get(url: String, cookie: String? = null, post: String? = null): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = false

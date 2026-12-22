@@ -24,6 +24,9 @@ class App : Application() {
         private set
     lateinit var local: LocalRuntime
         private set
+    /** The providers and models of this phone's own sessions. */
+    lateinit var models: PhoneModels
+        private set
     lateinit var mirror: Mirror
         private set
     lateinit var linux: LinuxEnv
@@ -43,7 +46,11 @@ class App : Application() {
         client = HostClient(prefs)
         outbox = Outbox(prefs.textStore)
         mirror = Mirror(filesDir)
-        local = LocalRuntime(this, prefs)
+        models = PhoneModels(prefs.textStore, { SecretBox.seal(it) }, { SecretBox.open(it) })
+        // Up to 0.8.2 the phone kept one provider: it becomes the first of the list, with its key.
+        models.adopt(prefs.provider, prefs.model, prefs.baseUrl, prefs.sealedKey, prefs.keyHint, prefs.keyFor)
+        prefs.dropOldProvider()
+        local = LocalRuntime(this, prefs, models)
         linux = LinuxEnv(File(applicationInfo.nativeLibraryDir), File(filesDir, "linux"), Build.SUPPORTED_ABIS.toList(), object : LinuxEnv.TokenStore {
             override fun get(): String? = try { prefs.linuxToken?.let { SecretBox.open(it, SecretBox.LINUX) } } catch (_: Exception) { null }
             override fun put(token: String) { prefs.linuxToken = SecretBox.seal(token, SecretBox.LINUX) }
@@ -72,9 +79,10 @@ class App : Application() {
      * key (127.0.0.1 only), so the first message works. Returns true when it did. Background thread.
      */
     fun shareModelWithLinux(): Boolean = try {
-        val sealed = prefs.sealedKey
-        if (sealed == null || linuxLink.hasModel()) false
-        else { linuxLink.useThisPhonesModel(prefs.provider, prefs.model, prefs.baseUrl, SecretBox.open(sealed)); true }
+        val c = models.active()
+        val key = c?.let { models.key(it.provider) }
+        if (c == null || key == null || linuxLink.hasModel()) false
+        else { linuxLink.useThisPhonesModel(c, key); true }
     } catch (e: Exception) {
         android.util.Log.w("vara", "sharing the model with Linux failed: ${e.javaClass.simpleName}")
         false

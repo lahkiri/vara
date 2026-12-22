@@ -199,14 +199,25 @@ data class HostInfo(
 
 data class DeviceItem(val id: String, val name: String, val kind: String, val current: Boolean)
 
-/** The model this phone uses for its own sessions. The key itself never reaches the UI: only whether one is set. */
-data class ProviderInfo(
-    val provider: String,
-    val model: String,
-    val baseUrl: String?,
-    val hasKey: Boolean,
-    val keyHint: String? = null,
+/** The model this phone uses for its own new sessions, by name. */
+data class ProviderInfo(val provider: String, val model: String)
+
+/**
+ * What a new session at one place can start with, for the box on the home screen. [models] are the names to send
+ * ("provider\nmodel" on this phone, whose sessions can use any of its providers).
+ */
+data class StartSet(
+    val models: List<StartOption> = emptyList(),
+    val model: String? = null,
+    val modes: List<String> = listOf("plan", "build"),
+    /** The folder new sessions work in there, then the ones used lately; empty where there is only one. */
+    val folders: List<String> = emptyList(),
 )
+
+data class StartOption(val id: String, val label: String, val hint: String? = null)
+
+/** What was chosen in the box: null leaves the place's own default. */
+data class StartChoice(val mode: String = "build", val model: String? = null, val folder: String? = null)
 
 data class CostRow(val label: String, val place: Place?, val costUsd: Double?, val partial: Boolean, val sessions: Int)
 

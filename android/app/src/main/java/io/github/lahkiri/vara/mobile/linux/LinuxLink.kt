@@ -83,9 +83,9 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
      * Give the Linux VARA the model this phone already uses (same provider, model and key), so the first message
      * works. The key goes from the Keystore to 127.0.0.1 only, into the Linux VARA's own vault on this phone.
      */
-    fun useThisPhonesModel(provider: String, model: String, baseUrl: String?, key: String) {
+    fun useThisPhonesModel(c: io.github.lahkiri.vara.mobile.PhoneModels.Choice, key: String) {
         val state = JSONObject(call("GET", "/api/manage/providers"))
-        for (s in plan(provider, model, baseUrl, state)) {
+        for (s in plan(c.provider, c.type, c.model, c.baseUrl, state)) {
             val body = s.body?.let { JSONObject(it.toString()) }
             if (s.withKey) body?.put("apiKey", key)
             try {
@@ -99,11 +99,6 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
     data class Step(val method: String, val path: String, val body: JSONObject?, val withKey: Boolean = false, val optional: Boolean = false)
 
     companion object {
-        /** The phone's provider id → the name VARA gives it (its preset), or null for "compatible" (a custom one). */
-        fun preset(provider: String): String? = when (provider) { "anthropic", "openai", "openrouter" -> provider; else -> null }
-
-        const val CUSTOM = "phone"
-
         fun ready(providers: JSONObject): Boolean {
             val active = providers.optJSONObject("active")?.optString("name") ?: return false
             val arr = providers.optJSONArray("providers") ?: return false
@@ -114,16 +109,17 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
             return false
         }
 
-        /** The requests that make [provider]/[model] the active model, given what the Linux VARA has now. Pure. */
-        fun plan(provider: String, model: String, baseUrl: String?, state: JSONObject): List<Step> {
-            val name = preset(provider) ?: CUSTOM
+        /** The requests that make [name]/[model] the active model, given what the Linux VARA has now. Pure. */
+        fun plan(name: String, type: String, model: String, baseUrl: String, state: JSONObject): List<Step> {
             val added = HashSet<String>()
             state.optJSONArray("providers")?.let { arr -> for (i in 0 until arr.length()) added += arr.getJSONObject(i).optString("name") }
+            val presets = HashSet<String>()
+            state.optJSONArray("presets")?.let { arr -> for (i in 0 until arr.length()) presets += arr.getJSONObject(i).optString("name") }
             val enc = java.net.URLEncoder.encode(name, "UTF-8")
             val steps = ArrayList<Step>()
             steps += when {
                 name in added -> Step("PUT", "/api/manage/providers/$enc/key", JSONObject(), withKey = true)
-                name == CUSTOM -> Step("POST", "/api/manage/providers", JSONObject().put("custom", JSONObject().put("name", CUSTOM).put("type", "openai").put("baseUrl", baseUrl ?: "")), withKey = true)
+                name !in presets -> Step("POST", "/api/manage/providers", JSONObject().put("custom", JSONObject().put("name", name).put("type", type).put("baseUrl", baseUrl)), withKey = true)
                 else -> Step("POST", "/api/manage/providers", JSONObject().put("preset", name), withKey = true)
             }
             // The model may be listed already; "add" then fails harmlessly.

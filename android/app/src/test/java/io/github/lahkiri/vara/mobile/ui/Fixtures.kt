@@ -99,14 +99,7 @@ object Fixtures {
         InboxItem("h:7", Place.COMPUTER, if (ar) "ترحيل قاعدة البيانات" else "Database migration", question = Question("q1", if (ar) "هل أحذف العمود القديم الآن أم بعد الإصدار؟" else "Drop the old column now, or after the release?")),
     )
 
-    val provider = ProviderInfo("anthropic", "claude-haiku-5-5", null, true, "x9Qa")
-
-    val choices = listOf(
-        ProviderChoice("anthropic", "https://api.anthropic.com", listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")),
-        ProviderChoice("openai", "https://api.openai.com/v1", listOf()),
-        ProviderChoice("openrouter", "https://openrouter.ai/api/v1", listOf()),
-        ProviderChoice("compatible", null, listOf()),
-    )
+    val provider = ProviderInfo("Anthropic", "claude-haiku-5-5")
 
     val devices = listOf(DeviceItem("d1", "Pixel 9", "paired", true), DeviceItem("d2", "Firefox on Windows", "browser", false))
 

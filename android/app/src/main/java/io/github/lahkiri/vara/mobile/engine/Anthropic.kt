@@ -15,6 +15,8 @@ class AnthropicClient(
     private val key: () -> String,
     private val baseUrl: String = "https://api.anthropic.com",
     private val maxTokens: Int = 64_000,
+    /** How hard to think ([Thinking]); null leaves it to the model. */
+    private val thinking: String? = null,
 ) : ModelClient {
     override val provider = "anthropic"
 
@@ -42,6 +44,7 @@ class AnthropicClient(
             "system" to system,
             "messages" to messages,
         ).apply {
+            Thinking.apply(this, "anthropic", baseUrl, model, thinking)
             if (tools.isNotEmpty()) put("tools", Json.arr(tools.map {
                 // Large inputs (a file body) stream as written instead of after a long silent gap; the input is then
                 // not validated by the API, so the engine checks it before running the tool.
