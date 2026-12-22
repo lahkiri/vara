@@ -67,8 +67,8 @@ export function toHtml(ansi: string): string {
 
 const font = (w: number): string => pathToFileURL(resolve(`ui/fonts/plex-mono-${w}.woff2`)).href
 const page = join(dir, 'term.html')
-const COLS = 112
-const ROWS = gif ? 34 : 36
+const COLS = Number(process.env['COLS'] ?? 112)
+const ROWS = Number(process.env['ROWS'] ?? (gif ? 34 : 36))
 const width = COLS * 8.4 + 28
 writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>@font-face{font-family:M;src:url(${font(400)});font-weight:400}@font-face{font-family:M;src:url(${font(500)});font-weight:500}
 html,body{margin:0;background:${BG};overflow:hidden}#t{padding:14px}#t div{font:14px/20px M;white-space:pre;height:20px}#t span{display:inline-block;height:20px;vertical-align:top}</style><div id="t"></div>`)
