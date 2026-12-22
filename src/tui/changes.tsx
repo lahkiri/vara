@@ -24,20 +24,23 @@ export function diffRows(f: ChangedFile): Row[] {
 const counts = (f: { adds: number; dels: number }): string => [f.adds ? `+${f.adds}` : '', f.dels ? `−${f.dels}` : ''].filter(Boolean).join(' ')
 
 /** /diff: every file this session changed on the left, what changed in the chosen one on the right. */
-export function ChangesScreen({ sessionId, maxRows, onClose }: { sessionId: string; maxRows: number; onClose: () => void }): React.ReactElement {
+export function ChangesScreen({ sessionId, maxRows, onClose, onUndo }: { sessionId: string; maxRows: number; onClose: () => void; /** Put one file back as it was before the session; the answer is a line to show. */ onUndo?: (path: string) => Promise<{ ok: boolean; text: string }> }): React.ReactElement {
   const [data, setData] = useState<Awaited<ReturnType<typeof sessionChanges>> | null>(null)
   const [failed, setFailed] = useState('')
   const [index, setIndex] = useState(0)
   const [offset, setOffset] = useState(0)
+  const [asked, setAsked] = useState('')
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
   const { stdout } = useStdout()
   const width = Math.max(40, (stdout?.columns ?? 100) - 4)
   const narrow = width < 76
 
+  const [round, setRound] = useState(0)
   useEffect(() => {
     let on = true
     sessionChanges(sessionId).then((d) => on && setData(d), (e: Error) => on && setFailed(e.message))
     return () => void (on = false)
-  }, [sessionId])
+  }, [sessionId, round])
 
   // Files of one folder stay together, in the order their folder first appears.
   const folder = (p: string): string => p.split(/[\\/]/).slice(0, -1).join('/') || 'project'
@@ -48,7 +51,16 @@ export function ChangesScreen({ sessionId, maxRows, onClose }: { sessionId: stri
   const top = Math.min(offset, Math.max(0, rows.length - maxRows))
 
   useInput((raw, key) => {
+    // Undoing loses work, so it takes two keys: u names the file, y does it.
+    if (asked) {
+      const path = asked
+      setAsked('')
+      if (raw.toLowerCase() === 'y' && onUndo) void onUndo(path).then((r) => (setSaid(r), setRound((n) => n + 1)))
+      return
+    }
+    setSaid(null)
     if (key.escape) return onClose()
+    if (raw === 'u' && onUndo && file) return setAsked(file.path)
     if (key.upArrow) return setIndex((i) => Math.max(0, i - 1)), setOffset(0)
     if (key.downArrow) return setIndex((i) => Math.min(files.length - 1, i + 1)), setOffset(0)
     if (key.pageUp || raw === 'b') return setOffset(Math.max(0, top - maxRows + 2))
@@ -69,8 +81,8 @@ export function ChangesScreen({ sessionId, maxRows, onClose }: { sessionId: stri
     <Screen
       title="Changes"
       right={data ? `${files.length} file${files.length === 1 ? '' : 's'}    ${counts(data)}` : undefined}
-      keys={[['↑↓', 'file'], ['Space', 'scroll'], ['Esc', 'back']]}
-      foot={files.length ? <Text color={theme.muted} wrap="truncate-end">Files changed with VARA’s file tools. /undo puts the last change back.</Text> : null}
+      keys={asked ? [['Y', 'undo it'], ['any key', 'keep it']] : [['↑↓', 'file'], ['Space', 'scroll'], ...(onUndo ? [['U', 'undo this file'] as [string, string]] : []), ['Esc', 'back']]}
+      foot={asked ? <Text color={theme.warn} wrap="truncate-middle">Put {asked} back as it was before this session?</Text> : said ? <Text color={said.ok ? theme.ok : theme.err} wrap="truncate-end">{said.text}</Text> : files.length ? <Text color={theme.muted} wrap="truncate-end">Files changed with VARA’s file tools. /undo puts the last change back.</Text> : null}
     >
       {failed ? <Text color={theme.err}>{failed}</Text> : !data ? <Text color={theme.muted}>Reading the files</Text> : !files.length ? <Text color={theme.muted}>This session has not changed any file.</Text> : (
         <Box>

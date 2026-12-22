@@ -1636,7 +1636,18 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         onClose={close}
       />
     ) : overlay === 'changes' && active ? (
-      <ChangesScreen sessionId={active.id} maxRows={Math.max(4, screenRows - 2)} onClose={close} />
+      <ChangesScreen
+        sessionId={active.id}
+        maxRows={Math.max(4, screenRows - 2)}
+        onClose={close}
+        onUndo={async (path) => {
+          const r = await runnerRef.current?.undoPath(path)
+          if (!r) return { ok: false, text: 'Open the session first.' }
+          if (r === 'busy') return { ok: false, text: 'The agent is working: stop it first (Esc), then undo.' }
+          const bad = r.failed[0]
+          return bad ? { ok: false, text: `${bad.path}: ${bad.why}` } : r.restored.length ? { ok: true, text: `Put back: ${r.restored.map((x) => x.path).join(', ')}` } : { ok: false, text: 'There is nothing to put back.' }
+        }}
+      />
     ) : overlay === 'sessions' ? (
       <SessionBrowser
         cwd={active?.config.cwd ?? process.cwd()}
