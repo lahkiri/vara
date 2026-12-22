@@ -49,7 +49,10 @@ describe('release pages', () => {
   })
 
   it('only old beta pages are named for removal, newest kept', () => {
-    expect(oldBetas(['v0.8.1', 'v0.7.0', 'v0.8.2-beta.9', 'v0.8.2-beta.55', 'v0.8.2-beta.54', 'v0.8.3-beta.60', 'v0.8.1-beta.10'])).toEqual(['v0.8.2-beta.9', 'v0.8.1-beta.10'])
+    expect(oldBetas(['v0.8.1', 'v0.7.0', 'v0.8.2-beta.9', 'v0.8.2-beta.55', 'v0.8.2-beta.54', 'v0.8.3-beta.60', 'v0.8.1-beta.10'])).toEqual(['v0.8.2-beta.55', 'v0.8.2-beta.54', 'v0.8.2-beta.9', 'v0.8.1-beta.10'])
+    // An official version puts away every beta that led to it.
+    expect(oldBetas(['v0.9.0', 'v0.8.1', 'v0.8.2-beta.56', 'v0.8.2-beta.55'])).toEqual(['v0.8.2-beta.56', 'v0.8.2-beta.55'])
+    expect(oldBetas(['v0.9.0', 'v0.9.0-beta.3', 'v0.9.1-beta.57'])).toEqual(['v0.9.0-beta.3'])
     expect(oldBetas(['v0.8.1', 'v0.8.2-beta.1'])).toEqual([])
   })
 })

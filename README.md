@@ -34,7 +34,33 @@ curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sh
 
 **Android 8 or newer.** Open the [latest release](https://github.com/lahkiri/vara/releases/latest) on the phone and install the `.apk`.
 
-Nothing else to install: the package brings what it needs, asks for no administrator rights, and is checked before it runs. Then, in a new terminal window:
+<details>
+<summary><b>Read the installer first, check the download, or remove VARA</b></summary>
+
+**Read it.** [install.sh](install.sh) and [install.ps1](install.ps1) are short: they download the package from this repository's releases, compare its SHA-256 with `SHA256SUMS.txt`, unpack it into your own folder and add the `vara` command. They never ask for administrator rights.
+
+**Check it yourself.** Download the package and `SHA256SUMS.txt` from the [latest release](https://github.com/lahkiri/vara/releases/latest) into one folder, then run `sha256sum --ignore-missing -c SHA256SUMS.txt` (macOS: `shasum -a 256 vara-*`, Windows: `Get-FileHash vara-win-x64.zip`). This finds a damaged or swapped file. The list comes from the same place as the package, so it cannot vouch for the project itself: for that, read the code or [build it](docs/DEVELOPMENT.md).
+
+**Remove it.** On macOS and Linux:
+
+```sh
+rm -rf ~/.local/share/vara ~/.local/bin/vara
+```
+
+On Windows, in PowerShell:
+
+```powershell
+Remove-Item -Recurse "$env:LOCALAPPDATA\vara"
+$app = "$env:LOCALAPPDATA\vara\vara"
+$left = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -ne $app }
+[Environment]::SetEnvironmentVariable('Path', ($left -join ';'), 'User')
+```
+
+On Android, uninstall the app: its sessions, keys and Linux go with it. On a computer, your sessions, settings and encrypted keys stay in the `.vara` folder of your home folder; delete that too only if you want nothing left.
+
+</details>
+
+Nothing else to install: the package brings what it needs. Then, in a new terminal window:
 
 ```bash
 vara ui        # opens VARA in your browser and helps you add a model
@@ -52,7 +78,7 @@ An agent that says "done" is easy to build. VARA writes down at the start what m
 
 - **In the terminal,** for people who live there: `vara`.
 - **In the browser,** with the changes line by line, the running app, the files and the cost beside the conversation: `vara ui`.
-- **On Android,** as a full app: follow your computer's sessions, answer what they ask and start new ones from the sofa; or work without a computer, with your own key on the phone. It can even run the complete VARA in a small Linux inside the app.
+- **On Android,** as a full app: follow your computer's sessions, answer what they ask and start new ones from the sofa. Or need no computer at all: the full agent runs on the phone itself, in a Linux inside the app, with a real terminal and no root.
 
 <p align="center"><img src="docs/img/app.png?v=4" alt="The Android app: what needs you, an approval with its reasons, agents at work, and the proof" width="100%"></p>
 
@@ -76,7 +102,7 @@ Honest limits, so you can decide:
 - The quality of the work depends mostly on the model you choose. VARA checks the work; it does not make a weak model strong.
 - It was compared with Claude Code in 13 paired runs on real bug fixes. Both solved all of them, and VARA cost 12% less at list prices ([method and every number](docs/BENCHMARK.md)). That is one small comparison, not a verdict.
 - The macOS package is for Apple silicon and the Linux package for x64. Other machines can run it [from source](docs/DEVELOPMENT.md).
-- It is version 0.8: daily use is what it is made for, and things still change. New versions reach the [beta channel](docs/RELEASES.md) first.
+- It is version 0.9: daily use is what it is made for, and things still change. New versions reach the [beta channel](docs/RELEASES.md) first.
 
 ## Documentation
 
