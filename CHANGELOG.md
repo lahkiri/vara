@@ -6,6 +6,13 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
+## Unreleased (on dev)
+**In short:** the proof holds with real models, and pages fill the preview
+
+- **Fixed: finished and tested work could read "nothing was proven".** Real models name the check in a sentence, shorten its output with `| tail`, or write one more file after the tests. VARA now recognises the check in its own record, and when files changed after it, runs it again itself on the final files, without another model request. If it fails there, the work is not accepted.
+- **Fixed: failed tests behind a pipe could count as passed.** `npm test | tail` succeeds whatever the tests did. VARA now reads the result in the output, and says "only VARA says so" when the output does not tell.
+- **Fixed: pages in the app's preview were laid out with no height,** so full-page backgrounds and games that fill the screen looked broken.
+
 ## 2026-12-22 · v0.9.0 — the full agent on your phone, and proof instead of "done"
 **In short:** the full agent on your phone, and proof instead of "done"
 

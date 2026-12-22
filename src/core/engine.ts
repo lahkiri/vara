@@ -23,13 +23,13 @@ import type { ModelMessage, Provider } from '../llm/provider.js'
 import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
-import { wholeObjective, withPoints } from './proof.js'
+import { staleChecks, wholeObjective, withPoints } from './proof.js'
 import { FILE_TOOLS } from './proof-tools.js'
 import type { SessionRules } from '../security/kinds.js'
 import type { ApprovalAnswer, ApprovalAsk, ApprovalDecision, ApprovalDecisionRecord, ApprovalFact, ApprovalRequest, ModelCallRecord, PermissionMode } from './types.js'
 import { matchApprovalRule, onceDecision, rememberApprovalRule, RULE_VALUE_MAX, ruleFromDecision, validateApprovalDecision, wholeValue } from './approval-rules.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
-import { authorize, shellApprovalFor } from '../tools/permissions.js'
+import { approveShellCommand, authorize, shellApprovalFor } from '../tools/permissions.js'
 import { cleanHidden, OUTSIDE_TOOLS, outsideWords, type OutsideKind } from '../security/untrusted.js'
 import { projectTrust, scanForOrders, trustProject } from '../security/project-trust.js'
 import { readProjectInstructions } from './project.js'
@@ -1967,11 +1967,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
    * Independent verification. The engine — not the model — gathers the evidence:
    * changed files, git state, and the configured verification command's exit code.
    */
-  private async verify(claim: {
-    summary: string
-    verificationPlan: string
-    verifiedRequirements?: string[]
-  }): Promise<{ ok: boolean; detail: string; checkedBy: string | null }> {
+  private async verify(claim: CompletionClaim): Promise<{ ok: boolean; detail: string; checkedBy: string | null }> {
     const ctx = this.toolContext()
     const details: string[] = []
     let ok = true
@@ -2051,6 +2047,22 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
         output: 'No verification command configured for this session; automated checks skipped.',
       })
       details.push('No verification command configured — acceptance relies on the model-reported checks below.')
+    }
+
+    // 3) The agent's own checks that passed before its last change: run them again here, on the final files. Only what
+    //    ran before in this session and needs nobody's yes under the rules in force now: whoever is asked answers no.
+    if (ok) {
+      const no = async (): Promise<{ approved: false }> => ({ approved: false })
+      const quiet = { ...ctx, approve: no, approveCommand: no, approvePrivate: no }
+      for (const command of staleChecks(this.session, claim)) {
+        if ((await approveShellCommand(command, ctx.cwd, quiet)).denied) continue
+        const again = await runVerificationCommand(command, ctx.cwd, ctx.env ?? this.env, 180_000)
+        this.recordEvidence({ at: new Date().toISOString(), kind: 'command', command, exitCode: again.exitCode ?? -1, ok: again.exitCode === 0, output: '(run again by VARA on the final files)\n' + again.output.slice(-6000) })
+        if (again.exitCode !== 0) {
+          ok = false
+          details.push(`\`${command}\` passed earlier, but files changed after it, and now it exits with ${again.exitCode}:\n${again.output.slice(-3000)}`)
+        }
+      }
     }
 
     const requirementTexts = this.session.activeRequirements?.length

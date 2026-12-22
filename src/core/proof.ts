@@ -57,14 +57,38 @@ export function withPoints(requirements: string[], points: string[]): string[] {
   return next.length && next.length <= 24 ? next : requirements
 }
 
-interface Run { command: string; ok: boolean; at: string }
+/** `ok` is null when nobody can tell: the exit code belongs to another program and the output says nothing. */
+interface Run { command: string; ok: boolean | null; at: string }
 
 const same = (s: string): string => s.trim().replace(/\s+/g, ' ')
 
+/** What only shortens or keeps the output, at the end of a command: `2>&1 | tail -30`. */
+const VIEW = /\s*(?:2>&1|\|&?\s*(?:tail|head|cat|tee|grep|sed|awk|less|sort)\b[^|&;]*|;\s*echo\b[^|&;]*)\s*$/
+/** The command itself, as an agent names it later: without the folder it moved to first and without how it was shown. */
+export function bare(command: string): string {
+  let c = same(command).replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*)+/, '')
+  for (let next = c.replace(VIEW, ''); next !== c && next; next = c.replace(VIEW, '')) c = next
+  return c.trim()
+}
+
+const FAILED = /\b[1-9]\d* (?:failed|failing|failures?|errors?)\b|^\W*fail(?:ed)?:? [1-9]|^not ok\b|\berror TS\d+|\bFAIL\b|\bAssertionError\b|^✖ /m
+const PASSED = /\b[1-9]\d* (?:passed|passing|pass)\b|^\W*pass(?:ed)?:? [1-9]|^ok \d+|\btest result: ok\b|^OK\b/m
+/**
+ * Did it pass? The exit code says so, except behind a pipe or an `echo`, where it is the code of the last program and
+ * `npm test | tail` succeeds whatever the tests did. There the output has to show tests that passed and none that failed.
+ */
+function passed(command: string, ok: boolean, output: string): boolean | null {
+  if (!ok || bare(command) === same(command).replace(/\s*2>&1\s*$/, '').replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*)+/, '') || /pipefail/.test(command)) return ok
+  return FAILED.test(output) ? false : PASSED.test(output) ? true : null
+}
+
+/** Commands that check something. Only these can be found in an agent's prose: "I looked with ls" proves nothing. */
+const CHECKS = /\b(?:test|tests|spec|vitest|jest|mocha|pytest|unittest|tsc|typecheck|lint|eslint|check|verify|build|clippy|ctest|phpunit|rspec)\b/i
+
 /** Commands that really ran, and when files last changed, read from the transcript and the evidence. */
 export function runsOf(s: Pick<Session, 'transcript' | 'evidence'>): { runs: Run[]; firstChange?: string; lastChange?: string } {
-  const results = new Map<string, { ok: boolean; at: string }>()
-  for (const m of s.transcript) if (m.role === 'tool' && m.toolCallId) results.set(m.toolCallId, { ok: m.content.startsWith('[OK]'), at: m.at })
+  const results = new Map<string, { ok: boolean; at: string; output: string }>()
+  for (const m of s.transcript) if (m.role === 'tool' && m.toolCallId) results.set(m.toolCallId, { ok: m.content.startsWith('[OK]'), at: m.at, output: m.content })
   const runs: Run[] = []
   let firstChange: string | undefined
   let lastChange: string | undefined
@@ -76,7 +100,7 @@ export function runsOf(s: Pick<Session, 'transcript' | 'evidence'>): { runs: Run
       if (c.name !== 'shell') continue
       try {
         const command = (JSON.parse(c.arguments) as { command?: unknown }).command
-        if (typeof command === 'string') runs.push({ command: same(command), ok: r.ok, at: r.at })
+        if (typeof command === 'string') runs.push({ command: same(command), ok: passed(command, r.ok, r.output), at: r.at })
       } catch {
         /* unreadable arguments prove nothing */
       }
@@ -87,23 +111,56 @@ export function runsOf(s: Pick<Session, 'transcript' | 'evidence'>): { runs: Run
   return { runs, ...(firstChange ? { firstChange } : {}), ...(lastChange ? { lastChange } : {}) }
 }
 
+/**
+ * The checks to run once more at the end: they passed, and then files changed. VARA runs them itself, which costs no
+ * model request. Only a plain check that ran here before: one program, no second command, no redirect, nothing expanded.
+ */
+export function staleChecks(s: Pick<Session, 'transcript' | 'evidence' | 'activeRequirements'>, claim: Omit<NonNullable<Session['completionClaim']>, 'at' | 'checkedBy'>, most = 3): string[] {
+  const stale = proofOf({ ...s, completionClaim: { ...claim, at: '', checkedBy: null }, state: 'completed' }).points.filter((p) => p.check?.state === 'before-last-change').map((p) => bare(p.check!.command ?? ''))
+  const { runs } = runsOf(s)
+  const out: string[] = []
+  for (const want of new Set(stale)) {
+    const ran = runs.filter((r) => bare(r.command) === want).at(-1)?.command
+    if (!ran || !CHECKS.test(want) || /[;|&<>`$(){}\n]/.test(want)) continue
+    // In the folder it ran in: `cd app && npm test`.
+    const moved = /^(?:cd\s+(?:"[^"$`]*"|'[^']*'|[^\s;&|$`]+)\s*&&\s*)+/.exec(ran)?.[0] ?? ''
+    out.push(same(moved + want))
+  }
+  return out.slice(0, most)
+}
+
 export function proofOf(s: Pick<Session, 'transcript' | 'evidence' | 'activeRequirements' | 'completionClaim' | 'state'>): Proof {
   const claim = s.completionClaim
   const { runs, firstChange, lastChange } = runsOf(s)
   const claimed = new Set((claim?.verifiedRequirements ?? []).map((x) => x.trim()))
   const judge = (command: string): NonNullable<ProofPoint['check']> => {
-    const mine = runs.filter((r) => r.command === same(command))
+    const want = bare(command)
+    const mine = runs.filter((r) => r.command === same(command) || bare(r.command) === want)
     const last = mine.at(-1)
     if (!last) return { state: 'not-run', command }
+    if (last.ok === null) return { state: 'reported', command, at: last.at }
     const state: CheckState = !last.ok ? 'failed' : lastChange && last.at < lastChange ? 'before-last-change' : 'passed'
-    const failedBefore = state === 'passed' && firstChange !== undefined && mine.some((r) => !r.ok && r.at < (lastChange ?? firstChange))
+    const failedBefore = state === 'passed' && firstChange !== undefined && mine.some((r) => r.ok === false && r.at < (lastChange ?? firstChange))
     return { state, command, at: last.at, ...(failedBefore ? { failedBefore: true as const } : {}) }
   }
-  const points = (s.activeRequirements ?? []).map((text, i): ProofPoint => {
+  /** The check an agent wrote down in words instead of in its place: a command from VARA's record that the words name. */
+  const named = (words: string): string | undefined => {
+    const text = same(words)
+    const found = runs.filter((r) => CHECKS.test(r.command) && bare(r.command).length > 3 && text.includes(bare(r.command)))
+    // The longest name is the most exact one; of the same command, the last run counts (see judge).
+    return found.sort((a, b) => bare(b.command).length - bare(a.command).length)[0]?.command
+  }
+  const all = s.activeRequirements ?? []
+  const points = all.map((text, i): ProofPoint => {
     const n = i + 1
-    const mine = claim?.proof?.find((p) => p.requirement.trim() === String(n))
+    // "1", "1.", "Requirement 1: …": models write the number in many ways. With one point there is nothing to confuse.
+    const mine = claim?.proof?.find((p) => /^\D{0,14}(\d{1,2})\b/.exec(p.requirement.trim())?.[1] === String(n)) ?? (all.length === 1 && claim?.proof?.length === 1 ? claim.proof[0] : undefined)
     // The check the agent named for this point, else the session's own verification command.
     let check = mine?.check ? judge(mine.check) : undefined
+    if (!check || check.state === 'not-run') {
+      const words = named([mine?.check, mine?.requirement].filter(Boolean).join(' ')) ?? (all.length === 1 ? named(claim?.verificationPlan ?? '') : undefined)
+      if (words) check = { ...judge(words), command: bare(words) }
+    }
     if (claim?.checkedBy && (!check || check.state === 'not-run')) check = { ...judge(claim.checkedBy), command: claim.checkedBy }
     if (!check && claimed.has(String(n))) check = { state: 'reported' }
     return { n, text: pointText(text), claimed: claimed.has(String(n)), proven: s.state === 'completed' && claimed.has(String(n)) && check?.state === 'passed', files: mine?.files ?? [], ...(check ? { check } : {}) }
