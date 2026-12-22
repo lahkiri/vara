@@ -6,8 +6,8 @@
  *
  * capture-screens.ts starts it to take the README pictures. It never touches the real ~/.vara.
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { demoHome, demoWork as work } from './demo-home.js'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { VaraConfig } from '../src/config/config.js'
@@ -29,9 +29,9 @@ export interface DemoHost {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 export async function startDemoHost(opts: { port?: number; pace?: number; firstRun?: boolean; outOfCredit?: boolean; seedOnly?: boolean } = {}): Promise<DemoHost> {
-  // The data folder must be chosen before any VARA module loads: paths are fixed at import time.
-  const work = mkdtempSync(join(tmpdir(), 'vara-demo-'))
-  process.env['VARA_HOME'] = join(work, 'home')
+  // demo-home.ts chose the data folder. If a VARA module was loaded before it, stop: the demo would go to the real one.
+  const { VARA_HOME } = await import('../src/config/paths.js')
+  if (VARA_HOME !== demoHome) throw new Error(`the demo would write into ${VARA_HOME}: import ./demo-home.js first`)
   const project = join(work, 'northwind')
   mkdirSync(project)
   const { CREDIT, MOVE, PAST, SPEED, Storyteller, TAX, writeProject } = await import('./demo-story.js')

@@ -33,13 +33,18 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
         /** Redmi A5: 6.88" 720×1640, ~260 dpi. */
         val REDMI_A5 = DeviceConfig(screenHeight = 1640, screenWidth = 720, xdpi = 260, ydpi = 260, density = com.android.resources.Density.create(260), size = com.android.resources.ScreenSize.NORMAL, ratio = com.android.resources.ScreenRatio.LONG, orientation = com.android.resources.ScreenOrientation.PORTRAIT, keyboard = com.android.resources.Keyboard.NOKEY, touchScreen = com.android.resources.TouchScreen.FINGER, keyboardState = com.android.resources.KeyboardState.SOFT, softButtons = true, navigation = com.android.resources.Navigation.NONAV, released = "2025")
+
+        /** Sharp enough for a video (1440×3200): set VARA_SHOTS=video before recordPaparazziDebug. */
+        val VIDEO = System.getenv("VARA_SHOTS") == "video"
+        val TALL_PHONE = REDMI_A5.copy(screenHeight = 3200, screenWidth = 1440, xdpi = 560, ydpi = 560, density = com.android.resources.Density.create(560))
     }
 
     @get:Rule
     val paparazzi = Paparazzi(
-        deviceConfig = REDMI_A5.copy(locale = lang, nightMode = if (dark) NightMode.NIGHT else NightMode.NOTNIGHT),
+        deviceConfig = (if (VIDEO) TALL_PHONE else REDMI_A5).copy(locale = lang, nightMode = if (dark) NightMode.NIGHT else NightMode.NOTNIGHT),
         theme = "android:Theme.Material.NoActionBar",
         maxPercentDifference = 0.1,
+        useDeviceResolution = VIDEO,
     )
 
     private val ar get() = lang == "ar"
