@@ -1,7 +1,17 @@
 """The score, 120 BPM. Every sound is a recording of a real instrument (VCSL, CC0). No whooshes, no dings:
 each action on screen is played by an instrument, on the beat."""
 import numpy as np,glob,re,os,sys
-SR=48000; D=30.0; rng=np.random.default_rng(7)
+CUT=int(sys.argv[1]) if len(sys.argv)>1 else 30
+# The same list as in film.js: what each cut keeps of the film, in film seconds. A note outside it is not played;
+# one inside it rings on over the cut, as it would in a room.
+KEEP={30:[(0,30)],15:[(0,3),(15,21.5),(24,25.5),(25.5,29.5)],6:[(1.5,3),(16.5,18.5),(26,28.5)]}[CUT]
+def when(t):
+    o=0.
+    for a,b in KEEP:
+        if a-1e-6<=t<b-1e-6: return o+t-a
+        o+=b-a
+    return None
+SR=48000; D=float(sum(b-a for a,b in KEEP)); rng=np.random.default_rng(7)
 os.chdir('/root/vara-film/snd'); L=int((D+3)*SR)
 NAME={'C':0,'G':7,'F':5,'B':11}
 def load(f):
@@ -17,7 +27,9 @@ def bank(rx):
 mar=bank(r'Marimba_hit_Outrigger_([CGFB])(\d)_med'); mas=bank(r'Marimba_hit_Outrigger_([CGFB])(\d)_soft'); pno=bank(r'Upright1_Sus_([CG])(\d)_vl2'); pns=bank(r'Upright1_Sus_([CG])(\d)_vl1')
 buses={k:np.zeros((L,2)) for k in('mar','pno','drm','air','low')}
 def put(bus,x,t,g,pan=0.,human=.0025):
-    i=int(max(0,t+rng.normal(0,human) if t>.05 else t)*SR); n=min(len(x),L-i)
+    j=rng.normal(0,human) if t>.05 else 0.; t=when(t)
+    if t is None: return
+    i=int(max(0,t+j)*SR); n=min(len(x),L-i)
     if n>0: buses[bus][i:i+n]+=x[:n]*g*np.array([np.cos((pan+1)*np.pi/4),np.sin((pan+1)*np.pi/4)])*1.414
 def pitched(b,m):
     k=min(b,key=lambda q:abs(q-m)); r=2**((m-k)/12); x=b[k]
@@ -107,6 +119,9 @@ boom(25.5,.9);chord([29,41,48,57],25.5,.6,2.0)
 for t,n in((26.35,81),(26.5,77),(26.62,72),(26.74,69),(26.86,72),(26.98,77),(27.1,81)): M(n,t,.42,(n-75)/20,.4)
 boom(27.25,.72);chord([29,41,53,60,64,67],27.25,.62,2.6,roll=.02);M(84,27.25,.6,0,.9);M(89,27.27,.5,.15,.9)
 M(79,27.75,.36,-.2,.6);M(84,28.25,.34,.2,.6);M(88,28.5,.28,.1,.8)
+# --- what a cut needs so that a new picture does not enter in silence
+if CUT==15: P(36,24.0,.66,1.4);P(48,24.0,.4,.5);chord([58,60,64,67],24.004,.5,1.3)
+if CUT==6: chord([29,41,48,57],26.0,.55,1.4)
 # --- mix
 def fft_filter(x,lo=None,hi=None,o=2):
     n=1<<int(np.ceil(np.log2(len(x)+4096)));F=np.fft.rfft(x,n,axis=0);f=np.fft.rfftfreq(n,1/SR);g=np.ones_like(f)
@@ -126,7 +141,10 @@ def comp(x,th=.32,ratio=2.2,att=.012,rel=.16):
     g=np.where(y>th,(y/th)**(1/ratio-1),1.);return x*np.interp(np.arange(len(x)),np.arange(len(g))*n+n/2,g)[:,None]
 x/=np.percentile(abs(x),99.95)
 ride=[(0,.86),(2.9,.8),(4.4,.62),(9.4,.72),(11.4,.78),(11.5,.95),(14.9,.9),(16.4,.86),(17.9,1.0),(19.4,.95),(19.5,1.16),(25.4,1.2),(25.5,1.1),(30,1.15),(33,1.15)]
+if CUT!=30: ride=sorted([(when(t),v) for t,v in [(a,np.interp(a,*zip(*ride))) for a,_ in KEEP]+[(b-.02,np.interp(b-.02,*zip(*ride))) for _,b in KEEP]+ride if when(t) is not None])
 x=comp(x,.42,1.7);x*=np.interp(np.arange(len(x))/SR,*zip(*ride))[:,None];x=np.tanh(x*1.05)/np.tanh(1.05)
 x=x[:int(D*SR)];x[-int(.35*SR):]*=np.linspace(1,0,int(.35*SR))[:,None]**1.5;x*=.89/abs(x).max()
-x.astype('<f4').tofile('/root/vara-film/score.f32')
-rms=[20*np.log10(np.sqrt((x[int(i*SR/2):int((i+1)*SR/2)]**2).mean())+1e-9) for i in range(60)];print(' '.join(f'{i/2:.1f}:{v:.0f}' for i,v in enumerate(rms)))
+import wave
+w=wave.open('/root/vara-film/score%s.wav'%('' if CUT==30 else f'-{CUT}'),'wb');w.setnchannels(2);w.setsampwidth(3);w.setframerate(SR)
+q=(np.clip(x,-1,1)*8388607).astype('<i4').reshape(-1);w.writeframes(q.view(np.uint8).reshape(-1,4)[:,:3].tobytes());w.close()
+rms=[20*np.log10(np.sqrt((x[int(i*SR/2):int((i+1)*SR/2)]**2).mean())+1e-9) for i in range(int(D*2))];print(' '.join(f'{i/2:.1f}:{v:.0f}' for i,v in enumerate(rms)))

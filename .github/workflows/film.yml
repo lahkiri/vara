@@ -1,25 +1,39 @@
 name: Film
+# The 9:16 films (30, 15 and 6 seconds). The 16:9 master is finished and in the repository; to render it again, add
+# { name: vara-30s-16x9, page: film.html, w: 1920, h: 1080, frames: 1800, score: score.wav } to both lists.
 on:
   push:
     branches: [media/film]
-    paths-ignore: ['**.md', '**.mp4', '.gitignore', '.github/**']
+    paths-ignore: ['**.md', '**.mp4', '**.jpg', '.gitignore', '.github/**']
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { parts: '${{ steps.p.outputs.parts }}' }
+    steps:
+      - id: p
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          films=[('vara-30s-9x16','film.html?v=1',1800),('vara-15s-9x16','film.html?v=1&cut=15',900),('vara-6s-9x16','film.html?v=1&cut=6',360)]
+          print('parts='+json.dumps([dict(name=n,page=p,a=a,b=min(a+120,f)) for n,p,f in films for a in range(0,f,120)]))
+          PY
   render:
+    needs: plan
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
-      matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+      matrix: { part: '${{ fromJson(needs.plan.outputs.parts) }}' }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1.49.1
-      - run: |
+      - env: { NAME: '${{ matrix.part.name }}', PAGE: '${{ matrix.part.page }}', A: '${{ matrix.part.a }}', B: '${{ matrix.part.b }}' }
+        run: |
           python3 -m http.server 7801 --bind 127.0.0.1 >/dev/null 2>&1 &
           sleep 1; mkdir seg
-          node render.mjs $(( ${{ matrix.part }} * 120 )) $(( ${{ matrix.part }} * 120 + 120 )) seg/$(printf %02d ${{ matrix.part }}).mkv
+          node render.mjs "$A" "$B" "seg/$NAME-$(printf %04d "$A").mkv" "$PAGE" 1080 1920
       - uses: actions/upload-artifact@v4
-        with: { name: 'seg-${{ matrix.part }}', path: seg, if-no-files-found: error }
+        with: { name: 'seg-${{ matrix.part.name }}-${{ matrix.part.a }}', path: seg, if-no-files-found: error }
   join:
     needs: render
     runs-on: ubuntu-latest
@@ -29,8 +43,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: 'seg-*', path: seg, merge-multiple: true }
       - run: |
-          for f in seg/*.mkv; do echo "file '$f'"; done > list.txt
-          ffmpeg -loglevel error -f concat -safe 0 -i list.txt -i score.wav -map 0:v -map 1:a -vf "format=yuv420p" -c:v libx264 -preset slow -crf 14 -profile:v high -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 320k -movflags +faststart -shortest vara-30s-16x9.mp4
-          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,duration -of csv vara-30s-16x9.mp4; ls -la vara-30s-16x9.mp4
+          mkdir films
+          for x in "vara-30s-9x16 score.wav" "vara-15s-9x16 score-15.wav" "vara-6s-9x16 score-6.wav"; do
+            set -- $x; for f in seg/$1-*.mkv; do echo "file '$f'"; done | sort > list.txt
+            ffmpeg -loglevel error -f concat -safe 0 -i list.txt -i "$2" -map 0:v -map 1:a -vf "format=yuv420p" -c:v libx264 -preset slow -crf 14 -profile:v high -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 320k -movflags +faststart -shortest films/$1.mp4
+            ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,duration -of csv films/$1.mp4
+          done; ls -la films
       - uses: actions/upload-artifact@v4
-        with: { name: film, path: vara-30s-16x9.mp4 }
+        with: { name: films, path: films }
