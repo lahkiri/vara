@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Held only while a session in the phone's Linux is at work, so it goes on with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- In-app updates: the system installer still asks you to confirm every install; Android refuses an APK signed by anyone else. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

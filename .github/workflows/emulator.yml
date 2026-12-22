@@ -1,0 +1,64 @@
+name: The app on an emulator
+
+# The app used on a real Android: Linux installed, the terminal, a session, then killed, updated and restarted.
+on:
+  pull_request:
+    paths: ['android/**', 'src/server/**', '.github/workflows/emulator.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build the agent of this branch, as a release does
+        run: npm ci && npm run build:ui && node scripts/package-release.mjs --version 0.8.2-beta.9999
+      - name: Build the app
+        working-directory: android
+        env:
+          # A beta name, so the app takes the newest beta of the agent before it gets the one built above.
+          VARA_VERSION_NAME: 0.8.2-beta.9999
+          VARA_VERSION_CODE: '99999999'
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Start an Android 14 phone
+        timeout-minutes: 12
+        env:
+          ANDROID_AVD_HOME: ${{ github.workspace }}/../avd
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$SDK/sdkmanager" --install emulator platform-tools 'system-images;android-34;google_apis;x86_64' > /dev/null
+          echo no | "$SDK/avdmanager" create avd -n phone -k 'system-images;android-34;google_apis;x86_64' -d pixel_6 --force
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 -partition-size 6000 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 180 "$ANDROID_HOME/platform-tools/adb" wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+          for i in $(seq 1 120); do [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && exit 0; sleep 3; done
+          cat "$RUNNER_TEMP/emulator.log"; exit 1
+      - name: Use the app
+        run: python3 android/emulator/drive.py android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out" release/stage/vara/vara.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore

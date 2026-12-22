@@ -28,8 +28,7 @@ internal fun readLines(input: java.io.InputStream, each: (String) -> Unit) {
  * random owner token kept sealed on the phone.
  *
  * Everything the user installs inside stays inside: `apk add` / `apt install` / `npm i -g` work as on a computer.
- * Programs that need a real kernel feature proot cannot fake (Docker, systemd, mounting disks) do not work, and
- * a full-screen terminal (vim, htop) is not offered by the app's simple terminal.
+ * Programs that need a real kernel feature proot cannot fake (Docker, systemd, mounting disks) do not work.
  */
 class LinuxEnv(
     /** Native library folder (proot lives there). */
@@ -40,6 +39,8 @@ class LinuxEnv(
     val abis: List<String>,
     /** Where the owner token is kept (sealed by the Keystore on the phone). */
     private val tokens: TokenStore,
+    /** Ask a process of this app to end (true) or end it at once (false). Set to nothing in tests. */
+    private val signal: (pid: Int, gently: Boolean) -> Unit = { _, _ -> },
 ) {
     interface TokenStore {
         fun get(): String?
@@ -63,6 +64,11 @@ class LinuxEnv(
     private val listeners = CopyOnWriteArrayList<(Status) -> Unit>()
     private val logLines = ArrayDeque<String>()
     @Volatile private var server: Process? = null
+    /**
+     * The VARA inside can outlive the app that started it: Android ends and restarts the app, an update replaces it.
+     * It is then used as it is. Without this its sessions vanished from the app while it went on working.
+     */
+    @Volatile private var adopted = false
     @Volatile private var cancel = false
 
     fun listen(l: (Status) -> Unit) { listeners += l }
@@ -99,9 +105,48 @@ class LinuxEnv(
         val i = installed()
         set(when {
             i == null -> Status(Phase.NONE)
-            server?.isAlive == true -> Status(Phase.RUNNING, i.first, coreTag = i.second)
+            running -> Status(Phase.RUNNING, i.first, coreTag = i.second)
             else -> Status(Phase.READY, i.first, coreTag = i.second)
         })
+    }
+
+    /** At the start of the app: is a VARA of ours already running? Blocking. */
+    fun find() {
+        if (!running && installed() != null && ours()) adopt()
+        refresh()
+    }
+
+    private fun adopt() {
+        adopted = true
+        Thread({
+            var missed = 0
+            // A busy phone answers late: only silence three times in a row means that it ended.
+            while (adopted && missed < 3) { Thread.sleep(4000); if (ours()) missed = 0 else missed++ }
+            if (adopted) { adopted = false; say("VARA stopped"); refresh() }
+        }, "vara-linux-watch").apply { isDaemon = true }.start()
+    }
+
+    /** Whether the VARA that answers on our port is this app's: it takes our token. */
+    private fun ours(): Boolean = answers("/api/host", token()) == 200
+
+    private fun answers(path: String, bearer: String? = null): Int? = try {
+        val c = URL("$baseUrl$path").openConnection() as HttpURLConnection
+        c.connectTimeout = 1000; c.readTimeout = 3000
+        if (bearer != null) c.setRequestProperty("authorization", "Bearer $bearer")
+        try { c.responseCode } finally { c.disconnect() }
+    } catch (_: IOException) { null }
+
+    /** Processes of this app that serve VARA and that no one here holds any more. */
+    internal fun strays(proc: File = File("/proc")): List<Int> = proc.listFiles().orEmpty().mapNotNull { it.name.toIntOrNull() }.filter { pid ->
+        val line = try { File(proc, "$pid/cmdline").readText() } catch (_: Exception) { "" }
+        "/opt/vara/vara.mjs" in line && "serve" in line
+    }
+
+    private fun endStrays() {
+        val first = strays()
+        first.forEach { signal(it, true) }
+        for (i in 0 until 20) { if (first.isEmpty() || strays().isEmpty()) return; Thread.sleep(150) }
+        strays().forEach { signal(it, false) }
     }
 
     fun paths(d: Distro) = ProotPaths(libDir, rootfs(d), File(home, "tmp").apply { mkdirs() }, fakeProc())
@@ -280,13 +325,26 @@ class LinuxEnv(
         return pb.start()
     }
 
+    /** What a terminal runs: the person's own login shell, in the agent's folder, with the variables proot needs. */
+    fun terminal(d: Distro): Pair<List<String>, Map<String, String>> {
+        val p = paths(d)
+        // Alpine's shell shows names without colours unless it is told; Ubuntu's own settings already do.
+        val profile = File(p.rootfs, "etc/profile.d/vara.sh")
+        if (!profile.isFile) runCatching { profile.parentFile?.mkdirs(); profile.writeText("alias ls >/dev/null 2>&1 || alias ls='ls --color=auto'\nalias grep >/dev/null 2>&1 || alias grep='grep --color=auto'\n") }
+        File(p.rootfs, "root/work").mkdirs()
+        return Proot.command(p, "if command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi", mapOf("COLORTERM" to "truecolor"), "/root/work") to Proot.env(p)
+    }
+
     /** The owner token for the server inside: made once, kept sealed, never shown. */
     fun token(): String = tokens.get() ?: newToken().also { tokens.put(it) }
 
     /** Start `vara serve` inside and wait until it answers. Blocking. */
     fun start() {
         val (d, tag) = installed() ?: return
-        if (server?.isAlive == true) return set(Status(Phase.RUNNING, d, coreTag = tag))
+        if (running) return set(Status(Phase.RUNNING, d, coreTag = tag))
+        if (ours()) { adopt(); return set(Status(Phase.RUNNING, d, coreTag = tag)) }
+        // One that no longer takes our token would keep the port: it goes first.
+        endStrays()
         set(Status(Phase.STARTING, d, "Starting VARA", coreTag = tag))
         try {
             val script = "mkdir -p /root/work && exec node /opt/vara/vara.mjs serve --local --port $PORT --cwd /root/work"
@@ -310,11 +368,7 @@ class LinuxEnv(
         }
     }
 
-    fun health(): Boolean = try {
-        val c = URL("$baseUrl/api/health").openConnection() as HttpURLConnection
-        c.connectTimeout = 1000; c.readTimeout = 2000
-        try { c.responseCode == 200 } finally { c.disconnect() }
-    } catch (_: IOException) { false }
+    fun health(): Boolean = answers("/api/health") == 200
 
     fun stop() {
         server?.let { p ->
@@ -322,10 +376,11 @@ class LinuxEnv(
             if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
         }
         server = null
+        if (adopted) { adopted = false; endStrays() }
         if (status.phase == Phase.RUNNING) refresh()
     }
 
-    val running: Boolean get() = server?.isAlive == true
+    val running: Boolean get() = server?.isAlive == true || adopted
 
     /** Remove the system and everything installed in it (the token stays, so links keep working after a reinstall). */
     fun remove() {

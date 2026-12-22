@@ -15,6 +15,7 @@ import { PERMISSION_MODES } from '../types'
 import { Problem } from './Problem'
 import { Approvals, Question } from './Approvals'
 import { Composer } from './Composer'
+import { FolderDialog, type FolderInfo } from './Folder'
 import { modelDisplay, modelOptions, Picker } from './Picker'
 import type { Route } from './Sidebar'
 import { isSimple } from './Simple'
@@ -41,6 +42,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   const scroll = useStickToBottom<HTMLDivElement>(`${view?.transcript.length}:${live.stream.length}:${view?.state}`)
   const isOwner = me.role === 'owner'
   // The outside-text note can be put away for this session; a small shield stays, because the rule it speaks of does too.
+  const [moving, setMoving] = useState<FolderInfo | null>(null)
   const [noteOff, setNoteOff] = useState(() => stored(`vara.note.${id}`) === 'off')
   const hideNote = (off: boolean): void => {
     setNoteOff(off)
@@ -398,6 +400,13 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
           </div>
           {!scroll.atBottom ? <button className="jump" onClick={scroll.jump}><Icon name="down" size={14} /> {t('newMessages')}</button> : null}
           <ErrorNote error={error} />
+          {isOwner && view.folderRefused ? (
+            <div className="note" role="status">
+              <Icon name="shield" size={14} />
+              <span>{t('fr_note')} <button className="link" onClick={() => void run(async () => setMoving(await api<FolderInfo>('GET', '/api/folder')))}>{t('fr_choose')}</button></span>
+            </div>
+          ) : null}
+          {moving ? <FolderDialog info={moving} session={view.id} onClose={() => setMoving(null)} onChanged={(f) => void sendText(t('fr_say', { f }))} /> : null}
           {isOwner && view.projectOff?.length ? (
             <div className="note" role="status">
               <Icon name="shield" size={14} />

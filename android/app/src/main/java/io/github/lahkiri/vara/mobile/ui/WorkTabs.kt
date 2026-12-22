@@ -1,5 +1,9 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import android.annotation.SuppressLint
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -136,12 +140,19 @@ fun WorkTabRow(s: ChatState, w: WorkState, onTab: (WorkTab) -> Unit) {
     Column {
         // The tab in front is always in sight, wherever the row was left.
         val row = rememberScrollState()
-        LaunchedEffect(w.tab, row.maxValue) { row.animateScrollTo(row.maxValue * w.tab.ordinal / WorkTab.entries.lastIndex) }
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val here = remember { androidx.compose.runtime.mutableStateMapOf<WorkTab, Pair<Int, Int>>() }
+        val at = here[w.tab]
+        LaunchedEffect(w.tab, row.maxValue, at) { if (at != null) row.animateScrollTo(at.first - (row.viewportSize - at.second) / 2) }
         Row(Modifier.fillMaxWidth().horizontalScroll(row).padding(horizontal = 10.dp)) {
             for (t in WorkTab.entries) {
                 val on = t == w.tab
                 val ink = if (on) MaterialTheme.colorScheme.onSurface else Vara.colors.muted
-                Column(Modifier.clickable { onTab(t) }.semantics { role = Role.Tab; selected = on }.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.onGloballyPositioned { p ->
+                    // From the edge the row starts at, whichever side that is.
+                    val x = p.positionInParent().x.toInt()
+                    here[t] = (if (rtl) (p.parentLayoutCoordinates?.size?.width ?: 0) - x - p.size.width else x) to p.size.width
+                }.clickable { onTab(t) }.semantics { role = Role.Tab; selected = on }.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(Modifier.height(41.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tabName(t), style = MaterialTheme.typography.bodyMedium, color = ink, maxLines = 1)
                         val n = counts[t] ?: 0

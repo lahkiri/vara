@@ -83,6 +83,10 @@ object LinuxViews {
         val items = (0 until list.length()).map { RemoteViews.item(list.getJSONObject(it), needs, mirror).let { s -> s.copy(key = "l:" + s.key.removePrefix("h:"), place = Place.PHONE, offlineCopy = false) } }
         return items to waiting
     }
+
+    /** The saved list, while Linux is off or starting: nothing is at work in it, and what was will say so when it is back. */
+    fun saved(list: JSONArray, mirror: Mirror): List<SessionItem> =
+        read(JSONArray(), list, mirror).first.map { if (it.state == "running" || it.state == "waiting_user") it.copy(state = "interrupted", needsYou = false, asks = null) else it }
 }
 
 /** An approval request as the host sent it, card grammar included (older hosts send the first fields only). */
@@ -182,6 +186,9 @@ class RemoteTranscript(
     var outside: Outside? = null
     /** The folder's own files this chat runs without (the owner has not trusted them as they are now). */
     var projectOff: List<String> = emptyList()
+    /** Where the session works, and whether the host refuses to work there (a home or system folder). Null when it does not say. */
+    var folder: String? = null
+    var folderRefused = false
     var problem: Problem? = null
     /** Every mode this person may switch the session to; empty when they may not. */
     var modes: List<String> = emptyList()
@@ -212,6 +219,8 @@ class RemoteTranscript(
         standing(view)
         agents = Mentions.parse(view.optJSONArray("agents"))
         projectOff = files(view.optJSONArray("projectOff"))
+        folder = view.optString("folder").ifEmpty { null }
+        folderRefused = view.optBoolean("folderRefused")
         outside = view.optString("outside").ifEmpty { null }?.let { Outside(view.optString("outsideKind"), view.optString("outsideDetail").ifEmpty { null }, it) }
         usage(view)
         val t = view.optJSONArray("transcript") ?: JSONArray()
@@ -343,6 +352,8 @@ class RemoteTranscript(
                     items += ChatItem.Assistant(k("a"), e.optString("delta"), streaming = true)
                 }
             }
+            // The model starts again: what it says now is a new paragraph, not the end of the last one.
+            "turn" -> endLive()
             "message" -> {
                 endLive()
                 val a = e.optJSONObject("author")
@@ -434,6 +445,8 @@ class RemoteTranscript(
             agents = agents,
             outside = outside,
             projectOff = projectOff,
+            folder = folder,
+            folderRefused = folderRefused,
             problem = problem?.takeIf { state != "running" },
             agentRuns = agentRuns,
             plan = plan,

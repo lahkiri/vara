@@ -200,6 +200,9 @@ export interface SessionView {
   outsideDetail?: string
   /** This chat runs without the folder's own files (not trusted as they are now): which ones (owner only). */
   projectOff?: string[]
+  /** The folder this chat works in, and whether it is one VARA refuses to work in (owner only). */
+  folder?: string
+  folderRefused?: true
   /** Changes the agent asked to make to itself, waiting for the owner's yes or no (owner only). */
   pendingApprovals: ApprovalRequest[]
   /** Remembered approval choices that apply here: this chat's, this folder's, and everywhere (owner only). */
@@ -292,19 +295,44 @@ export class VaraHost {
   async setFolder(p: Principal, path: string): Promise<Result<{ current: string }>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
-    const target = resolve(path.trim())
-    if (!this.withinRoot(target)) return fail(403, 'that folder is outside the area this host allows')
-    let ok = false
-    try {
-      ok = statSync(target).isDirectory()
-    } catch {
-      ok = false
-    }
-    if (!ok) return fail(400, 'that folder does not exist')
-    if (tooWide(target)) return fail(400, 'that is a home, root or system folder: VARA never works there (the whole machine would be in reach). Choose a project folder.')
-    this.folder = target
+    const target = this.workFolder(path)
+    if (!target.ok) return target
+    this.folder = target.value
     this.fileCache = null
-    return { ok: true, value: { current: target } }
+    return { ok: true, value: { current: target.value } }
+  }
+
+  /** A folder a chat may work in: it exists, inside the area this host allows, and is not the whole machine. */
+  private workFolder(path: string): Result<string> {
+    const target = resolve(path.trim())
+    if (!path.trim()) return fail(400, 'that folder does not exist')
+    if (!this.withinRoot(target)) return fail(403, 'that folder is outside the area this host allows')
+    if (!isDir(target)) return fail(400, 'that folder does not exist')
+    if (tooWide(target)) return fail(400, 'that is a home, root or system folder: VARA never works there (the whole machine would be in reach). Choose a project folder.')
+    return { ok: true, value: target }
+  }
+
+  /**
+   * Owner: move one chat to another folder. An older chat that points at a home or system folder has its file tools
+   * and shell refused; this is the way on, without starting again. The new folder's own instructions are used only
+   * when it is trusted, like in a new chat.
+   */
+  async moveSession(p: Principal, id: string, path: string): Promise<Result<SessionView>> {
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    if (p.kind !== 'owner') return fail(403, 'only the owner can change the folder of a chat')
+    if (live.runner.isRunning) return fail(409, 'the agent is working: pause it first')
+    const target = this.workFolder(path)
+    if (!target.ok) return target
+    const c = live.session.config
+    c.cwd = target.value
+    delete c.startedIn
+    delete c.instructions
+    delete live.session.projectOff
+    delete live.session.projectDeclined
+    await saveSession(live.session)
+    this.refresh(live)
+    return { ok: true, value: this.view(live.session, p) }
   }
 
   /* ---------- workspaces (owner only) ---------- */
@@ -705,6 +733,7 @@ export class VaraHost {
       ...(s.config.customMode ? { customMode: s.config.customMode } : {}),
       modeChoices: this.modeChoices(p, s),
       permissions: s.config.permissions ?? ({ all: 'ask', risky: 'risky', off: 'auto' } as const)[this.opts.config().agent.shellApproval],
+      ...(p.kind === 'owner' ? { folder: s.config.cwd, ...(tooWide(s.config.cwd) ? { folderRefused: true as const } : {}) } : {}),
       ...(p.kind === 'owner' && s.projectOff ? { projectOff: projectInputs(s.config.cwd).map((i) => i.file) } : {}),
       ...(s.taint ? { outside: scrubAll(s.taint.by), outsideKind: s.taint.kind ?? 'web', ...(s.taint.detail ? { outsideDetail: scrubAll(s.taint.detail) } : {}) } : {}),
       ...(s.config.model ? { model: s.config.model } : {}),
@@ -933,7 +962,10 @@ export class VaraHost {
     const wanted = resolveModeChoice(cfg.modes, b.mode)
     if (!wanted.ok) return fail(400, wanted.error)
     const objective = b.history.filter((m) => m.role === 'user').at(-1)?.content ?? b.title
-    const session = createSession(CreateSessionInput.parse({ kind: 'task', mode: wanted.mode, objective, cwd: this.folder, auto: true }), cfg)
+    // The app on the phone puts the session's files in a folder of its own Linux first, and names it here.
+    const folder = b.folder === undefined ? ({ ok: true, value: this.folder } as const) : this.workFolder(b.folder)
+    if (!folder.ok) return folder
+    const session = createSession(CreateSessionInput.parse({ kind: 'task', mode: wanted.mode, objective, cwd: folder.value, auto: true }), cfg)
     session.uid = b.uid
     session.state = 'ready'
     const at = new Date().toISOString()
@@ -1665,6 +1697,8 @@ type ImportBundle = {
   costUsd: number | null
   costPartial: boolean
   phoneFiles: string[]
+  /** Where the session goes on working, when its files are already there. */
+  folder?: string
 }
 
 /**
@@ -1694,5 +1728,5 @@ export function parseImport(input: Record<string, unknown>): ImportBundle | { er
   const cost = input['costUsd']
   const costUsd = typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null
   const files = Array.isArray(input['phoneFiles']) ? input['phoneFiles'].filter((f): f is string => typeof f === 'string').slice(0, 500).map((f) => f.slice(0, 300)) : []
-  return { uid: uid.toLowerCase(), title: title || history[0]!.content.slice(0, 80), mode, history, costUsd, costPartial: input['costPartial'] === true, phoneFiles: files }
+  return { uid: uid.toLowerCase(), title: title || history[0]!.content.slice(0, 80), mode, history, costUsd, costPartial: input['costPartial'] === true, phoneFiles: files, ...(typeof input['folder'] === 'string' ? { folder: input['folder'].slice(0, 1000) } : {}) }
 }

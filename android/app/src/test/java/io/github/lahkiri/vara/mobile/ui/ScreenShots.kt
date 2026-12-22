@@ -1,5 +1,6 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.compose.foundation.background
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -105,16 +106,38 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         )
     }
 
-    @Test fun newSessionLinuxRunning() = shot {
-        NewSessionScreen(
-            NewSessionState(true, "claude-sonnet-5-5", Fixtures.host, preferred = Place.PHONE, linux = NewSessionLinux("running", installed = true, running = true, hasModel = true, distro = "Alpine")),
-            NewSessionActions({}, { _, _, _, _, _ -> }, {}, {}),
+    /** The terminal, as a program filled it: colours, a table, Arabic, and the prompt with the cursor. */
+    @Test fun terminal() = shot {
+        val t = io.github.lahkiri.vara.mobile.term.TermSession({ emptyList<String>() to emptyMap() })
+        t.terminal.feed(
+            "\u001b[1;32mroot@localhost\u001b[0m:\u001b[1;34m~/work/shop\u001b[0m# ls\r\n\u001b[1;34mnode_modules\u001b[0m  package.json  \u001b[1;34msrc\u001b[0m  \u001b[1;32mrun.sh\u001b[0m\r\n" +
+                "\u001b[1;32mroot@localhost\u001b[0m:\u001b[1;34m~/work/shop\u001b[0m# npm test\r\n\r\n \u001b[32m\u2713\u001b[0m cart total \u001b[2m(3 ms)\u001b[0m\r\n \u001b[32m\u2713\u001b[0m coupon once \u001b[2m(1 ms)\u001b[0m\r\n \u001b[31m\u2717 tax by region\u001b[0m\r\n\r\n" +
+                "\u001b[41;97m FAIL \u001b[0m \u001b[1m1 failed\u001b[0m, \u001b[32m2 passed\u001b[0m\r\n\u250c\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500\u2510\r\n\u2502 file \u2502 line \u2502\r\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2534\u2500\u2500\u2500\u2500\u2500\u2500\u2518\r\n" +
+                "\u001b[1;32mroot@localhost\u001b[0m:\u001b[1;34m~/work/shop\u001b[0m# echo \u0627\u0644\u0633\u0644\u0627\u0645 \u0639\u0644\u064a\u0643\u0645 ok\r\n\u0627\u0644\u0633\u0644\u0627\u0645 \u0639\u0644\u064a\u0643\u0645 ok\r\n\u001b[7m htop \u001b[0m\u001b[44m\u001b[97m CPU \u001b[0m \u001b[33;4mwarning\u001b[0m \u001b[38;5;208m256\u001b[0m \u001b[38;2;120;200;255mtrue\u001b[0m\r\n" +
+                "\u001b[1;32mroot@localhost\u001b[0m:\u001b[1;34m~/work/shop\u001b[0m# ",
         )
+        TerminalScreen("Ubuntu 24.04", t, 12.5f, TerminalActions({}, {}, { null }, {}, {}))
     }
 
-    @Test fun terminal() = shot {
-        TerminalScreen("Terminal · Alpine Linux", listOf("$ node --version", "v24.11.1", "$ npm i -g typescript", "added 1 package in 3s", "$ tsc --version", "Version 5.9.3"), TerminalActions({}, {}, {}, {}))
-    }
+    private fun sheet(content: @Composable () -> Unit) = shot { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(MaterialTheme.colorScheme.surfaceContainer).padding(top = 24.dp)) { content() } }
+    private val pick = StartSheetActions({}, {}, {}, {}, {})
+    private val linuxReady = PhoneLinux("running", installed = true, running = true, hasModel = true, distro = "Ubuntu 24.04")
+
+    @Test fun sheetPhone() = sheet { StartSheet(StartSheetState(Place.PHONE, "Studio-PC", start.copy(folders = listOf("/root/work")), StartChoice(), linuxReady), pick) }
+
+    @Test fun sheetPhoneNoLinux() = sheet { StartSheet(StartSheetState(Place.PHONE, null, start.copy(folders = emptyList()), StartChoice("plan")), pick) }
+
+    @Test fun sheetComputer() = sheet { StartSheet(StartSheetState(Place.COMPUTER, "Studio-PC", start.copy(modes = listOf("plan", "build", "docs-only")), StartChoice(), workspaces = listOf(Workspace("w", if (ar) "\u0627\u0644\u0645\u062a\u062c\u0631" else "Shop"))), pick) }
+
+    @Test fun sheetFolder() = sheet { FolderPick(FolderBrowse("/home/dev/shop", "/home/dev", listOf("docs", "scripts", "src")), start.folders, {}, {}) }
+
+    @Test fun sheetChat() = sheet { ChatSheet(hostChat().copy(permissions = "bypass", folder = "/home/dev/shop", thinking = "medium", tokens = 6_800_000, costUsd = null), host.copy(setPermissions = {}, pickModel = {}, setMode = {}, setThinking = {}, pickFolder = {})) {} }
+
+    @Test fun chatLight() = shot { ChatScreen(Fixtures.phoneChat(ar).copy(light = true, approvals = emptyList(), running = false), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, installLinux = {})) }
+
+    @Test fun chatFolderRefused() = shot { ChatScreen(hostChat().copy(folder = "/root", folderRefused = true), host.copy(pickFolder = {})) }
+
+    @Test fun chatLinuxStarting() = shot { ChatScreen(hostChat().copy(place = Place.PHONE, linuxStarting = true), host) }
 
     private val noUpdates = UpdatesActions({}, {}, {}, {}, {}, {}, {}, {}, {})
     private fun core(behind: Boolean, error: String? = null) = CoreUpdate("v0.8.2-beta.54", "v0.8.2-beta.55", behind, updating = false, auto = true, error = error)
@@ -155,7 +178,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             1, {}, null)) {}
     }
 
-    private val home = HomeActions({}, {}, {}, {}, {}, {}, {}, { _, _, _, _ -> })
+    private val home = HomeActions({}, {}, {}, {}, {}, {}, { _, _, _, _ -> })
     private val start = StartSet(listOf(StartOption("claude-sonnet-5-5", "claude-sonnet-5-5", "anthropic")), "claude-sonnet-5-5", folders = listOf("/home/dev/shop", "/home/dev/site"))
 
     @Test fun homeStart() = shot {
@@ -172,6 +195,10 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun home() = shot {
         HomeScreen(HomeState(Fixtures.sessions(ar), host = Fixtures.host, phoneReady = true, today = "2026-12-19", waiting = 2, startPlace = Place.COMPUTER, hostStart = start, now = java.time.Instant.parse("2026-12-19T14:07:00Z").toEpochMilli()), home)
+    }
+
+    @Test fun homeStartFailed() = shot {
+        HomeScreen(HomeState(Fixtures.sessions(ar).take(2), host = Fixtures.host, phoneReady = true, phoneStart = start, linux = linuxReady, startError = io.github.lahkiri.vara.mobile.Said(if (ar) "\u062a\u0639\u0630\u0651\u0631 \u0627\u0644\u0628\u062f\u0621" else "It could not start", null, "connection refused")), home)
     }
 
     @Test fun homeEmpty() = shot {
@@ -503,8 +530,6 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     @Test fun chatOffline() = shot { ChatScreen(Fixtures.chat(ar).copy(conn = Conn.OFFLINE, copyFrom = "2026-12-19T13:40:00Z", approvals = emptyList(), items = Fixtures.chat(ar).items + ChatItem.User("q", if (ar) "شغّل الاختبارات كلها" else "Run all the tests", queued = true)), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {})) }
 
     @Test fun inbox() = shot { InboxScreen(Fixtures.inbox(ar), {}, { _, _, _ -> }) }
-
-    @Test fun newSession() = shot { NewSessionScreen(NewSessionState(true, "claude-haiku-5-5", Fixtures.host), NewSessionActions({}, { _, _, _, _, _ -> }, {}, {})) }
 
     @Test fun devices() = shot { DevicesScreen(DevicesState(Fixtures.host, Fixtures.devices), DevicesActions({}, {}, {}, {}, {})) }
 

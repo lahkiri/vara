@@ -1,0 +1,24 @@
+  GNU nano 7.2                       words.txt                        Modified
+xyz
+ 20 spruce oak fir beech teak pine holly cedar willow poplar lime
+ 21 sycamore pine larch cypress ash
+ 22 teak poplar oak holly cypress beech willow spruce pine lime fir cedar
+ 23 walnut spruce plane oak larch fir
+ 24 willow teak spruce poplar pine oak lime holly fir cypress cedar beech alder
+ 25 yew willow walnut teak sycamore spruce rowan
+ 26 alder
+ 27 ash beech birch cedar cherry cypress elm fir
+ 28 beech cedar
+ 29 birch cypress hazel lime olive poplar sycamore willow ash
+ 30 cedar fir lime
+ 31 cherry holly olive spruce yew cedar hazel oak rowan willow
+ 32 cypress lime poplar willow
+ 33 elm oak sycamore beech hazel pine walnut cedar larch poplar yew
+ 34 fir pine willow cypress oak
+ 35 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar
+ 36 holly spruce cedar oak willow fir
+ 37 larch teak elm poplar birch oak yew holly sycamore cypress plane beech maple
+ 38 lime willow holly teak fir spruce cypress
+
+^G Help      ^O Write Out ^W Where Is  ^K Cut       ^T Execute   ^C Location
+^X Exit      ^R Read File ^\ Replace   ^U Paste     ^J Justify   ^/ Go To Line

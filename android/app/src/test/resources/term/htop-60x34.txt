@@ -1,0 +1,34 @@
+
+    0[                  0.0%] Tasks: 1, 0 thr, 0 kthr; 1 r
+    1[                  0.0%] Load average: 4.50 2.93 2.47
+    2[                  0.0%] Uptime: 39 days, 20:06:27
+    3[                  0.0%]
+  Mem[|||||||||||3.71G/7.76G]
+  Swp[|||||||||||3.84G/6.00G]
+
+  [Main] [I/O]
+    PID△USER       PRI  NI  VIRT   RES   SHR S  CPU% MEM%
+      1 root        20   0  8384  4252  3568 R   N/A  0.1  0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+F1Help  F2Setup F3SearchF4FilterF5List  F6SortByF7Nice -F8Ni

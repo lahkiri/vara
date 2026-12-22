@@ -36,8 +36,8 @@ object Steps {
     data class Tests(val passed: Int?, val failed: Int?)
 
     private val KIND = mapOf(
-        "read_file" to Kind.READ, "read_symbol" to Kind.READ, "list_dir" to Kind.READ, "git_status" to Kind.READ, "git_diff" to Kind.READ, "git_log" to Kind.READ, "repo_map" to Kind.READ,
-        "grep" to Kind.FIND, "glob" to Kind.FIND, "session_search" to Kind.FIND,
+        "read_file" to Kind.READ, "list_files" to Kind.READ, "read_symbol" to Kind.READ, "list_dir" to Kind.READ, "git_status" to Kind.READ, "git_diff" to Kind.READ, "git_log" to Kind.READ, "repo_map" to Kind.READ,
+        "grep" to Kind.FIND, "search_files" to Kind.FIND, "glob" to Kind.FIND, "session_search" to Kind.FIND,
         "edit_file" to Kind.CHANGE, "apply_patch" to Kind.CHANGE, "write_file" to Kind.ADD, "delete_file" to Kind.DELETE,
         "shell" to Kind.RUN, "process" to Kind.RUN, "preview" to Kind.RUN,
         "web_search" to Kind.WEB, "web_fetch" to Kind.WEB, "browser" to Kind.WEB,

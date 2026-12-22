@@ -49,7 +49,7 @@ private fun ruleDetail(r: RememberedRule): String = listOf(
     stringResource(when (r.scope) { "folder" -> R.string.ap_scope_folder; "session" -> R.string.ap_scope_session; else -> R.string.ap_scope_all }) + (r.folder?.let { " \u2068$it\u2069" } ?: ""),
     stringResource(when (r.kind) { "prefix" -> R.string.ap_rule_prefix; "action" -> R.string.ap_rule_action; else -> R.string.ap_rule_exact }),
     r.expiresAt?.let { stringResource(R.string.rr_until, shortTime(it)) } ?: stringResource(R.string.ap_duration_always),
-).joinToString(", ")
+).joinToString(stringResource(R.string.comma))
 
 @Composable
 fun RuleRows(rules: List<RememberedRule>, busy: Boolean, forget: (RememberedRule) -> Unit) = Group {

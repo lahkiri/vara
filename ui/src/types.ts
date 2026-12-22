@@ -250,6 +250,9 @@ export interface SessionView {
   outsideDetail?: string
   /** This chat runs without the folder's own files (not trusted as they are now). */
   projectOff?: string[]
+  /** Where this chat works, and whether VARA refuses to work there (a home or system folder): owner only. */
+  folder?: string
+  folderRefused?: boolean
   pendingApprovals: PendingApproval[]
   approvalRules?: ApprovalRuleView[]
   proofReceipt?: ProofReceipt

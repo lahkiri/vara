@@ -19,6 +19,11 @@ android {
         versionName = System.getenv("VARA_VERSION_NAME") ?: "0.1.0-dev"
     }
 
+    // The terminal's own small library (src/main/cpp/pty.c), for the same processors proot is built for.
+    ndkVersion = "26.1.10909125"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
+    defaultConfig { ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") } }
+
     signingConfigs {
         if (keystorePath != null) {
             create("release") {

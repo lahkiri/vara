@@ -1,0 +1,146 @@
+[?2004hbash-5.2# cat words.txt
+[?2004l  1 ash beech birch cedar cherry cypress elm fir
+  2 beech cedar
+  3 birch cypress hazel lime olive poplar sycamore willow ash
+  4 cedar fir lime
+  5 cherry holly olive spruce yew cedar hazel oak rowan willow
+  6 cypress lime poplar willow
+  7 elm oak sycamore beech hazel pine walnut cedar larch poplar yew
+  8 fir pine willow cypress oak
+  9 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar
+ 10 holly spruce cedar oak willow fir
+ 11 larch teak elm poplar birch oak yew holly sycamore cypress plane beech maple
+ 12 lime willow holly teak fir spruce cypress
+ 13 maple
+ 14 oak beech pine cedar poplar cypress spruce fir
+ 15 olive cedar
+ 16 pine cypress teak lime beech poplar fir willow oak
+ 17 plane fir yew
+ 18 poplar holly beech spruce lime cedar teak oak cypress willow
+ 19 rowan lime cherry willow
+ 20 spruce oak fir beech teak pine holly cedar willow poplar lime
+ 21 sycamore pine larch cypress ash
+ 22 teak poplar oak holly cypress beech willow spruce pine lime fir cedar
+ 23 walnut spruce plane oak larch fir
+ 24 willow teak spruce poplar pine oak lime holly fir cypress cedar beech alder
+ 25 yew willow walnut teak sycamore spruce rowan
+ 26 alder
+ 27 ash beech birch cedar cherry cypress elm fir
+ 28 beech cedar
+ 29 birch cypress hazel lime olive poplar sycamore willow ash
+ 30 cedar fir lime
+ 31 cherry holly olive spruce yew cedar hazel oak rowan willow
+ 32 cypress lime poplar willow
+ 33 elm oak sycamore beech hazel pine walnut cedar larch poplar yew
+ 34 fir pine willow cypress oak
+ 35 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar
+ 36 holly spruce cedar oak willow fir
+ 37 larch teak elm poplar birch oak yew holly sycamore cypress plane beech maple
+ 38 lime willow holly teak fir spruce cypress
+ 39 maple
+ 40 oak beech pine cedar poplar cypress spruce fir
+ 41 olive cedar
+ 42 pine cypress teak lime beech poplar fir willow oak
+ 43 plane fir yew
+ 44 poplar holly beech spruce lime cedar teak oak cypress willow
+ 45 rowan lime cherry willow
+ 46 spruce oak fir beech teak pine holly cedar willow poplar lime
+ 47 sycamore pine larch cypress ash
+ 48 teak poplar oak holly cypress beech willow spruce pine lime fir cedar
+ 49 walnut spruce plane oak larch fir
+ 50 willow teak spruce poplar pine oak lime holly fir cypress cedar beech alder
+ 51 yew willow walnut teak sycamore spruce rowan
+ 52 alder
+ 53 ash beech birch cedar cherry cypress elm fir
+ 54 beech cedar
+ 55 birch cypress hazel lime olive poplar sycamore willow ash
+ 56 cedar fir lime
+ 57 cherry holly olive spruce yew cedar hazel oak rowan willow
+ 58 cypress lime poplar willow
+ 59 elm oak sycamore beech hazel pine walnut cedar larch poplar yew
+ 60 fir pine willow cypress oak
+ 61 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar
+ 62 holly spruce cedar oak willow fir
+ 63 larch teak elm poplar birch oak yew holly sycamore cypress plane beech maple
+ 64 lime willow holly teak fir spruce cypress
+ 65 maple
+ 66 oak beech pine cedar poplar cypress spruce fir
+ 67 olive cedar
+ 68 pine cypress teak lime beech poplar fir willow oak
+ 69 plane fir yew
+ 70 poplar holly beech spruce lime cedar teak oak cypress willow
+ 71 rowan lime cherry willow
+ 72 spruce oak fir beech teak pine holly cedar willow poplar lime
+ 73 sycamore pine larch cypress ash
+ 74 teak poplar oak holly cypress beech willow spruce pine lime fir cedar
+ 75 walnut spruce plane oak larch fir
+ 76 willow teak spruce poplar pine oak lime holly fir cypress cedar beech alder
+ 77 yew willow walnut teak sycamore spruce rowan
+ 78 alder
+ 79 ash beech birch cedar cherry cypress elm fir
+ 80 beech cedar
+ 81 birch cypress hazel lime olive poplar sycamore willow ash
+ 82 cedar fir lime
+ 83 cherry holly olive spruce yew cedar hazel oak rowan willow
+ 84 cypress lime poplar willow
+ 85 elm oak sycamore beech hazel pine walnut cedar larch poplar yew
+ 86 fir pine willow cypress oak
+ 87 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar
+ 88 holly spruce cedar oak willow fir
+ 89 larch teak elm poplar birch oak yew holly sycamore cypress plane beech maple
+ 90 lime willow holly teak fir spruce cypress
+ 91 maple
+ 92 oak beech pine cedar poplar cypress spruce fir
+ 93 olive cedar
+ 94 pine cypress teak lime beech poplar fir willow oak
+ 95 plane fir yew
+ 96 poplar holly beech spruce lime cedar teak oak cypress willow
+ 97 rowan lime cherry willow
+ 98 spruce oak fir beech teak pine holly cedar willow poplar lime
+ 99 sycamore pine larch cypress ash
+100 teak poplar oak holly cypress beech willow spruce pine lime fir cedar
+101 walnut spruce plane oak larch fir
+102 willow teak spruce poplar pine oak lime holly fir cypress cedar beech alder
+103 yew willow walnut teak sycamore spruce rowan
+104 alder
+105 ash beech birch cedar cherry cypress elm fir
+106 beech cedar
+107 birch cypress hazel lime olive poplar sycamore willow ash
+108 cedar fir lime
+109 cherry holly olive spruce yew cedar hazel oak rowan willow
+110 cypress lime poplar willow
+111 elm oak sycamore beech hazel pine walnut cedar larch poplar yew
+112 fir pine willow cypress oak
+113 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar
+114 holly spruce cedar oak willow fir
+115 larch teak elm poplar birch oak yew holly sycamore cypress plane beech maple
+116 lime willow holly teak fir spruce cypress
+117 maple
+118 oak beech pine cedar poplar cypress spruce fir
+119 olive cedar
+120 pine cypress teak lime beech poplar fir willow oak
+121 plane fir yew
+122 poplar holly beech spruce lime cedar teak oak cypress willow
+123 rowan lime cherry willow
+124 spruce oak fir beech teak pine holly cedar willow poplar lime
+125 sycamore pine larch cypress ash
+126 teak poplar oak holly cypress beech willow spruce pine lime fir cedar
+127 walnut spruce plane oak larch fir
+128 willow teak spruce poplar pine oak lime holly fir cypress cedar beech alder
+129 yew willow walnut teak sycamore spruce rowan
+130 alder
+131 ash beech birch cedar cherry cypress elm fir
+132 beech cedar
+133 birch cypress hazel lime olive poplar sycamore willow ash
+134 cedar fir lime
+135 cherry holly olive spruce yew cedar hazel oak rowan willow
+136 cypress lime poplar willow
+137 elm oak sycamore beech hazel pine walnut cedar larch poplar yew
+138 fir pine willow cypress oak
+139 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar
+[?2004hbash-5.2# echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaXXaa[A[C[C[C[C[C[C[C[C[C[CYYecho aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[CaaXXaa[A[C[C[C[C[C[C[C[C[C[C[C[C
+[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C[C
+[?2004lbash: YYecho: command not found
+[?2004hbash-5.2# printf "\e[31mred\e[0m 你好 é ﾊ 👋 السلام ok\n"
+[?2004l[31mred[0m 你好 é ﾊ 👋 السلام ok
+[?2004hbash-5.2# 

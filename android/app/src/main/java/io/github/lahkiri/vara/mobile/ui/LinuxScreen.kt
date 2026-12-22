@@ -135,7 +135,7 @@ fun LinuxScreen(s: LinuxState, a: LinuxActions) {
                     item {
                         Text(
                             stringResource(R.string.lx_diag_body, s.distro?.label ?: "", s.abis.joinToString(), s.coreTag ?: "?", s.sizeBytes / 1_048_576),
-                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp),
                         )
                     }
                     item { TextButton(onClick = { showLog = !showLog }, modifier = Modifier.padding(horizontal = 12.dp)) { Text(stringResource(if (showLog) R.string.lx_hide_log else R.string.lx_show_log)) } }
@@ -188,43 +188,6 @@ private fun LogBox(lines: List<String>) {
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(10.dp)) {
             for (l in lines) Text(l, fontFamily = VaraMono, fontSize = 11.sp, lineHeight = 14.sp, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
-        }
-    }
-}
-
-class TerminalActions(val back: () -> Unit, val send: (String) -> Unit, val interrupt: () -> Unit, val clear: () -> Unit)
-
-/** The simple terminal: lines in, lines out. Named honestly: no full-screen programs, no Ctrl+C (Stop ends the shell). */
-@Composable
-fun TerminalScreen(title: String, lines: List<String>, a: TerminalActions) {
-    var line by rememberSaveable { mutableStateOf("") }
-    val list = rememberLazyListState()
-    LaunchedEffect(lines.size) { if (lines.isNotEmpty()) list.scrollToItem(lines.lastIndex) }
-    Scaffold(topBar = {
-        VaraTopBar(title, onBack = a.back) {
-            TextButton(onClick = a.interrupt) { Text(stringResource(R.string.lx_stop)) }
-            TextButton(onClick = a.clear) { Text(stringResource(R.string.clear)) }
-        }
-    }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
-            Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
-                if (lines.isEmpty()) Text(stringResource(R.string.lx_terminal_hint), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(16.dp))
-                LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    items(lines) { l ->
-                        Text(l, fontFamily = VaraMono, fontSize = 12.sp, lineHeight = 16.sp, color = if (l.startsWith("$ ")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    line, { line = it }, singleLine = true, modifier = Modifier.weight(1f),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr),
-                    placeholder = { Text("npm i -g …", fontFamily = VaraMono) },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrect = false, imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (line.isNotBlank()) { a.send(line); line = "" } }),
-                )
-                IconButton(onClick = { if (line.isNotBlank()) { a.send(line); line = "" } }) { Icon(VIcons.Send, stringResource(R.string.send)) }
-            }
         }
     }
 }

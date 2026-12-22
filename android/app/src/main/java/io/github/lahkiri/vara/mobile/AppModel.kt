@@ -60,17 +60,11 @@ fun proofLines(act: MainActivity, receipt: JSONObject): List<String> {
         val by = if (receipt.isNull("checkedBy")) null else receipt.optString("checkedBy").ifBlank { null }
         lines += if (by != null) act.getString(R.string.checked_by, by) else act.getString(R.string.not_checked)
     }
+    // Only a finished session is summed up: in one that stopped half way the count said nothing anyone could use.
     val ev = receipt.optJSONObject("evidence")
-    if (ev != null && ev.optInt("total") > 0) {
-        lines += act.getString(R.string.pf_evidence, ev.optInt("ok"), ev.optInt("total"))
-        val latest = ev.optJSONObject("latest")
-        if (latest != null) {
-            var what = latest.optString("kind")
-            if (latest.optString("command").isNotEmpty()) what += " " + latest.optString("command") + if (latest.has("exitCode")) " → " + latest.optInt("exitCode") else ""
-            val files = latest.optJSONArray("files")
-            if (files != null && files.length() > 0) what += " " + (0 until minOf(3, files.length())).joinToString(", ") { files.optString(it) }
-            lines += act.getString(R.string.pf_latest, what)
-        }
+    if (receipt.optString("state") == "completed" && ev != null && ev.optInt("total") > 0) {
+        val run = ev.optJSONObject("latest")?.optString("command").orEmpty()
+        lines += act.getString(R.string.pf_evidence, ev.optInt("ok"), ev.optInt("total")) + if (run.isNotEmpty()) act.getString(R.string.comma) + apart(run) else ""
     }
     val decisions = receipt.optJSONArray("decisions")
     if (decisions != null) for (i in decisions.length() - 1 downTo 0) lines += proofDecisionLine(act, decisions.getJSONObject(i))
@@ -154,7 +148,7 @@ class AppModel(private val act: MainActivity) {
 
     /** What a new session here can start with: this phone's own models, or those of its Linux while that runs. */
     val phoneStart: StartSet
-        get() = if (app.linux.running) linuxStart else app.models.active().let { on ->
+        get() = if (app.linux.running && linuxStart.models.isNotEmpty()) linuxStart else app.models.active().let { on ->
             StartSet(app.models.choices().map { StartOption(it.provider + "\n" + it.model, shortModel(it.model), it.label) }, on?.let { it.provider + "\n" + it.model })
         }
 
@@ -193,11 +187,12 @@ class AppModel(private val act: MainActivity) {
     /** This phone's sessions and what they wait for (files only, no network). */
     fun refreshLocal() {
         App.io.execute {
-            val metas = rt.store.list()
+            // One that went on in the full agent is in the list as that one.
+            val metas = rt.store.list().filter { it.movedTo != "linux" }
             val items = metas.map { LocalViews.item(it) }
             val waiting = ArrayList<InboxItem>()
             for (m in metas) if (m.state == "waiting_user") {
-                val chat = LocalViews.chat(rt, m.id, null, act, rt.linuxRunning()) ?: continue
+                val chat = LocalViews.chat(rt, m.id, null, act, rt.fullAgentHere()) ?: continue
                 for (ap in chat.approvals) waiting += InboxItem("p:" + m.id, Place.PHONE, m.title, approval = ap)
                 chat.question?.let { waiting += InboxItem("p:" + m.id, Place.PHONE, m.title, question = it) }
             }
@@ -279,18 +274,24 @@ class AppModel(private val act: MainActivity) {
         }
     }
 
-    /** Sessions of the VARA in this phone's Linux, when it runs: in the list and in "Needs you" (keys "l:<id>"). */
+    /**
+     * Sessions of the VARA in this phone's Linux, in the list and in "Needs you" (keys "l:<id>"). While it is off or
+     * starting they come from the saved copy: they never leave the list because a program is not running.
+     */
     fun refreshLinux() {
         if (!app.linux.running) {
-            if (linuxSessions.isNotEmpty() || linuxInbox.isNotEmpty() || linuxHasModel) { linuxSessions = emptyList(); linuxInbox = emptyList(); linuxHasModel = false; combine() }
+            App.io.execute {
+                val saved = if (app.linux.installed() == null) emptyList() else app.linuxMirror.list()?.first?.let { LinuxViews.saved(it, app.linuxMirror) } ?: emptyList()
+                App.main.post { if (!app.linux.running) { linuxSessions = saved; linuxInbox = emptyList(); combine() } }
+            }
             return
         }
         val link = app.linuxLink
         App.io.execute {
-            val r = runCatching { Triple(link.approvals(), link.sessions(), runCatching { link.hasModel() }.getOrDefault(false)) }
+            val r = runCatching { Triple(link.approvals(), link.sessions().also(app.linuxMirror::saveList), runCatching { link.hasModel() }.getOrDefault(false)) }
             App.main.post {
                 r.onSuccess { (pending, list, model) ->
-                    val (items, waiting) = LinuxViews.read(pending, list, mirror)
+                    val (items, waiting) = LinuxViews.read(pending, list, app.linuxMirror)
                     linuxSessions = items
                     linuxInbox = waiting
                     linuxHasModel = model
@@ -454,6 +455,8 @@ interface Nav {
     fun openChat(key: String)
     fun openFiles(sessionId: String)
     fun openProvider()
+    /** Put the full agent on this phone, and show how far it is. */
+    fun installLinux()
     /** Where the models of that session's VARA are kept ("h:<id>", "l:<id>"), or this phone's own ("p:<id>"). */
     fun openModels(key: String)
 }
@@ -482,13 +485,23 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             }
         }
         reload()
+        // The full agent is on this phone: the session goes on in it, with its commands, changes and preview.
+        val m = rt.store.meta(id)
+        if (rt.fullAgentHere() && !rt.isRunning(id) && m != null && m.movedTo == null && m.state != "waiting_user") upgrade { act.openChat("l:$it") }
     }
+
+    private fun upgrade(then: (String) -> Unit) {
+        if (upgrading) return
+        upgrading = true
+        act.work({ act.app.toFullAgent(id) }, { upgrading = false; if (off != null) then(it) }, { upgrading = false; if (off != null) act.toast(it.line) })
+    }
+    private var upgrading = false
 
     override fun close() { off?.invoke(); off = null }
 
     private fun reload() {
         App.io.execute {
-            val s = LocalViews.chat(rt, id, null, act, rt.linuxRunning())
+            val s = LocalViews.chat(rt, id, null, act, rt.fullAgentHere())
             App.main.post {
                 base = s
                 show()
@@ -520,9 +533,9 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
         pause = { rt.stop(id) },
         stop = { rt.stop(id) },
         moveToComputer = { moveToComputer(nav) },
-        continueOnLinux = { continueOnLinux(nav) },
+        installLinux = nav::installLinux,
         files = { nav.openFiles(id) },
-        openMoved = { rt.store.meta(id)?.remoteId?.let { nav.openChat("h:$it") } },
+        openMoved = { rt.store.meta(id)?.let { m -> m.remoteId?.let { nav.openChat((if (m.movedTo == "linux") "l:" else "h:") + it) } } },
         retry = { reload() },
         setLimit = {
             val current = rt.store.meta(id)?.budgetUsd ?: act.app.prefs.budgetUsd
@@ -553,6 +566,18 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
     }
 
     private fun send(text: String, picks: List<PickedFile>, nav: Nav) {
+        // The light agent answers only while the full one is not on this phone.
+        if (rt.fullAgentHere() && !rt.isRunning(id)) {
+            expect(text)
+            act.work({
+                val there = act.app.toFullAgent(id)
+                val body = JSONObject().put("text", text).put("clientMsgId", Protocol.clientMsgId())
+                if (picks.isNotEmpty()) body.put("attachments", JSONArray().apply { for (p in picks) put(act.app.linuxLink.upload(p.name, AttachmentIO.read(act, p))) })
+                act.app.linuxLink.call("POST", "/api/sessions/$there/messages", body)
+                there
+            }, { nav.openChat("l:$it") }, { pending = null; show(); act.toast(it.line) })
+            return
+        }
         if (act.app.models.choices().isEmpty()) {
             act.toast(act.getString(R.string.need_key))
             nav.openProvider()
@@ -560,22 +585,6 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
         }
         val shown = text.ifBlank { act.getString(R.string.attach_sending) }
         if (!rt.send(id, text, Protocol.clientMsgId(), picks)) act.toast(act.getString(R.string.still_working)) else expect(shown)
-    }
-
-    /** One tap: the words so far become a session in the Linux VARA on this phone (127.0.0.1 only). */
-    private fun continueOnLinux(nav: Nav) {
-        val app = act.app
-        if (!app.linux.running) {
-            act.toast(act.getString(R.string.lx_start_first))
-            return
-        }
-        act.work({
-            val link = app.linuxLink
-            if (!link.hasModel() && !app.shareModelWithLinux()) null
-            else JSONObject(link.call("POST", "/api/sessions/import", rt.engine.exportBundle(id))).getString("id")
-        }, { linuxId ->
-            if (linuxId == null) act.toast(act.getString(R.string.lx_need_model)) else nav.openChat("l:$linuxId")
-        })
     }
 
     /** Spec §4.3: the bundle goes up and is checked by the computer; only then does this copy stop being the owner. */

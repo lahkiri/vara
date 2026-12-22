@@ -52,7 +52,8 @@ import java.util.Locale
  * unthemed on the Redmi A5; these follow the app's colours, language and direction.
  */
 sealed interface DialogSpec {
-    data class Choice(val title: String, val labels: List<String>, val current: Int, val pick: (Int) -> Unit, val body: String? = null) : DialogSpec
+    /** [code] is shown as it was written, left to right: a log, a stack. */
+    data class Choice(val title: String, val labels: List<String>, val current: Int, val pick: (Int) -> Unit, val body: String? = null, val code: String? = null) : DialogSpec
     data class Confirm(val text: String, val confirm: String, val danger: Boolean, val go: () -> Unit) : DialogSpec
     /** A dollar amount typed by the user; [go] receives a valid, positive amount. */
     data class Amount(val title: String, val initial: Double?, val go: (Double) -> Unit) : DialogSpec
@@ -92,6 +93,7 @@ fun VaraDialog(spec: DialogSpec, dismiss: () -> Unit) {
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     spec.body?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 8.dp)) }
+                    spec.code?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr, textAlign = androidx.compose.ui.text.style.TextAlign.Left), color = Vara.colors.soft, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) }
                     spec.labels.forEachIndexed { i, label ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { dismiss(); spec.pick(i) }.padding(vertical = 4.dp),

@@ -104,6 +104,16 @@ class RemoteTranscriptTest {
         assertFalse((r.state(emptyList()).items.last() as ChatItem.Assistant).streaming)
     }
 
+    @Test fun aNewTurnIsANewParagraph() {
+        val r = t()
+        r.load(view)
+        val before = r.state(emptyList()).items.size
+        r.event(ev("type" to "text", "delta" to "Done."))
+        r.event(ev("type" to "turn", "turn" to 2))
+        r.event(ev("type" to "text", "delta" to "Checked."))
+        assertEquals(listOf("Done.", "Checked."), r.state(emptyList()).items.drop(before).map { (it as ChatItem.Assistant).text })
+    }
+
     @Test fun toolStepsAndApprovals() {
         val r = t()
         r.load(view)
@@ -295,5 +305,21 @@ class RemoteTranscriptTest {
         assertEquals("running", r.state(emptyList()).agentRuns.single().agents.single().status)
         r.event(ev("type" to "tool_end", "id" to "d1", "name" to "delegate", "ok" to true, "output" to "## Swarm result: 1 done, 0 failed, 0 skipped · 2 model calls · cost unknown\n### a · Read — DONE\nfine"))
         assertEquals("done", r.state(emptyList()).agentRuns.single().agents.single().status)
+    }
+
+    /** Sessions of the phone's Linux stay in the list while it is off; none of them claims to be at work. */
+    @Test fun savedLinuxSessionsStayInTheList() {
+        val list = JSONArray("""[{"id":"a1","objective":"Build a shop","state":"running","updatedAt":"2026-12-22T10:00:00Z"},{"id":"b2","objective":"Fix","state":"completed","updatedAt":"2026-12-22T09:00:00Z"}]""")
+        val items = LinuxViews.saved(list, Mirror(java.nio.file.Files.createTempDirectory("m").toFile()))
+        assertEquals(listOf("l:a1" to "interrupted", "l:b2" to "completed"), items.map { it.key to it.state })
+        assertTrue(items.none { it.needsYou })
+    }
+
+    @Test fun aRefusedFolderIsSaid() {
+        val rc = RemoteTranscript({ _, _ -> "" }, "x")
+        rc.load(JSONObject("""{"objective":"t","state":"paused","folder":"/root","folderRefused":true}"""))
+        assertEquals("/root" to true, rc.state(emptyList()).let { it.folder to it.folderRefused })
+        rc.load(JSONObject("""{"objective":"t","state":"paused"}"""))
+        assertEquals(null to false, rc.state(emptyList()).let { it.folder to it.folderRefused })
     }
 }

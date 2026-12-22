@@ -10,6 +10,8 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             InboxService.start(context)
             UpdateWatcher.schedule(context)
+            // The phone's own VARA was stopped with the app: its sessions are there again without being asked for.
+            context.app.keepLinux()
         }
     }
 }
