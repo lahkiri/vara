@@ -31,6 +31,10 @@ export const completeTool: Tool<{
   verificationPlan: string
   verifiedRequirements: string[]
   changedFiles?: string[]
+  proof?: Array<{ requirement: string; files?: string[]; check?: string }>
+  notChecked?: string[]
+  outsideRequest?: Array<{ what: string; files?: string[] }>
+  example?: { title: string; before: string; after: string }
 }> = {
   name: 'complete',
   description:
@@ -51,6 +55,14 @@ export const completeTool: Tool<{
         .min(1)
         .describe('Numbers (as strings) of ALL active requirements covered, e.g. ["1","2"]'),
       changedFiles: z.array(z.string()).optional().describe('Files you created or modified'),
+      proof: z
+        .array(z.object({ requirement: z.string().max(4), files: z.array(z.string().max(300)).max(12).optional(), check: z.string().max(500).optional() }))
+        .max(40)
+        .optional()
+        .describe('For each requirement: the files (with lines, "a.ts:18-19") changed for it, and the exact command you ran that checks it'),
+      notChecked: z.array(z.string().max(300)).max(8).optional().describe('What you did NOT check, said plainly. Leave out if nothing'),
+      outsideRequest: z.array(z.object({ what: z.string().max(300), files: z.array(z.string().max(300)).max(8).optional() })).max(8).optional().describe('Changes you made that the user did not ask for'),
+      example: z.object({ title: z.string().max(120), before: z.string().max(60), after: z.string().max(60) }).optional().describe('One result a person can see, e.g. {"title":"A $100 cart with a 10% coupon","before":"$125.32","after":"$106.20"}. Only real, measured values'),
     })
     .describe('Claim completion'),
   async execute(args): Promise<ToolResult> {
@@ -61,6 +73,10 @@ export const completeTool: Tool<{
         summary: args.summary,
         verificationPlan: args.verificationPlan,
         verifiedRequirements: args.verifiedRequirements,
+        ...(args.proof?.length ? { proof: args.proof } : {}),
+        ...(args.notChecked?.length ? { notChecked: args.notChecked } : {}),
+        ...(args.outsideRequest?.length ? { outside: args.outsideRequest } : {}),
+        ...(args.example ? { example: args.example } : {}),
       },
     }
   },

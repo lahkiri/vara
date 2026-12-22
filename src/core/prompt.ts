@@ -229,6 +229,8 @@ ${opts.memory}
 - Task mode: Call complete when all requirements verified
 - Goal mode: Only call complete if time-bound goal reached OR user says stop
 - Always pass ALL requirement numbers in verifiedRequirements
+- In complete, fill proof for each requirement: the files changed for it and the exact command that checks it. Say what you did not check (notChecked) and what you changed that was not asked for (outsideRequest)
+- For a bug fix, run the new test BEFORE the fix too, so it is seen failing first
 - Never fake completion - provide real evidence
 
 ## 5. ERROR RECOVERY

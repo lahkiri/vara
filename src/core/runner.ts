@@ -5,7 +5,7 @@ import type { Provider } from '../llm/provider.js'
 import { loadSession, saveSession } from './store.js'
 import type { ContextSettings } from './context.js'
 import { killDesktop } from '../tools/desktop-tool.js'
-import { undo as undoChanges, type UndoResult } from '../tools/file-guard.js'
+import { undo as undoChanges, undoFile, type UndoResult } from '../tools/file-guard.js'
 import { notesPointer, waitingNotes } from './chat-inbox.js'
 
 /**
@@ -78,6 +78,12 @@ export class SessionRunner {
   async undo(count = 1): Promise<UndoResult | 'busy'> {
     if (this.running) return 'busy'
     return undoChanges(this.session.id, count)
+  }
+
+  /** Put one file (or, with no path, every file) back to how it was before this session. Refused while a run is going. */
+  async undoPath(path?: string): Promise<UndoResult | 'busy'> {
+    if (this.running) return 'busy'
+    return path ? undoFile(this.session.id, path) : undoChanges(this.session.id, Number.MAX_SAFE_INTEGER)
   }
 
   /** `/compact [focus]`: fold the older conversation into a summary now. Refused while a run is going. */

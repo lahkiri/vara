@@ -39,7 +39,7 @@ const hostOfUrl = (u: string): string => {
   }
 }
 import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
-import type { Tool, ToolResult } from '../tools/types.js'
+import type { CompletionClaim, Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
 import { clampLimits, planSwarm, runSwarm, type SwarmLimits, type SwarmTask, type SwarmTaskInput, type TaskStatus as SwarmStatus } from './swarm.js'
 import { stat } from 'node:fs/promises'
@@ -49,7 +49,7 @@ import type { ThinkLevel } from '../llm/capabilities.js'
 import { runVerificationCommand } from '../tools/shell-tool.js'
 import type { ToolContext } from '../tools/types.js'
 import { getSecretsForScope } from '../security/vault.js'
-import { registerSecret, scrubAll } from '../security/redact.js'
+import { registerSecret, scrubAll, scrubDeep } from '../security/redact.js'
 import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
 import { saveSession } from './store.js'
 import { sessionLog, type LogEvent } from './event-log.js'
@@ -1232,7 +1232,7 @@ export class Engine {
 
     let pauseReason: string | null = null
     let askedQuestion: string | null = null
-    let completionClaim: { summary: string; verificationPlan: string; verifiedRequirements?: string[] } | null = null
+    let completionClaim: CompletionClaim | null = null
     let escalation: { to: 'task' | 'goal'; objective: string } | null = null
     // Real progress is a SUCCESSFUL tool or new evidence — not merely a
     // failing call that appends an error line to the transcript. Without this
@@ -1325,7 +1325,7 @@ export class Engine {
             ok: boolean
             output: string
             pauseForUser?: string
-            completeClaim?: { summary: string; verificationPlan: string; verifiedRequirements?: string[] }
+            completeClaim?: CompletionClaim
             escalate?: { to: 'task' | 'goal'; objective: string }
             images?: string[]
           }>)(parsed, ctx))
@@ -1336,7 +1336,7 @@ export class Engine {
             pauseReason = result2.pauseForUser
             if (call.name === 'ask_user') askedQuestion = scrubAll(result2.pauseForUser)
           }
-          if (result2.completeClaim) completionClaim = result2.completeClaim
+          if (result2.completeClaim) completionClaim = scrubDeep(result2.completeClaim)
           if (result2.escalate) escalation = result2.escalate
         } catch (err) {
           ok = false

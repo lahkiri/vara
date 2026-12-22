@@ -243,6 +243,14 @@ export interface Session {
     verificationPlan: string
     /** Requirement numbers (as strings) the model claims to have verified. */
     verifiedRequirements?: string[]
+    /** The agent's map from each requirement to the files changed for it and the command that checks it (core/proof.ts judges it). */
+    proof?: Array<{ requirement: string; files?: string[]; check?: string }>
+    /** What the agent says it did not check. */
+    notChecked?: string[]
+    /** Changes made that nobody asked for. */
+    outside?: Array<{ what: string; files?: string[] }>
+    /** One small before and after a person can understand. */
+    example?: { title: string; before: string; after: string }
     at: string
     /**
      * The command that checked the claim and passed, or null when no verification command was set: the

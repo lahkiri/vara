@@ -23,7 +23,10 @@ import { cleanTitle, expandMentions, withBlocks } from '../tui/mentions.js'
 import { adoptStaged, neutralize, readAttachment } from '../core/attachments.js'
 import { Uploads, type UploadInfo } from './uploads.js'
 import { previews, type PreviewInfo } from '../preview/manager.js'
-import { findSessionByUid, listSessions, loadSession, saveSession, type SessionSummary } from '../core/store.js'
+import { gitBranch } from '../core/git-branch.js'
+import { proofOf, type Proof } from '../core/proof.js'
+import { sessionChanges } from '../core/session-changes.js'
+import { findSessionByUid, listSessions, loadSession, saveSession, standing, type SessionSummary } from '../core/store.js'
 import { sessionLog, type LogEvent, type LogRecord } from '../core/event-log.js'
 import { cleanWorkspaceInput, createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, updateWorkspace, type Workspace } from '../core/workspaces.js'
 import type { SharedNote } from '../core/chat-inbox.js'
@@ -101,6 +104,15 @@ interface Live {
   callsLeft?: number
   /** A guest's session: its total cost may not reach this (what is left of their spending limit). */
   costCeiling?: number
+}
+
+/** The proof as a client may show it: every text cleaned, requirement prefixes removed. */
+function proofView(s: Session): Proof {
+  const p = proofOf(s)
+  return {
+    ...p,
+    points: p.points.map((x) => ({ ...x, text: cleanTitle(scrubAll(x.text)), files: x.files.map(scrubAll), ...(x.check ? { check: { ...x.check, ...(x.check.command ? { command: scrubAll(x.check.command) } : {}) } } : {}) })),
+  }
 }
 
 export interface HostOptions {
@@ -192,6 +204,10 @@ export interface SessionView {
    * backs the work, and whether a command checked it. Decisions are owner only.
    */
   proofReceipt?: ProofReceipt
+  /** Point by point: what must be true, what changed for it, how it was checked (core/proof.ts). */
+  proof?: Proof
+  /** The checked-out git branch of the session's folder. */
+  branch?: string
   /** The agent's `ask_user` question waiting for the next message. */
   pendingQuestion?: { id: string; text: string; at: string }
   plan: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
@@ -617,6 +633,9 @@ export class VaraHost {
         intent: s.intent,
         shared: s.shared === true,
         ...(s.workspaceId ? { workspaceId: s.workspaceId } : { workspaceId: undefined }),
+        proof: undefined,
+        asks: undefined,
+        ...standing(s),
       }
     })
   }
@@ -640,9 +659,9 @@ export class VaraHost {
     return {
       ok: true,
       value: rows.map((r) => {
-        const { workspaceId: w, ...rest } = r
+        const { workspaceId: w, asks, ...rest } = r
         // Guests never learn the owner's workspaces; a deleted workspace is simply none.
-        return { ...rest, ...(w && known.has(w) ? { workspaceId: w } : {}), objective: cleanTitle(scrubAll(r.objective)) }
+        return { ...rest, ...(w && known.has(w) ? { workspaceId: w } : {}), ...(asks && p.kind === 'owner' ? { asks: { kind: asks.kind, text: cleanTitle(scrubAll(asks.text)) } } : {}), objective: cleanTitle(scrubAll(r.objective)) }
       }),
     }
   }
@@ -658,6 +677,7 @@ export class VaraHost {
 
   private view(s: Session, p: Principal): SessionView {
     const ref = refOf(s)
+    const branch = gitBranch(s.config.cwd)
     return {
       id: s.id,
       objective: cleanTitle(scrubAll(s.config.objective)),
@@ -700,6 +720,8 @@ export class VaraHost {
           }
         : {}),
       proofReceipt: this.proofReceipt(s, p),
+      proof: proofView(s),
+      ...(branch ? { branch } : {}),
       ...(s.pendingQuestion ? { pendingQuestion: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } : {}),
       plan: latestPlan(s.transcript) ?? [],
       requirements: (s.activeRequirements ?? []).map((r) => cleanTitle(scrubAll(r))),
@@ -1099,6 +1121,26 @@ export class VaraHost {
     if (!d.ok) return fail(403, d.reason)
     const r = await live.runner.undo(count)
     if (r === 'busy') return fail(409, 'the agent is working: stop it first, then /undo')
+    return { ok: true, value: r }
+  }
+
+  /** The files this session changed, as a real diff against what they were before it. */
+  async changes(p: Principal, id: string): Promise<Result<Awaited<ReturnType<typeof sessionChanges>>>> {
+    const live = await this.load(id)
+    if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
+    return { ok: true, value: await sessionChanges(live.session.id) }
+  }
+
+  /** Put one file, or everything, back to how it was before the session. */
+  async undoPath(p: Principal, id: string, path?: string): Promise<Result<{ restored: Array<{ path: string; what: string }>; failed: Array<{ path: string; why: string }> }>> {
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    const ref = refOf(live.session)
+    if (!authorize(p, 'session.read', ref).ok) return fail(404, 'no such session')
+    const d = authorize(p, 'session.send', ref, await this.usageOf(p))
+    if (!d.ok) return fail(403, d.reason)
+    const r = await live.runner.undoPath(path)
+    if (r === 'busy') return fail(409, 'the agent is working: stop it first, then undo')
     return { ok: true, value: r }
   }
 
