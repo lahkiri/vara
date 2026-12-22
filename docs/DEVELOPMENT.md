@@ -48,13 +48,14 @@ src/
     store.ts       state snapshot + event log on disk
     runner.ts      engine lifecycle with a clean stop
     runner-factory.ts  the ONE place wiring a session to provider, skills, budgets, MCP
-    skills.ts  builtin-skills.ts   SKILL.md discovery and the built-in five
+    skills.ts  builtin-skills.ts   SKILL.md discovery and the nineteen built-in skills
     context.ts     token estimates and the context window
   tools/
     types.ts       the tool contract (Tool<T>) and zod → JSON Schema
     registry.ts    all tools + `toolsForMode(plan|build)`
     permissions.ts authorize() — the only path to any execution
-    fs-tools.ts  shell-tool.ts  git-tools.ts  control-tools.ts  search.ts
+    shelf.ts       tools that wait until asked for (`find_tool`, `use_tool`)
+    fs-tools.ts  shell-tool.ts  git-tools.ts  control-tools.ts  search.ts  …
   llm/
     provider.ts    provider contract + createProvider + stream event contract
     openai.ts  anthropic.ts  retry.ts  sse.ts
@@ -68,15 +69,20 @@ src/
   server/          access.ts, host.ts, http.ts, manage.ts, commands.ts, ui-assets.ts (generated)
   tui/             App.tsx + keymap.ts (the only key policy) + rendering components
 ui/                the web interface (React): src/components, i18n.ts, commands.ts, md.ts, transcript.ts, styles
-tests/             ~35 files — see §4
+android/           the Android app (Kotlin, Compose); see docs/MOBILE.md §8
+design/tokens.mjs  every colour and size, once
+tests/             see §4
 scripts/
   build-ui.mjs          bundles ui/ into src/server/ui-assets.ts
   dev-host.ts           the fake-model development host
   package-release.mjs   self-contained release packages (esbuild bundle + bundled Node)
   live-flow-check.ts    a real end-to-end flow against a provider (see §4)
   live-usage-check.ts   one real call to check usage normalisation and pricing
+  demo-host.ts          the demo shop every picture is taken on (demo-*.ts are its parts)
+  capture-*.ts  compose-pictures.ts   the pictures in the documentation (below)
+  size.mjs              files and lines per folder, for ARCHITECTURE §1.1
 install.ps1  install.sh      one-command installers
-.github/workflows/  ci.yml (3 OS × Node 20/22), release.yml (on a `v*` tag)
+.github/workflows/  ci.yml (3 OS × Node 20/22, and the app), beta.yml (every code change on `dev`), release.yml (every tag)
 ```
 
 **Coding rules** (binding):
@@ -98,7 +104,8 @@ install.ps1  install.sh      one-command installers
 2. Register it in `tools/registry.ts` and add it to `toolsForMode` for the right mode.
 3. **If it can write, never mark it `readonly`** — that flag is what enforces plan mode on the tool.
 4. Add a test: success in build, refusal in plan, and the guard check if there is one.
-5. Update the tool table in ARCHITECTURE (both languages).
+5. The description is sent to the model with every request: say when to use the tool, in as few words as do the job.
+6. Update the tool table in ARCHITECTURE and the list in REFERENCE (both languages; `tests/reference-doc.test.ts` names what is missing).
 
 ### A new terminal command
 
@@ -120,6 +127,18 @@ Commands: add a `Cmd` where the person can use it (`SessionPage.tsx` for session
 ### Colours, accents and density (design tokens)
 
 The web interface's colours come from one source, `design/tokens.mjs`: names say what a colour is **for** (`--c-text`, `--c-line`, `--c-bg-card`), and light and dark must answer every one of them. After editing it run `node scripts/build-tokens.mjs`, which writes `ui/src/tokens.css`; `tests/design-tokens.test.ts` fails if that file drifts, if light and dark disagree on a key, or if an accent's text falls under 4.5:1 contrast. `ui/src/bridge.css` maps the app's own variable names (`--bg`, `--surface`, `--brand`…) onto the tokens for the three themes VARA ships (`system`, `vara`, `light`); the community palettes in `ui/src/theme.ts` keep setting their own colours. Accent (`data-accent`) and density (`data-density`) are attributes on `<html>`, chosen in Settings → Look and kept in `localStorage`. Do not hard-code a colour in a stylesheet: add or reuse a token.
+
+### New pictures
+
+Every picture in the documentation is the real interface on a demo shop; only the model's words are scripted. Nothing is drawn by hand, and no real name, path or phone appears in one.
+
+```bash
+npx tsx scripts/capture-screens.ts      # docs/img/web-*.png and demo.gif
+npx tsx scripts/capture-terminal.ts     # docs/img/term-*.png and tui.gif
+SCREENS=<folder> npx tsx scripts/compose-pictures.ts   # the app and the README banners
+```
+
+`SCREENS` is the unpacked CI artifact `vara-mobile-screens` (the app's screens, drawn by its tests). `VARA_BROWSER` names the browser to use when none is found. `scripts/capture-video-kit.ts <folder>` takes the same interface at 4K, whole and in layers, for a film.
 
 ### A new model in the registry
 
@@ -200,9 +219,9 @@ Desktop on **macOS** (needs Accessibility and Screen Recording permission for yo
 
 ---
 
-## 6. Working with a partner
+## 6. Sending a change
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md) — branch, commit and review rules before pushing. In short: a branch per change → `npm run check` → Conventional Commit → push → partner reviews the diff.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) — branch, commit and review rules before pushing. In short: a branch per change from `dev` → `npm run check` → Conventional Commit → a pull request into `dev`.
 
 ---
 
@@ -222,8 +241,9 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) — branch, commit and review rules be
 ## 7.1 How to cut a release
 
 ```bash
+# Betas publish themselves from dev. For an official release (see RELEASES.md):
 # 1) Bump the version in package.json, record the change in CHANGELOG.md (and CHANGELOG.ar.md),
-#    and push to main (CI green).
+#    and merge dev into main (CI green).
 # 2) Tag and push the tag — that is all:
 git tag v0.4.0 && git push origin v0.4.0
 ```

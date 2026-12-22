@@ -34,11 +34,11 @@ Two lessons that shaped the design: (1) cache reads are ~10× cheaper than fresh
 | 2 | **Output compression** with a way to ask for more (`tool_output`) | `core/outputs.ts` | fewer tokens per command result; errors kept | §7 |
 | 3 | **Identical-output pointers** | engine | repeated `ls`/`git status` results not resent | §7 counter |
 | 4 | **Repo map + `read_symbol` + outline for long files** | `core/repomap.ts`, `tools/repo-tools.ts` | finding code without reading files | §7 |
-| 5 | **Summary of old turns** (ROADMAP R5) by the cheap tier, once | `core/summarize.ts` | every later request is smaller | §7 (long session) |
+| 5 | **Summary of old turns** by the cheap tier, once | `core/summarize.ts` | every later request is smaller | §7 (long session) |
 | 6 | **4 cache breakpoints** (insurance), `prompt_cache_key`, stable prefix | `llm/cache.ts`, `llm/openai.ts` | cache hits survive unusual turns | simulation + unit tests |
 | 7 | **Runaway-loop stop** after 5 identical calls | engine | stops burning the limit | §7 |
 | 8 | **Skip re-verification** when nothing changed | engine | no re-run of the test command | §7 |
-| 9 | **Parallel read-only tools** (ROADMAP R4) | engine | speed (no token effect) | unit tests |
+| 9 | **Parallel read-only tools** | engine | speed (no token effect) | unit tests |
 | 10 | **Limit meter**, pace, plan-percentage calibration, soft warnings, opt-in eco | `core/usage-meter.ts` | you see how long the limit lasts | unit tests |
 | 11 | **Savings report** with a stated baseline | `core/usage-meter.ts` | honest comparison | §6, §7 |
 
@@ -89,7 +89,7 @@ Loop stop (5 identical calls in a row; the 3rd already warns), no re-verificatio
 
 ## 6. Limit meter and savings report
 
-`/limit 5000000 tokens per 5h`, `/limit $20 per month`, `/limit percent 37`, `/limit eco on at 85`, `/limit off` (also *Settings → Cost* in the web board). Whatever you type is what VARA counts against; **it never claims to know your provider's private quota.**
+`/limit 5000000 tokens per 5h`, `/limit $20 per month`, `/limit percent 37`, `/limit eco on at 85`, `/limit off` (also *Settings → Cost and limits* in the browser). Whatever you type is what VARA counts against; **it never claims to know your provider's private quota.**
 
 - **Tokens** are weighted: input + cache-write + output + `cachedWeight` × cache-read (default 0.1; providers bill cache reads far lower).
 - **Plan percentage**: type the percentage your provider shows now, and again later. Two readings that moved forward teach VARA how many tokens are 1% of your plan; until then it shows your reading as typed and says it cannot project.
@@ -103,7 +103,7 @@ Loop stop (5 identical calls in a row; the 3rd already warns), no re-verificatio
 
 ## 7. Measured results
 
-Run: `npx tsx scripts/cost-bench.ts` (about 25 s). Scripted scenarios, the real engine, a measuring fake provider (prefix cache simulated as the longest common prefix with the previous request to the same model, 1024-token minimum). Models and prices are the registry's: opus `claude-3-opus` $15/$75, sonnet `claude-3-5-sonnet` $3/$15 (cache read $0.30), haiku `claude-3-5-haiku` $0.80/$4 per 1M (as of the dates stored in `src/llm/registry.ts` — older models, because the registry only holds prices that were confirmed).
+Measured on 2026-12-22, with the full tool descriptions in every request. Run: `npx tsx scripts/cost-bench.ts` (about 25 s). Scripted scenarios, the real engine, a measuring fake provider (prefix cache simulated as the longest common prefix with the previous request to the same model, 1024-token minimum). Models and prices are the registry's: opus `claude-3-opus` $15/$75, sonnet `claude-3-5-sonnet` $3/$15 (cache read $0.30), haiku `claude-3-5-haiku` $0.80/$4 per 1M (as of the dates stored in `src/llm/registry.ts` — older models, because the registry only holds prices that were confirmed).
 
 The benchmark keeps command output at 3,000 characters (the shipped default is 6,000), so it shows a slightly stronger effect than the default would.
 
@@ -113,27 +113,27 @@ The benchmark keeps command output at 3,000 characters (the shipped default is 6
 
 | arm | input tokens | cache share | limit units | USD | vs A (units) | vs A (USD) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| A v0.4.0 | 814.5k | 89% | 168.4k | $2.842 | — | — |
-| B + output economics | 749.1k | 92% | 135.9k | $2.351 | **19.3%** | 17.3% |
-| C + summaries | 749.1k | 92% | 135.9k | $2.351 | 19.3% | 17.3% |
-| D + router (standard tier) | 749.1k | 92% | 135.9k | $0.470 | 19.3% | **83.5%** |
-| E + floor cheap | 749.1k | 90% | 149.2k | $0.373 | 11.4% | 86.9% |
+| A v0.4.0 | 874.1k | 89% | 176.2k | $2.960 | — | — |
+| B + output economics | 808.9k | 92% | 143.7k | $2.468 | **18.5%** | 16.6% |
+| C + summaries | 809.0k | 92% | 143.7k | $2.468 | 18.5% | 16.6% |
+| D + router (standard tier) | 808.8k | 92% | 143.6k | $0.493 | 18.5% | **83.3%** |
+| E + floor cheap | 808.9k | 90% | 158.5k | $0.391 | 10.1% | 86.8% |
 
 **Long session (91 model calls)**
 
 | arm | input tokens | cache share | limit units | USD | vs A (units) | vs A (USD) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| A v0.4.0 | 2702.9k | 92% | 469.3k | $7.409 | — | — |
-| B + output economics | 2754.4k | 96% | 376.2k | $6.008 | 19.8% | 18.9% |
-| C + summaries | 1776.2k | 95% | 269.8k | $4.335 | **42.5%** | 41.5% |
-| D + router | 1776.0k | 95% | 269.7k | $0.870 | 42.5% | **88.3%** |
-| E + floor cheap | 1776.0k | 94% | 286.1k | $0.486 | 39.0% | 93.4% |
+| A v0.4.0 | 2917.7k | 93% | 494.0k | $7.779 | — | — |
+| B + output economics | 2972.2k | 96% | 400.4k | $6.372 | 18.9% | 18.1% |
+| C + summaries | 1957.5k | 95% | 290.0k | $4.638 | **41.3%** | 40.4% |
+| D + router | 1956.9k | 95% | 289.9k | $0.931 | 41.3% | **88.0%** |
+| E + floor cheap | 1957.7k | 94% | 309.2k | $0.515 | 37.4% | 93.4% |
 
 How to read it honestly:
-- **Tokens (what a subscription limit counts): −19% on a medium session, −42% on a long one**, from output economics and summaries. These are measured on the *same* scripted conversation.
+- **Tokens (what a subscription limit counts): −18% on a medium session, −41% on a long one**, from output economics and summaries. These are measured on the *same* scripted conversation.
 - **Dollars: −83% / −88%** — almost all of it is the router moving work from the *strong* model to the *standard* one (opus → sonnet is a 5× price difference). That saving is real **only if** the standard tier does your work as well as the strong one; the floor is how you decide. On a subscription whose limit counts tokens per model family, the effect is plan-specific and not measured here.
-- **Arm E is a trade, not a free win:** the dollar cost falls further, but limit units *rise* (+13.3k medium, +16.4k long) because switching models re-bills the conversation uncached. That is why the default floor is `standard` and why downgrades are gated by conversation size. Quality of a cheap tier on work turns is **not** something an offline benchmark can show.
-- The engine's own savings report (baseline = plain loop, no cache) shows 89–96% — a number dominated by the prompt cache v0.4.0 already had. Quote the A → D increment, not that one.
+- **Arm E is a trade, not a free win:** the dollar cost falls further, but limit units *rise* (+14.9k medium, +19.3k long) because switching models re-bills the conversation uncached. That is why the default floor is `standard` and why downgrades are gated by conversation size. Quality of a cheap tier on work turns is **not** something an offline benchmark can show.
+- The engine's own savings report (baseline = plain loop, no cache) shows 88–96% — a number dominated by the prompt cache v0.4.0 already had. Quote the A → D increment, not that one.
 
 **Other measurements**
 
@@ -141,9 +141,9 @@ How to read it honestly:
 | --- | --- | --- |
 | Runaway loop (same call forever) | 60 requests (stopped only by the 60-turn budget) | **5 requests** |
 | Re-verification: 3 completion claims in a row, nothing changed | 3 runs of the test command | **1 run** |
-| 10 chat/question messages, same replies | $0.142 all on opus | **$0.008** on the cheap tier (−94.7%) |
-| "Where is `saveSession` and how is it used" in this repo (232 files indexed) | ~9.2k tokens (list + grep + read the 4 files that mention it, capped at 12k chars each) | **~1.3k tokens** (`repo_map` + `read_symbol`) |
-| Longest source file read without a range | ~3.0k tokens | ~1.2k tokens (outline + first 60 lines) |
+| 10 chat/question messages, same replies | $0.227 all on opus | **$0.012** on the cheap tier (−94.7%) |
+| "Where is `saveSession` and how is it used" in this repo (576 files indexed) | ~11.5k tokens (list + grep + read the 4 files that mention it, capped at 12k chars each) | **~1.7k tokens** (`repo_map` + `read_symbol`) |
+| Longest source file read without a range | ~3.0k tokens | ~1.1k tokens (outline + first 60 lines) |
 | Cache lookback (simulation of the documented 20-position rule) | one turn adding 3 positions: 92% cached with or without the 4th breakpoint; one turn adding 22+: **0% → 92%** | |
 
 ---

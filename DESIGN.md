@@ -84,4 +84,4 @@ Every screen of the app, in both languages and both themes, is rendered by its t
 - A colour or a size changes in `design/tokens.mjs`, then in `theme.ts` and `Theme.kt`; the tests name what was missed.
 - A new state needs a word before it needs a colour. The words are in `ui/src/status.ts`, `src/tui/steps.ts` and the app's `strings.xml`.
 - A new page goes in one of the four groups, under one name, on every surface that has it.
-- New pictures: `npx tsx scripts/capture-screens.ts` and `npx tsx scripts/capture-terminal.ts`. They photograph the real interface on a demo project ([scripts/demo-host.ts](scripts/demo-host.ts)); nothing is drawn by hand. The app's pictures come out of CI (artifact `vara-mobile-screens`).
+- New pictures: `npx tsx scripts/capture-screens.ts` and `npx tsx scripts/capture-terminal.ts`. They photograph the real interface on a demo project ([scripts/demo-host.ts](scripts/demo-host.ts)); nothing is drawn by hand. The app's screens come out of CI (artifact `vara-mobile-screens`), and `scripts/compose-pictures.ts` sets them side by side ([how](docs/DEVELOPMENT.md#new-pictures)).

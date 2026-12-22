@@ -6,7 +6,7 @@ The agent runs on your computer or server; a messaging app is just a remote cont
 
 ## Setting one up
 
-**In the browser** (`vara ui` or `vara serve`): Settings → **Gateways** (or `/gateway`). Every platform has its own card with the exact steps for that platform, the fields for its tokens, a button for the pairing code and an on/off switch. Nothing needs a restart. Tokens are checked with the platform, kept in the encrypted vault, and never shown again.
+**In the browser** (`vara ui` or `vara serve`): Settings → **Messaging apps** (or `/gateway`). Every platform has its own card with the exact steps for that platform, the fields for its tokens, a button for the pairing code and an on/off switch. Nothing needs a restart. Tokens are checked with the platform, kept in the encrypted vault, and never shown again.
 
 **In the terminal:** `vara gateway <telegram|discord|slack> setup` prints the steps, asks for each token with a hidden prompt, checks it, switches the platform on and prints a pairing code. `vara gateway list` shows all three; inside the terminal interface `/gateway` shows the same and `/gateway <name> pair` makes a new code. Then run `vara serve` or `vara ui` (the bridges live inside the host).
 
