@@ -1,8 +1,8 @@
-# `vara eval` — هل يوفّر محرك التكلفة المال دون خفض الجودة؟
+# ‏`vara eval` — هل يوفّر محرك التكلفة المال دون خفض الجودة؟
 
 [English](../EVAL.md) · **العربية**
 
-[docs/ar/COST.md](COST.md) يشرح ما يفعله محرك التكلفة ويقيس بلا اتصال ما **يرسله** VARA. لكنه لا يجيب عن السؤال الذي يهمّ المستخدم: **هل ما زال الوكيل ينجز المهمة؟** أداة `vara eval` هي الإطار الذي يجيب عن ذلك. تشرح هذه الصفحة كيف يعمل، وما الذي قِيس، وما الذي **لم يُقَس** — وهذا بنفس الأهمية.
+‏[docs/ar/COST.md](COST.md) يشرح ما يفعله محرك التكلفة ويقيس بلا اتصال ما **يرسله** VARA. لكنه لا يجيب عن السؤال الذي يهمّ المستخدم: **هل ما زال الوكيل ينجز المهمة؟** أداة `vara eval` هي الإطار الذي يجيب عن ذلك. تشرح هذه الصفحة كيف يعمل، وما الذي قِيس، وما الذي **لم يُقَس** — وهذا بنفس الأهمية.
 
 ## الحالة في فقرة واحدة
 
@@ -48,7 +48,7 @@ vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repe
 
 ## النتيجة بلا اتصال (نموذج مبرمج — اقرأ التحفظات)
 
-`npx tsx src/cli.tsx eval --offline`، 19 مهمة، تكرار واحد، جدول أسعار `claude-3-5-sonnet` بتواريخ `src/llm/registry.ts`:
+‏`npx tsx src/cli.tsx eval --offline`، 19 مهمة، تكرار واحد، جدول أسعار `claude-3-5-sonnet` بتواريخ `src/llm/registry.ts`:
 
 | | OFF | ON | التغيّر |
 | --- | ---: | ---: | ---: |
@@ -69,7 +69,7 @@ vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repe
 
 نماذج Claude Haiku 5.5 وSonnet 5.5 وOpus 5.5 ترفض طلبات كانت نماذج Claude الأقدم تقبلها. أهمها لـ VARA: ميزانية رموز للتفكير (`thinking: {type: "enabled", budget_tokens: N}`) تعيد **400** على هذه النماذج. قبل إصلاح هذه الدفعة، كان أول دور عمل على `claude-haiku-5-5` بأي مستوى تفكير يفشل بهذا الـ 400.
 
-`scripts/strict-anthropic-stub.mjs` بديل محلي لـ Messages API. يجيب من خطة ثابتة (استدعاءا أداة ثم نص) ويرفض الطلب كما هو موثَّق للـ API الحقيقي، إذا:
+‏`scripts/strict-anthropic-stub.mjs` بديل محلي لـ Messages API. يجيب من خطة ثابتة (استدعاءا أداة ثم نص) ويرفض الطلب كما هو موثَّق للـ API الحقيقي، إذا:
 
 - أرسل ميزانية رموز للتفكير، أو `between_tools` (خاص بـ Sonnet 5.5)، أو `disabled` مع `xhigh`/`max`؛
 - أرسل `temperature` أو `top_p` أو `top_k`؛

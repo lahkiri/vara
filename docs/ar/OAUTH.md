@@ -44,7 +44,7 @@ vara connectors login notion-remote
 
 ## ما عليك فعله أنت
 
-### Notion وSentry وSupabase (يُتوقَّع تسجيل تلقائي)
+### ‏Notion وSentry وSupabase (يُتوقَّع تسجيل تلقائي)
 
 1. شغّل `vara connectors login <id>` (أو اضغط تسجيل الدخول).
 2. في الصفحة التي تُفتح **سجّل الدخول إلى الخدمة** واختر مساحة العمل / المؤسسة / المشروع الذي تسأل عنه. اقرأ الصلاحيات المعروضة — هذا هو الوصول الذي سيحصل عليه الوكيل.
@@ -64,12 +64,12 @@ vara connectors login notion-remote --port 8765
 
 الأسماء دائماً `OAUTH_CLIENT_ID_<ID>` و`OAUTH_CLIENT_SECRET_<ID>` ومعرّف الموصّل بأحرف كبيرة وتُحوَّل `-` إلى `_` (`sentry-remote` ← `OAUTH_CLIENT_ID_SENTRY_REMOTE`). بلا السر يدخل VARA كعميل عام مع PKCE.
 
-### GitHub (تنشئ تطبيق OAuth أولاً)
+### ‏GitHub (تنشئ تطبيق OAuth أولاً)
 
 لا يُتوقَّع أن يسجّل خادم GitHub البعيد التطبيقات تلقائياً، فمرة واحدة على github.com:
 
 1. **Settings ← Developer settings ← OAuth Apps ← New OAuth App.**
-2. *Application name:* `VARA`. *Homepage URL:* أي عنوان تملكه، مثل `https://github.com/lahkiri/vara`.
+2. ‏*Application name:* `VARA`. *Homepage URL:* أي عنوان تملكه، مثل `https://github.com/lahkiri/vara`.
 3. **Authorization callback URL:** `http://127.0.0.1:8765/callback`
 4. سجّل التطبيق ثم **Generate a new client secret**. انسخه فوراً — يعرضه GitHub مرة واحدة.
 5. احفظ الاثنين:
@@ -111,5 +111,5 @@ vara secret set OAUTH_CLIENT_SECRET_GITHUB_REMOTE
 - لا تدفق device-code (التحويل إلى loopback مع بديل اللصق يغطي الخادم بلا واجهة).
 - لا إعادة تفويض تلقائية لنطاقات إضافية بعد `403`.
 - لا تسجيل دخول لخوادم stdio (npx) — تأخذ رموزها من الخزنة كما كانت.
-- Linear وSlack وGoogle وغيرها من خدمات OAuth ليست في الفهرس؛ لا يُضاف موصّل إلا بعد قراءة عنوانه في توثيقه. تسجيل الدخول يعمل لموصّلات الفهرس فقط؛ خادم MCP مخصَّص لا يستطيع بدء OAuth بعد.
+- ‏Linear وSlack وGoogle وغيرها من خدمات OAuth ليست في الفهرس؛ لا يُضاف موصّل إلا بعد قراءة عنوانه في توثيقه. تسجيل الدخول يعمل لموصّلات الفهرس فقط؛ خادم MCP مخصَّص لا يستطيع بدء OAuth بعد.
 - موصّلات تسجيل الدخول الأربعة أعلاه **لم يُسجَّل الدخول بها على الخدمات الحقيقية** في هذا الإصدار.

@@ -16,17 +16,33 @@
 
 <p align="center"><a href="README.md">English</a> · <b>العربية</b></p>
 
-VARA وكيل برمجة تشغّله أنت. قل ما تريد بكلماتك: يقرأ المشروع، ويُجري التعديل، ويشغّل الفحوص، ثم يُريك أيّها نجح فعلًا. يعمل مع مزوّد النماذج الذي تختاره وبمفتاحك أنت، وهو مجاني ومفتوح المصدر.
+وكيل برمجة تشغّله أنت، اسمه VARA. قل ما تريد بكلماتك: يقرأ المشروع، ويُجري التعديل، ويشغّل الفحوص، ثم يُريك أيّها نجح فعلًا. يعمل مع مزوّد النماذج الذي تختاره وبمفتاحك أنت، وهو مجاني ومفتوح المصدر.
 
 <p align="center"><img src="docs/img/web-ar.png" alt="VARA في المتصفح بالعربية: المحادثة، وبجانبها الإثبات نقطة نقطة" width="100%"></p>
 
 ## احصل عليه
 
-| | |
-| --- | --- |
-| **ويندوز** | في PowerShell: <code dir="ltr">irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 &#124; iex</code> |
-| **ماك** (معالج Apple) و**لينكس** (x64) | في الطرفية: <code dir="ltr">curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh &#124; sh</code> |
-| **أندرويد 8 أو أحدث** | افتح [أحدث إصدار](https://github.com/lahkiri/vara/releases/latest) على الهاتف وثبّت ملف `.apk` |
+**ويندوز.** افتح PowerShell والصق هذا ثم اضغط Enter:
+
+<div dir="ltr">
+
+```powershell
+irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 | iex
+```
+
+</div>
+
+**ماك** (معالج Apple) **ولينكس** (x64). في الطرفية:
+
+<div dir="ltr">
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sh
+```
+
+</div>
+
+**أندرويد 8 أو أحدث.** افتح [أحدث إصدار](https://github.com/lahkiri/vara/releases/latest) على الهاتف وثبّت ملف `.apk`.
 
 لا شيء آخر لتثبّته: الحزمة تحمل ما تحتاجه، ولا تطلب صلاحيات المدير، وتُفحص قبل تشغيلها. ثم في نافذة طرفية جديدة:
 
@@ -52,7 +68,7 @@ vara ui        # يفتح VARA في متصفحك ويساعدك على إضاف�
 - **في المتصفح** ومعه التغييرات سطرًا سطرًا، والتطبيق وهو يعمل، والملفات والتكلفة بجانب المحادثة: `vara ui`.
 - **على أندرويد** كتطبيق كامل: تابع جلسات حاسوبك وأجب عمّا تسأل وابدأ جلسات جديدة من أريكتك، أو اعمل بلا حاسوب وبمفتاحك على الهاتف. ويستطيع حتى تشغيل VARA الكامل في لينكس صغير داخل التطبيق.
 
-<p align="center"><img src="docs/img/app-ar.png?v=3" alt="تطبيق أندرويد: ما ينتظرك، وموافقة مع أسبابها، ووكلاء يعملون، والإثبات" width="100%"></p>
+<p align="center"><img src="docs/img/app-ar.png?v=4" alt="تطبيق أندرويد: ما ينتظرك، وموافقة مع أسبابها، ووكلاء يعملون، والإثبات" width="100%"></p>
 
 <p align="center"><img src="docs/brand/banners/part-yours-ar.png" alt="أنت تقرر ما يُسمح له به: اسمح أو اسأل أو أبدًا، لكل نوع من الأفعال" width="100%"></p>
 

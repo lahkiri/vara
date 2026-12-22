@@ -41,7 +41,13 @@ export async function openBrowser() {
       await evaluate(`document.getElementById('cut').remove(); (() => { const e = document.querySelector('.cut'); e.classList.remove('cut'); if (e.dataset.was !== undefined) e.setAttribute('style', e.dataset.was) })()`)
       return (console.log('saved', file), true)
     },
-    save: async (file: string) => (writeFileSync(file, await png()), console.log('saved', file)),
+    /** `clear`: what the page leaves empty stays empty, for a picture that is shown on light and dark pages. */
+    save: async (file: string, clear = false) => {
+      if (clear) await call('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
+      writeFileSync(file, await png())
+      if (clear) await call('Emulation.setDefaultBackgroundColorOverride', {})
+      console.log('saved', file)
+    },
     close: async () => void (await chrome.close?.()),
   }
 }

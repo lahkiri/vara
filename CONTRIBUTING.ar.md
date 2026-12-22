@@ -29,7 +29,7 @@ npm run check     # يجب أن تكون خضراء من أول يوم — إن 
    npm run check    # typecheck + الاختبارات + build
    ```
    عدد الاختبارات يتغيّر مع كل دفعة — لا تعتمد رقماً مكتوباً في أي مكان، اعتمد نجاح `npm run check` نفسه.
-5. **Commit بـ Conventional Commits:**
+5. ‏**Commit بـ Conventional Commits:**
    ```
    fix: prevent stale-closure Enter on the welcome screen
 
