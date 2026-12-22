@@ -1,7 +1,9 @@
+import { sessionRules } from '../security/kinds.js'
 import type { EngineEvent, Session } from './types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
 import { budgetFor } from '../config/config.js'
+import { limitOf } from './budget.js'
 import { contextSettingsFor, thinkingFor, visionFor } from '../config/providers.js'
 import { previewTool } from '../tools/preview-tool.js'
 import { browserTool } from '../tools/browser-tool.js'
@@ -48,10 +50,15 @@ export function makeSessionRunner(opts: {
   host?: () => HostStatus | undefined
   /** A note this chat's agent left for another chat (the web host shows it there). */
   onShared?: (targetId: string, note: SharedNote) => void
+  /** At most this many model calls per run (a guest's grant), on top of the configured budget. */
+  callCap?: () => number | undefined
+  /** The session's total cost may not reach this (what is left of a guest's spending limit). */
+  costCeiling?: () => number | undefined
 }): SessionRunner {
   const { session: s, config, hub } = opts
   const model = () => s.config.model ?? config().provider.model
   const memoryTool = makeMemoryTool(() => config().memory)
+  const ownNotes = (): boolean => !s.participant && s.shared !== true
   const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => config().agent.browser })
   const runner = new SessionRunner(
     s,
@@ -61,11 +68,18 @@ export function makeSessionRunner(opts: {
     () => contextSettingsFor(config(), model()),
     {
       loadSkills: () => discoverSkills(s.config.cwd, [...config().skills.disabled, ...(s.config.disabledSkills ?? [])]),
-      budgetFor: (k) => budgetFor(k, config()),
+      budgetFor: (k) => {
+        const b = budgetFor(k, config())
+        const cap = opts.callCap?.()
+        return cap === undefined ? b : { ...b, maxModelCalls: Math.min(limitOf(b.maxModelCalls), cap) }
+      },
+      ...(opts.costCeiling ? { costCeiling: opts.costCeiling } : {}),
       routeModel: () => config().agent.cheapModel || undefined,
       ...costExtras(config),
       thinkingLevel: (m) => thinkingFor(config(), m).level,
       shellApproval: () => config().agent.shellApproval,
+      privacy: () => config().agent.privacy,
+      rules: (mode, bypass) => sessionRules(config(), mode, bypass),
       approvalTimeoutMs: () => config().agent.approvalTimeoutMin * 60_000,
       modePolicy: () => policyFor(config().modes, s.config.customMode),
       swarm: () => config().swarm,
@@ -87,9 +101,11 @@ export function makeSessionRunner(opts: {
                 ...(opts.onShared ? { onShared: opts.onShared } : {}),
               },
             }) as AdminPort, interactive: true } : {}),
-      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
+      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
       internalSecretNames: () => internalSecretNames(config()),
-      memoryBlock: () => (config().memory.enabled ? memoryBlock(s.config.cwd, config().memory.maxTokens) : ''),
+      // Only the owner's private sessions get the owner's notes (prompt and tool): never a guest's own session, and
+      // never a shared one, where guests write and watch. Checked every turn, so sharing a chat takes effect at once.
+      memoryBlock: (o) => (config().memory.enabled && ownNotes() ? memoryBlock(s.config.cwd, config().memory.maxTokens, s.id, o) : ''),
       mcpSummary: () => hub.summary(new Set(s.config.disabledMcp ?? [])),
     },
   )

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Tool, ToolResult } from './types.js'
+import { MAX_SWARM_TASKS } from '../core/swarm.js'
 
 /**
  * Control tools. `ask_user` pauses the session in `waiting_user` and preserves it
@@ -31,6 +32,10 @@ export const completeTool: Tool<{
   verificationPlan: string
   verifiedRequirements: string[]
   changedFiles?: string[]
+  proof?: Array<{ requirement: string; files?: string[]; check?: string }>
+  notChecked?: string[]
+  outsideRequest?: Array<{ what: string; files?: string[] }>
+  example?: { title: string; before: string; after: string }
 }> = {
   name: 'complete',
   description:
@@ -51,6 +56,14 @@ export const completeTool: Tool<{
         .min(1)
         .describe('Numbers (as strings) of ALL active requirements covered, e.g. ["1","2"]'),
       changedFiles: z.array(z.string()).optional().describe('Files you created or modified'),
+      proof: z
+        .array(z.object({ requirement: z.string().max(4), files: z.array(z.string().max(300)).max(12).optional(), check: z.string().max(500).optional() }))
+        .max(40)
+        .optional()
+        .describe('Per requirement: files changed ("a.ts:18-19") and the exact command you ran that checks it'),
+      notChecked: z.array(z.string().max(300)).max(8).optional().describe('What you did NOT check'),
+      outsideRequest: z.array(z.object({ what: z.string().max(300), files: z.array(z.string().max(300)).max(8).optional() })).max(8).optional().describe('Changes nobody asked for'),
+      example: z.object({ title: z.string().max(120), before: z.string().max(60), after: z.string().max(60) }).optional().describe('One measured result a person can see: "A $100 cart", "$125.32", "$106.20"'),
     })
     .describe('Claim completion'),
   async execute(args): Promise<ToolResult> {
@@ -61,6 +74,10 @@ export const completeTool: Tool<{
         summary: args.summary,
         verificationPlan: args.verificationPlan,
         verifiedRequirements: args.verifiedRequirements,
+        ...(args.proof?.length ? { proof: args.proof } : {}),
+        ...(args.notChecked?.length ? { notChecked: args.notChecked } : {}),
+        ...(args.outsideRequest?.length ? { outside: args.outsideRequest } : {}),
+        ...(args.example ? { example: args.example } : {}),
       },
     }
   },
@@ -112,14 +129,9 @@ type DelegateTask = { id?: string; title: string; prompt: string; kind?: 'explor
 export const delegateTool: Tool<{ tasks: DelegateTask[] }> = {
   name: 'delegate',
   description:
-    'Run sub-agents IN PARALLEL, each with its own fresh context, and get ONE merged report back. ' +
-    'Send every independent task in ONE call (up to 4): they run at the same time (3 at once), so one call with 3 tasks is far faster and cheaper than 3 calls. ' +
-    'Use it for broad research (several areas of the code at once), reviews of separate modules, or separate pieces of work (never give two agents the same file). Do not use it for a small job you can finish yourself in a few steps. ' +
-    'Name a `role` for each task: researcher / reviewer (read-only), implementer / tester (may change files). ' +
-    'To run tasks in order, give the first an `id` and list it in the next task\'s `dependsOn` (the later task receives the earlier report; if the earlier one fails, the later one is skipped). ' +
-    'Every sub-agent sees the whole task list, so the titles should say who does what. At most 4 tasks within a shared call budget. ' +
-    'Each prompt must be self-contained (paths, what to look for, the report format you want): the sub-agent sees nothing of this conversation, and cannot delegate further. ' +
-    'The user sees the agents live and can cancel them. When the merged report returns, check it (and git diff / the tests if files changed) before you answer.',
+    'Run sub-agents IN PARALLEL, each with its own fresh context, and get ONE merged report back. Send every independent task in ONE call: they run at the same time and share one budget of model calls. ' +
+    'Use it for broad research, reviews of separate modules or separate pieces of work (never the same file twice); not for a small job you can finish yourself in a few steps. ' +
+    'Each prompt must be complete on its own (paths, what to look for, the report you want): the sub-agent sees nothing of this conversation, only the titles of the other tasks.',
   readonly: true,
   schema: z
     .object({
@@ -135,8 +147,8 @@ export const delegateTool: Tool<{ tasks: DelegateTask[] }> = {
           }),
         )
         .min(1)
-        .max(4)
-        .describe('1-4 tasks'),
+        .max(MAX_SWARM_TASKS)
+        .describe('One entry per agent'),
     })
     .describe('Run a swarm of sub-agents'),
   async execute(args, ctx): Promise<ToolResult> {

@@ -18,7 +18,7 @@ import {
 import { DEFAULT_CONFIG } from '../src/config/config.js'
 
 const def = (over: Partial<ModeDef> = {}): ModeDef => ({ description: 'test', base: 'build', allowTools: [], denyTools: [], allowCommands: [], denyCommands: [], ...over })
-const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({ cwd: 'C:\\tmp', mode: 'build', sessionId: 's1', scope: 'session:s1', env: {}, allowPublish: false, ...over })
+const ctx = (over: Partial<ToolContext> = {}): ToolContext => ({ cwd: 'C:\\work\\project', mode: 'build', sessionId: 's1', scope: 'session:s1', env: {}, allowPublish: false, ...over })
 const readTool = { name: 'read_file', description: '', schema: z.object({}), readonly: true, execute: async () => ({ ok: true, output: '' }) }
 
 describe('mode names and resolution', () => {

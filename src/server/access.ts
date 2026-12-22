@@ -81,9 +81,20 @@ export const PRESETS: Record<GrantPreset, Grant> = {
   },
 }
 
-export function presetGrant(preset: GrantPreset, overrides: Partial<Grant> = {}): Grant {
+/**
+ * A change to a grant. The caps and the expiry may be `null`: that clears them (no cap / no expiry).
+ * Absent means "keep what is there" — without the explicit null, emptying a cap field in a form would
+ * silently keep the old cap, because JSON drops `undefined`.
+ */
+export type GrantPatch = Omit<Partial<Grant>, 'maxModelCalls' | 'maxCostUsd' | 'expiresAt'> & {
+  maxModelCalls?: number | null
+  maxCostUsd?: number | null
+  expiresAt?: string | null
+}
+
+export function presetGrant(preset: GrantPreset, overrides: GrantPatch = {}): Grant {
   const base = PRESETS[preset]
-  const merged: Grant = { ...base, allowedModels: [...base.allowedModels], ...overrides }
+  const merged = { ...base, allowedModels: [...base.allowedModels], ...overrides } as Grant
   if (Object.keys(overrides).length) merged.preset = overrides.preset ?? 'custom'
   return normalizeGrant(merged)
 }
@@ -95,6 +106,7 @@ export function normalizeGrant(g: Grant): Grant {
   if (out.mode === 'plan') out.canChangeMode = false // plan is the ceiling: nothing to switch to
   if (out.maxModelCalls !== undefined && !(out.maxModelCalls > 0)) delete out.maxModelCalls
   if (out.maxCostUsd !== undefined && !(out.maxCostUsd > 0)) delete out.maxCostUsd
+  if (!out.expiresAt) delete out.expiresAt
   return out
 }
 
@@ -118,7 +130,7 @@ export type Action =
   | 'admin'
 
 export interface Usage {
-  /** Sum over every session the guest ran; null costs count as unknown, not zero. */
+  /** Sum over every session the guest ran; null = a call ran with no price (a spending limit then refuses: it cannot be checked). */
   modelCalls: number
   costUsd: number | null
 }
@@ -147,6 +159,8 @@ export function authorize(p: Principal, action: Action, session?: SessionRef, ex
     if (!u) return null
     if (g.maxModelCalls !== undefined && u.modelCalls >= g.maxModelCalls) return `your limit of ${g.maxModelCalls} model calls is used up`
     if (g.maxCostUsd !== undefined && u.costUsd !== null && u.costUsd >= g.maxCostUsd) return `your spending limit of $${g.maxCostUsd} is reached`
+    // A spending limit that cannot be checked is not a limit: fail closed once a call with no price has run.
+    if (g.maxCostUsd !== undefined && u.costUsd === null) return `your spending limit of $${g.maxCostUsd} cannot be checked: the model gives no prices. Ask the owner for a call limit instead of a spending limit, or a model with prices`
     return null
   }
 
@@ -377,11 +391,11 @@ export class AccessStore {
   }
 
   /** Change what a guest may do — effective on their very next request. */
-  updateGrant(id: string, patch: Partial<Grant>): Grant | null {
+  updateGrant(id: string, patch: GrantPatch): Grant | null {
     this.refresh()
     const g = this.data.guests.find((x) => x.id === id && !x.revoked)
     if (!g) return null
-    g.grant = normalizeGrant({ ...g.grant, ...patch, preset: 'custom' })
+    g.grant = normalizeGrant({ ...g.grant, ...patch, preset: 'custom' } as Grant)
     this.save()
     return g.grant
   }

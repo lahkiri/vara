@@ -36,10 +36,11 @@ describe('ProviderManager', () => {
   it('lists configured providers and the built-in ones to add', async () => {
     const { lastFrame, unmount } = await mount()
     const f = lastFrame()!
-    expect(f).toContain('Providers')
-    expect(f).toContain('in use (gpt-4o)')
+    expect(f).toContain('Provider')
+    expect(f).toContain('in use')
+    expect(f).toContain('VARA thinks with gpt-4o.')
     expect(f).toContain('+ Anthropic')
-    expect(f).toContain('+ Custom provider')
+    expect(f).toContain('+ Your own')
     unmount()
   })
 
@@ -51,7 +52,7 @@ describe('ProviderManager', () => {
     stdin.write('\u001B[B')
     await settle()
     stdin.write('\r')
-    await vi.waitFor(() => expect(lastFrame()).toContain('API key'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Key for Anthropic'))
     stdin.write('sk-ant-secret-value')
     await vi.waitFor(() => expect(lastFrame()).toContain('•••'))
     expect(lastFrame()).not.toContain('sk-ant-secret-value')
@@ -59,7 +60,7 @@ describe('ProviderManager', () => {
     await vi.waitFor(() => expect(lastFrame()).toContain('Models'))
     await vi.waitFor(() => expect(lastFrame()).toContain('good-model'))
     expect(savedKeys).toContainEqual(['ANTHROPIC_API_KEY', 'sk-ant-secret-value'])
-    expect(lastFrame()).toContain('ctx 32k')
+    expect(lastFrame()).toContain('32k, from the provider')
 
     stdin.write('a') // test all
     await vi.waitFor(() => expect(onChange.mock.calls.at(-1)![0].providers.anthropic.models['bad-model'].status).toBe('fail'))
@@ -79,16 +80,15 @@ describe('ProviderManager', () => {
     const { lastFrame, stdin, onChange, unmount } = await mount({ initial: 'models' })
     expect(lastFrame()).toContain('gpt-4o')
     stdin.write('c')
-    await vi.waitFor(() => expect(lastFrame()).toContain('Context window in tokens'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('How many tokens fit in a conversation?'))
     stdin.write('64k')
     await settle()
     stdin.write('\r')
-    await vi.waitFor(() => expect(lastFrame()).toContain('Output reserve'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('keep free for the answer?'))
     stdin.write('\r') // empty → automatic
     await vi.waitFor(() => expect(onChange).toHaveBeenCalled())
     expect(onChange.mock.calls.at(-1)![0].providers.openai.models['gpt-4o']).toMatchObject({ contextWindow: 64_000, contextSource: 'manual' })
-    await vi.waitFor(() => expect(lastFrame()).toContain('ctx 64k'))
-    expect(lastFrame()).toContain('manual')
+    await vi.waitFor(() => expect(lastFrame()).toContain('64k, set by you'))
     unmount()
   })
 
@@ -109,9 +109,9 @@ describe('ProviderManager', () => {
   it('Esc goes back one screen, then closes', async () => {
     const { lastFrame, stdin, onClose, unmount } = await mount()
     stdin.write('\r') // open openai
-    await vi.waitFor(() => expect(lastFrame()).toContain('Models'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Models of'))
     stdin.write('\u001B')
-    await vi.waitFor(() => expect(lastFrame()).toContain('Providers'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Address'))
     expect(onClose).not.toHaveBeenCalled()
     await settle()
     stdin.write('\u001B')
@@ -124,19 +124,19 @@ describe('ProviderManager', () => {
     stdin.write('\u001B[B') // Custom provider sits right under the configured ones
     await settle()
     stdin.write('\r')
-    await vi.waitFor(() => expect(lastFrame()).toContain('Provider name'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('What should it be called?'))
     stdin.write('my-llm')
     await settle()
     stdin.write('\r')
-    await vi.waitFor(() => expect(lastFrame()).toContain('Protocol'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Which protocol'))
     stdin.write('\r')
-    await vi.waitFor(() => expect(lastFrame()).toContain('Base URL'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Its address'))
     stdin.write('https://llm.test/v1')
     await settle()
     stdin.write('\r')
-    await vi.waitFor(() => expect(lastFrame()).toContain('API key (leave empty'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Its key, or nothing'))
     stdin.write('\r') // no key → keyless local server
-    await vi.waitFor(() => expect(lastFrame()).toContain('Enter fetches ALL'))
+    await vi.waitFor(() => expect(lastFrame()).toContain('Enter asks the provider for all'))
     stdin.write('\r')
     await vi.waitFor(() => expect(lastFrame()).toContain('good-model'))
     const last = onChange.mock.calls.at(-1)![0]

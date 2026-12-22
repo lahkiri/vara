@@ -13,12 +13,25 @@ class OpenAiClient(
     private val key: () -> String,
     private val baseUrl: String = "https://api.openai.com/v1",
     override val provider: String = "openai",
+    /** The longest answer to allow; null leaves it to the provider. */
+    private val maxTokens: Int? = null,
+    /** How hard to think ([Thinking]); null leaves it to the model. */
+    private val thinking: String? = null,
+    /** Whether the provider's own list says the model reasons. */
+    private val reasons: Boolean? = null,
 ) : ModelClient {
 
     fun requestBody(system: String, history: List<Msg>, tools: List<ToolSpec>): JSONObject {
         val messages = JSONArray().put(Json.obj("role" to "system", "content" to system))
         for (m in history) when (m) {
-            is Msg.User -> messages.put(Json.obj("role" to "user", "content" to m.text))
+            is Msg.User -> {
+                val imgs = m.images.filter { it.data != null }
+                if (imgs.isEmpty()) messages.put(Json.obj("role" to "user", "content" to m.text))
+                else messages.put(Json.obj("role" to "user", "content" to Json.arr(
+                    listOf(Json.obj("type" to "text", "text" to m.text)) +
+                        imgs.map { Json.obj("type" to "image_url", "image_url" to Json.obj("url" to "data:${it.mime};base64,${it.data}")) },
+                )))
+            }
             is Msg.Assistant -> messages.put(Json.obj("role" to "assistant", "content" to m.text.ifEmpty { null }).apply {
                 if (m.calls.isNotEmpty()) put("tool_calls", Json.arr(m.calls.map {
                     Json.obj("id" to it.id, "type" to "function", "function" to Json.obj("name" to it.name, "arguments" to it.input.toString()))
@@ -27,6 +40,9 @@ class OpenAiClient(
             is Msg.Results -> for (r in m.results) messages.put(Json.obj("role" to "tool", "tool_call_id" to r.id, "content" to (if (r.isError) "ERROR: " else "") + r.content))
         }
         return Json.obj("model" to model, "stream" to true, "messages" to messages, "stream_options" to Json.obj("include_usage" to true)).apply {
+            Thinking.apply(this, "openai", baseUrl, model, thinking, reasons)
+            // OpenAI's own service names the limit differently for its reasoning models.
+            if (maxTokens != null) put(if (baseUrl.contains("api.openai.com")) "max_completion_tokens" else "max_tokens", maxTokens)
             if (tools.isNotEmpty()) put("tools", Json.arr(tools.map {
                 Json.obj("type" to "function", "function" to Json.obj("name" to it.name, "description" to it.description, "parameters" to it.schema))
             }))

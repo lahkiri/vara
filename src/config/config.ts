@@ -1,3 +1,4 @@
+import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from '../core/swarm.js'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -6,6 +7,10 @@ import { configFile } from './paths.js'
 import { configRef, CONFIG_REF_EXPECTATION } from './refs.js'
 import type { Budget } from '../core/types.js'
 import { ensureProviders } from './providers.js'
+
+/** The colours a custom agent's tag can have (named, so every screen draws them from its own palette). */
+export const AGENT_COLORS = ['blue', 'green', 'purple', 'orange', 'red', 'teal', 'pink', 'yellow', 'gray'] as const
+export type AgentColor = (typeof AGENT_COLORS)[number]
 
 /** Exported for tests: the provider block's validation (incl. NAME-only refs). */
 /** Per-model settings and last-known health. Every field is optional/explicit. */
@@ -136,6 +141,8 @@ export const LimitsSchema = z.object({
   /** Opt-in: near ecoAt percent, routing tightens (one tier lower on mechanical turns, never below your floor). */
   autoEco: z.boolean().default(false),
   ecoAt: z.number().min(1).max(100).default(85),
+  /** Pause a session when the limit is reached; its next message goes on anyway. */
+  stop: z.boolean().default(false),
   cachedWeight: z.number().min(0).max(1).default(0.1),
   readings: z.array(z.object({ at: z.string(), percent: z.number().min(0).max(100) })).max(200).default([]),
 })
@@ -173,6 +180,24 @@ export const AgentSchema = z.object({
   defaultMode: z.enum(['plan', 'build']).default('build'),
   /** Ask the owner before shell commands: risky = only those that can lose work or change the machine; all = every one; off = never. */
   shellApproval: z.enum(['risky', 'all', 'off']).default('risky'),
+  /**
+   * Private files (dot-folders, .env, keys, credentials) and the agent: ask = hidden from listings and searches, and
+   * opening one needs your yes every time (also in auto mode); block = never; open = like any file. The owner's
+   * bypass mode opens them for that session whatever this says (highest permission, their responsibility).
+   */
+  privacy: z.enum(['ask', 'block', 'open']).default('ask'),
+  /** What the settings above do not say, kind by kind (security/kinds.ts, Settings → Permissions). Absent = the default. */
+  kinds: z
+    .object({
+      files: z.enum(['ask', 'never']).optional(),
+      commands: z.literal('never').optional(),
+      risky: z.literal('never').optional(),
+      install: z.enum(['allow', 'ask', 'never']).optional(),
+      send: z.enum(['allow', 'never']).optional(),
+      publish: z.enum(['ask', 'never']).optional(),
+      self: z.literal('never').optional(),
+    })
+    .default({}),
   /** Minutes an approval waits for an answer before it is declined on its own (0 = wait as long as the run lives). */
   approvalTimeoutMin: z.number().int().min(0).max(24 * 60).default(15),
   /** Offer the `browser` tool (an isolated browser the agent can drive). Off until the owner turns it on. */
@@ -266,25 +291,27 @@ const ConfigSchema = z.object({
   limits: LimitsSchema.default({}),
   /** MCP servers (Model Context Protocol): extra tools from local or remote servers. */
   mcp: z.object({ servers: z.record(McpServerSchema).default({}) }).default({}),
-  /** Limits for `delegate` swarms. They can only lower the built-in ceilings (4 tasks, 3 parallel). */
+  /** The size of a team of agents (`delegate`): 4 and 3 unless you say otherwise, up to the ceilings in core/swarm.ts. */
   swarm: z
     .object({
-      maxTasks: z.number().int().min(1).max(4).default(4),
-      maxParallel: z.number().int().min(1).max(3).default(3),
+      maxTasks: z.number().int().min(1).max(MAX_SWARM_TASKS).default(4),
+      maxParallel: z.number().int().min(1).max(MAX_SWARM_PARALLEL).default(3),
       /** Model calls the whole swarm may spend (the guard that works even when cost is unknown). */
       maxModelCalls: z.number().int().min(1).default(120),
       /** Stop starting sub-agents once the KNOWN cost reaches this. null = no cost cap. */
       maxCostUsd: z.number().positive().nullable().default(null),
-      /** Your own roles: { name: { kind: 'explore' | 'work', instructions } }. */
-      roles: z.record(z.object({ kind: z.enum(['explore', 'work']), instructions: z.string().max(1000) })).default({}),
+      /** Your own agents: { name: { kind: 'explore' | 'work', instructions, color, description } } (core/agents.ts). */
+      roles: z.record(z.object({ kind: z.enum(['explore', 'work']), instructions: z.string().max(1000), color: z.enum(AGENT_COLORS).default('purple'), description: z.string().max(200).default('') })).default({}),
     })
     .default({}),
   /** Custom modes beyond plan / build, by name. */
   modes: z.record(ModeSchema).default({}),
-  /** Automatic "update available" notice (one quiet request to GitHub per day; nothing else is sent). */
+  /** Automatic "update available" notice: one quiet request to GitHub per interval; nothing else is sent. */
   updates: z
     .object({
       check: z.boolean().default(true),
+      /** Minutes between checks while VARA runs (Settings → About and updates). The phone app keeps its own. */
+      intervalMinutes: z.number().int().min(5).max(1440).default(60),
       /** `stable`: tested releases only, about once a week. `beta`: every development build as it is published. */
       channel: z.enum(['stable', 'beta']).default('stable'),
     })
@@ -299,7 +326,7 @@ const ConfigSchema = z.object({
     .default({}),
   /** Small notes that survive between sessions (core/memory.ts). Off until you turn it on. */
   memory: MemorySchema.default({}),
-  /** Recurring headless runs (schedule/). Off until you turn it on; only you (the local owner) can add or run jobs. */
+  /** Recurring headless runs (schedule/). Off until you turn it on; only you, the owner, can add or run jobs (CLI or paired phone). */
   schedule: ScheduleSchema.default({}),
   /** Talk to VARA from a messaging app. Off until you turn it on and pair one chat (see docs/GATEWAY.md). */
   gateway: z

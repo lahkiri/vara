@@ -1,5 +1,6 @@
 import { addNote, memoryFile, readNotes, removeNote, replaceNote, type MemoryScope } from '../core/memory.js'
 import { approveProposal, getProposal, listProposals, rejectProposal } from '../core/proposals.js'
+import { warningBlock } from '../security/project-trust.js'
 import type { MemorySettings } from '../config/config.js'
 
 export interface Reply {
@@ -48,12 +49,12 @@ export async function proposalReply(args: string[]): Promise<Reply> {
     if (sub === 'proposals') {
       const all = await listProposals()
       if (!all.length) return { text: 'no skill proposals waiting' }
-      const rows = all.map((p) => `  ${p.id}  ${p.name} [${p.scope}${p.replaces !== 'none' ? `, replaces ${p.replaces}` : ''}] ${p.description}`)
+      const rows = all.map((p) => `  ${p.id}  ${p.name} [${p.scope}${p.replaces !== 'none' ? `, replaces ${p.replaces}` : ''}]${warningBlock(`${p.description}\n${p.body}`) ? ' [warnings]' : ''} ${p.description}`)
       return { text: `Skills the agent proposed (nothing is installed until you approve):\n${rows.join('\n')}\n\n/skills show <id> · approve <id> · reject <id>` }
     }
     if (sub === 'show') {
       const p = id ? await getProposal(id) : null
-      return p ? { text: `${p.name} [${p.scope}]\nwhen: ${p.description}\nwhy: ${p.reason}\n\n${p.body}` } : { text: 'no such proposal', error: true }
+      return p ? { text: `${warningBlock(`${p.description}\n${p.body}`)}${p.name} [${p.scope}]\nwhen: ${p.description}\nwhy: ${p.reason}\n\n${p.body}` } : { text: 'no such proposal', error: true }
     }
     if (sub === 'approve') {
       const r = await approveProposal(id ?? '')

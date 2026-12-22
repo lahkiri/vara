@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measure VARA Mobile on a real phone (the acceptance phone is a Redmi A5, 3 GB) and write a report.
+# Measure VARA Mobile on a real phone and write a report.
 #
 #   1. On the phone: Settings → About phone → tap "OS version"/"Build number" 7 times → Developer options →
 #      USB debugging on. Connect it by USB and accept the prompt.
@@ -9,7 +9,7 @@
 # It records: the device, APK size, cold start (am start -W, 5 runs), memory (dumpsys meminfo: PSS/RSS with
 # the session list open and with only the background service), and battery over the given minutes with the
 # screen off and the inbox service connected (dumpsys batterystats, the app's estimated mAh).
-# Nothing is sent anywhere: the report is a local Markdown file to paste into docs/MOBILE-MEASUREMENTS.md.
+# Nothing is sent anywhere: the report is a local Markdown file to keep or to attach to an issue.
 set -euo pipefail
 APK="${1:?usage: measure.sh <apk> [battery-minutes]}"
 MIN="${2:-60}"

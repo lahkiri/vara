@@ -60,24 +60,23 @@ describe('TUI — sub-agents are visible', () => {
       await settle()
 
       // while they run: lines in the conversation, with roles and the dependency
-      await vi.waitFor(() => expect(inst.lastFrame()).toMatch(/agent #1 · .*review auth \[reviewer\]/), { timeout: 4000 })
-      expect(inst.lastFrame()).toMatch(/write tests \[tester\] ← auth/)
+      await vi.waitFor(() => expect(inst.lastFrame()).toMatch(/review auth, reviewer: +working/), { timeout: 4000 })
+      expect(inst.lastFrame()).toMatch(/write tests, tester: +waits for auth/)
 
       // when the swarm ends: one summary line, and the panel keeps the finished swarm
-      await vi.waitFor(() => expect(inst.lastFrame()).toMatch(/agents #1: 3 done/), { timeout: 6000 })
-      expect(inst.lastFrame()).toContain('AGENTS #1')
+      await vi.waitFor(() => expect(inst.lastFrame()).toMatch(/Agents: 3 done/), { timeout: 6000 })
 
       // /agents: the full view with every agent, then back with Esc
       inst.stdin.write('/agents')
       await settle()
       inst.stdin.write(ENTER)
-      await vi.waitFor(() => expect(inst.lastFrame()).toContain('Agents #1'), { timeout: 3000 })
+      await vi.waitFor(() => expect(inst.lastFrame()).toContain('3 agents  finished'), { timeout: 3000 })
       const f = inst.lastFrame()!
       expect(f).toContain('review billing')
-      expect(f).toContain('cancel')
+      expect(f).toContain('joined report')
       await settle()
       inst.stdin.write(ESC)
-      await vi.waitFor(() => expect(inst.lastFrame()).not.toContain('↑/↓ pick'), { timeout: 3000 })
+      await vi.waitFor(() => expect(inst.lastFrame()).not.toContain('joined report'), { timeout: 3000 })
       inst.unmount()
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -89,12 +88,12 @@ describe('TUI — sub-agents are visible', () => {
     expect(resolveKey('x', {} as never, { view: 'session', overlay: 'agents', running: false, escArmed: false }).type).toBe('overlay-input')
     const items = settingItems([])
     for (const id of ['section-agents', 'swarmTasks', 'swarmParallel', 'swarmCalls', 'swarmCost']) expect(items.some((i) => i.id === id), id).toBe(true)
-    // the limits can only be lowered
+    // the size of the team is the owner's, up to what one process carries
     const tasks = items.find((i) => i.id === 'swarmTasks')!
-    expect(tasks.commit!(config, '9')).toMatch(/At most 4/)
+    expect(tasks.commit!(config, '33')).toMatch(/At most 32/)
     expect((tasks.commit!(config, '2') as VaraConfig).swarm.maxTasks).toBe(2)
     const parallel = items.find((i) => i.id === 'swarmParallel')!
-    expect(parallel.commit!(config, '4')).toMatch(/At most 3/)
+    expect(parallel.commit!(config, '17')).toMatch(/At most 16/)
     const cost = items.find((i) => i.id === 'swarmCost')!
     expect((cost.commit!(config, '0.5') as VaraConfig).swarm.maxCostUsd).toBe(0.5)
     expect((cost.commit!({ ...config, swarm: { ...config.swarm, maxCostUsd: 3 } }, '') as VaraConfig).swarm.maxCostUsd).toBeNull()

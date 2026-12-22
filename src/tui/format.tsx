@@ -1,72 +1,6 @@
 import React from 'react'
-import { Box, Text } from 'ink'
-import type { SessionState } from '../core/types.js'
-import { stateColor, STATE_LABEL, theme } from './theme.js'
-
-export function StateBadge({ state }: { state: SessionState }): React.ReactElement {
-  return (
-    <Text backgroundColor={stateColor(state)} color={theme.onAccent} bold>
-      {' '}
-      {STATE_LABEL[state].toUpperCase()}{' '}
-    </Text>
-  )
-}
-
-export function ToolLine({
-  name,
-  args,
-  ok,
-  output,
-  expanded,
-}: {
-  name: string
-  args: string
-  ok?: boolean
-  output?: string
-  expanded?: boolean
-}): React.ReactElement {
-  const symbol = ok === undefined ? '⋯' : ok ? '✓' : '✗'
-  const color = ok === undefined ? theme.muted : ok ? theme.ok : theme.err
-  const preview = summarizeArgs(args)
-  return (
-    <Box flexDirection="column" marginLeft={2}>
-      <Text color={color}>
-        {symbol} <Text bold>{name}</Text> <Text dimColor>{preview}</Text>
-      </Text>
-      {expanded && output ? <Text dimColor>{output}</Text> : null}
-    </Box>
-  )
-}
-
-export function summarizeArgs(args: string): string {
-  try {
-    const obj = JSON.parse(args) as Record<string, unknown>
-    if (obj.command && typeof obj.command === 'string') {
-      const cwdPart = obj.cwd ? ` (in ${obj.cwd})` : ''
-      return `$ ${obj.command}${cwdPart}`
-    }
-    if (obj.path && typeof obj.path === 'string') {
-      const linePart = obj.offset ? `:${obj.offset}` : ''
-      const extra = obj.pattern ? ` pattern="${obj.pattern}"` : ''
-      return `${obj.path}${linePart}${extra}`
-    }
-    if (obj.question && typeof obj.question === 'string') {
-      return `"${obj.question}"`
-    }
-    if (obj.message && typeof obj.message === 'string') {
-      return `"${obj.message}"`
-    }
-    const parts: string[] = []
-    for (const [k, v] of Object.entries(obj)) {
-      if (v === undefined) continue
-      const s = typeof v === 'string' ? v : JSON.stringify(v)
-      parts.push(`${k}=${s.length > 60 ? s.slice(0, 57) + '…' : s}`)
-    }
-    return parts.join(' ')
-  } catch {
-    return args.slice(0, 120)
-  }
-}
+import { Text } from 'ink'
+import { theme } from './theme.js'
 
 export function outputPreview(output: string, maxLines = 6): string {
   const lines = output.split('\n')
@@ -100,10 +34,10 @@ export function formatElapsed(seconds: number): string {
 export function percentBar(percent: number, width = 10): React.ReactElement {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)))
   const filled = Math.round((clamped / 100) * width)
-  const color = clamped > 85 ? theme.err : clamped > 70 ? theme.warn : theme.ok
+  const color = clamped > 85 ? theme.err : clamped > 70 ? theme.warn : theme.soft
   return (
     <Text>
-      <Text color={color}>{'▓'.repeat(filled)}</Text>
+      <Text color={color}>{'█'.repeat(filled)}</Text>
       <Text dimColor>{'░'.repeat(Math.max(0, width - filled))}</Text>
       <Text dimColor> {String(clamped).padStart(3)}%</Text>
     </Text>

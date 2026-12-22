@@ -1,5 +1,5 @@
 import type { VaraHost } from '../server/host.js'
-import { getSecretsForScope, setSecret } from '../security/vault.js'
+import { deleteSecret, getSecretsForScope, setSecret } from '../security/vault.js'
 import { registerSecret } from '../security/redact.js'
 import { loadConfig, persistConfig } from '../config/config.js'
 import { askHidden } from '../mcp/connectors-cli.js'
@@ -34,7 +34,7 @@ export function hostAgentPort(host: VaraHost): AgentPort {
   }
   return {
     async create(message) {
-      return must(await host.create(OWNER, { message, kind: 'auto' })).id
+      return must(await host.create(OWNER, { message, kind: 'auto', client: { surface: 'gateway' } })).id
     },
     async send(id, text) {
       must(await host.send(OWNER, id, text))
@@ -77,7 +77,7 @@ export function hostAgentPort(host: VaraHost): AgentPort {
 }
 
 export function hostGateway(host: VaraHost, config: () => import('../config/config.js').VaraConfig, log: (l: string) => void) {
-  return makeGatewayControl({ config, secrets: gatewaySecrets, saveSecret: saveGatewaySecret, agent: () => hostAgentPort(host), log })
+  return makeGatewayControl({ config, secrets: gatewaySecrets, saveSecret: saveGatewaySecret, deleteSecret: async (n) => void (await deleteSecret(n)), agent: () => hostAgentPort(host), log })
 }
 
 /** `vara gateway [list | <platform> setup | pair | unpair | status]` */
@@ -92,7 +92,7 @@ export async function gatewayCommand(args: string[]): Promise<void> {
       const on = (cfg.gateway as Record<string, { enabled: boolean }>)[p.id]?.enabled
       console.log(`${p.id.padEnd(9)} ${p.secrets.every((s) => have[s.name]) ? 'token set' : 'no token '}  ${on ? 'on ' : 'off'}  ${pair.paired ? 'paired' : 'not paired'}   ${p.intro.en}`)
     }
-    console.log(`\nSet one up: vara gateway <${ids}> setup   (or Settings → Gateways in the browser)`)
+    console.log(`\nSet one up: vara gateway <${ids}> setup   (or Settings → Messaging apps in the browser)`)
     return
   }
   const p = findGateway(id)
@@ -125,7 +125,7 @@ export async function gatewayCommand(args: string[]): Promise<void> {
       const cfg = await loadConfig()
       await persistConfig({ ...cfg, gateway: { ...cfg.gateway, [p.id]: { enabled: true } } })
       const { code, minutes } = await startPairing(file)
-      console.log(`Connected as ${bot}; ${p.name} is switched on.\nNow start VARA as a host (vara serve, or vara ui) and send the bot, in a direct message:  pair ${code}\nThe code works once and expires in ${minutes} minutes. A host that is already running: Settings → Gateways in its web page, or restart it.`)
+      console.log(`Connected as ${bot}; ${p.name} is switched on.\nNow start VARA as a host (vara serve, or vara ui) and send the bot, in a direct message:  pair ${code}\nThe code works once and expires in ${minutes} minutes. A host that is already running: Settings → Messaging apps in its web page, or restart it.`)
     } catch (err) {
       console.log(`${p.name} did not accept that: ${(err as Error).message}`)
     }

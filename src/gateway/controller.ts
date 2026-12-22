@@ -30,6 +30,11 @@ export interface GatewayControl {
   reconcile(): Promise<void>
   pair(id: string): Promise<{ code: string; minutes: number }>
   unpair(id: string): Promise<void>
+  /**
+   * Undo a platform's setup: stop it, delete its tokens from the vault and forget the paired chat. A token set as an
+   * environment variable is not the vault's to delete: it stays, and `status` still shows it as stored.
+   */
+  forget(id: string): Promise<void>
   /** Stop everything (the host is shutting down). */
   stop(): void
 }
@@ -39,6 +44,8 @@ export interface GatewayDeps {
   /** Every secret the gateways may need, by name (environment first, then the vault). */
   secrets(): Promise<Record<string, string>>
   saveSecret(name: string, value: string): Promise<void>
+  /** Delete a secret from the vault (absent: tokens cannot be removed here). */
+  deleteSecret?(name: string): Promise<void>
   agent(): AgentPort
   log(line: string): void
   fetchImpl?: typeof fetch
@@ -117,7 +124,7 @@ export function makeGatewayControl(d: GatewayDeps): GatewayControl {
         } else if (want && !running.has(p.id)) {
           const secrets = Object.fromEntries(p.secrets.map((s) => [s.name, have[s.name]!]))
           running.set(p.id, p.start({ secrets, agent: d.agent(), file: fileFor(p.id), log: (l) => d.log(l), ...(d.fetchImpl ? { fetchImpl: d.fetchImpl } : {}) }))
-          d.log(`${p.name} gateway on: pair it with a code (Settings → Gateways, or vara gateway ${p.id} pair)`)
+          d.log(`${p.name} gateway on: pair it with a code (Settings → Messaging apps, or vara gateway ${p.id} pair)`)
         }
       }
     },
@@ -128,6 +135,14 @@ export function makeGatewayControl(d: GatewayDeps): GatewayControl {
     },
     async unpair(id) {
       find(id)
+      await unpair(fileFor(id))
+    },
+    async forget(id) {
+      const p = find(id)
+      running.get(id)?.()
+      running.delete(id)
+      bots.delete(id)
+      if (d.deleteSecret) for (const s of p.secrets) await d.deleteSecret(s.name)
       await unpair(fileFor(id))
     },
     stop() {

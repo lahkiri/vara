@@ -7,8 +7,9 @@ import { shellTool } from './shell-tool.js'
 import { ghTool, gitCommitTool, gitDiffTool, gitLogTool, gitStatusTool } from './git-tools.js'
 import { askUserTool, completeTool, delegateTool, escalateTool, skillTool } from './control-tools.js'
 import { mcpManageTool, skillToggleTool, skillWriteTool, switchModeTool, SELF_TOOL_NAMES } from './self-tools.js'
-import { connectorManageTool, modeManageTool, settingChangeTool, skillDeleteTool, varaSystemTool, SYSTEM_READ_TOOL_NAME, SYSTEM_WRITE_TOOL_NAMES } from './system-tools.js'
+import { agentManageTool, undoChangeTool, connectorManageTool, modeManageTool, settingChangeTool, skillDeleteTool, varaSystemTool, SYSTEM_READ_TOOL_NAME, SYSTEM_WRITE_TOOL_NAMES } from './system-tools.js'
 import { checkCommandAllowed } from './permissions.js'
+import { findToolTool, shelve, useToolTool } from './shelf.js'
 import { todoTool } from './todo-tool.js'
 import { sessionSearchTool } from './session-search.js'
 import { processTool } from './process-tool.js'
@@ -48,9 +49,14 @@ const ALL_TOOLS: Tool<never>[] = [
   varaSystemTool,
   skillDeleteTool,
   modeManageTool,
+  agentManageTool,
+  undoChangeTool,
   settingChangeTool,
   connectorManageTool,
 ] as unknown as Tool<never>[]
+
+/** The two that reach the shelf. They are added where something is on it. */
+const SHELF_TOOLS = [findToolTool, useToolTool] as unknown as Tool<never>[]
 
 /**
  * Plan mode allows only tools that cannot mutate anything. The shell tool is
@@ -132,12 +138,19 @@ export function toolsFor(intent: ToolIntent, mode: 'plan' | 'build', set: ToolSe
   return filterByPolicy(list, opts.policy)
 }
 
-export function toolDefinitions(mode: 'plan' | 'build', intent: ToolIntent = 'task', set: ToolSet | boolean = false): Array<Record<string, unknown>> {
-  return toolsFor(intent, mode, set).map((t) => (t.jsonSchema ? rawToolDefinition({ name: t.name, description: t.description, jsonSchema: t.jsonSchema }) : zodToJsonSchema(t.schema as z.ZodType, t.name)))
+/** What is sent to the model for one turn, and the tools that wait on the shelf (tools/shelf.ts). */
+export function offerTools(mode: 'plan' | 'build', intent: ToolIntent = 'task', set: ToolSet | boolean = false): { definitions: Array<Record<string, unknown>>; shelf: Tool<never>[] } {
+  const { sent, shelf } = shelve(toolsFor(intent, mode, set))
+  return {
+    definitions: sent.map((t) => (t.jsonSchema ? rawToolDefinition({ name: t.name, description: t.description, jsonSchema: t.jsonSchema }) : zodToJsonSchema(t.schema as z.ZodType, t.name, t.description))),
+    shelf,
+  }
 }
 
+export const toolDefinitions = (mode: 'plan' | 'build', intent: ToolIntent = 'task', set: ToolSet | boolean = false): Array<Record<string, unknown>> => offerTools(mode, intent, set).definitions
+
 export function findTool(name: string, extra: Tool<never>[] = []): Tool<never> | undefined {
-  return ALL_TOOLS.find((t) => t.name === name) ?? extra.find((t) => t.name === name)
+  return ALL_TOOLS.find((t) => t.name === name) ?? SHELF_TOOLS.find((t) => t.name === name) ?? extra.find((t) => t.name === name)
 }
 
 export { checkCommandAllowed }

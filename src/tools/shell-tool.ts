@@ -4,7 +4,7 @@ import { resolve, isAbsolute } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
 import { maliciousPackages } from './package-check.js'
 import { startBackground } from './process-registry.js'
-import { checkCommandAllowed, commandApproval } from './permissions.js'
+import { approveShellCommand, checkCommandAllowed } from './permissions.js'
 import { staysInside } from './real-path.js'
 import { scrubAll } from '../security/redact.js'
 
@@ -82,14 +82,15 @@ export const shellTool: Tool<{ command: string; cwd?: string; timeoutMs?: number
     .describe('Run a shell command'),
   guard: (args, ctx) => checkCommandAllowed((args as { command: string }).command, ctx).reason || null,
   async execute(args, ctx): Promise<ToolResult> {
-    const denial = checkCommandAllowed(args.command, ctx)
-    if (denial.denied) return { ok: false, output: denial.reason }
-    // A risky command (or every command, by the owner's choice) waits for the owner's yes.
-    const approval = await commandApproval(args.command, ctx)
+    // Every gate in one pipeline: hard refusals, the owner's yes for a risky command (the card can edit it,
+    // and the edited command is checked again), reaching outside the folder, sending out after outside text.
+    const approval = await approveShellCommand(args.command, args.cwd ? resolve(ctx.cwd, args.cwd) : ctx.cwd, ctx)
     if (approval.denied) return { ok: false, output: approval.reason }
+    const command = approval.command
+    const editedNote = command !== args.command ? `[the user edited the command before approving; this ran: ${command}]\n` : ''
 
     // A package that OSV lists as malware is never installed from here (offline or slow: the command just runs).
-    const bad = await maliciousPackages(args.command)
+    const bad = await maliciousPackages(command)
     if (bad.length) {
       return { ok: false, output: `Refused: ${bad.map((b) => `${b.name} (${b.ecosystem}) is listed as malicious software in OSV (${b.advisory})`).join('; ')}. Check the package name for a typo; nothing was run.` }
     }
@@ -106,19 +107,19 @@ export const shellTool: Tool<{ command: string; cwd?: string; timeoutMs?: number
 
     const env = { ...ctx.env, ...(args.env ?? {}) }
     if (args.background) {
-      const p = startBackground(ctx.sessionId, args.command, runDir, env)
+      const p = startBackground(ctx.sessionId, command, runDir, env)
       if ('error' in p) return { ok: false, output: p.error }
-      return { ok: true, output: `Started ${p.id} in the background: ${args.command.slice(0, 100)}. Read its output with process {action:"log", id:"${p.id}"}; stop it with process {action:"stop", id:"${p.id}"}.` }
+      return { ok: true, output: `Started ${p.id} in the background: ${command.slice(0, 100)}. Read its output with process {action:"log", id:"${p.id}"}; stop it with process {action:"stop", id:"${p.id}"}.` }
     }
     const { exitCode, output, timedOut } = await runCommand(
-      args.command,
+      command,
       runDir,
       env,
       args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     )
     let scrubbed = scrubAll(output.trim() || '(no output)')
     if (process.platform === 'win32' && exitCode !== 0) {
-      const firstWord = args.command.trim().split(/[\s;>&|]+/)[0]?.toLowerCase() ?? ''
+      const firstWord = command.trim().split(/[\s;>&|]+/)[0]?.toLowerCase() ?? ''
       const unixTranslations: Record<string, string> = {
         ls: 'dir',
         cat: 'type',
@@ -138,7 +139,7 @@ export const shellTool: Tool<{ command: string; cwd?: string; timeoutMs?: number
     const header = timedOut ? `[timed out after ${args.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms]\n` : ''
     return {
       ok: exitCode === 0 && !timedOut,
-      output: `${header}[exit ${exitCode}]\n${scrubbed}`.slice(0, MAX_OUTPUT),
+      output: `${editedNote}${header}[exit ${exitCode}]\n${scrubbed}`.slice(0, MAX_OUTPUT),
     }
   },
 }

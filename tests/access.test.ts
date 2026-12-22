@@ -72,14 +72,22 @@ describe('permissions — the matrix', () => {
     expect(authorize(guest('participant', { canInterrupt: true }), 'session.pause', ownerSession).ok).toBe(true)
   })
 
-  it('caps: model calls and known cost stop new work; unknown cost is not treated as zero spend', () => {
+  it('caps: model calls and known cost stop new work; an unknown cost is never treated as zero spend', () => {
     const capped = guest('collaborator', { maxModelCalls: 10, maxCostUsd: 1 })
     expect(authorize(capped, 'session.send', mySession, { usage: { modelCalls: 9, costUsd: 0.2 } }).ok).toBe(true)
     expect(authorize(capped, 'session.send', mySession, { usage: { modelCalls: 10, costUsd: 0.2 } }).ok).toBe(false)
     expect(authorize(capped, 'session.send', mySession, { usage: { modelCalls: 3, costUsd: 1.5 } }).ok).toBe(false)
     expect(authorize(capped, 'session.create', undefined, { usage: { modelCalls: 10, costUsd: null } }).ok).toBe(false)
-    // Unknown cost cannot be compared — the call cap is what protects the owner then.
-    expect(authorize(capped, 'session.send', mySession, { usage: { modelCalls: 3, costUsd: null } }).ok).toBe(true)
+    // A spending limit that cannot be checked refuses (fail closed) and says why.
+    const unknown = authorize(capped, 'session.send', mySession, { usage: { modelCalls: 3, costUsd: null } })
+    expect(unknown.ok).toBe(false)
+    expect(unknown.ok ? '' : unknown.reason).toMatch(/cannot be checked/)
+    expect(authorize(capped, 'session.create', undefined, { usage: { modelCalls: 3, costUsd: null } }).ok).toBe(false)
+    // Without a spending limit, unknown prices do not block: the call cap is the guard.
+    const callsOnly = guest('collaborator', { maxModelCalls: 10 })
+    expect(authorize(callsOnly, 'session.send', mySession, { usage: { modelCalls: 3, costUsd: null } }).ok).toBe(true)
+    // Nothing has run yet (no calls, cost 0): a spending limit lets the first message through.
+    expect(authorize(capped, 'session.create', undefined, { usage: { modelCalls: 0, costUsd: 0 } }).ok).toBe(true)
   })
 
   it('an expired grant stops working', () => {

@@ -20,7 +20,7 @@ import org.json.JSONObject
  */
 class InboxService : Service() {
     private var stream: EventStream? = null
-    private val shown = HashSet<String>()
+    private val notes by lazy { InboxNotes(this, "h:") { stopSelf() } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -33,7 +33,7 @@ class InboxService : Service() {
         if (Build.VERSION.SDK_INT >= 34) startForeground(Notify.ONGOING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
         else startForeground(Notify.ONGOING_ID, n)
         if (stream == null) {
-            stream = EventStream(app.client, "/api/inbox/events", null, { event, _, data -> handle(event, data) }, { ok, _ ->
+            stream = EventStream(app.client, "/api/inbox/events", null, { event, _, data -> notes.handle(event, data) }, { ok, _ ->
                 Notify.updateOngoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", ok)
                 // Back online: what was written offline goes now, in order.
                 if (ok && app.outbox.items().isNotEmpty()) for (why in app.flushOutbox()) Notify.message(this, "outbox:$why", getString(R.string.outbox_refused), why, null)
@@ -46,51 +46,6 @@ class InboxService : Service() {
         stream?.stop()
         stream = null
         super.onDestroy()
-    }
-
-    private fun handle(event: String, data: String) {
-        val j = try { JSONObject(data) } catch (_: Exception) { return }
-        when (event) {
-            "pending" -> {
-                val items = j.optJSONArray("items") ?: return
-                for (i in 0 until items.length()) item(items.getJSONObject(i))
-            }
-            "item" -> item(j)
-            "revoked" -> {
-                Notify.message(this, "revoked", getString(R.string.err_signed_out), "", null)
-                stopSelf()
-            }
-        }
-    }
-
-    private fun item(it: JSONObject) {
-        val sid = it.optString("sessionId")
-        val title = it.optString("title").take(80)
-        val e = it.optJSONObject("event") ?: return
-        when (e.optString("type")) {
-            "approval_request" -> {
-                val r = e.getJSONObject("request")
-                val key = "a:" + r.getString("id")
-                if (shown.add(key)) Notify.message(this, key, getString(R.string.n_approval), "$title — ${r.optString("title")}", sid)
-            }
-            "approval_resolved" -> Notify.cancel(this, "a:" + e.optString("id"))
-            "question" -> {
-                val q = e.getJSONObject("question")
-                val key = "q:" + q.getString("id")
-                if (shown.add(key)) Notify.message(this, key, getString(R.string.n_question), "$title — ${q.optString("text")}", sid)
-            }
-            "question_answered" -> Notify.cancel(this, "q:" + e.optString("id"))
-            "state" -> {
-                val st = e.optString("state")
-                val text = when (st) {
-                    "completed", "ready" -> getString(R.string.n_done)
-                    "failed" -> getString(R.string.n_failed)
-                    "waiting_user" -> getString(R.string.n_waiting)
-                    else -> null
-                } ?: return
-                Notify.message(this, "s:$sid", text, title, sid)
-            }
-        }
     }
 
     companion object {
@@ -114,21 +69,77 @@ class InboxService : Service() {
     }
 }
 
+/** What a VARA says that waits for the person, as notifications. [prefix] names the place: "h:" the computer, "l:" this phone's Linux. */
+class InboxNotes(private val c: Context, private val prefix: String, private val revoked: () -> Unit = {}) {
+    private val shown = HashSet<String>()
+
+    fun handle(event: String, data: String) {
+        val j = try { JSONObject(data) } catch (_: Exception) { return }
+        when (event) {
+            "pending" -> {
+                val items = j.optJSONArray("items") ?: return
+                for (i in 0 until items.length()) item(items.getJSONObject(i))
+            }
+            "item" -> item(j)
+            "revoked" -> {
+                Notify.message(c, "revoked", c.getString(R.string.err_signed_out), "", null)
+                revoked()
+            }
+        }
+    }
+
+    private fun item(it: JSONObject) {
+        val sid = it.optString("sessionId")
+        val title = it.optString("title").take(80)
+        val e = it.optJSONObject("event") ?: return
+        // The person is looking at this session: the screen says it already, and a note would cover it.
+        val seen = c.app.watching == sid
+        when (e.optString("type")) {
+            "approval_request" -> {
+                val r = e.getJSONObject("request")
+                val key = "a:" + r.getString("id")
+                if (!seen && shown.add(key)) Notify.message(c, key, c.getString(R.string.n_approval), "$title — ${r.optString("title")}", prefix + sid)
+            }
+            "approval_resolved" -> Notify.cancel(c, "a:" + e.optString("id"))
+            "question" -> {
+                val q = e.getJSONObject("question")
+                val key = "q:" + q.getString("id")
+                if (!seen && shown.add(key)) Notify.message(c, key, c.getString(R.string.n_question), "$title — ${q.optString("text")}", prefix + sid)
+            }
+            "question_answered" -> Notify.cancel(c, "q:" + e.optString("id"))
+            "state" -> {
+                if (seen) return
+                val st = e.optString("state")
+                val text = when (st) {
+                    "completed", "ready" -> c.getString(R.string.n_done)
+                    "failed" -> c.getString(R.string.n_failed)
+                    "waiting_user" -> c.getString(R.string.n_waiting)
+                    else -> null
+                } ?: return
+                Notify.message(c, "s:$sid", text, title, prefix + sid)
+            }
+        }
+    }
+}
+
 object Notify {
     const val ONGOING_ID = 1
     private const val CH_ONGOING = "connection"
     private const val CH_NEEDS = "needs-you"
+    const val UPDATE_ID = 7302
+    private const val CH_UPDATES = "updates"
 
     fun channels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_ONGOING, c.getString(R.string.ch_connection), NotificationManager.IMPORTANCE_MIN))
         nm.createNotificationChannel(NotificationChannel(CH_NEEDS, c.getString(R.string.ch_needs), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_UPDATES, c.getString(R.string.ch_updates), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     private fun openApp(c: Context, sessionId: String?, req: Int): PendingIntent {
-        // A phone session's id comes as "p:<id>"; anything else is a session on the computer.
+        // "p:" and "l:" are sessions of this phone, "h:" of the computer.
         val i = Intent(c, MainActivity::class.java)
-        if (sessionId != null) i.putExtra(MainActivity.EXTRA_OPEN, if (sessionId.startsWith("p:")) sessionId else "h:$sessionId")
+        if (sessionId != null) i.putExtra(MainActivity.EXTRA_OPEN, if (sessionId.getOrNull(1) == ':') sessionId else "h:$sessionId")
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
@@ -160,6 +171,28 @@ object Notify {
         } catch (_: SecurityException) {
             // Notifications not allowed: the app still shows everything when opened.
         }
+    }
+
+    /** A newer VARA exists; [ready] when it is already downloaded and verified, waiting only for the install tap. */
+    fun update(c: Context, version: String, ready: Boolean) {
+        val i = Intent(c, MainActivity::class.java).putExtra(MainActivity.EXTRA_UPDATES, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val n = Notification.Builder(c, CH_UPDATES)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(c.getString(if (ready) R.string.n_update_ready else R.string.n_update_available, version))
+            .setContentText(c.getString(if (ready) R.string.n_update_ready_body else R.string.n_update_available_body))
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(c, UPDATE_ID, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        try {
+            c.getSystemService(NotificationManager::class.java).notify(UPDATE_ID, n)
+        } catch (_: SecurityException) {
+            // Notifications not allowed: Settings still says a newer version exists.
+        }
+    }
+
+    fun cancelUpdate(c: Context) {
+        c.getSystemService(NotificationManager::class.java).cancel(UPDATE_ID)
     }
 
     fun cancel(c: Context, key: String) {

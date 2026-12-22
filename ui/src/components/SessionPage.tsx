@@ -1,25 +1,32 @@
+import { SessionRows } from './Home'
+import { ErrorNote } from './ErrorNote'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { useRegisterCommands, type Cmd } from '../commands'
-import { useLiveSession, useResource, useStickToBottom } from '../hooks'
+import { showState } from '../favicon'
+import { useLiveSession, useResource, useSessions, useStickToBottom } from '../hooks'
 import { LangContext, useT } from '../i18n'
-import { isSimple } from './Simple'
-import { mergeRuns, summarizeSwarm, swarmFromTranscript } from '../swarm-model'
-import { buildItems } from '../transcript'
-import type { Insights, McpState, Me, ModelsInfo, ProvidersState, SessionView, SettingsState, SkillRow, ThinkLevel } from '../types'
+import { LIMITS, PRESETS, sizeFromDrag, sizeFromKey, type WorkTab } from '../layout'
+import { nameOf, statusOf } from '../status'
+import { mergeRuns, swarmFromTranscript } from '../swarm-model'
+import { buildItems, costOrTokens } from '../transcript'
+import type { Changes, Insights, McpState, Me, ModelsInfo, ProvidersState, SessionView, SettingsState, SkillRow, ThinkLevel } from '../types'
 import { PERMISSION_MODES } from '../types'
-import { Approvals } from './Approvals'
-import { Chat } from './Chat'
+import { Problem } from './Problem'
+import { Approvals, Question } from './Approvals'
 import { Composer } from './Composer'
-import { Dock } from './Dock'
-import { Panel } from './Panel'
+import { FolderDialog, type FolderInfo } from './Folder'
+import { modelDisplay, modelOptions, Picker } from './Picker'
 import type { Route } from './Sidebar'
+import { isSimple } from './Simple'
+import { Splitter } from './Splitter'
+import { Thread } from './Thread'
 import { downloadText, useToast } from './toast'
-import { Badge, Button, Icon, Menu, MenuItem, PermissionSelect, StateBadge } from './ui'
+import { Button, Icon, Menu, MenuItem, PermissionSelect, StatusText } from './ui'
+import { WorkPane, WorkTabs, type WorkProps } from './Work'
 import { useWorkbench } from './Workbench'
 
-/** One session: header, conversation and composer. Its side panel and dock render into the workbench slots while it is focused. */
+/** One session: its header, the conversation with the message box, and beside it (or behind a tab) the work. */
 export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, go }: { id: string; role: 'main' | 'split'; me: Me; models: ModelsInfo | null; onChanged: () => void; onToggleSidebar: () => void; go: (r: Route) => void }) {
   const t = useT()
   const simple = isSimple(me)
@@ -27,15 +34,23 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   const toast = useToast()
   const wb = useWorkbench()
   const live = useLiveSession(id)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [insights, setInsights] = useState<Insights | null>(null)
-  const [focusLast, setFocusLast] = useState(0)
+  const [focusFile, setFocusFile] = useState<{ path: string; n: number } | null>(null)
+  const [focusCommand, setFocusCommand] = useState<{ id: string; n: number } | null>(null)
   const { view } = live
   const scroll = useStickToBottom<HTMLDivElement>(`${view?.transcript.length}:${live.stream.length}:${view?.state}`)
   const isOwner = me.role === 'owner'
+  // The outside-text note can be put away for this session; a small shield stays, because the rule it speaks of does too.
+  const [moving, setMoving] = useState<FolderInfo | null>(null)
+  const [noteOff, setNoteOff] = useState(() => stored(`vara.note.${id}`) === 'off')
+  const hideNote = (off: boolean): void => {
+    setNoteOff(off)
+    store(`vara.note.${id}`, off ? 'off' : null)
+  }
   const focused = !wb || wb.focused === id
-  const sideTab = wb?.layout.sideTab ?? 'proof'
-  const dockTab = wb?.layout.dockTab ?? 'output'
+  const tab: WorkTab = wb?.layout.work.tab ?? 'changes'
+  const rtl = lang === 'ar'
 
   // Owner-only data for the composer: thinking levels of the model in use, and the skills on offer.
   const providers = useResource<ProvidersState>(isOwner ? '/api/manage/providers' : null)
@@ -45,35 +60,31 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
 
   // Sub-agent runs: what the saved transcript knows, plus what happened live on this page.
   const runs = useMemo(() => (view ? mergeRuns(swarmFromTranscript(buildItems(view)), live.swarm) : live.swarm), [view, live.swarm])
-  const sum = summarizeSwarm(runs)
 
-  // The proof and cost panel follows the session: refetched (debounced) when something changed.
-  const needInsights = focused && !!wb?.sideOpen && (sideTab === 'proof' || sideTab === 'cost')
+  // The header's context meter, the cost tab and the changes follow the session: read again (debounced) when it moves on.
   const stamp = `${view?.state}:${view?.updatedAt}:${view?.transcript.length}`
+  const changes = useResource<Changes>(view ? `/api/sessions/${encodeURIComponent(id)}/changes` : null)
+  const reloadChanges = useRef(changes.reload)
+  reloadChanges.current = changes.reload
   useEffect(() => {
-    if (!view || !needInsights) return
+    if (!view || !focused) return
     let alive = true
     const timer = setTimeout(() => {
-      api<Insights>('GET', `/api/sessions/${encodeURIComponent(id)}/insights`)
-        .then((r) => alive && setInsights(r))
-        .catch(() => {})
-    }, 350)
+      api<Insights>('GET', `/api/sessions/${encodeURIComponent(id)}/insights`).then((r) => alive && setInsights(r)).catch(() => {})
+      reloadChanges.current()
+    }, 400)
     return () => {
       alive = false
       clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, needInsights, stamp])
+  }, [id, focused, stamp])
 
-  // Tell the status bar about this session.
-  const setInfo = useRef(wb?.setInfo)
-  setInfo.current = wb?.setInfo
-  const costUsd = view?.usage.costUsd ?? null
+  // The browser tab shows the state of the session in front.
   useEffect(() => {
-    if (!view) return
-    setInfo.current?.(id, { title: view.objective, state: view.state, ...(view.model ? { model: view.model } : {}), costUsd, costPartial: view.usage.costPartial, modelCalls: view.usage.modelCalls, agentsRunning: sum.running, agentsTotal: sum.total, connected: live.connected })
-  }, [id, view?.objective, view?.state, view?.model, costUsd, view?.usage.costPartial, view?.usage.modelCalls, sum.running, sum.total, live.connected]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => setInfo.current?.(id, null), [id])
+    if (focused && !simple) showState(view?.state ?? null)
+  }, [focused, simple, view?.state])
+  useEffect(() => () => showState(null), [])
 
   const run = async (fn: () => Promise<unknown>, ok?: string): Promise<void> => {
     setError(null)
@@ -83,7 +94,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
       onChanged()
       if (ok) toast(ok)
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     }
   }
   const post = (path: string, body: unknown = {}): Promise<unknown> => api('POST', `/api/sessions/${encodeURIComponent(id)}${path}`, body)
@@ -98,15 +109,20 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   }
 
   /** What `@` can point at besides files. */
+  // Your agents come first: they are what @ is mostly for. A guest gets them too (names and colours only).
+  const agentMentions = (view?.agents ?? []).map((a) => ({ name: a.name, detail: a.description || t(a.kind === 'work' ? 'ma_k_work' : 'ma_k_explore'), color: a.color }))
   const mentionList = isOwner
     ? [
+        ...agentMentions,
         ...(skills.data ?? []).filter((s) => s.enabled && !(view?.disabledSkills ?? []).includes(s.name)).map((s) => ({ name: s.name, detail: s.description || t('m_skill') })),
         ...(mcp.data?.servers ?? []).filter((m) => m.enabled).map((m) => ({ name: m.name, detail: t('m_mcp') })),
         { name: 'agents', detail: t('m_agents') },
         { name: 'web', detail: t('m_web') },
         { name: 'browser', detail: t('m_browser') },
       ]
-    : undefined
+    : agentMentions.length
+      ? agentMentions
+      : undefined
 
   const cancelAgents = (taskId?: string): void => {
     void run(async () => {
@@ -120,12 +136,11 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
       const r = await api<{ filename: string; markdown: string }>('GET', `/api/sessions/${encodeURIComponent(id)}/export`)
       downloadText(r.filename, r.markdown)
     } catch (e) {
-      toast((e as Error).message, 'err')
+      toast(e, 'err')
     }
   }
   const sendText = (text: string, attachments: string[] = []): Promise<void> => run(() => post('/messages', { text, ...(attachments.length ? { attachments } : {}) }))
-  const openPanel = (to: 'proof' | 'cost' | 'files' | 'agents' | 'tools'): void => wb?.openSide(to)
-  const openDock = (to: 'output' | 'preview' | 'events'): void => wb?.openDock(to)
+  const openWork = (to: WorkTab): void => wb?.openWork(to)
 
   // Everything the person may do here, as one list: slash commands, palette, menu. Only the focused pane offers them.
   const cmds: Cmd[] = useMemo(() => {
@@ -171,11 +186,12 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
           toast(r ? t('cmd_compactDone', { n: String(r.folded ?? 0), tokens: (r.savedTokens ?? 0).toLocaleString() }) : t('cmd_compactNothing'), r ? 'ok' : 'err')
         }),
     })
-    add({ id: 'cost', slash: 'cost', group: 'session', title: t('cmd_cost'), description: t('cmd_costHelp'), run: () => openPanel('cost') })
-    add({ id: 'context', slash: 'context', group: 'session', title: t('cmd_context'), description: t('cmd_contextHelp'), run: () => openPanel('cost') })
-    add({ id: 'status', slash: 'status', group: 'session', title: t('cmd_status'), description: t('cmd_statusHelp'), run: () => openPanel('proof') })
-    add({ id: 'evidence', slash: 'evidence', group: 'session', title: t('cmd_evidence'), description: t('cmd_evidenceHelp'), run: () => openPanel('proof') })
-    add({ id: 'last', slash: 'last', group: 'session', title: t('cmd_last'), description: t('cmd_lastHelp'), run: () => (openDock('output'), setFocusLast((n) => n + 1)) })
+    add({ id: 'cost', slash: 'cost', group: 'session', title: t('cmd_cost'), description: t('cmd_costHelp'), run: () => openWork('cost') })
+    add({ id: 'context', slash: 'context', group: 'session', title: t('cmd_context'), description: t('cmd_contextHelp'), run: () => openWork('cost') })
+    add({ id: 'status', slash: 'status', group: 'session', title: t('cmd_status'), description: t('cmd_statusHelp'), run: () => openWork('proof') })
+    add({ id: 'evidence', slash: 'evidence', group: 'session', title: t('cmd_evidence'), description: t('cmd_evidenceHelp'), run: () => openWork('proof') })
+    add({ id: 'diff', slash: 'diff', group: 'session', title: t('cmd_diff'), description: t('cmd_diffHelp'), run: () => openWork('changes') })
+    add({ id: 'last', slash: 'last', group: 'session', title: t('cmd_last'), description: t('cmd_lastHelp'), run: () => openWork('terminal') })
     if (isOwner)
       add({
         id: 'preview',
@@ -187,9 +203,9 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
         description: t('cmd_previewHelp'),
         run: (a) => {
           const [sub = '', ...rest] = a.trim().split(/\s+/)
-          if (sub === 'start' && rest.length) return run(() => api('POST', `/api/sessions/${encodeURIComponent(id)}/preview`, { command: rest.join(' ') }).then(() => openDock('preview')))
+          if (sub === 'start' && rest.length) return run(() => api('POST', `/api/sessions/${encodeURIComponent(id)}/preview`, { command: rest.join(' ') }).then(() => openWork('preview')))
           if (sub === 'stop') return run(() => api('DELETE', `/api/sessions/${encodeURIComponent(id)}/preview`), t('cmd_previewStopped'))
-          openDock('preview')
+          openWork('preview')
         },
       })
     add({ id: 'export', slash: 'export', group: 'session', title: t('cmd_export'), description: t('cmd_exportHelp'), run: () => void exportMd() })
@@ -267,213 +283,264 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   if (live.error && !view) {
     return (
       <main className="session" aria-label={t('sessions')}>
-        <div className="empty-state">
-          <Icon name="alert" size={28} />
-          <h2>{live.error === 'revoked' ? t('error') : t('s_unavailable')}</h2>
-          <p className="muted" dir="auto">{live.error === 'revoked' ? t('s_revoked') : live.error}</p>
-          <div className="row">
-            <Button onClick={() => go({ page: 'home' })} icon="plus">
-              {t('newSession')}
-            </Button>
-            {wb ? (
-              <Button kind="ghost" onClick={() => wb.closeTab(id)}>
-                {t('wb_closeTab')}
-              </Button>
-            ) : null}
-          </div>
-        </div>
+        <button className="icon-btn only-narrow" onClick={onToggleSidebar} aria-label={t('sessions')}><Icon name="menu" /></button>
+        <Lost error={live.error} onPick={(x) => go({ page: 'session', id: x })} onHome={() => go({ page: 'home' })} {...(live.error.code === 'offline' ? { onRetry: live.reload } : {})} {...(wb ? { onClose: () => wb.closeTab(id) } : {})} />
       </main>
     )
   }
-  if (!view) {
-    return (
-      <main className="session" aria-busy="true">
-        <div className="skeleton" aria-label={t('loading')}>
-          <i />
-          <i />
-          <i />
-        </div>
-      </main>
-    )
-  }
+  if (!view) return <main className="session" aria-busy="true"><p className="t3 pad">{t('loading')}</p></main>
 
   const finished = view.state === 'stopped'
-  const sidePanel =
-    wb && focused && wb.sideOpen && wb.sideSlot
-      ? createPortal(
-          <Panel
-            view={view}
-            insights={insights}
-            tab={sideTab}
-            onTab={(x) => wb.setSideTab(x)}
-            onClose={() => wb.closeSide()}
-            owner={isOwner}
-            swarm={runs}
-            swarmLimits={settings.data?.swarm ?? null}
-            busy={!!busy}
-            onPause={() => void run(() => post('/pause'))}
-            onStop={() => void run(() => post('/stop'), t('stopped'))}
-            onCancelAgents={cancelAgents}
-            tools={isOwner && skills.data && mcp.data ? { skills: skills.data, servers: mcp.data.servers, onToggle: (kind, name, enabled) => void run(() => post('/toggle', { kind, name, enabled })) } : undefined}
-          />,
-          wb.sideSlot,
-        )
-      : null
-  const dock =
-    wb && focused && wb.dockOpen && wb.dockSlot
-      ? createPortal(<Dock view={view} events={live.events} activeTool={live.activeTool} owner={isOwner} tab={dockTab} onTab={(x) => wb.setDockTab(x)} onClose={() => wb.closeDock()} focusLast={focusLast} />, wb.dockSlot)
-      : null
+  const status = statusOf({ state: view.state, ...(view.intent ? { intent: view.intent } : { intent: undefined }), ...(view.proof?.total ? { proof: { proven: view.proof.proven, total: view.proof.total } } : {}) })
+  const cost = costOrTokens(view.usage.costUsd, view.usage.costPartial, view.usage.inputTokens === null && view.usage.outputTokens === null ? null : (view.usage.inputTokens ?? 0) + (view.usage.outputTokens ?? 0), (n) => t('sb_tokens', { n }))
+  const both = !!wb && !wb.single && wb.layout.work.open
+  const talkOn = !wb?.single || wb.showing === 'talk'
+  const work: WorkProps = {
+    view,
+    insights,
+    changes: changes.data,
+    reloadChanges: changes.reload,
+    events: live.events,
+    tab,
+    onTab: (x) => wb?.openWork(x),
+    onClose: () => wb?.closeWork(),
+    ...(wb?.single ? { talk: { on: talkOn, show: () => wb.show('talk') } } : {}),
+    owner: isOwner,
+    swarm: runs,
+    swarmLimits: settings.data?.swarm ?? null,
+    busy: !!busy,
+    onPause: () => void run(() => post('/pause')),
+    onStop: () => void run(() => post('/stop'), t('stopped')),
+    onCancelAgents: cancelAgents,
+    onSend: (text) => (wb?.single ? wb.show('talk') : undefined, void sendText(text)),
+    ...(isOwner ? { onForgetRule: (ruleId: string) => void run(() => api('DELETE', `/api/sessions/${encodeURIComponent(id)}/approval-rules/${encodeURIComponent(ruleId)}`), t('saved')) } : {}),
+    ...(focusFile ? { focusFile } : {}),
+    ...(focusCommand ? { focusCommand } : {}),
+    ...(isOwner && skills.data && mcp.data ? { tools: { skills: skills.data, servers: mcp.data.servers, onToggle: (kind: 'skill' | 'mcp', name: string, enabled: boolean) => void run(() => post('/toggle', { kind, name, enabled })) } } : {}),
+  }
+  const waiting = isOwner && view.pendingApprovals.length > 0
+  const tail = waiting ? (
+    <Approvals items={view.pendingApprovals} onAnswer={(aid, approved, decision) => void run(() => post(`/approvals/${encodeURIComponent(aid)}`, { approved, decision }))} />
+  ) : view.state === 'waiting_user' ? (
+    <Question text={view.pendingQuestion?.text ?? view.stateReason ?? ''} canSend={view.can.send} onPick={(a) => void sendText(a)} />
+  ) : view.can.send && view.problem ? (
+    <Problem
+      state={view.state}
+      problem={view.problem}
+      changed={changes.data?.files.length ?? 0}
+      providers={isOwner ? providers.data : null}
+      onContinue={() => void sendText(t('er_continueSay'))}
+      onSwitch={(name) => void run(async () => {
+        const s = await api<ProvidersState>('POST', '/api/manage/providers/activate', { name })
+        providers.set(s)
+        await post('/model', { model: s.active.model })
+        await sendText(t('er_continueSay'))
+      })}
+      onModels={() => go({ page: 'settings', tab: 'models' })}
+    />
+  ) : undefined
 
   return (
     <main className="session" aria-label={view.objective}>
-      <header className="session-head">
-        <button className="icon-btn only-narrow" onClick={onToggleSidebar} aria-label={t('sessions')}>
-          <Icon name="menu" />
-        </button>
-        <div className="session-title">
-          <h1 dir="auto" title={view.objective}>
-            {view.objective}
-          </h1>
-          <div className="session-meta">
-            <StateBadge state={view.state} />
-            {simple ? null : <>
-            {view.intent === 'goal' || view.kind === 'goal' ? <span className="meta-item">{t('kind_goal')}</span> : null}
-            <span className={`meta-item${view.mode === 'plan' ? ' warn' : ''}`}>{view.customMode ?? (view.mode === 'plan' ? t('mode_plan') : t('mode_build'))}</span>
-            {view.permissions === 'bypass' ? <span className="meta-item warn" title={t('perm_bypassWarn')}>{t('perm_bypass')}</span> : null}
-            {view.model ? <span className="meta-item mono">{view.model}</span> : null}
-            </>}
-            {view.shared ? (
-              <Badge tone="user" title={t('share')}>
-                <Icon name="users" size={12} /> {t('sharedBadge')}
-              </Badge>
-            ) : null}
-            {view.participant ? <Badge tone="brand">{view.participant.name}</Badge> : null}
-            {!live.connected ? <span className="muted">{t('connecting')}</span> : null}
-          </div>
-        </div>
-        <div className="session-actions">
-        {sum.total > 0 ? (
-          <button className={`agents-chip${sum.live ? ' live' : ''}`} onClick={() => wb?.openSide('agents', wb.sideOpen && sideTab === 'agents')} aria-pressed={!!wb?.sideOpen && sideTab === 'agents'} title={`${t('ag_open')} (Ctrl Shift A)`}>
-            <Icon name="branch" size={14} />
-            {sum.live ? <span className="pulse" aria-hidden="true" /> : null}
-            <span className="num">{sum.live ? t('ag_status', { n: sum.running, total: sum.total }) : t('ag_chipDone', { n: sum.done, total: sum.total })}</span>
+      <header className="top">
+        <button className="icon-btn only-narrow" onClick={onToggleSidebar} aria-label={t('sessions')}><Icon name="menu" /></button>
+        <h1 className="clip" dir="auto" title={view.objective}>{nameOf(view.objective)}</h1>
+        <span className="top-state"><StatusText status={{ ...status, asks: undefined }} /></span>
+        {view.shared ? <span className="chip" title={t('share')}><Icon name="users" size={12} /> {t('sharedBadge')}</span> : null}
+        {view.participant ? <span className="chip">{view.participant.name}</span> : null}
+        {view.permissions === 'bypass' && !simple ? <span className="wait small" title={t('perm_bypassWarn')}>{t('perm_bypass')}</span> : null}
+        {isOwner && view.outside && noteOff ? <button className="icon-btn wait" onClick={() => hideNote(false)} aria-label={t('outside_show')} title={t('outside_show')}><Icon name="shield" size={14} /></button> : null}
+        {!live.connected ? <span className="t3 small">{t('connecting')}</span> : null}
+        <span className="sp" />
+        {view.branch && !simple ? <span className="top-item t2 only-wide" title={t('hd_branch')}><Icon name="branch" size={14} /><bdi dir="ltr" className="m clip">{view.branch}</bdi></span> : null}
+        {insights && !simple ? (
+          <button className="top-item t2 only-wide" onClick={() => openWork('cost')} title={t('hd_context', { p: insights.context.percent })}>
+            {t('hd_ctx')} <span className="gau"><i className={insights.context.percent >= 90 ? 'is-bad' : insights.context.percent >= 70 ? 'is-warn' : ''} style={{ width: `${insights.context.percent}%` }} /></span>
           </button>
         ) : null}
-        {view.can.manage && me.features?.team !== false ? (
-          <button className={`share-btn${view.shared ? ' on' : ''}`} onClick={() => void run(() => post('/share', { shared: !view.shared }))} aria-pressed={view.shared}>
-            <Icon name="users" size={15} /> {view.shared ? t('sharedBadge') : t('share')}
-          </button>
-        ) : null}
+        {simple ? null : <button className="top-item t2 num" onClick={() => openWork('cost')} title={t('cost')}>{cost}</button>}
         <Menu label={t('more')}>
           {(close) => (
             <>
-              <MenuItem icon="download" onClick={() => (close(), void exportMd())}>
-                {t('cmd_export')}
-              </MenuItem>
-              <MenuItem icon="terminal" onClick={() => (close(), wb?.openDock('output', true))}>
-                {t('wb_dock')}
-              </MenuItem>
-              {view.can.pause && busy ? (
-                <MenuItem icon="pause" onClick={() => (close(), void run(() => post('/pause')))}>
-                  {t('pause')}
-                </MenuItem>
-              ) : null}
+              {view.can.manage && me.features?.team !== false ? <MenuItem icon="users" onClick={() => (close(), void run(() => post('/share', { shared: !view.shared })))}>{view.shared ? t('unshare') : t('share')}</MenuItem> : null}
+              <MenuItem icon="download" onClick={() => (close(), void exportMd())}>{t('cmd_export')}</MenuItem>
               {view.can.manage && (view.kind === 'task' || view.kind === 'goal') ? (
-                <MenuItem icon="goal" onClick={() => (close(), void run(() => post('/kind', { kind: view.kind === 'goal' ? 'task' : 'goal' }), t('saved')))}>
-                  {view.kind === 'goal' ? t('menu_toTask') : t('menu_toGoal')}
-                </MenuItem>
+                <MenuItem icon="goal" onClick={() => (close(), void run(() => post('/kind', { kind: view.kind === 'goal' ? 'task' : 'goal' }), t('saved')))}>{view.kind === 'goal' ? t('menu_toTask') : t('menu_toGoal')}</MenuItem>
               ) : null}
-              {view.can.pause && !finished ? (
-                <MenuItem icon="stop" danger onClick={() => (close(), void run(() => post('/stop'), t('stopped')))}>
-                  {t('cmd_stop')}
-                </MenuItem>
-              ) : null}
+              {wb && !wb.single ? PRESETS.map((x) => <MenuItem key={x.id} icon={wb.preset === x.id ? 'check' : 'columns'} onClick={() => (close(), wb.setPreset(x.id))}>{`${t('wb_layout')}: ${t(`wb_preset_${x.id}` as 'wb_preset_focus')}`}</MenuItem>) : null}
+              {view.can.pause && !finished ? <MenuItem icon="stop" danger onClick={() => (close(), void run(() => post('/stop'), t('stopped')))}>{t('cmd_stop')}</MenuItem> : null}
             </>
           )}
         </Menu>
         {role === 'split' && wb ? (
-          <button className="icon-btn" onClick={() => wb.closeTab(id)} aria-label={t('wb_closeTab')} title={t('wb_closeTab')}>
-            <Icon name="x" />
-          </button>
-        ) : (
-          <button className="icon-btn" onClick={() => wb?.openSide(sideTab, true)} aria-label={t('details')} title={`${t('details')} (Ctrl .)`} aria-pressed={!!wb?.sideOpen}>
-            <Icon name="panel" />
-          </button>
-        )}
-        </div>
+          <button className="icon-btn" onClick={() => wb.closeTab(id)} aria-label={t('wb_closeTab')} title={t('wb_closeTab')}><Icon name="x" /></button>
+        ) : wb && !wb.single && !wb.layout.work.open ? (
+          <button className="icon-btn" onClick={() => wb.openWork(tab)} aria-label={t('wb_showWork')} title={`${t('wb_showWork')} (Ctrl .)`}><Icon name="panel" /></button>
+        ) : null}
       </header>
+      {wb?.single ? <WorkTabs {...work} /> : null}
 
-      <div className="session-body">
-        <div className="session-main">
-          <div className="scroller" ref={scroll.ref} tabIndex={0} role="region" aria-label={t("s_conversation")}>
-            <Chat view={view} stream={live.stream} thinking={live.thinking} activeTool={live.activeTool} swarm={runs} onOpenAgents={() => wb?.openSide('agents')} isOwner={isOwner} />
-          </div>
-          {!scroll.atBottom ? (
-            <button className="jump" onClick={scroll.jump}>
-              <Icon name="down" size={15} /> {t('newMessages')}
-            </button>
-          ) : null}
-          {error ? <div className="inline-error" role="alert">{error}</div> : null}
-          {isOwner ? <Approvals items={view.pendingApprovals} onAnswer={(aid, approved) => void run(() => post(`/approvals/${encodeURIComponent(aid)}`, { approved }))} /> : null}
-          <div className="composer-wrap">
-            <Composer
-              key={id}
-              draftKey={id}
-              disabled={!view.can.send}
-              busy={busy}
-              canPause={view.can.pause}
-              onPause={() => void run(() => post('/pause'))}
-              placeholder={view.can.send ? (simple ? (lang === 'ar' ? 'اكتب ردّك…' : 'Reply…') : undefined) : t('placeholderReadOnly')}
-              commands={cmds}
-              files={isOwner}
-              mentions={mentionList}
-              onUnknownCommand={(n) => toast(t('cmd_unknown', { n }), 'err')}
-              onSend={sendText}
-              controls={
-                simple ? null : <>
-                  {view.can.setMode ? (
-                    <select value={view.customMode ?? view.mode} onChange={(e) => void run(() => post('/mode', { mode: e.target.value }))} aria-label={t('mode')}>
-                      {view.modeChoices.map((m) => (
-                        <option key={m} value={m}>
-                          {m === 'plan' ? t('mode_plan') : m === 'build' ? t('mode_build') : m}
-                        </option>
-                      ))}
-                    </select>
-                  ) : null}
-                  {view.can.setPermissions && view.permissions ? (
-                    <PermissionSelect value={view.permissions} onChange={(m) => void run(() => post('/permissions', { permissions: m }), m === 'bypass' ? t('perm_bypassWarn') : t('saved'))} />
-                  ) : null}
-                  {view.can.setModel && modelList.length > 1 ? (
-                    <select value={view.model ?? ''} onChange={(e) => void run(() => post('/model', { model: e.target.value }))} aria-label={t('model')}>
-                      {modelList.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  ) : null}
-                  {view.can.manage && thinkRow?.thinking ? (
-                    <select value={thinkRow.thinking.level} onChange={(e) => setThink(e.target.value as ThinkLevel)} aria-label={t('p_thinking')} title={thinkRow.thinking.note}>
-                      {thinkRow.thinking.levels.map((l) => (
-                        <option key={l} value={l}>
-                          {t('p_thinking')}: {t(`think_${l}` as 'think_off')}
-                        </option>
-                      ))}
-                    </select>
-                  ) : null}
-                  {!view.can.send ? (
-                    <span className="muted watching">
-                      <Icon name="eye" size={15} /> {t('watching')}
-                    </span>
-                  ) : null}
-                </>
-              }
+      <div className={`split${both ? '' : ' one'}`} style={both ? { gridTemplateColumns: `${wb!.talkWidth}px 0 minmax(0,1fr)` } : undefined}>
+        <section className="talk" hidden={!talkOn} aria-label={t('s_conversation')}>
+          <div className="scroller" ref={scroll.ref} tabIndex={0}>
+            <Thread
+              view={view}
+              stream={live.stream}
+              thinking={live.thinking}
+              activeTool={live.activeTool}
+              swarm={runs}
+              isOwner={isOwner}
+              tail={tail}
+              actions={{
+                onAgents: () => openWork('agents'),
+                onChange: (path) => (setFocusFile((f) => ({ path, n: (f?.n ?? 0) + 1 })), openWork('changes')),
+                onCommand: (cid) => (setFocusCommand((f) => ({ id: cid, n: (f?.n ?? 0) + 1 })), openWork('terminal')),
+              }}
             />
           </div>
-        </div>
+          {!scroll.atBottom ? <button className="jump" onClick={scroll.jump}><Icon name="down" size={14} /> {t('newMessages')}</button> : null}
+          <ErrorNote error={error} />
+          {isOwner && view.folderRefused ? (
+            <div className="note" role="status">
+              <Icon name="shield" size={14} />
+              <span>{t('fr_note')} <button className="link" onClick={() => void run(async () => setMoving(await api<FolderInfo>('GET', '/api/folder')))}>{t('fr_choose')}</button></span>
+            </div>
+          ) : null}
+          {moving ? <FolderDialog info={moving} session={view.id} onClose={() => setMoving(null)} onChanged={(f) => void sendText(t('fr_say', { f }))} /> : null}
+          {isOwner && view.projectOff?.length ? (
+            <div className="note" role="status">
+              <Icon name="shield" size={14} />
+              <span>
+                {t('po_note', { n: view.projectOff.length })} <bdi className="m">{view.projectOff.slice(0, 3).join(', ')}{view.projectOff.length > 3 ? '…' : ''}</bdi>{' '}
+                <button className="link" onClick={() => void run(() => post('/trust-folder'), t('po_trusted'))}>{t('po_trust')}</button>
+              </span>
+            </div>
+          ) : null}
+          {isOwner && view.outside && !noteOff ? (
+            <details className="note" role="status">
+              <summary><Icon name="shield" size={14} /> <span>{t('outside_title', { what: outsideName(view, t) })} {t(view.permissions === 'bypass' ? 'outside_rule_bypass' : 'outside_rule')}</span></summary>
+              <p className="t3">{t('outside_why')}</p>
+              <button className="link" onClick={() => hideNote(true)}>{t('outside_hide')}</button>
+            </details>
+          ) : null}
+          <Composer
+            key={id}
+            draftKey={id}
+            disabled={!view.can.send}
+            busy={!!busy}
+            canPause={view.can.pause}
+            onPause={() => void run(() => post('/pause'))}
+            placeholder={!view.can.send ? t('placeholderReadOnly') : simple ? (lang === 'ar' ? 'اكتب ردّك…' : 'Reply…') : t(view.state === 'waiting_user' && !waiting ? 'cp_answer' : busy ? 'cp_busy' : view.state === 'completed' ? 'cp_done' : 'cp_reply')}
+            commands={cmds}
+            files={isOwner}
+            mentions={mentionList}
+            onUnknownCommand={(n) => toast(t('cmd_unknown', { n }), 'err')}
+            onSend={sendText}
+            controls={
+              simple ? null : (
+                <>
+                  {view.can.setMode ? (
+                    <Picker
+                      value={view.customMode ?? view.mode}
+                      options={view.modeChoices.map((m) => ({ value: m, label: m === 'plan' ? t('mode_s_plan') : m === 'build' ? t('mode_build') : m, ...(m === 'plan' ? { hint: t('mode_h_plan') } : m === 'build' ? { hint: t('mode_h_build') } : {}) }))}
+                      onChange={(m) => void run(() => post('/mode', { mode: m }))}
+                      label={t('mode')}
+                    />
+                  ) : null}
+                  {view.can.setPermissions && view.permissions ? <PermissionSelect value={view.permissions} onChange={(m) => void run(() => post('/permissions', { permissions: m }), m === 'bypass' ? t('perm_bypassWarn') : t('saved'))} /> : null}
+                  {view.can.setModel && modelList.length > 1 ? (
+                    <Picker className="model-picker" value={view.model ?? ''} options={modelOptions(modelList, models?.provider)} onChange={(m) => void run(() => post('/model', { model: m }))} label={t('model')} display={modelDisplay(view.model ?? '')} search={modelList.length > 6} />
+                  ) : view.model ? <span className="t3 clip" title={t('model')}><bdi>{modelDisplay(view.model)}</bdi></span> : null}
+                  {view.can.manage && thinkRow?.thinking ? (
+                    <Picker
+                      value={thinkRow.thinking.level}
+                      options={thinkRow.thinking.levels.map((l) => ({ value: l, label: t(`think_${l}` as 'think_off') }))}
+                      onChange={(l) => setThink(l as ThinkLevel)}
+                      label={t('p_thinking')}
+                      display={`${t('p_thinking')}: ${t(`think_${thinkRow.thinking.level}` as 'think_off')}`}
+                      title={thinkRow.thinking.note}
+                    />
+                  ) : null}
+                  {!view.can.send ? <span className="t3"><Icon name="eye" size={14} /> {t('watching')}</span> : null}
+                </>
+              )
+            }
+          />
+        </section>
+        {both ? (
+          <Splitter
+            label={t('wb_resizeWork')}
+            now={wb!.talkWidth}
+            min={LIMITS.talk.min}
+            max={LIMITS.talk.max}
+            start={() => wb!.layout.talk.size}
+            onMove={(v, dx) => wb!.resizeTalk(sizeFromDrag('talk', v, dx, rtl))}
+            onKey={(e) => {
+              const n = sizeFromKey('talk', wb!.layout.talk.size, e.key, e.shiftKey, rtl)
+              if (n !== null) (e.preventDefault(), wb!.resizeTalk(n))
+            }}
+            onReset={() => wb!.resizeTalk(LIMITS.talk.def)}
+          />
+        ) : null}
+        {both || (wb?.single && !talkOn) ? (
+          <section className="work" aria-label={t('wb_work')}>
+            {both ? <WorkTabs {...work} /> : null}
+            <WorkPane {...work} />
+          </section>
+        ) : null}
       </div>
-      {sidePanel}
-      {dock}
     </main>
   )
+}
+
+const stored = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const store = (key: string, value: string | null): void => {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    /* a convenience */
+  }
+}
+
+/**
+ * A session that cannot be shown. Never an empty page: what happened, and the sessions that are here, from every
+ * folder, one press away.
+ */
+function Lost({ error, onPick, onHome, onRetry, onClose }: { error: ApiError; onPick: (id: string) => void; onHome: () => void; onRetry?: () => void; onClose?: () => void }) {
+  const t = useT()
+  const { sessions } = useSessions(error.code !== 'offline', true)
+  return (
+    <div className="lost">
+      <ErrorNote error={error.code === 'gone' ? new ApiError(404, error.message, 'session_gone') : error}>
+        {onRetry ? <Button kind="primary" onClick={onRetry}>{t('er_again')}</Button> : <Button kind="primary" onClick={onHome}>{t('newSession')}</Button>}
+        {onClose ? <Button kind="ghost" onClick={onClose}>{t('wb_closeTab')}</Button> : null}
+      </ErrorNote>
+      {sessions.length ? (
+        <section>
+          <h2 className="sh">{t('s_here')}</h2>
+          <SessionRows sessions={sessions.slice(0, 8)} onPick={onPick} />
+        </section>
+      ) : null}
+    </div>
+  )
+}
+
+/** The outside source in the person's language: a web page (host), search results, an MCP server, a guest. */
+function outsideName(view: SessionView, t: ReturnType<typeof useT>): string {
+  const d = view.outsideDetail
+  switch (view.outsideKind) {
+    case 'search': return t('outside_search')
+    case 'chat': return t('outside_chat')
+    case 'mcp': return d ? t('outside_mcpNamed', { name: d }) : t('outside_mcp')
+    case 'guest': return t('outside_guest', { name: d ?? '' })
+    case 'web': return d ? t('outside_webNamed', { host: d }) : t('outside_web')
+    default: return view.outside ?? ''
+  }
 }

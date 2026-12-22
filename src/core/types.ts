@@ -77,6 +77,8 @@ export interface FollowUp {
   appliedAtTurn?: number
   /** Arrived and saved, not yet shown to the model: a run that restarts after a crash delivers it. */
   queued?: boolean
+  /** A guest wrote it in the owner's shared chat: from its delivery the run works at that guest's level. */
+  guest?: { id: string; name: string; mode: Mode }
 }
 
 /** Limits of one run of work. 0 in any field = no limit for it (core/budget.ts). */
@@ -170,6 +172,8 @@ export interface SessionConfig {
   disabledSkills?: string[]
   /** MCP servers switched off for THIS session only (names). */
   disabledMcp?: string[]
+  /** Agents made for THIS chat only (core/agents.ts); kept ones are in config.swarm.roles. */
+  agents?: Record<string, { kind: 'explore' | 'work'; instructions: string; color: import('../config/config.js').AgentColor; description: string }>
   objective: string
   /** Acceptance conditions. Free text; the engine forces evidence per condition. */
   acceptance: string[]
@@ -179,16 +183,22 @@ export interface SessionConfig {
   /** The project's own agent instructions (VARA.md / AGENTS.md / CLAUDE.md), read when the session was created. */
   instructions?: { file: string; text: string }
   cwd: string
+  /** The home, root or system folder the chat was started in; it got a folder of its own instead (security/wide-folders.ts). */
+  startedIn?: string
   /** Model to use; falls back to config default. */
   model?: string
   /** Whether the agent may push / publish (gh, git push). Default false. */
   allowPublish: boolean
   /**
    * What this session asks before acting (owner only; absent = the owner's agent.shellApproval setting).
-   * ask: every command; risky: commands that can lose work; auto: no command asks; bypass: nothing asks,
-   * publishing is allowed and every other approval is answered yes. See tools/permissions.ts.
+   * ask: every command; risky: commands that can lose work; auto: no command asks; bypass: the highest
+   * permission, at the owner's own responsibility — nothing asks at all (publishing, private files, changes to
+   * VARA itself and memory, and the guarded steps after outside text are all answered yes). A guest's session
+   * or turn never gains bypass power. See tools/permissions.ts and Engine.ownerBypass.
    */
   permissions?: PermissionMode
+  /** The client the person sees this session in (core/surfaces.ts): what screens they have, in which language. A hint for wording, never a permission. */
+  client?: import('./surfaces.js').ClientInfo
   /** The workspace this session belongs to, as it was when the current run started (core/workspaces.ts). */
   workspace?: { id: string; name: string; instructions: string }
   /**
@@ -233,10 +243,49 @@ export interface Session {
     verificationPlan: string
     /** Requirement numbers (as strings) the model claims to have verified. */
     verifiedRequirements?: string[]
+    /** The agent's map from each requirement to the files changed for it and the command that checks it (core/proof.ts judges it). */
+    proof?: Array<{ requirement: string; files?: string[]; check?: string }>
+    /** What the agent says it did not check. */
+    notChecked?: string[]
+    /** Changes made that nobody asked for. */
+    outside?: Array<{ what: string; files?: string[] }>
+    /** One small before and after a person can understand. */
+    example?: { title: string; before: string; after: string }
     at: string
+    /**
+     * The command that checked the claim and passed, or null when no verification command was set: the
+     * completion then rests on the model's own report ("done, not checked"), never shown as verified.
+     */
+    checkedBy?: string | null
   }
   /** Approvals the agent is waiting on right now (cleared when the run ends). */
   pendingApprovals?: ApprovalRequest[]
+  /** Remembered approval choices for THIS chat only (scope `session` on the card). */
+  approvalRules?: ApprovalRule[]
+  /** The last approval decisions, for the proof receipt (newest last, capped by the engine). */
+  approvalDecisions?: ApprovalDecisionRecord[]
+  /**
+   * This chat has read outside text (a web page, search results, an MCP server, another chat, a guest's message).
+   * From then on changes to VARA itself, publishing and sending data out need a person's yes — except in the
+   * owner's bypass mode, where nothing waits (security/untrusted.ts).
+   */
+  taint?: { by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string; at: string }
+  /**
+   * A guest wrote the latest message in the owner's shared chat: the run works at that guest's level (their mode,
+   * no private files, no vault secrets, no publishing) until the owner writes again.
+   */
+  guestTurn?: { id: string; name: string; mode: Mode }
+  /** Files and lines changed with the file tools, as of the end of the last run. */
+  changed?: { files: number; adds: number; dels: number }
+  /** When this session last stopped at the owner's spending limit (once per period: the next message goes on). */
+  limitAskedAt?: string
+  /**
+   * This run does not use the folder's own instructions, skills and memory: the owner has not trusted the folder as
+   * it is now (security/project-trust.ts). Set at the start of every run.
+   */
+  projectOff?: boolean
+  /** The fingerprint of the folder's files the owner said no to in this chat: not asked again until they change. */
+  projectDeclined?: string
   /** The `ask_user` question still waiting for an answer (cleared by the next message). */
   pendingQuestion?: PendingQuestion
   /** The intent of the latest turn (set by the router; absent on old sessions). */
@@ -255,6 +304,100 @@ export interface Session {
   lastProgressTurn: number
 }
 
+/** Where a remembered approval choice applies. `action` = this one only, nothing is remembered. */
+export type ApprovalScope = 'action' | 'session' | 'folder' | 'all'
+/** How long a remembered choice lasts. `always` = until it is forgotten; a session rule still ends with its chat. */
+export type ApprovalDuration = 'once' | 'hour' | 'day' | 'always'
+/** How a remembered rule matches later requests of the same action. */
+export type ApprovalRuleKind = 'exact' | 'prefix' | 'action'
+
+/** The full grammar of an approval card answer: scope, duration, matching rule, and an optional edit. */
+export interface ApprovalDecision {
+  scope: ApprovalScope
+  duration: ApprovalDuration
+  ruleKind: ApprovalRuleKind
+  /** What the rule matches (the exact command, a command prefix, or the action name). */
+  rulePattern: string
+  /** The edited action text (only where the card offers editing; the edited text is what runs). */
+  editedDetail?: string
+}
+
+/** A remembered approval choice. Session rules live on the session; folder/all rules in `approval-rules.json`. */
+export interface ApprovalRule {
+  id: string
+  action: string
+  effect: 'allow' | 'deny'
+  scope: Exclude<ApprovalScope, 'action'>
+  duration: Exclude<ApprovalDuration, 'once'>
+  kind: ApprovalRuleKind
+  pattern: string
+  /** Folder scope only: the folder the rule belongs to. */
+  folder?: string
+  createdAt: string
+  /** Absent = until forgotten (duration `always`). */
+  expiresAt?: string
+  by?: string
+}
+
+/** One decided approval, kept for the proof receipt. Detail and pattern are secret-scrubbed. */
+export interface ApprovalDecisionRecord {
+  id: string
+  action: string
+  title: string
+  detail: string
+  approved: boolean
+  by?: string
+  /** When it was asked, and when it was decided. */
+  at: string
+  decidedAt: string
+  waitedMs: number
+  scope: ApprovalScope
+  duration: ApprovalDuration
+  ruleKind: ApprovalRuleKind
+  rulePattern: string
+  /** The person edited the action before approving; this scrubbed text is what ran. */
+  editedDetail?: string
+  /** Decided by a remembered rule, without asking again. */
+  autoRule?: boolean
+  expired?: boolean
+}
+
+/** What a tool asks the engine to put on an approval card. */
+export interface ApprovalAsk {
+  action: string
+  title: string
+  detail: string
+  /** The card offers editing the detail, and the caller runs the edited text instead. */
+  editable?: boolean
+  /** What the edit box is called, e.g. `Command`. */
+  editLabel?: string
+  /** What the edit box starts with (default: the detail). The caller runs the edited text. */
+  editValue?: string
+  /** The value a remembered rule matches (default: the detail, or the title when the detail is long). */
+  rulePattern?: string
+  /** Which kind of permission this is (security/kinds.ts); clients say it in the person's language. */
+  kind?: 'files' | 'commands' | 'risky' | 'install' | 'send' | 'publish' | 'private' | 'self'
+  /** The packages an install names. */
+  packages?: string[]
+  facts?: ApprovalFact[]
+}
+/** One line under the question: why, what it touches, where it connects to. `key` lets a client say it in its own language. */
+export interface ApprovalFact {
+  label: 'why' | 'touches' | 'network'
+  text: string
+  key?: string
+}
+
+/** What the caller of an approval gets back. */
+export interface ApprovalAnswer {
+  approved: boolean
+  note?: string
+  by?: string
+  decision?: ApprovalDecision
+  /** Set when the person edited the action: run this instead of the original detail. */
+  editedDetail?: string
+}
+
 /** A change the agent asked to make to its own setup, waiting for the user's yes or no. */
 export interface ApprovalRequest {
   id: string
@@ -266,6 +409,23 @@ export interface ApprovalRequest {
   at: string
   /** When it is declined on its own if nobody answers (absent: waits as long as the run lives). */
   expiresAt?: string
+  /** The folder this chat works in: what scope `folder` would mean. */
+  folder?: string
+  /**
+   * True when this must be answered by a person every time (private files, sending out after outside text,
+   * trusting a folder): the card locks scope to this action only and no rule is ever saved or applied.
+   */
+  alwaysAsk?: boolean
+  /** The card offers editing, and the edited text is what runs. */
+  editable?: boolean
+  editLabel?: string
+  /** What the edit box starts with (absent = the detail). */
+  editValue?: string
+  kind?: ApprovalAsk['kind']
+  packages?: string[]
+  facts?: ApprovalFact[]
+  /** The rule the card starts with; the person may widen or narrow it before answering. */
+  rule: { kind: ApprovalRuleKind; pattern: string; partial?: true }
 }
 
 /** The question the agent asked with `ask_user`, waiting for the user's next message. */
@@ -338,7 +498,7 @@ export type EngineEvent =
   | { type: 'reopened'; from: SessionState; limits: string }
   | { type: 'evidence'; record: EvidenceRecord }
   | { type: 'verification'; ok: boolean; detail: string }
-  | { type: 'completed'; summary: string }
+  | { type: 'completed'; summary: string; checkedBy?: string | null }
   | { type: 'compacted'; folded: number; savedTokens: number; auto: boolean }
   | {
       type: 'session_summary'
@@ -351,6 +511,8 @@ export type EngineEvent =
       /** Session cost in USD, or null when pricing/usage was unavailable. */
       costUsd?: number | null
       costPartial?: boolean
+      /** Completed sessions only: the command that checked the work, or null = done but not checked automatically. */
+      checkedBy?: string | null
     }
   | { type: 'model_usage'; record: ModelCallRecord }
   | { type: 'error'; message: string }
@@ -360,8 +522,26 @@ export type EngineEvent =
   | { type: 'route'; tier: 'strong' | 'standard' | 'cheap'; model: string; phase: string; reason: string }
   | { type: 'usage_limit'; percent: number; level: 'warn' | 'high' | 'critical'; message: string; eco: boolean }
   | { type: 'approval_request'; request: ApprovalRequest }
-  /** `by`: who decided (a person, a device, or `timeout` when nobody answered in time). */
-  | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean }
+  /** The chat read outside text: from now on changes to VARA and sending out ask a person (security/untrusted.ts). */
+  | { type: 'outside_read'; by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string }
+  /** This run goes on without the folder's own instructions, skills and memory (not trusted as it is now). */
+  | { type: 'project_untrusted'; files: string[]; reason: 'guest' | 'declined' | 'nobody' }
+  /**
+   * `by`: who decided (a person, a device, `timeout` when nobody answered in time, or `rule` when a remembered
+   * choice decided without asking). `decision` is the card's scope/duration/rule; `editedDetail` (scrubbed) is
+   * what ran when the person edited the action first.
+   */
+  | {
+      type: 'approval_resolved'
+      id: string
+      approved: boolean
+      by?: string
+      expired?: boolean
+      waitedMs?: number
+      decision?: ApprovalDecision
+      editedDetail?: string
+      autoRule?: boolean
+    }
   /** The agent asked the user something (`ask_user`); every client shows it, gateways included. */
   | { type: 'question'; question: PendingQuestion }
   /** The user's next message answered the pending question. */

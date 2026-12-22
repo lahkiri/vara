@@ -191,36 +191,6 @@ class ProotTest {
     }
 }
 
-class WebPolicyTest {
-    @Test fun onlyTheLocalVaraStaysInTheApp() {
-        assertTrue(WebPolicy.inApp("http://127.0.0.1:7791/#/s/abc"))
-        assertTrue(WebPolicy.inApp("http://127.0.0.1:7791/api/health"))
-        // Negative: anything else opens outside, where the owner token is not.
-        assertFalse(WebPolicy.inApp("https://127.0.0.1:7791/"))
-        assertFalse(WebPolicy.inApp("http://127.0.0.1:8080/"))
-        assertFalse(WebPolicy.inApp("http://127.0.0.1/"))
-        assertFalse(WebPolicy.inApp("http://localhost:7791/"))
-        assertFalse(WebPolicy.inApp("http://127.0.0.1.evil.com:7791/"))
-        assertFalse(WebPolicy.inApp("http://evil.com:7791/?h=127.0.0.1:7791"))
-        assertFalse(WebPolicy.inApp("http://user@127.0.0.1:7791/"))
-        assertFalse(WebPolicy.inApp("javascript:alert(1)"))
-        assertFalse(WebPolicy.inApp("file:///data/data/x"))
-        assertFalse(WebPolicy.inApp("not a url"))
-    }
-
-    @Test fun ownerUrlAndRoutes() {
-        val t = LinuxEnv.newToken()
-        assertTrue(t.length >= 24)
-        assertEquals("http://127.0.0.1:7791/#token=$t", WebPolicy.ownerUrl(t))
-        assertThrows(IllegalArgumentException::class.java) { WebPolicy.ownerUrl("short") }
-        assertThrows(IllegalArgumentException::class.java) { WebPolicy.ownerUrl("a".repeat(30) + "&x=1") }
-        assertEquals("#/s/abc-1", WebPolicy.route("#/s/abc-1"))
-        assertEquals("#/settings/providers", WebPolicy.route("#/settings/providers"))
-        assertNull(WebPolicy.route("#/s/x';alert(1);'"))
-        assertNull(WebPolicy.route("javascript:x"))
-    }
-}
-
 class UpdatesTest {
     private val h = "d".repeat(64)
 
@@ -258,5 +228,18 @@ class UpdatesTest {
         ]"""
         assertEquals("https://github.com/lahkiri/vara/releases/download/v0.7.1-beta.10/update.json", Updates.pickBeta(rel))
         assertTrue(Updates.compare(Updates.order("v0.7.1")!!, Updates.order("v0.7.1-beta.99")!!) > 0)
+    }
+
+    /** A VARA that outlived the app keeps the port: it is found by what it runs, and nothing else of the app is. */
+    @Test fun findsAServerNobodyHolds() {
+        val proc = java.nio.file.Files.createTempDirectory("proc").toFile()
+        fun p(pid: String, line: String) = java.io.File(proc, pid).apply { mkdirs() }.let { java.io.File(it, "cmdline").writeText(line) }
+        p("100", "node\u0000/opt/vara/vara.mjs\u0000serve\u0000--local")
+        p("101", "io.github.lahkiri.vara.mobile")
+        p("102", "node\u0000/opt/vara/vara.mjs\u0000--version")
+        p("self", "node /opt/vara/vara.mjs serve")
+        java.io.File(proc, "103").mkdirs() // ended while we were looking
+        val env = LinuxEnv(java.io.File("lib"), java.nio.file.Files.createTempDirectory("lx").toFile(), listOf("arm64-v8a"), object : LinuxEnv.TokenStore { override fun get() = "t"; override fun put(token: String) = Unit })
+        assertEquals(listOf(100), env.strays(proc))
     }
 }

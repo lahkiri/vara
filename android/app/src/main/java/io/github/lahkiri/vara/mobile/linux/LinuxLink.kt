@@ -1,6 +1,8 @@
 package io.github.lahkiri.vara.mobile.linux
 
+import io.github.lahkiri.vara.mobile.ClientIdentity
 import io.github.lahkiri.vara.mobile.HttpError
+import io.github.lahkiri.vara.mobile.Problems
 import io.github.lahkiri.vara.mobile.StreamSource
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,14 +20,16 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         fun request(method: String, url: String, body: JSONObject?, bearer: String): Pair<Int, String>
     }
 
-    class Refused(val status: Int, message: String) : IOException(message)
+    class Refused(val status: Int, message: String, val code: String? = null) : IOException(message)
+
+    private fun refused(status: Int, body: String): Refused = Problems.read(status, body).let { (message, code) -> Refused(status, message, code) }
 
     val base: String get() = "http://127.0.0.1:$port"
 
     fun call(method: String, path: String, body: JSONObject? = null): String {
         require(path.startsWith("/api/") && !path.contains("..") && !path.contains("://")) { "bad path" }
         val (status, text) = http.request(method, base + path, body, token())
-        if (status >= 400) throw Refused(status, runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "HTTP $status")
+        if (status >= 400) throw refused(status, text)
         return text
     }
 
@@ -36,14 +40,37 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         c.connectTimeout = 4000
         c.readTimeout = 45_000
         c.setRequestProperty("accept", "text/event-stream")
+        c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
         c.setRequestProperty("authorization", "Bearer ${token()}")
         if (lastEventId != null) c.setRequestProperty("last-event-id", lastEventId)
         val status = c.responseCode
         if (status == 200) return c
         val text = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
         c.disconnect()
-        val msg = runCatching { JSONObject(text).optString("error") }.getOrNull()?.ifBlank { null } ?: "HTTP $status"
-        throw HttpError(status, msg)
+        val (message, code) = Problems.read(status, text)
+        throw HttpError(status, message, code)
+    }
+
+    /** Upload one attachment's raw bytes to the Linux VARA; returns the upload id for the message. */
+    fun upload(name: String, bytes: ByteArray): String {
+        val c = URL("$base/api/uploads").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 4000
+            c.readTimeout = 60_000
+            c.doOutput = true
+            c.setRequestProperty("content-type", "application/octet-stream")
+            c.setRequestProperty("x-file-name", java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20"))
+            c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
+            c.setRequestProperty("authorization", "Bearer ${token()}")
+            c.outputStream.use { it.write(bytes) }
+            val status = c.responseCode
+            val text = (if (status >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            if (status >= 400) throw refused(status, text)
+            return JSONObject(text).getString("id")
+        } finally {
+            c.disconnect()
+        }
     }
 
     fun sessions(): JSONArray = JSONArray(call("GET", "/api/sessions"))
@@ -56,9 +83,9 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
      * Give the Linux VARA the model this phone already uses (same provider, model and key), so the first message
      * works. The key goes from the Keystore to 127.0.0.1 only, into the Linux VARA's own vault on this phone.
      */
-    fun useThisPhonesModel(provider: String, model: String, baseUrl: String?, key: String) {
+    fun useThisPhonesModel(c: io.github.lahkiri.vara.mobile.PhoneModels.Choice, key: String) {
         val state = JSONObject(call("GET", "/api/manage/providers"))
-        for (s in plan(provider, model, baseUrl, state)) {
+        for (s in plan(c.provider, c.type, c.model, c.baseUrl, state)) {
             val body = s.body?.let { JSONObject(it.toString()) }
             if (s.withKey) body?.put("apiKey", key)
             try {
@@ -72,11 +99,6 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
     data class Step(val method: String, val path: String, val body: JSONObject?, val withKey: Boolean = false, val optional: Boolean = false)
 
     companion object {
-        /** The phone's provider id → the name VARA gives it (its preset), or null for "compatible" (a custom one). */
-        fun preset(provider: String): String? = when (provider) { "anthropic", "openai", "openrouter" -> provider; else -> null }
-
-        const val CUSTOM = "phone"
-
         fun ready(providers: JSONObject): Boolean {
             val active = providers.optJSONObject("active")?.optString("name") ?: return false
             val arr = providers.optJSONArray("providers") ?: return false
@@ -87,16 +109,17 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
             return false
         }
 
-        /** The requests that make [provider]/[model] the active model, given what the Linux VARA has now. Pure. */
-        fun plan(provider: String, model: String, baseUrl: String?, state: JSONObject): List<Step> {
-            val name = preset(provider) ?: CUSTOM
+        /** The requests that make [name]/[model] the active model, given what the Linux VARA has now. Pure. */
+        fun plan(name: String, type: String, model: String, baseUrl: String, state: JSONObject): List<Step> {
             val added = HashSet<String>()
             state.optJSONArray("providers")?.let { arr -> for (i in 0 until arr.length()) added += arr.getJSONObject(i).optString("name") }
+            val presets = HashSet<String>()
+            state.optJSONArray("presets")?.let { arr -> for (i in 0 until arr.length()) presets += arr.getJSONObject(i).optString("name") }
             val enc = java.net.URLEncoder.encode(name, "UTF-8")
             val steps = ArrayList<Step>()
             steps += when {
                 name in added -> Step("PUT", "/api/manage/providers/$enc/key", JSONObject(), withKey = true)
-                name == CUSTOM -> Step("POST", "/api/manage/providers", JSONObject().put("custom", JSONObject().put("name", CUSTOM).put("type", "openai").put("baseUrl", baseUrl ?: "")), withKey = true)
+                name !in presets -> Step("POST", "/api/manage/providers", JSONObject().put("custom", JSONObject().put("name", name).put("type", type).put("baseUrl", baseUrl)), withKey = true)
                 else -> Step("POST", "/api/manage/providers", JSONObject().put("preset", name), withKey = true)
             }
             // The model may be listed already; "add" then fails harmlessly.

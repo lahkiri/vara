@@ -2,6 +2,8 @@ package io.github.lahkiri.vara.mobile.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
@@ -22,6 +24,35 @@ object VIcons {
         b.addPath(PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black))
         return b.build()
     }
+
+    /** Outline icons for the steps of a session: thin, so the words lead. */
+    private fun outline(name: String, mirror: Boolean, vararg paths: String): ImageVector {
+        val b = ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = mirror)
+        for (d in paths) b.addPath(
+            PathParser().parsePathString(d).toNodes(), fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.7f,
+            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+        )
+        return b.build()
+    }
+
+    val Eye = outline("eye", false, "M2.5,12c2.2,-4.2 5.5,-6.5 9.5,-6.5s7.3,2.3 9.5,6.5c-2.2,4.2 -5.5,6.5 -9.5,6.5s-7.3,-2.3 -9.5,-6.5z", "M12,15a3,3 0 1,0 0,-6a3,3 0 1,0 0,6z")
+    val Prompt = outline("prompt", false, "M5,7l5,5l-5,5", "M13,17h6")
+    val Pencil = outline("pencil", false, "M4,20l1,-4.5L16.5,4l3.5,3.5L8.5,19z", "M14,6.5l3.5,3.5")
+    val Find = outline("find", false, "M10.5,17a6.5,6.5 0 1,0 0,-13a6.5,6.5 0 1,0 0,13z", "M15.5,15.5L20,20")
+    val Globe = outline("globe", false, "M12,21a9,9 0 1,0 0,-18a9,9 0 1,0 0,18z", "M3,12h18", "M12,3c3,3 3.5,6 3.5,9s-0.5,6 -3.5,9c-3,-3 -3.5,-6 -3.5,-9s0.5,-6 3.5,-9z")
+    val Wrench = outline("wrench", false, "M14.5,6.5a4,4 0 0,1 5,-1l-2.8,2.8l1,1l2.8,-2.8a4,4 0 0,1 -5.3,5.2L8,19a2.1,2.1 0 0,1 -3,-3l7.3,-7.2a4,4 0 0,1 2.2,-2.3z")
+    val Clip = outline("clip", false, "M20,11l-8.5,8.5a5,5 0 0,1 -7,-7L13,4a3.3,3.3 0 0,1 4.7,4.7L9.2,17a1.7,1.7 0 0,1 -2.4,-2.4L14.5,7")
+    val Dash = outline("dash", false, "M7,12h10")
+    val Up = outline("up", false, "M12,20V5", "M6,11l6,-6l6,6")
+    val Down = outline("down", false, "M6,9l6,6l6,-6")
+    val Go = outline("go", true, "M9,6l6,6l-6,6")
+
+    /** The mark: the rod in the text colour, the point in the colour of proof (docs/brand). */
+    private fun mark(name: String, d: String): ImageVector =
+        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 256f, viewportHeight = 256f)
+            .addPath(PathParser().parsePathString(d).toNodes(), fill = SolidColor(Color.Black)).build()
+    val MarkRod = mark("mark_rod", "M21.15 74.22A31 31 0 0 1 74.85 43.22L128 135.28L162.16 76.11Q164.16 72.65 165.54 76.4A46 46 0 0 0 213.91 104.34Q217.85 103.65 215.85 107.11L154.85 212.78A31 31 0 0 1 101.15 212.78Z")
+    val MarkPoint = mark("mark_point", "M174 58.72A34 34 0 1 1 242 58.72A34 34 0 1 1 174 58.72Z")
 
     val Phone = icon("phone", "M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2V3c0,-1.1 -0.9,-1.99 -2,-1.99zM17,19H7V5h10v14z")
     val Computer = icon("computer", "M20,18c1.1,0 1.99,-0.9 1.99,-2L22,6c0,-1.1 -0.9,-2 -2,-2H4c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2H0v2h24v-2h-4zM4,6h16v10H4V6z")
@@ -54,4 +85,15 @@ object VIcons {
     val Delete = icon("delete", "M6,19c0,1.1 0.9,2 2,2h8c1.1,0 2,-0.9 2,-2V7H6v12zM19,4h-3.5l-1,-1h-5l-1,1H5v2h14V4z")
     val More = icon("more", "M12,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,16c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z")
     val Warning = icon("warning", "M1,21h22L12,2 1,21zM13,18h-2v-2h2v2zM13,14h-2v-4h2v4z")
+    val Search = icon("search", "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z")
+    val Copy = icon("copy", "M16,1H4c-1.1,0 -2,0.9 -2,2v14h2V3h12V1zM19,5H8c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM19,21H8V7h11v14z")
+    val Paste = icon("paste", "M19,2h-4.18C14.4,0.84 13.3,0 12,0c-1.3,0 -2.4,0.84 -2.82,2H5C3.9,2 3,2.9 3,4v16c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V4C21,2.9 20.1,2 19,2zM12,2c0.55,0 1,0.45 1,1s-0.45,1 -1,1 -1,-0.45 -1,-1S11.45,2 12,2zM19,20H5V4h2v3h10V4h2V20z")
+    val Share = icon("share", "M18,16.08c-0.76,0 -1.44,0.3 -1.96,0.77L8.91,12.7c0.05,-0.23 0.09,-0.46 0.09,-0.7s-0.04,-0.47 -0.09,-0.7l7.05,-4.11c0.54,0.5 1.25,0.81 2.04,0.81 1.66,0 3,-1.34 3,-3s-1.34,-3 -3,-3 -3,1.34 -3,3c0,0.24 0.04,0.47 0.09,0.7L8.04,9.81C7.5,9.31 6.79,9 6,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3c0.79,0 1.5,-0.31 2.04,-0.81l7.12,4.16c-0.05,0.21 -0.08,0.43 -0.08,0.65 0,1.61 1.31,2.92 2.92,2.92 1.61,0 2.92,-1.31 2.92,-2.92s-1.31,-2.92 -2.92,-2.92z")
+    val Download = icon("download", "M19,9h-4V3H9v6H5l7,7 7,-7zM5,18v2h14v-2H5z")
+    val Attach = icon("attach", "M16.5,6v11.5c0,2.21 -1.79,4 -4,4S8.5,19.71 8.5,17.5V5c0,-1.66 1.34,-3 3,-3s3,1.34 3,3v12.5c0,0.83 -0.67,1.5 -1.5,1.5s-1.5,-0.67 -1.5,-1.5V6H9.5v11.5c0,1.93 1.57,3.5 3.5,3.5s3.5,-1.57 3.5,-3.5V5c0,-2.76 -2.24,-5 -5,-5S6.5,2.24 6.5,5v12.5c0,3.31 2.69,6 6,6s6,-2.69 6,-6V6h-2z")
+    val Image = icon("image", "M21,19V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z")
+    val Movie = icon("movie", "M18,4l2,4h-3l-2,-4h-2l2,4h-3l-2,-4H8l2,4H7L5,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V4h-4z")
+    val People = icon("people", "M16,11c1.66,0 3,-1.34 3,-3s-1.34,-3 -3,-3 -3,1.34 -3,3 1.34,3 3,3zM8,11c1.66,0 3,-1.34 3,-3S9.66,5 8,5 5,6.34 5,8s1.34,3 3,3zM8,13c-2.33,0 -7,1.17 -7,3.5L1,19h14v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5zM16,13c-0.29,0 -0.62,0.03 -0.97,0.05 1.16,0.84 1.97,1.97 1.97,3.45L17,19h6v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5z")
+    val Chevron = mirrored("chevron", "M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z")
+    val OpenWith = mirrored("open_with", "M19,19H5V5h7V3H5c-1.11,0 -2,0.9 -2,2v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2v-7h-2v7zM14,3v2h3.59l-9.83,9.83 1.41,1.41L19,6.41V10h2V3h-7z")
 }

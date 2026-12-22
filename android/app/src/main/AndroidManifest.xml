@@ -2,11 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 14+ refuses a background job that requires a network (the update watcher) without this; granted without asking. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Held only while a session in the phone's Linux is at work, so it goes on with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- In-app updates: the system installer still asks you to confirm every install; Android refuses an APK signed by anyone else. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -66,6 +70,13 @@
             android:name=".LinuxService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- The update watcher: Android runs it at the interval chosen in Settings → Updates (15 minutes at the
+             soonest, its own floor for periodic work; battery saving may defer it). -->
+        <service
+            android:name=".UpdateWatchService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

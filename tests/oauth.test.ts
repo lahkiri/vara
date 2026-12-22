@@ -450,3 +450,81 @@ describe('OAuth through the owner API (Manager)', () => {
     expect((await oauthStatus('fake-remote')).signedIn).toBe(false)
   })
 })
+
+describe('OAuth for a remote MCP server the owner added (not a connector)', () => {
+  let config: VaraConfig
+  let manager: Manager
+  const keys = new Map<string, string>()
+  const wait = async (id: string): Promise<string> => {
+    for (let i = 0; i < 100 && (manager.loginStatus(id) as any).value.state === 'pending'; i++) await new Promise((r) => setTimeout(r, 50))
+    return (manager.loginStatus(id) as any).value.state
+  }
+  beforeAll(() => {
+    config = ensureProviders({ ...DEFAULT_CONFIG })
+    manager = new Manager({
+      config: () => config,
+      apply: async (next: VaraConfig) => {
+        config = next
+      },
+      hub: new McpHub(),
+      cwd: process.cwd(),
+      secretNames: async () => [...keys.keys()],
+      saveKey: async (n: string, v: string) => void keys.set(n, v),
+      deleteKey: async (n: string) => keys.delete(n),
+    } as unknown as ManagerDeps)
+  })
+  afterAll(async () => {
+    for (const id of ['mine', 'keyed']) await oauthLogout(id)
+    clearSecrets()
+  })
+
+  it('adds a server with "Sign in", signs in through /mcp/:name/login and never returns a token', async () => {
+    const add = (await manager.route('POST', ['mcp'], { name: 'mine', input: fake.mcpUrl, auth: { type: 'oauth' } })) as any
+    expect(add.ok).toBe(true)
+    expect(config.mcp.servers['mine']).toMatchObject({ url: fake.mcpUrl, oauth: true })
+    expect(add.value.servers.find((s: any) => s.name === 'mine').auth).toBe('oauth')
+    const r = (await manager.route('POST', ['mcp', 'mine', 'login'], {})) as { ok: true; value: { authUrl: string } }
+    expect(r.ok).toBe(true)
+    await approve(r.value.authUrl)
+    expect(await wait('mine')).toBe('done')
+    expect((await oauthStatus('mine')).signedIn).toBe(true)
+    expect(JSON.stringify(manager.mcp())).not.toMatch(/at-[0-9a-f]{16}|rt-[0-9a-f]{16}/)
+    // Sign out through the same place: the tokens are gone and the service revoked them.
+    const out = (await manager.route('POST', ['mcp', 'mine', 'logout'], {})) as any
+    expect(out).toMatchObject({ ok: true, value: { revoked: true, wasSignedIn: true } })
+    expect((await oauthStatus('mine')).signedIn).toBe(false)
+  })
+
+  it('a server that used a key switches to the sign-in and its own key leaves the vault', async () => {
+    expect(await manager.route('POST', ['mcp'], { name: 'keyed', input: fake.mcpUrl, auth: { type: 'key', key: 'old-key' } })).toMatchObject({ ok: true })
+    expect(config.mcp.servers['keyed']!.bearerSecret).toBe('MCP_KEYED_KEY')
+    expect(keys.has('MCP_KEYED_KEY')).toBe(true)
+    const r = (await manager.route('POST', ['mcp', 'keyed', 'login'], {})) as { ok: true; value: { authUrl: string } }
+    await approve(r.value.authUrl)
+    expect(await wait('keyed')).toBe('done')
+    expect(config.mcp.servers['keyed']).toMatchObject({ oauth: true })
+    expect(config.mcp.servers['keyed']!.bearerSecret).toBeUndefined()
+    expect(keys.has('MCP_KEYED_KEY')).toBe(false)
+  })
+
+  it('refuses a local command, an unknown server, two names that share one vault entry, and sign-out of a key server', async () => {
+    expect(await manager.route('POST', ['mcp'], { name: 'local', input: 'npx some-server', auth: { type: 'oauth' } })).toMatchObject({ ok: false, status: 400 })
+    expect(await manager.route('POST', ['mcp'], { name: 'local', input: 'npx some-server' })).toMatchObject({ ok: true })
+    expect(await manager.route('POST', ['mcp', 'local', 'login'], {})).toMatchObject({ ok: false, status: 400 })
+    expect(await manager.route('POST', ['mcp', 'nope', 'login'], {})).toMatchObject({ ok: false, status: 404 })
+    expect(await manager.route('POST', ['mcp'], { name: 'my-srv', input: fake.mcpUrl })).toMatchObject({ ok: true })
+    expect(await manager.route('POST', ['mcp'], { name: 'my_srv', input: fake.mcpUrl, auth: { type: 'oauth' } })).toMatchObject({ ok: false, status: 409 })
+    expect(await manager.route('POST', ['mcp'], { name: 'my_srv', input: fake.mcpUrl })).toMatchObject({ ok: true })
+    expect(await manager.route('POST', ['mcp', 'my-srv', 'login'], {})).toMatchObject({ ok: false, status: 409 })
+    expect(await manager.route('POST', ['mcp', 'my-srv', 'logout'], {})).toMatchObject({ ok: false, status: 409 })
+    expect(await manager.route('POST', ['mcp'], { name: 'plain', input: fake.mcpUrl })).toMatchObject({ ok: true })
+    expect(await manager.route('POST', ['mcp', 'plain', 'logout'], {})).toMatchObject({ ok: false, status: 400 })
+  })
+
+  it('a signed-out OAuth server asks for a sign-in (needsAuth) instead of a raw error', async () => {
+    const c = new McpClient('mine', { url: fake.mcpUrl, oauth: true }, {}, async () => undefined)
+    await c.connect()
+    expect(c.status).toBe('error')
+    expect(c.needsAuth).toBe(true)
+  })
+})

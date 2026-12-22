@@ -39,7 +39,7 @@ const cfg: VaraConfig = { ...DEFAULT_CONFIG, provider: { ...DEFAULT_CONFIG.provi
 
 async function renderHome(config: VaraConfig = cfg, provider: Provider = new FakeProvider([])) {
   const inst = render(<App session={null} provider={provider} config={config} autoStart={false} />)
-  await vi.waitFor(() => expect(inst.lastFrame()).toContain('Enter send'))
+  await vi.waitFor(() => expect(inst.lastFrame()).toContain('? for the keys'))
   await settle()
   return inst
 }
@@ -52,10 +52,11 @@ describe('@file mentions', () => {
     await writeFile(join(dir, 'bin.dat'), Buffer.from([1, 2, 0, 3]))
     expect(findMentions('fix @src/a.ts and @nope.ts, see @bin.dat. Email me@x.com')).toEqual(['src/a.ts', 'nope.ts', 'bin.dat'])
     const { text, files } = await expandMentions('fix @src/a.ts and @nope.ts and @bin.dat and @../outside.txt', dir)
-    expect(files).toEqual(['src/a.ts'])
+    expect(files).toEqual(['src/a.ts', 'bin.dat'])
     expect(text).toContain('<file path="src/a.ts">')
     expect(text).toContain('export const a = 1')
-    expect(text).not.toContain('bin.dat">')
+    expect(text).toContain('<attachment id=')
+    expect(text).toContain('name="bin.dat"')
     expect(cleanTitle(text)).toBe('fix @src/a.ts and @nope.ts and @bin.dat and @../outside.txt')
     expect(text.includes(ATTACH_MARK)).toBe(true)
     // Nothing to attach → the text is untouched.
@@ -121,12 +122,12 @@ describe('TUI — new commands', () => {
     stdin.write('/mcp')
     await settle()
     stdin.write(ENTER)
-    await vi.waitFor(() => expect(lastFrame()).toContain('MCP servers'))
-    expect(lastFrame()).toContain('+ Custom server')
+    await vi.waitFor(() => expect(lastFrame()).toContain('services and programs VARA can use'))
+    expect(lastFrame()).toContain('+ Your own')
     expect(lastFrame()).toContain('Filesystem')
     await settle()
     stdin.write(ESC)
-    await vi.waitFor(() => expect(lastFrame()).not.toContain('MCP servers'))
+    await vi.waitFor(() => expect(lastFrame()).not.toContain('services and programs'))
     unmount()
   })
 
@@ -166,9 +167,9 @@ describe('TUI — new commands', () => {
       await settle()
       stdin.write(ENTER)
       await vi.waitFor(() => expect(lastFrame()).toContain('Hello there!'), { timeout: 15_000 })
-      await vi.waitFor(() => expect(lastFrame()).toContain('READY'))
+      await vi.waitFor(() => expect(lastFrame()).toContain('hello  answered'))
       await settle()
-      stdin.write('/cost')
+      stdin.write('/cost details')
       await settle()
       stdin.write(ENTER)
       await vi.waitFor(() => expect(lastFrame()).toContain('saved by VARA'))

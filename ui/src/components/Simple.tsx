@@ -145,7 +145,7 @@ export function SimpleSettings({ me, onToggleSidebar }: { me: Me; onToggleSideba
       settings.set(await api<SettingsState>('PATCH', '/api/manage/settings', body))
       toast(w.saved, 'ok')
     } catch (e) {
-      toast((e as Error).message, 'err')
+      toast(e, 'err')
     }
   }
   const setMemory = async (enabled: boolean): Promise<void> => {
@@ -153,7 +153,7 @@ export function SimpleSettings({ me, onToggleSidebar }: { me: Me; onToggleSideba
       memory.set(await api<MemoryState>('PUT', '/api/manage/memory', { enabled }))
       toast(w.saved, 'ok')
     } catch (e) {
-      toast((e as Error).message, 'err')
+      toast(e, 'err')
     }
   }
 
@@ -255,6 +255,7 @@ export interface HostMeta {
   lang?: Lang
   signin?: string
   remember?: number
+  renew?: string
   operator?: string
   subject?: 'bot' | 'project'
 }
@@ -296,8 +297,8 @@ export function HostedSignIn({ meta }: { meta: HostMeta }) {
 }
 
 /**
- * Hosted plans (VARA_REMEMBER_DAYS): the owner's link, just opened, is traded for this browser's own device token,
- * kept across visits. The owner's token itself is not kept. Nothing happens on other hosts.
+ * The owner's link, just opened, is traded for this browser's own device token, kept across visits and tabs. The
+ * owner's token itself is not kept. Nothing happens where the host turned this off (VARA_REMEMBER_DAYS=0).
  */
 export async function rememberDevice(ownerToken: string): Promise<void> {
   if (!hostMeta().remember) return

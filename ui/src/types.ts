@@ -50,6 +50,7 @@ export interface HostFeatures {
   subagents?: boolean
   goals?: boolean
   workspaces?: boolean
+  schedule?: boolean
   /** false: the simple hosted interface (no model, mode or cost controls; one short settings page). */
   expert?: boolean
 }
@@ -78,6 +79,12 @@ export interface SessionSummary {
   shared: boolean
   /** Owner only. */
   workspaceId?: string
+  /** Finished work: how many of its points VARA proved. Older hosts send none. */
+  proof?: { proven: number; total: number }
+  /** Files and lines changed, as of the last run. */
+  changed?: { files: number; adds: number; dels: number }
+  /** Owner only: what it waits for. */
+  asks?: { kind: 'approval' | 'question'; text: string }
 }
 
 /** A named group of chats with instructions they all follow (owner only). */
@@ -106,20 +113,123 @@ export interface TranscriptItem {
   at: string
 }
 
+export type ApprovalScope = 'action' | 'session' | 'folder' | 'all'
+export type ApprovalDuration = 'once' | 'hour' | 'day' | 'always'
+export type ApprovalRuleKind = 'exact' | 'prefix' | 'action'
+
+/** The full grammar of an approval card answer. */
+export interface ApprovalDecision {
+  scope: ApprovalScope
+  duration: ApprovalDuration
+  ruleKind: ApprovalRuleKind
+  rulePattern: string
+  editedDetail?: string
+}
+
 export interface PendingApproval {
   id: string
   action: string
   title: string
   detail: string
+  at?: string
+  expiresAt?: string
+  folder?: string
+  /** Must be answered by a person every time: scope is locked to this action. */
+  alwaysAsk?: boolean
+  editable?: boolean
+  editLabel?: string
+  editValue?: string
+  rule?: { kind: ApprovalRuleKind; pattern: string; partial?: true }
+  /** Short facts for the card, each with a known label. */
+  facts?: Array<{ label: 'why' | 'touches' | 'network'; text: string; key?: string }>
+  kind?: PermissionKind
+  packages?: string[]
 }
+
+export interface ApprovalRuleView {
+  id: string
+  action: string
+  effect: 'allow' | 'deny'
+  scope: 'session' | 'folder' | 'all'
+  duration: 'hour' | 'day' | 'always'
+  kind: ApprovalRuleKind
+  pattern: string
+  folder?: string
+  createdAt: string
+  expiresAt?: string
+  by?: string
+}
+
+export interface ProofReceipt {
+  state: string
+  checkedBy?: string | null
+  verified: number
+  requirements: number
+  evidence: {
+    total: number
+    ok: number
+    failed: number
+    latest?: { at: string; kind: string; ok: boolean; command?: string; exitCode?: number; files?: string[] }
+  }
+  waiting: number
+  decisions: Array<{
+    id: string
+    action: string
+    title: string
+    approved: boolean
+    by?: string
+    at: string
+    decidedAt: string
+    waitedMs: number
+    scope: string
+    duration: string
+    ruleKind: string
+    rulePattern: string
+    editedDetail?: string
+    autoRule?: boolean
+    expired?: boolean
+  }>
+  updatedAt: string
+}
+
+export type CheckState = 'passed' | 'before-last-change' | 'failed' | 'not-run' | 'reported'
+/** The proof, point by point (src/core/proof.ts). */
+export interface Proof {
+  points: Array<{ n: number; text: string; claimed: boolean; proven: boolean; files: string[]; check?: { state: CheckState; command?: string; at?: string; failedBefore?: true } }>
+  proven: number
+  total: number
+  notChecked: string[]
+  outside: Array<{ what: string; files: string[] }>
+  example?: { title: string; before: string; after: string }
+}
+export interface DiffLine { t: ' ' | '-' | '+'; a?: number; b?: number; s: string }
+export interface ChangedFile {
+  path: string
+  status: 'added' | 'modified' | 'deleted'
+  adds: number
+  dels: number
+  hunks: Array<{ skipped: number; lines: DiffLine[] }>
+  tail: number
+  note?: 'private' | 'binary' | 'large' | 'unsaved'
+  coarse?: true
+}
+export interface Changes { files: ChangedFile[]; adds: number; dels: number }
+
+/** The kinds of failure the host names (src/core/problem.ts), and `offline`: no answer at all. */
+export type ProblemCode = import('../../src/core/problem').ProblemCode | 'offline'
 
 export interface SessionView {
   id: string
+  /** The number of the last event this view holds. */
+  seq?: number
+  /** What the model has written so far in the message it is writing now. */
+  draft?: string
   /** Owner only. */
   workspaceId?: string
   objective: string
   state: string
   stateReason?: string
+  problem?: { code: ProblemCode; detail?: string }
   kind: string
   mode: 'plan' | 'build'
   customMode?: string
@@ -132,10 +242,28 @@ export interface SessionView {
   usage: { turns: number; modelCalls: number; toolCalls: number; costUsd: number | null; costPartial: boolean; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null }
   disabledSkills: string[]
   disabledMcp: string[]
+  /** Your agents (kept, and this chat's own). Older hosts send none. */
+  agents?: AgentChip[]
+  /** What outside text this chat has read: changes to VARA and sending out now ask (security/untrusted.ts). */
+  outside?: string
+  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest'
+  outsideDetail?: string
+  /** This chat runs without the folder's own files (not trusted as they are now). */
+  projectOff?: string[]
+  /** Where this chat works, and whether VARA refuses to work there (a home or system folder): owner only. */
+  folder?: string
+  folderRefused?: boolean
   pendingApprovals: PendingApproval[]
+  approvalRules?: ApprovalRuleView[]
+  proofReceipt?: ProofReceipt
+  proof?: Proof
+  branch?: string
+  pendingQuestion?: { id: string; text: string; at: string }
   plan?: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
   requirements: string[]
   verified: string[]
+  /** Completed only: the command that checked the work, or null = done on the agent's own report. */
+  checkedBy?: string | null
   /** How freely the agent acts: ask | risky | auto | bypass. Enforced by the host, not this page. */
   permissions?: PermissionMode
   can: { send: boolean; pause: boolean; setMode: boolean; setModel: boolean; manage: boolean; setPermissions?: boolean }
@@ -189,6 +317,8 @@ export interface Overview {
 export interface CreatedInvite {
   id: string
   expiresAt: string
+  /** The link as a QR code: rows of '1' (dark) and '0'. The phone app draws it; the browser makes its own. */
+  qr?: string[]
   token: string
   link: string
   grant: Grant
@@ -203,11 +333,15 @@ export interface ModelRow {
   id: string
   status: 'ok' | 'fail' | 'unknown'
   statusDetail?: string
+  /** Why it does not work, when it does not. */
+  problem?: ProblemCode
   checkedAt?: string
   active: boolean
   contextTokens: number
   contextOrigin: 'manual' | 'api' | 'known' | 'assumed'
   maxOutputTokens?: number
+  /** Dollars per million tokens, when VARA knows the published price. */
+  price?: { input: number; output: number }
   thinking: { levels: ThinkLevel[]; level: ThinkLevel; note: string } | null
 }
 
@@ -245,6 +379,54 @@ export interface BudgetRow {
   maxModelCalls: number
 }
 
+export type AgentColor = 'blue' | 'green' | 'purple' | 'orange' | 'red' | 'teal' | 'pink' | 'yellow' | 'gray'
+/** An agent this chat can call with @Name (no instructions: a guest sees these too). */
+export interface AgentChip {
+  name: string
+  color: AgentColor
+  description: string
+  kind: 'explore' | 'work'
+  scope: 'kept' | 'chat'
+}
+/** A kept agent, as the owner's Settings edits it. */
+export interface AgentRow {
+  name: string
+  color: AgentColor
+  description: string
+  instructions: string
+  kind: 'explore' | 'work'
+}
+
+/** One key a change touched (values only for plain settings). */
+export interface ChangeItem {
+  path: string[]
+  verb: 'added' | 'removed' | 'changed'
+  before?: string
+  after?: string
+}
+/** A change the agent made to VARA itself, as Settings lists it. */
+/** A folder whose own instructions, skills and memory the owner trusted (security/project-trust.ts). */
+export interface TrustedFolder {
+  path: string
+  at: string
+  files: string[]
+  /** False when the files changed since: the next chat there asks again. */
+  current: boolean
+}
+
+export interface ChangeRow {
+  id: string
+  at: string
+  sessionId: string
+  scope: 'config' | 'chat'
+  title: string
+  items: ChangeItem[]
+  more: number
+  undoneAt?: string
+  canUndo: boolean
+  why?: string
+}
+
 export interface ModeRow {
   name: string
   description: string
@@ -256,10 +438,10 @@ export interface ModeRow {
 }
 
 export interface SettingsState {
-  agent: { autoIntent: boolean; defaultMode: 'plan' | 'build'; shellApproval: 'risky' | 'all' | 'off'; approvalTimeoutMin?: number; otherChats?: 'off' | 'workspace' | 'all'; cheapModel: string; browser: boolean; desktop: boolean; webSearch: { enabled: boolean; fetch: boolean; providers: string[] } }
+  agent: { autoIntent: boolean; defaultMode: 'plan' | 'build'; shellApproval: 'risky' | 'all' | 'off'; privacy?: 'ask' | 'block' | 'open'; approvalTimeoutMin?: number; otherChats?: 'off' | 'workspace' | 'all'; cheapModel: string; browser: boolean; desktop: boolean; webSearch: { enabled: boolean; fetch: boolean; providers: string[] } }
   defaultVerifyCommand: string
   allowPublish: boolean
-  swarm: { maxTasks: number; maxParallel: number; maxModelCalls: number; maxCostUsd: number | null }
+  swarm: { maxTasks: number; maxParallel: number; maxModelCalls: number; maxCostUsd: number | null; /** The most this VARA carries; older hosts do not say. */ most?: { tasks: number; parallel: number } }
   updates: { check: boolean; channel: 'stable' | 'beta' }
   budgets: { task: BudgetRow; goal: BudgetRow }
   context: { windowTokens: number | null; maxOutputTokens: number }
@@ -272,6 +454,13 @@ export interface SkillRow {
   enabled: boolean
   body: string
   editable: boolean
+  /** Signs of hidden orders in a skill that is not built in. */
+  warnings?: ScanFinding[]
+}
+
+export interface ScanFinding {
+  code: 'hidden' | 'override' | 'sends' | 'private'
+  detail?: string
 }
 
 export interface McpServerRow {
@@ -279,10 +468,17 @@ export interface McpServerRow {
   status: 'disabled' | 'connecting' | 'ready' | 'error'
   tools: number
   error: string
+  problem?: ProblemCode
+  /** Refused for want of a key or a sign-in (HTTP 401/403, or the key is not in the vault). */
+  needsAuth?: boolean
+  auth?: 'none' | 'key' | 'oauth'
+  keyHeader?: string
   enabled: boolean
   kind: 'remote' | 'local'
   target: string
   toolList: Array<{ name: string; description: string; readOnly: boolean }>
+  /** Added by a connector: changed under Connectors, not here. */
+  connector?: boolean
 }
 
 export interface McpState {
@@ -320,6 +516,8 @@ export interface MemoryState {
   maxTokens: number
   user: MemoryFile
   project: MemoryFile
+  /** Only from /api/manage/memory/<chat id>: that chat's own notes. */
+  session?: MemoryFile
 }
 
 export interface ProposalRow {
@@ -332,7 +530,55 @@ export interface ProposalRow {
   replaces: 'none' | 'builtin' | 'user' | 'project'
   cwd: string
   createdAt: string
+  warnings?: ScanFinding[]
 }
 
 export type PermissionMode = 'ask' | 'risky' | 'auto' | 'bypass'
 export const PERMISSION_MODES: readonly PermissionMode[] = ['ask', 'risky', 'auto', 'bypass']
+
+/* ---------- permissions, cost, schedule, health ---------- */
+
+export type PermissionKind = 'files' | 'commands' | 'risky' | 'install' | 'send' | 'publish' | 'private' | 'self'
+export type PermissionRule = 'allow' | 'ask' | 'never'
+/** GET /api/manage/permissions (src/server/permissions-api.ts). */
+export interface PermissionsView {
+  rules: Record<PermissionKind, PermissionRule>
+  preset: 'careful' | 'balanced' | 'handsoff' | 'custom'
+  presets: Record<'careful' | 'balanced' | 'handsoff', Record<PermissionKind, PermissionRule>>
+  /** The last seven days: what ran, how often it asked, how often you said yes. */
+  week: Record<PermissionKind, { done: number; asked: number; allowed: number }>
+}
+
+/** GET /api/manage/cost (src/server/cost-api.ts). */
+export interface CostView {
+  limits: { unit: 'none' | 'tokens' | 'usd' | 'percent'; amount: number; window: { kind: 'rolling' | 'day' | 'week' | 'month'; hours: number }; stop?: boolean; autoEco: boolean; ecoAt: number; readings: Array<{ at: string; percent: number }> }
+  status: { used: number; limit: number | null; percent: number | null; level: 'ok' | 'warn' | 'high' | 'critical' | 'unknown'; resetsAt: string | null; message: string }
+  savings: { all: { method: string } }
+  month: { days: number[]; today: number; spent: number; forecast: number | null; sessionsToday: number; unpriced: number; models: Array<{ model: string; turns: number; usd: number | null }>; sessions: Array<{ id: string; usd: number }>; saved: number | null }
+  routing: { enabled: boolean; floor: 'cheap' | 'standard' | 'strong'; escalateOnFailure: boolean; tiers: Record<'strong' | 'standard' | 'cheap', { model: string; provider?: string } | null>; cheapModelLegacy: string }
+  context: { summarize: boolean; toolOutputChars: number; smartRead: boolean }
+}
+
+export interface JobRow {
+  id: string
+  name: string
+  spec: string
+  prompt: string
+  cwd: string
+  mode: 'plan' | 'build'
+  paused: boolean
+  running: boolean
+  nextAt: string
+  lastFinishedAt?: string
+  lastStatus?: 'ok' | 'failed' | 'skipped'
+  lastNote?: string
+  lastSession?: string
+  lastCostUsd?: number | null
+  lastProof?: { proven: number; total: number }
+  refused?: Array<{ command: string; why: string }>
+  allowed?: string[]
+}
+/** GET /api/manage/schedule. */
+export interface ScheduleView { enabled: boolean; maxJobs: number; maxRunMinutes: number; minIntervalMinutes: number; canRun: boolean; jobs: JobRow[]; next?: Array<{ id: string; name: string; at: string }> }
+
+export interface HealthLine { key: 'node' | 'git' | 'keys' | 'browser' | 'rg'; ok: boolean; value: string }

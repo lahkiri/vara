@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the downloaded update is shared, and only with the system installer (grantUriPermissions, read-only). -->
+<!-- Only two things are ever shared, read-only, with the app the person picks: the downloaded update (to the
+     system installer) and a copy of one file the person chose to share or open (cache/shared/, replaced each time).
+     Session folders themselves are never exposed. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="shared" path="shared/" />
 </paths>

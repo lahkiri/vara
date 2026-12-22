@@ -3,7 +3,9 @@ import { api } from '../api'
 import { useT } from '../i18n'
 import type { ModeRow } from '../types'
 import { useAct } from './toast'
-import { Badge, Button, Dialog, Field } from './ui'
+import { Part } from './rows'
+import { Button, Dialog, Field } from './ui'
+import { Picker } from './Picker'
 
 const BASE = '/api/manage/modes'
 const lines = (v: string): string[] => v.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
@@ -21,7 +23,7 @@ function Editor({ mode, onClose, onSaved }: { mode: ModeRow | null; onClose: () 
   const valid = /^[a-z][a-z0-9_-]{0,29}$/.test(name) && name !== 'plan' && name !== 'build'
   const area = (v: string, set: (s: string) => void, label: string, hint: string) => (
     <Field label={label} hint={hint}>
-      <textarea className="code-edit" rows={3} value={v} onChange={(e) => set(e.target.value)} spellCheck={false} dir="ltr" aria-label={label} />
+      <textarea className="m" rows={3} value={v} onChange={(e) => set(e.target.value)} spellCheck={false} dir="ltr" aria-label={label} />
     </Field>
   )
   return (
@@ -33,10 +35,7 @@ function Editor({ mode, onClose, onSaved }: { mode: ModeRow | null; onClose: () 
         <input value={description} onChange={(e) => setDescription(e.target.value)} aria-label={t('m_desc')} />
       </Field>
       <Field label={t('m_base')} hint={t('m_baseHelp')}>
-        <select value={base} onChange={(e) => setBase(e.target.value as 'plan' | 'build')} aria-label={t('m_base')}>
-          <option value="plan">{t('mode_plan')}</option>
-          <option value="build">{t('mode_build')}</option>
-        </select>
+        <Picker value={base} options={[{ value: 'plan', label: t('mode_plan') }, { value: 'build', label: t('mode_build') }]} onChange={(v) => setBase(v as 'plan' | 'build')} label={t('m_base')} search={false} />
       </Field>
       {area(allowTools, setAllowTools, t('m_allowTools'), t('m_allowToolsHelp'))}
       {area(denyTools, setDenyTools, t('m_denyTools'), t('m_listHelp'))}
@@ -60,35 +59,28 @@ function Editor({ mode, onClose, onSaved }: { mode: ModeRow | null; onClose: () 
   )
 }
 
-/** Settings → Agent → custom modes: named restrictions of plan or build. */
+/** Settings → How it works → custom modes: named restrictions of plan or build. */
 export function ModesPanel({ modes, set }: { modes: ModeRow[] | null; set: (m: ModeRow[]) => void }) {
   const t = useT()
   const { busy, act } = useAct()
   const [editing, setEditing] = useState<ModeRow | 'new' | null>(null)
   return (
-    <div className="modes-panel">
-      <h3 className="sec">{t('m_title')}</h3>
-      <p className="muted">{t('m_help')}</p>
-      {(modes ?? []).map((m) => (
-        <div key={m.name} className="srow">
-          <div className="srow-label">
-            <strong dir="ltr">{m.name}</strong> <Badge tone={m.base === 'plan' ? 'warn' : 'ok'}>{t(m.base === 'plan' ? 'mode_plan' : 'mode_build')}</Badge>
-            <span className="muted">{m.description}</span>
-          </div>
-          <div className="srow-control">
-            <Button kind="ghost" onClick={() => setEditing(m)}>
-              {t('edit')}
-            </Button>
-            <Button kind="ghost" disabled={!!busy} onClick={() => void act('delete', () => api<ModeRow[]>('DELETE', `${BASE}/${encodeURIComponent(m.name)}`), t('saved')).then((r) => r && set(r))}>
-              {t('remove')}
-            </Button>
-          </div>
-        </div>
-      ))}
-      <Button kind="primary" onClick={() => setEditing('new')}>
-        {t('m_new')}
-      </Button>
+    <Part title={t('m_title')} about={t('m_help')}>
+      {modes?.length ? (
+        <table className="tb">
+          <tbody>
+            {modes.map((m) => (
+              <tr key={m.name}>
+                <td><b dir="ltr">{m.name}</b><div className="t3" dir="auto">{m.description}</div></td>
+                <td className="t3">{t(m.base === 'plan' ? 'mode_plan' : 'mode_build')}</td>
+                <td><button className="link" onClick={() => setEditing(m)}>{t('edit')}</button>{'  '}<button className="link" disabled={!!busy} onClick={() => void act('delete', () => api<ModeRow[]>('DELETE', `${BASE}/${encodeURIComponent(m.name)}`), t('saved')).then((r) => r && set(r))}>{t('remove')}</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      <div className="bar"><Button onClick={() => setEditing('new')}>{t('m_new')}</Button></div>
       {editing ? <Editor mode={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={set} /> : null}
-    </div>
+    </Part>
   )
 }

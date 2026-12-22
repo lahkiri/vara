@@ -1,4 +1,5 @@
 import { mentionHint } from './capability-mentions.js'
+import { agentsBlock, allAgents, mentioned } from './agents.js'
 import { disabledFeatures } from '../server/features.js'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -13,7 +14,7 @@ import type {
   TranscriptMessage,
 } from './types.js'
 import { classifyIntent, isWorkIntent } from './intent.js'
-import { budgetShare, budgetSpent } from './budget.js'
+import { budgetShare, budgetSpent, callsSpent } from './budget.js'
 import { skillIndex, type Skill } from './skills.js'
 import { describePolicy, type ModePolicy } from './modes.js'
 import { resolveImages } from './attachments.js'
@@ -22,11 +23,27 @@ import type { ModelMessage, Provider } from '../llm/provider.js'
 import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
-import type { ApprovalRequest, ModelCallRecord } from './types.js'
+import { wholeObjective, withPoints } from './proof.js'
+import { FILE_TOOLS } from './proof-tools.js'
+import type { SessionRules } from '../security/kinds.js'
+import type { ApprovalAnswer, ApprovalAsk, ApprovalDecision, ApprovalDecisionRecord, ApprovalFact, ApprovalRequest, ModelCallRecord, PermissionMode } from './types.js'
+import { matchApprovalRule, onceDecision, rememberApprovalRule, RULE_VALUE_MAX, ruleFromDecision, validateApprovalDecision, wholeValue } from './approval-rules.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
 import { authorize, shellApprovalFor } from '../tools/permissions.js'
-import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
-import type { Tool, ToolResult } from '../tools/types.js'
+import { cleanHidden, OUTSIDE_TOOLS, outsideWords, type OutsideKind } from '../security/untrusted.js'
+import { projectTrust, scanForOrders, trustProject } from '../security/project-trust.js'
+import { readProjectInstructions } from './project.js'
+
+const hostOfUrl = (u: string): string => {
+  try {
+    return new URL(u).host
+  } catch {
+    return u.slice(0, 60)
+  }
+}
+import { findTool, offerTools, toolsFor } from '../tools/registry.js'
+import { FIND_TOOL, openShelf, USE_TOOL } from '../tools/shelf.js'
+import type { CompletionClaim, Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
 import { clampLimits, planSwarm, runSwarm, type SwarmLimits, type SwarmTask, type SwarmTaskInput, type TaskStatus as SwarmStatus } from './swarm.js'
 import { stat } from 'node:fs/promises'
@@ -36,7 +53,7 @@ import type { ThinkLevel } from '../llm/capabilities.js'
 import { runVerificationCommand } from '../tools/shell-tool.js'
 import type { ToolContext } from '../tools/types.js'
 import { getSecretsForScope } from '../security/vault.js'
-import { registerSecret, scrubAll } from '../security/redact.js'
+import { registerSecret, scrubAll, scrubDeep } from '../security/redact.js'
 import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
 import { saveSession } from './store.js'
 import { sessionLog, type LogEvent } from './event-log.js'
@@ -45,15 +62,26 @@ import { DEFAULT_CONFIG } from '../config/config.js'
 import { decideRoute, DEFAULT_ROUTER, tierRank, type RouteDecision, type RouterSettings, type Tier } from './router.js'
 import { compressToolOutput, contentHash, OutputStore, shrinkForCompaction } from './outputs.js'
 import { planSummary, renderForSummary, SUMMARY_SYSTEM, summaryMessage } from './summarize.js'
-import { naiveInputTokens, recordFromCall, type LimitsConfig, type UsageMeter, DEFAULT_LIMITS } from './usage-meter.js'
+import { naiveInputTokens, recordFromCall, type LimitsConfig, type UsageMeter, DEFAULT_LIMITS, windowStart } from './usage-meter.js'
 import { invalidateRepoMap } from './repomap.js'
+import { wrapFollowUp } from './follow-up.js'
 import { sessionDir } from '../config/paths.js'
 import { join as joinPath } from 'node:path'
 
 const MAX_TOOL_OUTPUT_CHARS = 12_000
+const WHOLE_OUTPUT: ReadonlySet<string> = new Set(['delegate', 'skill'])
 /** Identical consecutive calls tolerated before the run is paused (the 3rd already warns the model). */
 const LOOP_HARD_STOP = 5
 /** Control tools that cannot change files, so they do not invalidate a verification result. */
+/** A file change as a person reads it before saying yes: what goes, what comes. */
+function fileCard(name: string, args: unknown): string {
+  const a = (args ?? {}) as { path?: string; content?: string; oldString?: string; newString?: string }
+  const mark = (t: string | undefined, m: string): string => (t ?? '').split('\n').slice(0, 60).map((l) => `${m} ${l}`).join('\n')
+  if (name === 'delete_file') return `Delete ${a.path ?? ''}`
+  if (a.content !== undefined) return mark(a.content, '+')
+  return `${mark(a.oldString, '-')}\n${mark(a.newString, '+')}`
+}
+
 const NON_MUTATING = new Set(['complete', 'ask_user', 'escalate', 'skill', 'todo', 'session_search'])
 /** Read-only tools whose calls in one turn may run side by side (R4). */
 const PARALLEL_SAFE = new Set(['read_file', 'list_dir', 'glob', 'grep', 'git_status', 'git_diff', 'git_log', 'repo_map', 'read_symbol', 'tool_output'])
@@ -155,6 +183,12 @@ export interface EngineOptions {
   loadSkills?: () => Promise<Skill[]>
   /** Budget for a kind, from the user's config (defaults otherwise). */
   budgetFor?: (kind: SessionKind) => Budget
+  /**
+   * The session's total cost (USD) may not reach this: what is left of a guest's spending limit, added to what the
+   * session had already cost. Checked before every model call, so one call can pass it by its own price. With a
+   * ceiling and a cost that cannot be known (a model with no prices), the run stops: a limit is never skipped.
+   */
+  costCeiling?: () => number | undefined
   /** Cheaper model for a kind of turn (chat / question / sub-agent); undefined = the session model. */
   routeModel?: (kind: 'chat' | 'question' | 'subagent') => string | undefined
   /** Reasoning level for the model about to be used; only consulted on work turns. */
@@ -169,6 +203,12 @@ export interface EngineOptions {
   admin?: AdminPort
   /** Which shell commands wait for the owner's yes (config agent.shellApproval). Absent = risky. */
   shellApproval?: () => 'risky' | 'all' | 'off'
+  /** The owner's rules, kind by kind (security/kinds.ts), for this session's mode. Absent = the older settings alone. */
+  rules?: (mode: PermissionMode | undefined, bypass: boolean) => SessionRules
+  /** Nobody is watching, but the owner answered some commands beforehand (a scheduled work's own list). Absent = refused. */
+  standing?: (req: ApprovalAsk) => boolean
+  /** Private files and the agent's tools (config agent.privacy, security/private-access.ts). Absent = ask. */
+  privacy?: () => 'ask' | 'block' | 'open'
   /** How long an approval waits before it is declined on its own (config agent.approvalTimeoutMin; 0 = as long as the run lives). Absent = 15 min. */
   approvalTimeoutMs?: () => number
   /** A person is watching and can answer approval requests (false for headless runs). */
@@ -178,7 +218,7 @@ export interface EngineOptions {
   /** Secret and variable names VARA uses for its own connections, kept out of the shell's environment (R17). */
   internalSecretNames?: () => string[]
   /** The memory block for the system prompt (core/memory.ts); empty when memory is off or has no notes. Owner sessions only: sub-agents do not get it. */
-  memoryBlock?: () => string
+  memoryBlock?: (opts?: { project: boolean }) => string
   /** One line per connected MCP server, for the prompt. */
   mcpSummary?: () => string
   /** Do not persist this session or its events (sub-agents). */
@@ -230,7 +270,7 @@ export class Engine {
   private cancelledTasks = new Set<string>()
   private swarmCancelled = false
   /** Approvals waiting for the user: id → how to answer. */
-  private approvals = new Map<string, (a: { approved: boolean; note?: string; by?: string }) => void>()
+  private approvals = new Map<string, (a: ApprovalAnswer & { decision: ApprovalDecision }) => void>()
   /** Files already read in full: path → mtime + the tool call that holds the content. */
   private readCache = new Map<string, { mtimeMs: number; callId: string }>()
   /** What the current run is about; decides prompt, tools and when a turn ends. */
@@ -240,6 +280,7 @@ export class Engine {
   /** Set by stop(): a pause between two model calls (a tool running) must not be forgotten when the next call starts. */
   private stopped = false
   private env: Record<string, string> = {}
+  private guestEnv: Record<string, string> = {}
   private followUpsToInject: FollowUp[] = []
   private failedClaims = 0
   private turnsWithoutProgress = 0
@@ -299,8 +340,8 @@ export class Engine {
   }
 
   /** Queue a follow-up. Applied at the start of the next turn (a safe point). */
-  queueFollowUp(text: string): void {
-    const followUp: FollowUp = { id: randomUUID(), text, at: new Date().toISOString(), queued: true }
+  queueFollowUp(text: string, guest?: FollowUp['guest']): void {
+    const followUp: FollowUp = { id: randomUUID(), text, at: new Date().toISOString(), queued: true, ...(guest ? { guest } : {}) }
     this.session.followUps.push(followUp)
     this.followUpsToInject.push(followUp)
     // Saved at once: a crash before the next safe point must not lose what the user said.
@@ -308,12 +349,62 @@ export class Engine {
   }
 
   /**
+   * Bypass at full strength, for the owner only: the session is in bypass mode AND the words being acted on are
+   * the owner's — not a guest's own session (`participant`) and not a guest's message in the owner's shared chat
+   * (`guestTurn`). A guest never gains bypass power beyond their grant, whatever the session's mode says.
+   */
+  private ownerBypass(): boolean {
+    return this.session.config.permissions === 'bypass' && !this.session.participant && !this.session.guestTurn
+  }
+
+  /**
    * Ask the user to approve a change to the agent's own setup. The run waits
    * (state `waiting_user`) until someone answers; stopping the run declines it.
    */
-  private requestApproval(req: { action: string; title: string; detail: string }): Promise<{ approved: boolean; note?: string }> {
-    // bypass: the owner chose that nothing asks. The step is still in the transcript as the tool call it is.
-    if (this.session.config.permissions === 'bypass') return Promise.resolve({ approved: true, note: 'bypass mode' })
+  private requestApproval(req: ApprovalAsk, opts: { human?: boolean } = {}): Promise<ApprovalAnswer> {
+    // Bypass is the highest permission the owner can give, at their own responsibility: nothing waits for an
+    // approval — not commands, not publishing, not private files, not changes to VARA itself or memory, and not
+    // the guarded steps after outside text (`human` only locks a card to this action and bars remembered rules
+    // in the other modes). The step is still in the transcript as the tool call it is.
+    if (this.ownerBypass()) return Promise.resolve({ approved: true, note: 'bypass mode' })
+    const detail = scrubAll(req.detail).slice(0, 20_000)
+    const matchValue = scrubAll(req.rulePattern ?? (req.detail.length <= RULE_VALUE_MAX ? req.detail : req.title)).slice(0, RULE_VALUE_MAX)
+    // Cut or scrubbed text can stand for more than one action: no exact or prefix rule answers for it.
+    const whole = wholeValue(req.rulePattern ?? req.detail)
+    // A remembered choice (scope/duration/rule from an earlier card) decides without asking again. Never for
+    // human-only approvals, never for a guest's turn, never inside a sub-agent.
+    if (!opts.human && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
+      const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue, Date.now(), whole)
+      if (rule) {
+        const approved = rule.effect === 'allow'
+        const decision: ApprovalDecision = { scope: rule.scope, duration: rule.duration, ruleKind: rule.kind, rulePattern: rule.pattern }
+        const at = new Date().toISOString()
+        const record: ApprovalDecisionRecord = {
+          id: randomUUID().slice(0, 8),
+          action: req.action,
+          title: scrubAll(req.title),
+          detail: detail.slice(0, 2_000),
+          approved,
+          by: 'rule',
+          at,
+          decidedAt: at,
+          waitedMs: 0,
+          ...decision,
+          autoRule: true,
+        }
+        this.recordApprovalDecision(record)
+        this.emit({ type: 'approval_resolved', id: record.id, approved, by: 'rule', waitedMs: 0, decision, autoRule: true })
+        void this.save().catch(() => {})
+        return Promise.resolve({
+          approved,
+          by: 'rule',
+          decision,
+          note: approved
+            ? `allowed by your remembered rule (${rule.scope}, ${rule.kind}: ${rule.pattern})`
+            : `declined by your remembered rule (${rule.scope}, ${rule.kind}: ${rule.pattern})`,
+        })
+      }
+    }
     if (!this.options.interactive || this.depth > 0) return Promise.resolve({ approved: false, note: 'nobody is here to approve' })
     // Nobody answering is a "no", after a while: the agent never waits forever (0 = wait as long as the run lives).
     const timeoutMs = Math.max(0, this.options.approvalTimeoutMs?.() ?? 15 * 60_000)
@@ -322,9 +413,16 @@ export class Engine {
       id: randomUUID().slice(0, 8),
       action: req.action,
       title: scrubAll(req.title),
-      detail: scrubAll(req.detail).slice(0, 20_000),
+      detail,
       at: at.toISOString(),
       ...(timeoutMs ? { expiresAt: new Date(at.getTime() + timeoutMs).toISOString() } : {}),
+      folder: this.session.config.cwd,
+      ...(opts.human ? { alwaysAsk: true } : {}),
+      ...(req.editable ? { editable: true, ...(req.editLabel ? { editLabel: req.editLabel } : {}), ...(req.editValue !== undefined ? { editValue: scrubAll(req.editValue).slice(0, 20_000) } : {}) } : {}),
+      ...(req.kind ? { kind: req.kind } : {}),
+      ...(req.packages?.length ? { packages: req.packages.slice(0, 10) } : {}),
+      ...this.factsFor(req),
+      rule: { kind: 'exact', pattern: matchValue, ...(whole ? {} : { partial: true }) },
     }
     this.session.pendingApprovals = [...(this.session.pendingApprovals ?? []), request]
     this.setState('waiting_user', `Approval needed: ${request.title}`)
@@ -341,28 +439,97 @@ export class Engine {
         this.approvals.delete(request.id)
         this.session.pendingApprovals = (this.session.pendingApprovals ?? []).filter((r) => r.id !== request.id)
         if (this.session.state === 'waiting_user') this.setState('running')
-        this.emit({ type: 'approval_resolved', id: request.id, approved: a.approved, ...(a.by ? { by: a.by } : {}), ...(a.by === 'timeout' ? { expired: true } : {}) })
-        resolve({ approved: a.approved, ...(a.note ? { note: a.note } : {}) })
+        const decidedAt = new Date()
+        const waitedMs = Math.max(0, decidedAt.getTime() - at.getTime())
+        const edited = a.editedDetail !== undefined && a.editedDetail !== (req.editValue ?? req.detail) ? a.editedDetail : undefined
+        const record: ApprovalDecisionRecord = {
+          id: request.id,
+          action: request.action,
+          title: request.title,
+          detail: request.detail.slice(0, 2_000),
+          approved: a.approved,
+          ...(a.by ? { by: a.by } : {}),
+          at: request.at,
+          decidedAt: decidedAt.toISOString(),
+          waitedMs,
+          ...a.decision,
+          rulePattern: scrubAll(a.decision.rulePattern).slice(0, 500),
+          ...(edited !== undefined ? { editedDetail: scrubAll(edited).slice(0, 2_000) } : {}),
+          ...(a.by === 'timeout' ? { expired: true } : {}),
+        }
+        this.recordApprovalDecision(record)
+        // Remember the choice where the card said: this chat, this folder, or everywhere.
+        const rule = a.approved || a.by !== 'timeout' && a.by !== 'stop' ? ruleFromDecision(a.decision, request, a.approved, a.by, decidedAt) : null
+        if (rule && !request.alwaysAsk) {
+          if (rule.scope === 'session') {
+            const kept = (this.session.approvalRules ?? []).filter(
+              (r) => !(r.action === rule.action && r.kind === rule.kind && r.pattern === rule.pattern),
+            )
+            this.session.approvalRules = [...kept, rule].slice(-100)
+          } else {
+            try {
+              rememberApprovalRule(rule)
+            } catch {
+              /* a rule that could not be saved must not lose the answer itself */
+            }
+          }
+        }
+        this.emit({
+          type: 'approval_resolved',
+          id: request.id,
+          approved: a.approved,
+          ...(a.by ? { by: a.by } : {}),
+          ...(a.by === 'timeout' ? { expired: true } : {}),
+          waitedMs,
+          decision: { ...a.decision, rulePattern: record.rulePattern },
+          ...(edited !== undefined ? { editedDetail: record.editedDetail } : {}),
+        })
+        void this.save().catch(() => {})
+        resolve({
+          approved: a.approved,
+          ...(a.note ? { note: a.note } : {}),
+          ...(a.by ? { by: a.by } : {}),
+          decision: a.decision,
+          ...(edited !== undefined ? { editedDetail: edited } : {}),
+        })
       })
     })
   }
 
-  /** Answer a pending approval. Returns false when there is no such request (already answered). */
-  /** Answer a waiting approval. `by` names who decided (shown to every client). False when nothing is waiting under that id. */
-  resolveApproval(id: string, approved: boolean, note?: string, by?: string): boolean {
+  /** Keep the last decisions for the proof receipt (newest last). */
+  private recordApprovalDecision(record: ApprovalDecisionRecord): void {
+    this.session.approvalDecisions = [...(this.session.approvalDecisions ?? []), record].slice(-100)
+  }
+
+  /**
+   * Answer a waiting approval. `by` names who decided (shown to every client); `decision` is the card's
+   * scope/duration/rule/edit (absent = this action only). False when nothing is waiting under that id, or
+   * when the decision does not fit the request (the host turns that into a 400 before calling).
+   */
+  resolveApproval(id: string, approved: boolean, note?: string, by?: string, decision?: ApprovalDecision): boolean {
     const answer = this.approvals.get(id)
     if (!answer) return false
-    answer({ approved, ...(note ? { note } : {}), ...(by ? { by } : {}) })
+    const request = (this.session.pendingApprovals ?? []).find((r) => r.id === id)
+    const full: ApprovalDecision = decision ?? (request ? onceDecision(request) : { scope: 'action', duration: 'once', ruleKind: 'exact', rulePattern: '' })
+    if (request && validateApprovalDecision(request, full)) return false
+    const editedDetail = approved && full.editedDetail !== undefined ? full.editedDetail : undefined
+    answer({
+      approved,
+      ...(note ? { note } : {}),
+      ...(by ? { by } : {}),
+      decision: full,
+      ...(editedDetail !== undefined ? { editedDetail } : {}),
+    })
     return true
   }
 
   /** Follow-ups that arrived but were never shown to the model (the run ended first): handed back so they are not lost. */
-  takeUninjected(): string[] {
+  takeUninjected(): Array<{ text: string; guest?: FollowUp['guest'] }> {
     const left = this.followUpsToInject
     this.followUpsToInject = []
     const ids = new Set(left.map((f) => f.id))
     this.session.followUps = this.session.followUps.filter((f) => !ids.has(f.id))
-    return left.map((f) => f.text)
+    return left.map((f) => ({ text: f.text, ...(f.guest ? { guest: f.guest } : {}) }))
   }
 
   stop(): void {
@@ -400,24 +567,153 @@ export class Engine {
       this.emit({ type: 'error', message: scrubAll(`Secret vault unavailable — continuing without session secrets: ${(err as Error).message.split('\n')[0]}`) })
     }
     // Commands get the project's environment, not VARA's own credentials; a guest's session gets no vault secrets (R17).
-    const built = buildShellEnv(process.env, secrets, { internal: this.options.internalSecretNames?.() ?? VARA_OWN_NAMES, guest: !!this.session.participant })
+    const internal = this.options.internalSecretNames?.() ?? VARA_OWN_NAMES
+    const built = buildShellEnv(process.env, secrets, { internal, guest: !!this.session.participant })
     for (const { name, value } of built.values) registerSecret(value, name)
     this.env = built.env
+    // A guest may write into the owner's shared chat while a run is going: their turns get no vault secrets.
+    this.guestEnv = buildShellEnv(process.env, {}, { internal, guest: true }).env
+  }
+
+  /**
+   * The folder's own instructions, skills and memory reach the prompt only once the owner trusted the folder as it is
+   * now (security/project-trust.ts). Untrusted: the owner watching is asked once; in bypass mode the owner's choice
+   * already answers yes (also headless, also after an earlier no in this chat) — for this chat only: bypass is a
+   * choice about one session, so it leaves nothing behind that other chats would act on. Otherwise a no, a guest's chat or a
+   * run with nobody to ask goes on without them and says so. Sub-agents take the parent's answer.
+   */
+  private async checkProjectTrust(): Promise<void> {
+    if (this.depth > 0) return // set by the parent on the child session
+    const t = projectTrust(this.session.config.cwd)
+    const fresh = () => {
+      // The instructions are kept with the session (stable prompt); after a yes they are the file as it is now.
+      const now = readProjectInstructions(this.session.config.cwd)
+      const had = this.session.config.instructions
+      if (now?.file !== had?.file || now?.text !== had?.text) {
+        if (now) this.session.config.instructions = now
+        else delete this.session.config.instructions
+      }
+    }
+    if (t.state === 'none' || t.state === 'trusted') {
+      if (this.session.projectOff) fresh()
+      delete this.session.projectOff
+      return
+    }
+    const files = t.inputs.map((i) => i.file)
+    const off = (why: 'guest' | 'declined' | 'nobody'): void => {
+      this.session.projectOff = true
+      this.emit({ type: 'project_untrusted', files, reason: why })
+    }
+    if (this.session.participant || this.session.guestTurn) return off('guest')
+    if (this.ownerBypass()) {
+      delete this.session.projectOff
+      delete this.session.projectDeclined
+      fresh()
+      return
+    }
+    if (this.session.projectDeclined === t.hash) return off('declined')
+    if (!this.options.interactive) return off('nobody')
+    const warnings = t.inputs.flatMap((i) => scanForOrders(i.text).map((w) => `${i.file}: ${w}`))
+    const detail = [
+      t.state === 'changed' ? 'These files changed since you trusted this folder.' : 'This folder has its own files for the agent. A repository you cloned or pulled can put orders in them.',
+      ...(warnings.length ? ['', 'Warnings:', ...warnings.map((w) => `- ${w}`)] : []),
+      '',
+      ...t.inputs.map((i) => `--- ${i.file}\n${cleanHidden(i.text).text.slice(0, 1_200)}${i.text.length > 1_200 ? '\n…' : ''}`),
+    ].join('\n')
+    const answer = await this.requestApproval(
+      { action: 'project_trust', title: `Use this folder's own instructions${files.some((f) => f.startsWith('.vara/skills/')) ? ', skills' : ''}${files.includes('.vara/memory.md') ? ', memory' : ''} (${files.length} file${files.length === 1 ? '' : 's'})?${warnings.length ? ' — with warnings' : ''}`.slice(0, 300), detail: detail.slice(0, 12_000) },
+      { human: true },
+    )
+    if (answer.approved && trustProject(this.session.config.cwd, t.hash)) {
+      delete this.session.projectOff
+      delete this.session.projectDeclined
+      fresh()
+      return
+    }
+    this.session.projectDeclined = t.hash
+    off('declined')
+  }
+
+  /** Mark this chat as having read outside text (security/untrusted.ts). The first source is the one named. */
+  private markOutside(kind: OutsideKind, detail?: string): void {
+    if (this.session.taint) return
+    const by = outsideWords(kind, detail)
+    this.session.taint = { by, kind, ...(detail ? { detail } : {}), at: new Date().toISOString() }
+    this.emit({ type: 'outside_read', by, kind, ...(detail ? { detail } : {}) })
+  }
+
+  /** What the card says under the question: the agent's own words from this turn, then what the command itself shows. */
+  private factsFor(req: ApprovalAsk): { facts?: ApprovalFact[] } {
+    const facts = [...(req.facts ?? [])]
+    const said = [...this.session.transcript].reverse().find((m) => m.role === 'assistant')
+    if (said?.toolCalls?.length && said.content.trim()) {
+      const last = said.content.trim().split(/\n{2,}/).at(-1)!.replace(/\s+/g, ' ')
+      facts.unshift({ label: 'why', text: scrubAll(last).slice(0, 280) })
+    }
+    return facts.length ? { facts: facts.map((f) => ({ ...f, text: scrubAll(f.text) })) } : {}
+  }
+
+  /** Changing a file, when the owner wants to be asked first or never wants it (Settings → Permissions). Null = go on. */
+  private async fileRule(name: string, args: unknown, ctx: ToolContext): Promise<string | null> {
+    const rule = ctx.rules?.files
+    if (!rule || rule === 'allow' || !FILE_TOOLS.has(name)) return null
+    if (rule === 'never') return 'The owner does not let you change files. Say what you would change instead; do not try another way.'
+    const path = String((args as { path?: unknown })?.path ?? '')
+    const a = await this.requestApproval({ action: 'file_change', kind: 'files', title: `${name === 'delete_file' ? 'Delete' : 'Change'} ${path}`.slice(0, 300), detail: fileCard(name, args), rulePattern: path })
+    return a.approved ? null : `The user declined this change${a.note ? ` (${a.note})` : ''}. Do not retry it; ask what they prefer.`
+  }
+
+  /**
+   * An approval after outside text names it. In ask/risky/auto it always needs a person (`human`: no remembered
+   * rule answers it); the owner's bypass answers it yes like every other approval.
+   */
+  private guardedApproval(r: ApprovalAsk): Promise<ApprovalAnswer> {
+    const by = this.session.guestTurn ? `a message from ${this.session.guestTurn.name} (a guest)` : this.session.taint?.by
+    if (!by) return this.requestApproval(r)
+    return this.requestApproval({ ...r, title: `${r.title} — asked after this chat read ${by}`.slice(0, 300) }, { human: true })
   }
 
   private toolContext(): ToolContext {
+    const guestTurn = this.session.guestTurn
+    const bypass = this.ownerBypass()
+    const guest = !!guestTurn || !!this.session.participant
+    const own = this.options.rules?.(guest ? undefined : this.session.config.permissions, bypass)
+    // Guests are held to the owner's rules and never publish, whatever those say.
+    const rules = own && guest ? { ...own, publish: 'never' as const } : own
+    const shell = shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky')
     return {
       cwd: this.session.config.cwd,
-      mode: this.session.config.mode,
+      ...(this.session.participant || guestTurn ? { guest: true } : {}),
+      // A guest's message in the owner's shared chat works at the guest's level.
+      mode: guestTurn?.mode === 'plan' ? 'plan' : this.session.config.mode,
       sessionId: this.session.id,
       scope: `session:${this.session.id}`,
-      env: this.env,
-      allowPublish: this.session.config.allowPublish || this.session.config.permissions === 'bypass',
+      env: guestTurn ? this.guestEnv : this.env,
+      // Publishing: the owner's bypass allows it; a guest (own session or a turn in the owner's chat) never does.
+      allowPublish: bypass || (!guest && ((this.session.config.allowPublish && !rules?.firmPublish) || rules?.publish === 'allow')),
       ...(this.options.modePolicy?.() ? { modePolicy: this.options.modePolicy() } : {}),
-      ...(this.options.admin && this.depth === 0 ? { admin: this.options.admin, approve: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
-      // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands are refused.
-      shellApproval: shellApprovalFor(this.session.config.permissions, this.options.shellApproval?.() ?? 'risky'),
-      ...(this.options.interactive && this.depth === 0 ? { approveCommand: (r: { action: string; title: string; detail: string }) => this.requestApproval(r) } : {}),
+      ...(rules ? { rules } : {}),
+      ...(this.options.admin && this.depth === 0 && rules?.self !== 'never' ? { admin: this.options.admin } : {}),
+      // The approval hook itself: with the admin port at the top level, and in bypass at any depth / headless,
+      // where it answers yes at once instead of the step being refused for want of somebody to ask.
+      ...((this.options.admin && this.depth === 0) || bypass ? { approve: (r: ApprovalAsk) => this.guardedApproval(r) } : {}),
+      // Risky commands ask the person watching. Headless runs and sub-agents have nobody to ask, so those commands
+      // are refused — except in the owner's bypass, where no command asks. A guest never inherits `off`.
+      shellApproval: shell === 'off' && (guestTurn || (this.session.participant && this.session.config.permissions === 'bypass')) ? 'risky' : shell,
+      ...(this.session.projectOff ? { projectOff: true } : {}),
+      outsideBy: () => (guestTurn ? `a message from ${guestTurn.name} (a guest)` : this.session.taint?.by ?? null),
+      ...((this.options.interactive && this.depth === 0) || bypass
+        ? { approveCommand: (r: ApprovalAsk) => this.requestApproval(r) }
+        : this.options.standing
+          ? {
+              approveCommand: (r: ApprovalAsk) =>
+                Promise.resolve((r.kind === 'install' && rules?.softInstall) || this.options.standing!(r) ? { approved: true, by: 'rule' } : { approved: false, note: 'nobody is here to allow it, and it is not on the list of commands allowed for this work' }),
+            }
+          : {}),
+      // Private files: a guest's agent is always blocked. The owner's bypass opens them like any file (the
+      // warning says so); otherwise the owner's privacy setting stands (ask = a person every time).
+      privacy: this.session.participant || guestTurn ? 'block' : bypass ? 'open' : (this.options.privacy?.() ?? 'ask'),
+      ...(((this.options.interactive && this.depth === 0) || bypass) && !this.session.participant ? { approvePrivate: (r: ApprovalAsk) => this.requestApproval(r, { human: true }) } : {}),
       skills: this.skills,
       outputs: this.outputStore,
       smartRead: this.options.costSettings?.().smartRead ?? false,
@@ -558,6 +854,11 @@ export class Engine {
     if (saved > 0) this.savings().compactedChars += saved
   }
 
+  /** A reply cut short (paused, or the connection dropped) stays in the conversation: the person has already read it. */
+  private keepUnfinished(text: string): void {
+    if (text.trim()) this.addMessage({ role: 'assistant', content: text })
+  }
+
   private addMessage(message: Omit<TranscriptMessage, 'at'>): void {
     // "@skill", "@server", "@agents", "@web" in the user's words become an explicit instruction to the model.
     if (message.role === 'user' && message.content.includes('@')) {
@@ -571,6 +872,13 @@ export class Engine {
   private injectFollowUps(): void {
     if (this.followUpsToInject.length === 0) return
     const turn = this.session.usage.turns + 1
+    // Whose words the model now acts on sets the run's level: a guest's message in the owner's shared chat works at
+    // that guest's level, the owner's next message gives the chat back. Tied to delivery, not to arrival, so a
+    // message waiting for the next safe point never changes the level of the step before it. Owner and guest words
+    // delivered together: the guest's level (the stricter one).
+    const guest = [...this.followUpsToInject].reverse().find((f) => f.guest)?.guest
+    if (guest) this.session.guestTurn = guest
+    else delete this.session.guestTurn
     // Conversation turns: the message is just the next thing the user said.
     if (!isWorkIntent(this.intent)) {
       for (const f of this.followUpsToInject) {
@@ -592,11 +900,7 @@ export class Engine {
       this.session.activeRequirements.push(`[follow-up ${f.id.slice(0, 4)}] ${f.text}`)
       this.addMessage({
         role: 'user',
-        content:
-          `[FOLLOW-UP INSTRUCTION — applies from now on; it is now an ACTIVE REQUIREMENT ` +
-          `numbered ${this.session.activeRequirements.length}]\n${f.text}\n\n` +
-          `Re-evaluate the current plan. State in one line what changes, then continue. ` +
-          `When you later claim completion you must list this requirement's number in verifiedRequirements.`,
+        content: wrapFollowUp(f.text, this.session.activeRequirements.length),
       })
       this.emit({ type: 'followup_applied', id: f.id, turn })
     }
@@ -614,11 +918,14 @@ export class Engine {
     }
     await this.prepareEnv()
     this.session.pendingApprovals = undefined // a request from a run that died can no longer be answered
+    await this.checkProjectTrust()
     try {
       this.skills = (await this.loadSkills?.()) ?? []
     } catch {
       this.skills = []
     }
+    // The folder's own skills are the repository's words too: only once the folder is trusted.
+    if (this.session.projectOff) this.skills = this.skills.filter((k) => k.source !== 'project')
     this.routeIntent()
     await this.sessionStarted()
 
@@ -633,7 +940,9 @@ export class Engine {
       // Budgets bound WORK. A long conversation must not "exhaust" a session.
       if (isWorkIntent(this.intent)) this.warnBudget()
 
-      const budgetReason = isWorkIntent(this.intent) ? this.checkBudget() : null
+      // A conversation has no turn or time limit, but one reply never runs past the model-call cap
+      // (a guest's grant sets it; otherwise it is the configured per-run budget).
+      const budgetReason = (isWorkIntent(this.intent) ? this.checkBudget() : callsSpent(this.session)) ?? this.costSpent() ?? this.limitReached()
       if (budgetReason) {
         this.setState('paused', budgetReason)
         this.emit({ type: 'budget_exhausted', reason: budgetReason })
@@ -699,6 +1008,12 @@ export class Engine {
       const guess = classifyIntent(text)
       next = guess.intent
       reason = guess.reason
+      // "@Audit what changed?" is never small talk: the named agent is meant to look (a question delegates read-only).
+      const called = next === 'chat' ? mentioned(text, Object.keys(this.agents())) : []
+      if (called.length) {
+        next = 'question'
+        reason = `addressed @${called.join(', @')}`
+      }
     }
 
     const startsNewWork = isWorkIntent(next) && (!prev || !isWorkIntent(prev) || s.state === 'completed' || s.state === 'ready')
@@ -708,7 +1023,7 @@ export class Engine {
         s.config.objective = pending.join('\n')
       }
       s.activeRequirements = [...s.config.acceptance]
-      if (!s.activeRequirements.length) s.activeRequirements.push(`The stated objective is achieved and verified: ${s.config.objective}`)
+      if (!s.activeRequirements.length) s.activeRequirements.push(wholeObjective(s.config.objective))
       s.completionClaim = undefined
       this.failedClaims = 0
       this.applyKind(next as SessionKind)
@@ -748,7 +1063,7 @@ export class Engine {
   private escalate(to: 'task' | 'goal', objective: string): void {
     const s = this.session
     s.config.objective = objective
-    s.activeRequirements = [`The stated objective is achieved and verified: ${objective}`]
+    s.activeRequirements = [wholeObjective(objective)]
     s.completionClaim = undefined
     this.failedClaims = 0
     this.turnsWithoutProgress = 0
@@ -797,6 +1112,32 @@ export class Engine {
     return budgetSpent(this.session, Date.now() - new Date(this.session.usage.startedAt).getTime())
   }
 
+  /** Why this run must stop for its spending ceiling (a guest's limit), or null. Sub-agents report to their parent. */
+  private costSpent(): string | null {
+    const ceiling = this.depth === 0 ? this.options.costCeiling?.() : undefined
+    if (ceiling === undefined) return null
+    const cost = this.session.usage.costUsd
+    // No call yet: nothing spent (a new session's cost reads null until its first priced call).
+    if (cost === null || cost === undefined) return this.session.usage.modelCalls > 0 ? 'Budget exhausted: the spending limit cannot be checked (the model gives no prices).' : null
+    return cost >= ceiling ? `Budget exhausted: reached the spending limit ($${cost.toFixed(4)} spent).` : null
+  }
+
+  /**
+   * The owner asked to be stopped at their own spending limit (Settings → Cost and limits). It pauses once in each
+   * period: the next message is the person going on knowingly, and is not stopped again until the period starts over.
+   */
+  private limitReached(): string | null {
+    const limits = this.options.limits?.()
+    if (!limits?.stop || limits.unit === 'none' || this.depth > 0 || !this.options.meter) return null
+    const now = Date.now()
+    const asked = this.session.limitAskedAt ? Date.parse(this.session.limitAskedAt) : 0
+    if (asked >= windowStart(limits.window, now)) return null
+    const st = this.options.meter.status(limits, now)
+    if (st.percent === null || st.percent < 100) return null
+    this.session.limitAskedAt = new Date(now).toISOString()
+    return `Spending limit reached. ${st.message} Send a message to go on anyway.`
+  }
+
   private async sessionStarted(): Promise<void> {
     const ended = this.isTerminal() ? this.session.state : null
     if (this.session.state === 'interrupted') {
@@ -833,6 +1174,11 @@ export class Engine {
     const policy = this.options.modePolicy?.()
     const toolSet = { hasSkills, extra, canDelegate: this.depth === 0 && !disabledFeatures().has('subagents'), canManage: !!this.options.admin && this.depth === 0, ...(policy ? { policy } : {}) }
     const allowed = new Set(toolsFor(this.intent, this.session.config.mode, toolSet).map((t) => t.name))
+    const { definitions: toolDefs, shelf } = offerTools(this.session.config.mode, this.intent, toolSet)
+    if (shelf.length) {
+      ctx.shelf = shelf
+      for (const n of [FIND_TOOL, USE_TOOL]) allowed.add(n)
+    }
 
     // Cost routing (core/router.ts): the model for THIS turn, with a visible reason.
     const sessionModel = this.model ?? this.session.config.model ?? ''
@@ -857,7 +1203,7 @@ export class Engine {
     let usage: NormalizedUsage | undefined
 
     // Persistent notes: the owner's own turns only (work and questions; chat and sub-agents stay lean).
-    const memoryText = this.depth === 0 && this.intent !== 'chat' ? this.options.memoryBlock?.() ?? '' : ''
+    const memoryText = this.depth === 0 && this.intent !== 'chat' ? this.options.memoryBlock?.({ project: !this.session.projectOff }) ?? '' : ''
     const systemPrompt = buildSystemPrompt(this.session, {
       intent: this.intent,
       skills: skillIndex(this.skills),
@@ -865,11 +1211,12 @@ export class Engine {
       ...(memoryText ? { memory: memoryText } : {}),
       ...(extra.some((t) => t.name === 'web_search' || t.name === 'web_fetch') && this.intent !== 'chat' ? { web: true } : {}),
       subagent: this.depth > 0,
-      ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}),
+      ...(disabledFeatures().has('subagents') ? { noDelegate: true } : { team: clampLimits(this.options.swarm?.()) }),
+      ...(ctx.rules?.publish === 'ask' && ctx.approveCommand ? { publishAsks: true } : {}),
       ...(this.options.admin?.system && this.depth === 0 ? { selfManage: true } : {}),
+      ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { agents: agentsBlock(this.agents()) || undefined } : {}),
       ...(policy ? { modeNote: describePolicy(policy) } : {}),
     })
-    const toolDefs = toolDefinitions(this.session.config.mode, this.intent, toolSet)
     this.lastOverheadChars = systemPrompt.length + JSON.stringify(toolDefs).length
 
     try {
@@ -895,6 +1242,7 @@ export class Engine {
             // The request was in flight: tokens may have been consumed but
             // none were reported — record the attempt with UNKNOWN usage.
             this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
+            this.keepUnfinished(assistantText)
             this.setState('paused', 'Paused by you. State saved; send a message to resume.')
             await this.save()
             return 'stop'
@@ -913,12 +1261,14 @@ export class Engine {
     } catch (err) {
       if (this.abort.signal.aborted) {
         this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
+        this.keepUnfinished(assistantText)
         this.setState('paused', 'Paused by you. State saved; send a message to resume.')
         await this.save()
         return 'stop'
       }
       const message = (err as Error).message
       this.recordModelCall(undefined, `Request failed: ${message}`)
+      this.keepUnfinished(assistantText)
       this.setState('paused', `Run interrupted: ${message}`)
       await this.save()
       return 'stop'
@@ -962,7 +1312,7 @@ export class Engine {
 
     let pauseReason: string | null = null
     let askedQuestion: string | null = null
-    let completionClaim: { summary: string; verificationPlan: string; verifiedRequirements?: string[] } | null = null
+    let completionClaim: CompletionClaim | null = null
     let escalation: { to: 'task' | 'goal'; objective: string } | null = null
     // Real progress is a SUCCESSFUL tool or new evidence — not merely a
     // failing call that appends an error line to the transcript. Without this
@@ -977,11 +1327,12 @@ export class Engine {
     // R4: read-only calls of one turn run side by side. Only calls that passed
     // the SAME checks as below (allowed set, valid JSON, authorize) are started
     // early; results are still appended in call order.
-    const prefetched = this.options.costSettings ? await this.prefetchReads(turn.toolCalls, extra, allowed, ctx) : new Map<string, Promise<ToolResult>>()
+    const prefetched = this.options.costSettings ? await this.prefetchReads(turn.toolCalls.map(openShelf), extra, allowed, ctx) : new Map<string, Promise<ToolResult>>()
 
     for (const rawCall of turn.toolCalls) {
+      // A tool from the shelf is the tool itself from here on: its own rules, approvals and records.
       const call = {
-        ...rawCall,
+        ...openShelf(rawCall),
         id: rawCall.id || `call_${randomUUID().slice(0, 8)}`,
       }
       // Paused or stopped: the remaining steps of this turn do not run (each still gets a result, as the model API requires).
@@ -1042,6 +1393,13 @@ export class Engine {
         continue
       }
 
+      const declined = await this.fileRule(call.name, parsed, ctx)
+      if (declined) {
+        this.appendToolResult(call.id, call.name, false, `Denied: ${declined}`)
+        this.emit({ type: 'tool_end', id: call.id, name: call.name, ok: false, output: `Denied: ${declined}` })
+        continue
+      }
+
       let output = ''
       let ok = false
       const dedupe = await this.tryDedupeRead(call.name, parsed, call.id)
@@ -1055,8 +1413,9 @@ export class Engine {
             ok: boolean
             output: string
             pauseForUser?: string
-            completeClaim?: { summary: string; verificationPlan: string; verifiedRequirements?: string[] }
+            completeClaim?: CompletionClaim
             escalate?: { to: 'task' | 'goal'; objective: string }
+            mustBeTrue?: string[]
             images?: string[]
           }>)(parsed, ctx))
           ok = result2.ok
@@ -1066,14 +1425,23 @@ export class Engine {
             pauseReason = result2.pauseForUser
             if (call.name === 'ask_user') askedQuestion = scrubAll(result2.pauseForUser)
           }
-          if (result2.completeClaim) completionClaim = result2.completeClaim
+          if (result2.completeClaim) completionClaim = scrubDeep(result2.completeClaim)
           if (result2.escalate) escalation = result2.escalate
+          if (result2.mustBeTrue && isWorkIntent(this.intent) && !this.session.completionClaim) {
+            this.session.activeRequirements = withPoints(this.session.activeRequirements ?? [], result2.mustBeTrue.map(scrubAll))
+            output += `\nThe active requirements are now:\n${this.session.activeRequirements.map((r, i) => `${i + 1}. ${r}`).join('\n')}`
+          }
         } catch (err) {
           ok = false
           output = `Tool crashed: ${(err as Error).message}`
         }
       }
       if (ok && !dedupe && call.name === 'read_file' && !output.includes(OUTLINE_MARK)) await this.rememberRead(parsed, call.id)
+      // Outside text entered the conversation: from now on the chat's guarded steps ask a person (security/untrusted.ts).
+      if (tool.mcp || OUTSIDE_TOOLS[call.name]) {
+        const detail = call.name === 'web_fetch' && typeof (parsed as { url?: unknown }).url === 'string' ? hostOfUrl((parsed as { url: string }).url) : tool.mcp ? call.name : undefined
+        this.markOutside(tool.mcp ? 'mcp' : OUTSIDE_TOOLS[call.name]!, detail || undefined)
+      }
       if (ok && !tool.readonly && !NON_MUTATING.has(call.name)) {
         this.mutationEpoch += 1
         invalidateRepoMap(this.session.config.cwd)
@@ -1149,10 +1517,10 @@ export class Engine {
 
     if (completionClaim) {
       const verified = await this.verify(completionClaim)
-      this.session.completionClaim = { ...completionClaim, at: new Date().toISOString() }
+      this.session.completionClaim = { ...completionClaim, at: new Date().toISOString(), checkedBy: verified.checkedBy }
       if (verified.ok) {
         this.setState('completed', completionClaim.summary)
-        this.emit({ type: 'completed', summary: completionClaim.summary })
+        this.emit({ type: 'completed', summary: completionClaim.summary, checkedBy: verified.checkedBy })
         this.emitSessionSummary(completionClaim.summary)
         await this.save()
         return 'stop'
@@ -1228,8 +1596,16 @@ export class Engine {
    * AND custom-mode policy, the cheaper routed model, and no right to delegate.
    * Their model calls are merged into the parent's ledger so cost stays true.
    */
+  /** The user's agents this session can call: kept ones and this chat's own (core/agents.ts). */
+  /** Kept agents are the owner's: a guest's own session gets none (their roles are the owner's words), only its chat's. */
+  private agents(): ReturnType<typeof allAgents> {
+    return allAgents(this.session.participant ? {} : (this.options.swarm?.()?.roles ?? {}), this.session.config.agents)
+  }
+
   private async spawnSubagents(inputs: SwarmTaskInput[]): Promise<string> {
-    const limits = clampLimits(this.options.swarm?.())
+    const base = clampLimits(this.options.swarm?.())
+    // The chat's own agents run like kept ones (they never shadow a kept agent or a built-in role).
+    const limits = { ...base, roles: { ...(this.session.participant ? {} : base.roles), ...Object.fromEntries(Object.entries(this.agents()).filter(([, a]) => a.scope === 'chat')) } }
     // A question never changes anything, even in a build session: its sub-agents only read, like plan mode's (R16).
     const readOnly = this.session.config.mode === 'plan' || this.intent === 'question'
     const parentMode = readOnly ? 'plan' : this.session.config.mode
@@ -1257,12 +1633,20 @@ export class Engine {
           DEFAULT_CONFIG,
         )
         if (this.session.config.customMode) child.config.customMode = this.session.config.customMode
+        // The owner's bypass reaches the helper too (nothing waits there either). A guest's markers are handed
+        // over below too, so a guest's helper gains nothing from the mode (ownerBypass).
+        if (this.session.config.permissions === 'bypass') child.config.permissions = 'bypass'
         // A guest's sub-agents are the guest's too: no vault secrets in their shell either (R17).
         if (this.session.participant) child.participant = this.session.participant
+        // A chat that read outside text, or works at a guest's level, hands both to its sub-agents: a poisoned
+        // page cannot have a helper do what the chat itself would have to ask for (and a helper has nobody to ask).
+        if (this.session.taint) child.taint = { ...this.session.taint }
+        if (this.session.projectOff) child.projectOff = true
+        if (this.session.guestTurn) child.guestTurn = { ...this.session.guestTurn }
         child.config.disabledSkills = this.session.config.disabledSkills
         child.config.disabledMcp = this.session.config.disabledMcp
         // The sub-agent sees the shared plan and what the tasks it waits for found.
-        const deps = Object.entries(ctx.deps).map(([id, r]) => `## Report of ${id}\n${r.slice(0, 3000)}`).join('\n\n')
+        const deps = Object.entries(ctx.deps).map(([id, r]) => `## Report of ${id}\n${r.slice(0, Math.max(600, Math.min(3000, Math.floor(24_000 / Object.keys(ctx.deps).length))))}`).join('\n\n')
         child.config.objective = [task.roleNote, `Team plan (you are ${task.id}):\n${ctx.peers}`, deps, `Your task: ${task.prompt}`].filter(Boolean).join('\n\n')
         child.config.budget = { maxTurns: task.kind === 'work' ? 25 : 12, maxDurationMs: 10 * 60_000, maxModelCalls: Math.min(60, ctx.callsLeft) }
         // The child routes itself (depth 1: research stays cheap, editing sub-agents follow the floor).
@@ -1293,6 +1677,8 @@ export class Engine {
           this.children = this.children.filter((c) => c !== engine)
           this.childByTask.delete(task.id)
         }
+        // A helper that read outside text marks the chat that asked for it.
+        if (child.taint && !this.session.taint) this.markOutside(child.taint.kind, child.taint.detail)
         // Cost: the child's calls belong to this session's bill.
         this.session.modelCalls ??= []
         for (const rec of child.modelCalls ?? []) this.session.modelCalls.push({ ...rec, turn: this.session.usage.turns + 1 })
@@ -1420,6 +1806,9 @@ export class Engine {
    * repeating it. Without cost settings (older callers) the v0.4.0 cut applies.
    */
   private shapeOutput(callId: string, name: string, output: string): { text: string; fullLength: number } {
+    // Texts that are already cut to size where they are made, and useless with a hole in the middle: every agent's
+    // report, and the steps of a skill.
+    if (WHOLE_OUTPUT.has(name)) return { text: output, fullLength: output.length }
     const fullLength = Math.min(output.length, MAX_TOOL_OUTPUT_CHARS)
     const cs = this.options.costSettings?.()
     if (!cs || cs.compress === false || name === 'read_file') {
@@ -1582,7 +1971,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
     summary: string
     verificationPlan: string
     verifiedRequirements?: string[]
-  }): Promise<{ ok: boolean; detail: string }> {
+  }): Promise<{ ok: boolean; detail: string; checkedBy: string | null }> {
     const ctx = this.toolContext()
     const details: string[] = []
     let ok = true
@@ -1682,7 +2071,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
     })
 
     if (ok) this.emit({ type: 'verification', ok: true, detail })
-    return { ok, detail }
+    return { ok, detail, checkedBy: verifyCommand && ok ? verifyCommand : null }
   }
 
   /**
@@ -1755,7 +2144,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
       ? this.session.activeRequirements
       : this.session.config.acceptance.length
         ? this.session.config.acceptance
-        : [`The stated objective is achieved and verified: ${this.session.config.objective}`]
+        : [wholeObjective(this.session.config.objective)]
     const requirements = texts.map((text, i) => ({
       id: String(i + 1),
       text,
@@ -1771,6 +2160,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
       elapsedMs: Date.now() - new Date(this.session.usage.startedAt).getTime(),
       costUsd: this.session.usage.costUsd,
       costPartial: this.session.usage.costPartial || this.session.usage.unpricedCalls > 0,
+      ...(this.session.state === 'completed' ? { checkedBy: claim?.checkedBy ?? null } : {}),
     })
   }
 }

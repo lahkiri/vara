@@ -40,6 +40,9 @@ const MEMORY = 2_000
 /** Events that must survive a crash the moment they are written. */
 const DURABLE = new Set(['approval_request', 'approval_resolved', 'completed', 'error', 'question', 'answer', 'budget_exhausted', 'session_summary', 'message'])
 
+/** Events that come after the message being written was finished (or given up). A person's message does not end it. */
+const WRITTEN = new Set(['turn', 'tool_start', 'state', 'completed'])
+
 type Listener = (r: LogRecord) => void
 
 export class SessionLog {
@@ -49,6 +52,8 @@ export class SessionLog {
   private textAt = ''
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly listeners = new Set<Listener>()
+  /** The message the model is writing now, as far as it got. It is in no saved transcript until it is finished. */
+  private unfinished = ''
   private pending: Array<{ line: string; durable: boolean }> = []
   private writing: Promise<void> | null = null
 
@@ -98,6 +103,15 @@ export class SessionLog {
     this.record({ type: 'text', delta }, this.textAt)
   }
 
+  /**
+   * Where the log stands and what is being written at this moment, for a snapshot of the session: a client that
+   * takes the snapshot and then every event after `seq` has everything exactly once, however late it joined.
+   */
+  position(): { seq: number; draft: string } {
+    this.flushText()
+    return { seq: this.last, draft: this.unfinished }
+  }
+
   /** The records held in memory (the recent tail), oldest first. */
   recent(): LogRecord[] {
     this.flushText()
@@ -126,6 +140,8 @@ export class SessionLog {
 
   private record(event: LogEvent, at: string): LogRecord {
     const r: LogRecord = { seq: ++this.last, at, event }
+    if (event.type === 'text') this.unfinished += String(event.delta ?? '')
+    else if (WRITTEN.has(event.type)) this.unfinished = ''
     this.memory.push(r)
     if (this.memory.length > MEMORY) this.memory.splice(0, this.memory.length - MEMORY)
     const stored = scrubDeep({ seq: r.seq, at, ...event }, reasoningForDisk)

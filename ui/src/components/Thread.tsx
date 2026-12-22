@@ -1,0 +1,229 @@
+import { useContext, useState, type ReactNode } from 'react'
+import { LangContext, useT, type Key } from '../i18n'
+import { usePrefs } from '../prefs'
+import { buildThread, readNames, shortMs, type Block, type Step, type StepKind } from '../steps'
+import { countStatus, type SwarmRunModel } from '../swarm-model'
+import { buildItems, toolSummary } from '../transcript'
+import type { SessionView } from '../types'
+import { AttachedImage } from './Attached'
+import { Markdown } from './Markdown'
+import { withAgentTags } from './MyAgents'
+import { QUIET_TOOLS, simpleFlag, toolWord } from './Simple'
+import { CopyButton, Icon } from './ui'
+
+const ICON: Record<StepKind, string> = { read: 'eye', find: 'search', change: 'edit', add: 'edit', delete: 'trash', run: 'terminal', web: 'globe', agents: 'branch', plan: 'list', ask: 'help', done: 'check', tool: 'link' }
+
+/** `+5 −2`, always left to right. */
+export function Count({ adds, dels }: { adds: number; dels: number }) {
+  return (
+    <bdi dir="ltr" className="count num">
+      {adds || !dels ? <span className="ok">+{adds}</span> : null}
+      {adds && dels ? ' ' : null}
+      {dels ? <span className="bad">−{dels}</span> : null}
+    </bdi>
+  )
+}
+
+/** One node of the thread: the line that runs from the request to the proof passes through its mark. */
+export function Node({ icon, tone, end, children, className }: { icon?: string; tone?: 'wait' | 'run' | 'ok' | 'bad'; end?: boolean; children: ReactNode; className?: string }) {
+  return (
+    <div className={`tr${end ? ' end' : ''}${className ? ` ${className}` : ''}`}>
+      <span className={`nd${tone ? ` nd-${tone}` : ''}`}>{icon ? <Icon name={icon} size={14} /> : <i className="nd-dot" />}</span>
+      <div className="tr-body">{children}</div>
+    </div>
+  )
+}
+
+/** A step in words: "Read 6 files", "Changed coupons.ts", "Ran npm test". */
+function useStepWords(): (s: Step) => { words: string; subject: ReactNode } {
+  const t = useT()
+  const { lang } = useContext(LangContext)
+  const { prefs } = usePrefs()
+  return (s) => {
+    const mono = (x: string): ReactNode => (prefs.toolDetails && x ? <bdi dir="ltr" className="m clip">{x}</bdi> : null)
+    if (simpleFlag.on) return { words: toolWord(s.items[0]!.name, lang), subject: mono(s.kind === 'run' ? '' : s.subject) }
+    switch (s.kind) {
+      case 'read': {
+        const names = readNames(s)
+        const [a, b] = names
+        const rest = names.length - 2
+        if (s.items.length === 1) return { words: t(s.items[0]!.name === 'read_file' ? 'step_read1' : 'step_look'), subject: mono(names[0] ?? '') }
+        return { words: t('step_read', { n: s.items.length }), subject: prefs.toolDetails ? <span className="t3 clip"><bdi dir="ltr">{a}{b ? `, ${b}` : ''}</bdi>{rest > 0 ? ` ${t('step_more', { n: rest })}` : ''}</span> : null }
+      }
+      case 'tool':
+        return { words: t('step_tool'), subject: mono(s.subject) }
+      case 'agents':
+        return { words: t('ag_title'), subject: null }
+      default:
+        return { words: t(`step_${s.kind}` as Key), subject: mono(s.subject) }
+    }
+  }
+}
+
+function StepRow({ step, onOpen, selected }: { step: Step; onOpen?: () => void; selected?: boolean }) {
+  const t = useT()
+  const say = useStepWords()
+  const [open, setOpen] = useState(false)
+  const { words, subject } = say(step)
+  const failed = step.state === 'failed'
+  return (
+    <Node icon={failed ? 'x' : ICON[step.kind]} {...(step.state === 'running' ? { tone: 'run' as const } : failed ? { tone: 'bad' as const } : {})} className={selected ? 'sel' : ''}>
+      <button className="step" onClick={() => (onOpen ? onOpen() : setOpen((o) => !o))} {...(onOpen ? {} : { 'aria-expanded': open })}>
+        <span className="step-words">{words}</span>
+        {subject}
+        {step.result ? <span className={/failed/.test(step.result) ? 'bad' : 't3'}>{t(/failed/.test(step.result) ? 'tr_failed' : 'tr_passed', { n: Number.parseInt(step.result, 10) })}</span> : null}
+        <span className="sp" />
+        {step.adds !== undefined ? <Count adds={step.adds} dels={step.dels ?? 0} /> : null}
+        {step.state === 'running' ? <span className="run small">{t('st_working')}</span> : failed && !step.result ? <span className="bad small">{t('failed')}</span> : step.adds === undefined && step.ms !== undefined && step.ms >= 50 ? <span className="t3 num small">{shortMs(step.ms)}</span> : null}
+      </button>
+      {open ? (
+        <div className="step-more">
+          {step.items.map((i) => (
+            <div key={i.id} dir="ltr">
+              <div className="step-call m">{i.name} <span className="t3">{toolSummary({ name: i.name, arguments: i.args })}</span></div>
+              {i.output !== undefined && i.output.trim() ? <pre>{i.output.length > 6000 ? `${i.output.slice(0, 6000)}\n… (${i.output.length - 6000} more characters)` : i.output}</pre> : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </Node>
+  )
+}
+
+/** What a folded run did, in words: "Read, changed 5 files, ran commands". */
+function foldedWords(b: Extract<Block, { kind: 'folded' }>, t: (k: Key, v?: Record<string, string | number>) => string): string {
+  const has = (k: StepKind): boolean => b.kinds.includes(k)
+  const parts = [has('read') || has('find') ? t('fold_read') : '', b.files ? t('fold_files', { n: b.files }) : '', has('run') ? t('fold_run') : '', has('web') ? t('fold_web') : '', has('agents') ? t('fold_agents') : ''].filter(Boolean)
+  return parts.join(t('comma'))
+}
+
+export interface ThreadActions {
+  /** Show a file's change in the Changes tab. */
+  onChange?: (path: string) => void
+  /** Show a command's output in the Terminal tab. */
+  onCommand?: (id: string) => void
+  onAgents: () => void
+}
+
+export function Thread({ view, stream, thinking, activeTool, swarm, actions, isOwner, tail }: {
+  view: SessionView
+  stream: string
+  thinking: string
+  activeTool: string | null
+  swarm: SwarmRunModel[]
+  actions: ThreadActions
+  isOwner: boolean
+  /** What waits for the person: an approval, a question, a problem. It ends the thread. */
+  tail?: ReactNode
+}) {
+  const t = useT()
+  const { prefs } = usePrefs()
+  const [unfolded, setUnfolded] = useState<Record<number, boolean>>({})
+  // While an approval waits, the call it is about has not failed: it has not run yet, and the card stands for it.
+  const asking = view.state === 'waiting_user' && view.pendingApprovals.length > 0
+  const running = view.state === 'running'
+  const items = buildItems(view).filter((i) => !(simpleFlag.on && i.kind === 'tool' && QUIET_TOOLS.has(i.name) && i.name !== 'complete'))
+  const blocks = buildThread(items, running || asking)
+  const done = view.state === 'completed'
+  // A question that still waits is the card below; saying "Asked you" above it adds nothing.
+  const end = blocks.at(-1)
+  if (view.state === 'waiting_user' && end?.kind === 'step' && (end.step.kind === 'ask' || (asking && end.step.state === 'running'))) blocks.pop()
+
+  const draw = (b: Block, key: string, last: boolean): ReactNode => {
+    if (b.kind === 'user')
+      return (
+        <div className="you" key={key}>
+          {b.item.author ? <div className="t3 small">{b.item.author}</div> : null}
+          <div dir="auto" className="you-text">{withAgentTags(b.item.text, view.agents)}</div>
+          {b.item.images?.length || b.item.files?.length ? (
+            <div className="attached">
+              {b.item.images?.map((im) => <AttachedImage key={im.id} sessionId={view.id} file={im.id} name={im.name} />)}
+              {b.item.files?.map((f) => <span className="chip" key={f}><Icon name="file" size={12} /> {f}</span>)}
+            </div>
+          ) : null}
+        </div>
+      )
+    if (b.kind === 'say')
+      return (
+        <Node key={key} className="say" end={last} {...(last && done && view.proof && view.proof.total > 0 && view.proof.proven === view.proof.total ? { icon: 'check', tone: 'ok' as const } : {})}>
+          <Markdown text={b.item.text} />
+          {last && !running ? <div className="say-tools"><CopyButton text={b.item.text} /></div> : null}
+        </Node>
+      )
+    if (b.kind === 'folded') {
+      const n = Number(key)
+      if (unfolded[n]) return b.steps.map((x, i) => draw(x, `${key}.${i}`, false))
+      return (
+        <Node key={key} icon="list">
+          <button className="step" onClick={() => setUnfolded((u) => ({ ...u, [n]: true }))} aria-expanded={false}>
+            <span className="step-words">{t('fold_steps', { n: b.count })}</span>
+            <span className="t3 clip">{foldedWords(b, t)}</span>
+            <span className="sp" />
+            {b.ms !== undefined ? <span className="t3 num small">{shortMs(b.ms)}</span> : null}
+          </button>
+        </Node>
+      )
+    }
+    const s = b.step
+    const first = s.items[0]!
+    if (s.kind === 'agents') {
+      const run = swarm.find((r) => r.key === first.id)
+      if (run) return <AgentsStep key={key} run={run} onOpen={actions.onAgents} />
+    }
+    const path = ((): string => {
+      try {
+        return String((JSON.parse(first.args) as { path?: unknown }).path ?? '')
+      } catch {
+        return ''
+      }
+    })()
+    const open = simpleFlag.on || s.state === 'failed' ? undefined : (s.kind === 'change' || s.kind === 'add' || s.kind === 'delete') && path && actions.onChange ? () => actions.onChange!(path) : s.kind === 'run' && first.name === 'shell' && actions.onCommand ? () => actions.onCommand!(first.id) : undefined
+    return <StepRow key={key} step={s} {...(open ? { onOpen: open } : {})} />
+  }
+
+  const pendingRuns = swarm.filter((r) => r.live && !items.some((i) => i.kind === 'tool' && i.id === r.key))
+  const problem = view.stateReason && ['paused', 'failed', 'interrupted'].includes(view.state) ? view.stateReason : null
+  const ended = !running && !tail && !problem
+  return (
+    <div className="thread" role="log" aria-live="off">
+      {blocks.map((b, i) => draw(b, String(i), ended && i === blocks.length - 1))}
+      {pendingRuns.map((r) => <AgentsStep key={r.key} run={r} onOpen={actions.onAgents} />)}
+      {isOwner && prefs.showThinking && thinking && running ? (
+        <Node tone="run">
+          <details className="thinking"><summary>{t('thinking')}</summary><p dir="auto">{thinking}</p></details>
+        </Node>
+      ) : null}
+      {stream ? (
+        <Node className="say" end><Markdown text={stream} /></Node>
+      ) : running && !activeTool && !pendingRuns.length ? (
+        <Node tone="run" end><span className="t3 working">{t('working')}</span></Node>
+      ) : null}
+      {problem && !tail ? (
+        <Node icon="alert" tone={view.state === 'paused' ? 'wait' : 'bad'} end>
+          <div className="gate">
+            <h3>{t(`st_${view.state}` as Key)}</h3>
+            <p className="t2" dir="auto">{problem}</p>
+          </div>
+        </Node>
+      ) : null}
+      {tail}
+    </div>
+  )
+}
+
+/** A delegate call, drawn as what it is: a small team, with live status per agent. */
+function AgentsStep({ run, onOpen }: { run: SwarmRunModel; onOpen: () => void }) {
+  const t = useT()
+  const c = countStatus(run)
+  return (
+    <Node icon="branch" {...(run.live ? { tone: 'run' as const } : {})}>
+      <button className="step" onClick={onOpen}>
+        <span className="step-words">{t(run.live ? 'ag_stepLive' : 'ag_stepDone', { n: run.agents.length })}</span>
+        <span className="t3 clip">{run.agents.map((a) => a.title).join(t('comma'))}</span>
+        <span className="sp" />
+        <span className={`num small ${run.live ? 'run' : c.failed ? 'bad' : 't3'}`}>{c.done + c.failed + c.skipped}/{run.agents.length}</span>
+      </button>
+      {run.rejected ? <p className="bad" role="alert">{t('ag_rejected')}: {run.rejected}</p> : null}
+    </Node>
+  )
+}

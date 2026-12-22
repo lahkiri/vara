@@ -1,5 +1,5 @@
 /**
- * Pure rules for desktop control (docs/PLAN.md item 11). Nothing here touches the machine, so all of it is tested in CI.
+ * Pure rules for desktop control. Nothing here touches the machine, so all of it is tested in CI.
  * Real OS control is checked by hand: scripts/desktop-smoke.ts and the checklist in docs/DEVELOPMENT.md.
  */
 

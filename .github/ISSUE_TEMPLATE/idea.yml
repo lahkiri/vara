@@ -1,0 +1,18 @@
+name: An idea / فكرة
+description: Something you tried to do and could not, or that should be easier. / شيء حاولته ولم تستطع، أو يجب أن يكون أسهل.
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What were you trying to do? / ماذا كنت تحاول أن تفعل؟
+      description: The goal, not the button. What do you do today instead? / الهدف لا الزر. وماذا تفعل اليوم بدلًا منه؟
+    validations: { required: true }
+  - type: dropdown
+    attributes:
+      label: Where / أين
+      multiple: true
+      options: [Terminal / الطرفية, Browser / المتصفح, Android app / تطبيق أندرويد, Messaging apps / تطبيقات المراسلة, The agent itself / الوكيل نفسه]
+  - type: textarea
+    attributes:
+      label: What would solve it? / ما الذي يحلّها؟
+      description: Optional. What is open and what is not planned is in [ROADMAP](https://github.com/lahkiri/vara/blob/main/docs/ROADMAP.md). / اختياري. المفتوح وما لا نخطط له في [ما القادم](https://github.com/lahkiri/vara/blob/main/docs/ar/ROADMAP.md).

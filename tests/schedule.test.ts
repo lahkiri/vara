@@ -1,11 +1,12 @@
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG } from '../src/config/config'
+import { schedulesFile } from '../src/config/paths'
 import type { AssistantTurn, Provider, ProviderEvent, ProviderRequest } from '../src/llm/provider'
 import { nextRun, parseSpec } from '../src/schedule/spec'
-import { addJob, dueJobs, getJob, listJobs, readLog, removeJob, updateJob } from '../src/schedule/store'
+import { addJob, claimJob, dueJobs, getJob, listJobs, readLog, removeJob, updateJob } from '../src/schedule/store'
 import { runJob, tick } from '../src/schedule/run'
 
 const limits = { maxJobs: 3, minIntervalMinutes: 5 }
@@ -132,6 +133,39 @@ describe('running jobs', () => {
     expect(built).toBe(0)
     const ran = await tick(on, make, new Date(Date.now() + 2 * 3_600_000))
     expect(ran.map((x) => x.job)).toContain(j.id)
+    removeJob(j.id)
+  })
+
+  it('a job another process took, or already ran, while this pass was busy is not run a second time', async () => {
+    // A host and `vara schedule start` both look for due jobs; a pass keeps the list it started with.
+    const cwd = dir()
+    const a = addJob({ spec: 'every 1h', prompt: 'a', cwd, name: 'first' }, { maxJobs: 50, minIntervalMinutes: 5 })
+    const b = addJob({ spec: 'every 1h', prompt: 'b', cwd, name: 'taken' }, { maxJobs: 50, minIntervalMinutes: 5 })
+    const c = addJob({ spec: 'every 1h', prompt: 'c', cwd, name: 'finished' }, { maxJobs: 50, minIntervalMinutes: 5 })
+    const later = new Date(Date.now() + 2 * 3_600_000)
+    let passes = 0
+    const make = async () => {
+      if (passes++ === 0) {
+        // Meanwhile, the other process:
+        expect(claimJob(b.id, later, 60)).toBe(true)
+        updateJob(c.id, { nextAt: new Date(later.getTime() + 3_600_000).toISOString() })
+      }
+      return new Scripted([])
+    }
+    const ran = await tick(on, make, later)
+    expect(ran.map((x) => x.job)).toEqual(['first'])
+    expect(claimJob(b.id, later, 60)).toBe(false) // still held
+    for (const j of [a, b, c]) removeJob(j.id)
+  })
+
+  it('a lock left by a killed process does not stop the schedule', () => {
+    const lock = `${schedulesFile}.lock`
+    writeFileSync(lock, '')
+    const old = new Date(Date.now() - 60_000)
+    utimesSync(lock, old, old)
+    const j = addJob({ spec: 'every 1h', prompt: 'x', cwd: dir() }, { maxJobs: 50, minIntervalMinutes: 5 })
+    expect(getJob(j.id)).toBeTruthy()
+    expect(existsSync(lock)).toBe(false)
     removeJob(j.id)
   })
 })

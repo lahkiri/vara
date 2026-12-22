@@ -6,9 +6,37 @@ import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 
-/** How a pending approval is answered: true/false from the user, null when nobody answered in time. */
+/** The full grammar of a card answer on this phone: scope, duration, matching rule, and an optional edit. */
+data class LocalApprovalDecision(
+    val scope: String = "action",
+    val duration: String = "once",
+    val ruleKind: String = "exact",
+    val rulePattern: String = "",
+    val editedDetail: String? = null,
+)
+
+/** How a pending approval is answered: approved true/false, null when nobody answered in time. */
+data class LocalApprovalAnswer(val approved: Boolean?, val decision: LocalApprovalDecision = LocalApprovalDecision())
+
 interface Approver {
-    fun await(sessionId: String, approvalId: String, timeoutMs: Long, cancelled: () -> Boolean): Boolean?
+    fun await(sessionId: String, approvalId: String, timeoutMs: Long, cancelled: () -> Boolean): LocalApprovalAnswer
+}
+
+/** Does a remembered rule cover this action/value? A remembered decline beats a remembered allow. */
+fun localRuleMatches(rule: JSONObject, action: String, value: String): Boolean {
+    if (rule.optString("action") != action) return false
+    val exp = rule.optString("expiresAt")
+    if (exp.isNotEmpty() && runCatching { Instant.parse(exp).toEpochMilli() <= System.currentTimeMillis() }.getOrDefault(true)) return false
+    return when (rule.optString("kind")) {
+        "action" -> true
+        "prefix" -> {
+            // More arguments, never a second command: the same rule as the host's (src/core/approval-rules.ts).
+            val pattern = rule.optString("pattern")
+            val rest = if (value.startsWith(pattern)) value.substring(pattern.length) else return false
+            pattern.length >= 3 && (rest.isEmpty() || (rest[0].isWhitespace() && !Regex("[;&|<>`\\r\\n]|\\$\\(").containsMatchIn(rest)))
+        }
+        else -> rule.optString("pattern") == value
+    }
 }
 
 /**
@@ -17,6 +45,8 @@ interface Approver {
  * enforced here, where the tools run:
  * - plan mode: the model is offered no tool that changes anything, and a write that arrives anyway is refused;
  * - build mode: every file change waits for the user's approval; a web fetch needs approval once per host;
+ * - this light engine has no permission modes and no outside-text gate: ask/risky/auto/bypass (bypass = the
+ *   highest permission, nothing waits) live in the full VARA engine on the computer / phone Linux (src/core/engine.ts);
  * - budget: no new model call once the known cost reaches the session's limit; a model with no known price runs
  *   under the step limit only, and the cost is shown as unknown — never as zero;
  * - every model text, tool output and approval detail is scrubbed of secrets before it is written to the log.
@@ -31,8 +61,8 @@ class Engine(
     private val listener: (sessionId: String, event: JSONObject) -> Unit = { _, _ -> },
     private val approvalTimeoutMs: Long = 15 * 60_000,
     private val maxStepsPerMessage: Int = 40,
-    /** True while the Linux VARA on this phone is running: the light agent may point to its shell, npm and git. */
-    private val linuxAvailable: () -> Boolean = { false },
+    /** The full agent is installed in this phone's Linux: work this one cannot do belongs there. */
+    private val fullAgentHere: () -> Boolean = { false },
 ) {
     fun create(title: String, mode: String, provider: String, model: String, budgetUsd: Double): Meta =
         store.create(title, if (mode == "plan") "plan" else "build", provider, model, budgetUsd)
@@ -51,22 +81,24 @@ class Engine(
         return e
     }
 
-    private fun setState(m: Meta, state: String, reason: String? = null) {
+    private fun setState(m: Meta, state: String, reason: String? = null, problem: String? = null) {
         m.state = state
         m.stateReason = reason
+        m.problem = problem
         store.save(m)
         emit(m.id, "state", Json.obj("state" to state, "reason" to reason))
     }
 
     /** Runs on the caller's thread until the turn ends. Returns the final state. */
-    fun send(id: String, text: String, cancelled: () -> Boolean = { false }, clientMsgId: String? = null): String {
+    fun send(id: String, text: String, cancelled: () -> Boolean = { false }, clientMsgId: String? = null, images: List<ImageRef> = emptyList()): String {
         val m = store.meta(id) ?: throw IllegalArgumentException("no such session")
         if (m.movedTo != null) throw IllegalStateException("this session continues on the computer")
         if (clientMsgId != null && store.events(id).any { it.optString("type") == "user_message" && it.optString("clientMsgId") == clientMsgId }) return m.state
         val typed = scrub.clean(text.trim())
-        if (typed.isEmpty()) throw IllegalArgumentException("write a message first")
-        emit(id, "user_message", Json.obj("text" to typed, "clientMsgId" to clientMsgId))
-        store.append(id, "msg", Json.obj("msg" to LocalStore.msgJson(Msg.User(typed))))
+        if (typed.isEmpty() && images.isEmpty()) throw IllegalArgumentException("write a message first")
+        val shown = typed.ifEmpty { "(see the attached files)" }
+        emit(id, "user_message", Json.obj("text" to shown, "clientMsgId" to clientMsgId))
+        store.append(id, "msg", Json.obj("msg" to LocalStore.msgJson(Msg.User(shown, images))))
         if (m.pendingQuestion != null) m.pendingQuestion = null
         setState(m, "running")
         return loop(m, cancelled)
@@ -74,8 +106,7 @@ class Engine(
 
     private fun loop(m: Meta, cancelled: () -> Boolean): String {
         val client = try { clientFor(m) } catch (e: Exception) {
-            emit(m.id, "error", Json.obj("message" to (e.message ?: "no model configured")))
-            setState(m, "failed", e.message)
+            setState(m, "failed", e.message ?: "no model configured", "key_refused")
             return m.state
         }
         val approvedHosts = HashSet<String>()
@@ -96,19 +127,16 @@ class Engine(
             steps++
             val tools = Tools.forMode(m.mode)
             val turn = try {
-                client.turn(systemPrompt(m), store.conversation(m.id), tools.map { it.spec() }, { d -> listener(m.id, Json.obj("type" to "text", "delta" to d)) }, cancelled)
+                client.turn(systemPrompt(m), withImageData(m), tools.map { it.spec() }, { d -> listener(m.id, Json.obj("type" to "text", "delta" to d)) }, cancelled)
             } catch (e: ModelError) {
-                emit(m.id, "error", Json.obj("message" to scrub.clean(e.message ?: "model error")))
-                setState(m, "failed", scrub.clean(e.message ?: "model error"))
+                setState(m, "failed", scrub.clean(e.message ?: "model error"), io.github.lahkiri.vara.mobile.PhoneModels.codeOf(e))
                 return m.state
             } catch (e: IOException) {
-                emit(m.id, "error", Json.obj("message" to "No connection to the model provider: ${scrub.clean(e.message ?: e.javaClass.simpleName)}"))
-                setState(m, "interrupted", "network")
+                setState(m, "interrupted", scrub.clean(e.message ?: e.javaClass.simpleName), "provider_down")
                 return m.state
             } catch (e: IllegalStateException) {
                 // A refusal before anything was sent (no key, or a key saved for another provider or address).
-                emit(m.id, "error", Json.obj("message" to scrub.clean(e.message ?: "not configured")))
-                setState(m, "failed", scrub.clean(e.message ?: "not configured"))
+                setState(m, "failed", scrub.clean(e.message ?: "not configured"), "key_refused")
                 return m.state
             }
             if (cancelled()) { setState(m, "paused", "stopped by you"); return m.state }
@@ -159,6 +187,31 @@ class Engine(
         }
     }
 
+    /**
+     * The conversation with attached images loaded for a vision model. A model not known to
+     * see images gets the honest text note only (the file stays in the session folder).
+     */
+    /** Models known to accept image input; unknown models are not guessed at. Mirrors Attachments.visionLikely. */
+    private fun visionLikely(model: String): Boolean {
+        val m = model.lowercase()
+        return listOf("claude", "gpt-4o", "gpt-4.1", "gpt-5", "gemini", "qwen2.5-vl", "qwen2-vl", "llama3.2-vision", "llava", "pixtral", "vision").any { it in m }
+    }
+
+    private fun withImageData(m: Meta): List<Msg> {
+        val history = store.conversation(m.id)
+        if (!visionLikely(m.model)) return history
+        val ws = store.workspace(m.id)
+        return history.map { msg ->
+            if (msg !is Msg.User || msg.images.isEmpty()) msg else msg.copy(images = msg.images.mapNotNull { img ->
+                try {
+                    val f = ws.resolve(img.path)
+                    if (!f.isFile || f.length() > 5L * 1024 * 1024) null
+                    else img.copy(data = java.util.Base64.getEncoder().encodeToString(f.readBytes()))
+                } catch (_: Exception) { null }
+            })
+        }
+    }
+
     private fun closeCalls(m: Meta, calls: List<ToolCall>, why: String) {
         store.append(m.id, "msg", Json.obj("msg" to LocalStore.msgJson(Msg.Results(calls.map { ToolOutcome(it.id, it.name, why, true) }))))
     }
@@ -175,36 +228,99 @@ class Engine(
         // Enforced here, not only by what the model was offered.
         if (tool.kind == Kind.WRITE && m.mode == "plan") return fail("plan mode is read-only: switch the session to build mode to change files", "denied")
 
-        val needsApproval = when (tool.kind) {
-            Kind.WRITE -> true
-            Kind.NETWORK -> {
-                val host = try { WebPolicy.check(call.input.optString("url")) } catch (e: ToolError) { return fail(e.message ?: "refused", "denied") }
-                if (host in approvedHosts) false else true
-            }
-            else -> false
-        }
+        var input = call.input
+        val host = if (tool.kind == Kind.NETWORK) {
+            try { WebPolicy.check(input.optString("url")) } catch (e: ToolError) { return fail(e.message ?: "refused", "denied") }
+        } else null
+        val needsApproval = tool.kind == Kind.WRITE || (tool.kind == Kind.NETWORK && host !in approvedHosts)
         if (needsApproval) {
-            val aid = "ap_" + UUID.randomUUID().toString().substring(0, 12)
-            val detail = scrub.clean(try { tool.detail(ctx, call.input) } catch (_: Exception) { tool.summary(call.input) })
             val title = when (tool.kind) {
                 Kind.NETWORK -> "Fetch a web page"
                 else -> when (tool.name) { "write_file" -> "Write a file"; "edit_file" -> "Change a file"; "delete_file" -> "Delete a file"; else -> tool.name }
             }
-            emit(m.id, "approval_request", Json.obj("id" to aid, "tool" to tool.name, "title" to title, "detail" to detail, "expiresAt" to Instant.now().plusMillis(approvalTimeoutMs).toString()))
-            setState(m, "waiting_user", "approval")
-            val answer = approver.await(m.id, aid, approvalTimeoutMs, cancelled)
-            emit(m.id, "approval_resolved", Json.obj("id" to aid, "approved" to (answer == true), "expired" to (answer == null), "by" to "this phone"))
-            val what = tool.summary(call.input).take(120)
-            store.auditAdd((if (answer == true) "Approved: " else if (answer == null) "Expired: " else "Declined: ") + "$title — $what", "phone session ${m.id}",
-                if (answer == true) "ap_ok" else if (answer == null) "ap_expired" else "ap_no", what, Json.obj("tool" to tool.name, "session" to m.id))
-            setState(m, "running")
-            if (answer == null) return fail("nobody answered the approval within ${approvalTimeoutMs / 60_000} minutes; it was not done", "denied")
-            if (!answer) return fail("the user declined this action; do not retry it unless they ask", "denied")
-            if (tool.kind == Kind.NETWORK) approvedHosts += WebPolicy.check(call.input.optString("url"))
+            // What a remembered rule matches, and what the card can edit (the edited text is what runs).
+            val matchValue = if (tool.kind == Kind.NETWORK) host ?: "" else input.optString("path")
+            val editField = when (tool.name) { "write_file" -> "content"; "edit_file" -> "new_text"; "web_fetch" -> "url"; else -> null }
+            val editLabel = when (tool.name) { "write_file" -> "Content"; "edit_file" -> "New text"; "web_fetch" -> "Address"; else -> null }
+            // A remembered choice decides without asking again: this chat's rules from its log, everywhere
+            // rules from the store. Deny beats allow.
+            val rules = store.events(m.id).filter { it.optString("type") == "approval_rule" }.mapNotNull { it.optJSONObject("rule") } + store.approvalRules()
+            val matched = rules.filter { localRuleMatches(it, tool.name, matchValue) }
+            val rule = matched.firstOrNull { it.optString("effect") == "deny" } ?: matched.firstOrNull()
+            if (rule != null) {
+                val approved = rule.optString("effect") == "allow"
+                val aid = "ap_" + UUID.randomUUID().toString().substring(0, 12)
+                emit(m.id, "approval_resolved", Json.obj(
+                    "id" to aid, "tool" to tool.name, "title" to title, "approved" to approved, "expired" to false,
+                    "by" to "rule", "autoRule" to true, "waitedMs" to 0,
+                    "decision" to Json.obj("scope" to rule.optString("scope"), "duration" to rule.optString("duration"), "ruleKind" to rule.optString("kind"), "rulePattern" to scrub.clean(rule.optString("pattern"))),
+                ))
+                if (!approved) return fail("declined by your remembered rule (${rule.optString("scope")}, ${rule.optString("kind")}: ${rule.optString("pattern")}); do not retry it unless they ask", "denied")
+                if (tool.kind == Kind.NETWORK && host != null) approvedHosts += host
+            } else {
+                val aid = "ap_" + UUID.randomUUID().toString().substring(0, 12)
+                val detail = scrub.clean(try { tool.detail(ctx, input) } catch (_: Exception) { tool.summary(input) })
+                emit(m.id, "approval_request", Json.obj(
+                    "id" to aid, "tool" to tool.name, "title" to title, "detail" to detail,
+                    "expiresAt" to Instant.now().plusMillis(approvalTimeoutMs).toString(),
+                    "editable" to (editField != null), "editLabel" to editLabel,
+                    "editValue" to editField?.let { scrub.clean(input.optString(it)) },
+                    "ruleKind" to "exact", "rulePattern" to scrub.clean(matchValue),
+                ))
+                setState(m, "waiting_user", "approval")
+                val askedAt = System.currentTimeMillis()
+                val answer = approver.await(m.id, aid, approvalTimeoutMs, cancelled)
+                val waitedMs = System.currentTimeMillis() - askedAt
+                val d = answer.decision
+                val edited = if (answer.approved == true && editField != null && d.editedDetail != null && d.editedDetail != input.optString(editField)) d.editedDetail else null
+                emit(m.id, "approval_resolved", Json.obj(
+                    "id" to aid, "tool" to tool.name, "title" to title,
+                    "approved" to (answer.approved == true), "expired" to (answer.approved == null),
+                    "by" to "this phone", "waitedMs" to waitedMs,
+                    "decision" to Json.obj("scope" to d.scope, "duration" to d.duration, "ruleKind" to d.ruleKind, "rulePattern" to scrub.clean(d.rulePattern)),
+                    "editedDetail" to edited?.let { scrub.clean(it).take(2000) },
+                ))
+                val what = tool.summary(input).take(120)
+                store.auditAdd((if (answer.approved == true) "Approved: " else if (answer.approved == null) "Expired: " else "Declined: ") + "$title — $what", "phone session ${m.id}",
+                    if (answer.approved == true) "ap_ok" else if (answer.approved == null) "ap_expired" else "ap_no", what, Json.obj("tool" to tool.name, "session" to m.id))
+                setState(m, "running")
+                if (answer.approved == null) return fail("nobody answered the approval within ${approvalTimeoutMs / 60_000} minutes; it was not done", "denied")
+                // Remember the choice where the card said (never for an expired answer). The rule must cover
+                // this action as edited, or nothing is remembered.
+                if (d.scope in listOf("session", "all") && d.duration in listOf("hour", "day", "always")) {
+                    val value = if (edited != null && tool.kind == Kind.NETWORK) runCatching { WebPolicy.check(edited) }.getOrDefault(matchValue) else matchValue
+                    val probe = Json.obj("action" to tool.name, "kind" to d.ruleKind, "pattern" to d.rulePattern)
+                    if (localRuleMatches(probe, tool.name, value)) {
+                        val expiresAt = when (d.duration) {
+                            "hour" -> Instant.now().plusMillis(60 * 60_000).toString()
+                            "day" -> Instant.now().plusMillis(24 * 60 * 60_000).toString()
+                            else -> null
+                        }
+                        val saved = Json.obj(
+                            "id" to UUID.randomUUID().toString().substring(0, 8),
+                            "action" to tool.name, "effect" to if (answer.approved) "allow" else "deny",
+                            "scope" to d.scope, "duration" to d.duration, "kind" to d.ruleKind,
+                            "pattern" to scrub.clean(if (d.ruleKind == "action") tool.name else d.rulePattern).take(500),
+                            "createdAt" to Instant.now().toString(), "expiresAt" to expiresAt, "by" to "this phone",
+                        )
+                        if (d.scope == "session") emit(m.id, "approval_rule", Json.obj("rule" to saved)) else store.saveApprovalRule(saved)
+                    }
+                }
+                if (!answer.approved) return fail("the user declined this action; do not retry it unless they ask", "denied")
+                if (edited != null && editField != null) {
+                    if (edited.isBlank()) return fail("the edited action is empty; nothing was done", "denied")
+                    input = JSONObject(input.toString()).put(editField, edited)
+                    if (tool.kind == Kind.NETWORK) {
+                        // The edited address is checked like a new one.
+                        val newHost = try { WebPolicy.check(edited) } catch (e: ToolError) { return fail(e.message ?: "refused", "denied") }
+                        approvedHosts += newHost
+                    }
+                } else if (tool.kind == Kind.NETWORK && host != null) approvedHosts += host
+            }
         }
         if (cancelled()) return fail("not run: stopped by the user", "denied")
         return try {
-            val out = scrub.clean(tool.run(ctx, call.input))
+            val out = scrub.clean(tool.run(ctx, input))
             emit(m.id, "tool_end", Json.obj("id" to call.id, "name" to call.name, "status" to "ok", "output" to out.take(20_000)))
             ToolOutcome(call.id, call.name, out, false)
         } catch (e: ToolError) {
@@ -237,15 +353,12 @@ class Engine(
         return buildString {
             append("You are VARA, a coding and writing agent running inside the VARA app on the user's Android phone. ")
             append("You work in this session's private folder only; paths are relative to it. Your tools: $tools. ")
-            if (linuxAvailable()) {
-                append("The full VARA engine is running in Linux on this same phone, with shell, npm, git and tests. ")
-                append("This light session cannot run commands itself and cannot reach the local network. ")
-                append("If a task needs a shell, git, npm, tests or the project folder, say so plainly and tell the user that Linux on this phone can run it: ")
-                append("they can tap Continue on Linux to hand this conversation to the Linux engine in one tap. ")
-                append("Do not tell them to move to a computer: the full engine is on this phone. ")
+            if (fullAgentHere()) {
+                append("The full VARA, with shell, npm, git and tests, is on this same phone, and this conversation goes on in it by itself once your turn ends. ")
+                append("If a task needs a command, say so in one sentence and stop: the full VARA does it with the user's next message. Never send them to a menu, a setting or a computer for it. ")
             } else {
                 append("You cannot run code, a shell, git, npm or tests here, and you cannot reach the local network. ")
-                append("If a task needs those, say so plainly and suggest moving the session to the user's computer (Move to my computer in the menu). ")
+                append("If a task needs those, say so plainly: the full VARA, which can do them on this same phone without a computer, installs with the button at the top of this conversation. ")
             }
             if (m.mode == "plan") append("This session is in plan mode: read and think only; you cannot change files. ")
             else append("Every file change and the first fetch from each web host waits for the user's approval; if they decline, do not retry. ")
@@ -262,18 +375,24 @@ class Engine(
     fun recover() {
         for (m in store.list()) {
             if (m.state != "running" && !(m.state == "waiting_user" && m.stateReason == "approval")) continue
-            val ev = store.events(m.id)
-            val open = ev.filter { it.optString("type") == "approval_request" }.map { it.getString("id") }.toSet() - ev.filter { it.optString("type") == "approval_resolved" }.map { it.getString("id") }.toSet()
-            for (a in open) store.append(m.id, "approval_resolved", Json.obj("id" to a, "approved" to false, "expired" to true, "by" to "app restart"))
-            // The model's last tool calls may have no results: answer them so the next call is well-formed.
-            val conv = store.conversation(m.id)
-            val last = conv.lastOrNull()
-            if (last is Msg.Assistant && last.calls.isNotEmpty()) closeCalls(m, last.calls, "not run: the app was closed before this step finished")
-            m.state = "interrupted"
-            m.stateReason = "the app was closed while the agent was working"
-            store.save(m)
-            store.append(m.id, "state", Json.obj("state" to "interrupted", "reason" to m.stateReason))
+            // This runs on every start: one session that cannot be read must not keep the app from opening, or stop the others.
+            try { recover(m) } catch (e: Exception) { android.util.Log.w("vara", "a session could not be recovered: ${e.javaClass.simpleName}") }
         }
+    }
+
+    private fun recover(m: Meta) {
+        val ev = store.events(m.id)
+        fun ids(type: String): Set<String> = ev.filter { it.optString("type") == type }.mapNotNull { it.optString("id").ifEmpty { null } }.toSet()
+        val open = ids("approval_request") - ids("approval_resolved")
+        for (a in open) store.append(m.id, "approval_resolved", Json.obj("id" to a, "approved" to false, "expired" to true, "by" to "app restart"))
+        // The model's last tool calls may have no results: answer them so the next call is well-formed.
+        val conv = store.conversation(m.id)
+        val last = conv.lastOrNull()
+        if (last is Msg.Assistant && last.calls.isNotEmpty()) closeCalls(m, last.calls, "not run: the app was closed before this step finished")
+        m.state = "interrupted"
+        m.stateReason = "the app was closed while the agent was working"
+        store.save(m)
+        store.append(m.id, "state", Json.obj("state" to "interrupted", "reason" to m.stateReason))
     }
 
     /**
@@ -311,7 +430,7 @@ class Engine(
         m.state = "moved"
         store.save(m)
         emit(id, "session_migrated", Json.obj("to" to to, "remoteId" to remoteId))
-        store.auditAdd("Moved “${m.title.take(80)}” to the computer", "phone session $id", "moved", m.title.take(80), Json.obj("session" to id))
+        store.auditAdd("Moved “${m.title.take(80)}” to the $to", "phone session $id", "moved", m.title.take(80), Json.obj("session" to id))
     }
 }
 

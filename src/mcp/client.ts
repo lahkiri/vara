@@ -28,6 +28,19 @@ export interface McpServerConfig {
   timeoutMs?: number
 }
 
+/**
+ * The server refused us (HTTP 401/403) or the key it needs is not in the vault. The settings screen offers
+ * "Sign in" / "Enter key" for it instead of the raw reply, which is never kept (it can echo what we sent).
+ */
+export class McpAuthError extends Error {
+  constructor(
+    readonly httpStatus: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
 export interface McpToolInfo {
   name: string
   description: string
@@ -199,7 +212,7 @@ class HttpTransport implements Transport {
     const auth: Record<string, string> = {}
     if (this.tokens) {
       const t = await this.tokens(force)
-      if (!t) throw new Error('not signed in — run: vara connectors login <name>')
+      if (!t) throw new McpAuthError(0, 'not signed in: press Sign in under Settings → Tools')
       auth['authorization'] = `Bearer ${t}`
     }
     return fetch(this.url, {
@@ -230,11 +243,16 @@ class HttpTransport implements Transport {
       res = await this.post({ jsonrpc: '2.0', id, method, params }, timeoutMs)
     } catch (err) {
       this.lastError = (err as Error).message
+      if (err instanceof McpAuthError) throw new McpAuthError(err.httpStatus, `${method}: ${err.message}`)
       throw new Error(`${method}: ${(err as Error).name === 'TimeoutError' ? `no answer after ${Math.round(timeoutMs / 1000)}s` : this.lastError}`)
     }
     const sid = res.headers.get('mcp-session-id')
     if (sid) this.sessionId = sid
     const text = await res.text()
+    if (res.status === 401 || res.status === 403) {
+      this.lastError = `HTTP ${res.status}`
+      throw new McpAuthError(res.status, `${method}: the server asks for a sign-in or a key (HTTP ${res.status})`)
+    }
     if (!res.ok) {
       this.lastError = `HTTP ${res.status} ${text.slice(0, 200)}`
       throw new Error(`${method}: ${this.lastError}`)
@@ -290,6 +308,8 @@ class HttpTransport implements Transport {
 export class McpClient {
   status: McpStatus = 'connecting'
   error = ''
+  /** The last connect failed for want of a sign-in or a key (see McpAuthError). */
+  needsAuth = false
   tools: McpToolInfo[] = []
   serverName = ''
   private transport: Transport | null = null
@@ -306,6 +326,7 @@ export class McpClient {
   async connect(): Promise<void> {
     this.status = 'connecting'
     this.error = ''
+    this.needsAuth = false
     try {
       this.transport = this.makeTransport()
       const init = (await this.transport.request(
@@ -319,6 +340,13 @@ export class McpClient {
       this.status = 'ready'
     } catch (err) {
       this.status = 'error'
+      if (err instanceof McpAuthError) {
+        this.needsAuth = true
+        this.error = err.message
+        this.transport?.close()
+        this.transport = null
+        return
+      }
       const diag = this.transport?.diagnostics()
       this.error = `${(err as Error).message}${diag && !(err as Error).message.includes(diag.slice(-40)) ? ` — ${diag.split('\n').pop()}` : ''}`
       this.transport?.close()
@@ -331,7 +359,8 @@ export class McpClient {
       const headers: Record<string, string> = { ...(this.cfg.headers ?? {}) }
       for (const [k, v] of Object.entries(headers)) headers[k] = expand(v, this.secrets)
       const token = this.cfg.bearerSecret ? this.secrets[this.cfg.bearerSecret] : undefined
-      if (this.cfg.bearerSecret && !token) throw new Error(`secret ${this.cfg.bearerSecret} is not in the vault (vara secret set ${this.cfg.bearerSecret})`)
+      if (this.cfg.bearerSecret && !token) throw new McpAuthError(0, `secret ${this.cfg.bearerSecret} is not in the vault (vara secret set ${this.cfg.bearerSecret})`)
+      for (const [k, v] of Object.entries(headers)) if (/\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(v)) throw new McpAuthError(0, `the key for header ${k} is not in the vault`)
       if (token) headers['authorization'] = `Bearer ${token}`
       if (this.cfg.oauth && !this.tokens) throw new Error('OAuth sign-in is not available here')
       return new HttpTransport(expand(this.cfg.url, this.secrets), headers, this.cfg.oauth ? this.tokens : undefined)

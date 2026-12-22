@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, uploadFile, type UploadInfo } from '../api'
 import { useToast } from './toast'
 import { matchCommands, parseSlash, type Cmd } from '../commands'
-import { useT } from '../i18n'
-import { Button, Icon } from './ui'
+import { LangContext, useT } from '../i18n'
+import { Icon } from './ui'
+import { AgentTag } from './MyAgents'
+import type { AgentColor } from '../types'
 
 interface MenuItem {
   key: string
   label: string
   detail?: string
+  /** An agent's colour: the item shows as its coloured tag. */
+  color?: AgentColor
   /** What the box holds after choosing it. */
   apply: (text: string) => string
   /** Run straight away instead of filling the box. */
@@ -70,11 +74,13 @@ export function Composer({
   /** Offer @file completion (the owner's project files). */
   files?: boolean
   /** What `@` can point at besides files: skills, MCP servers, parallel agents, the web. */
-  mentions?: Array<{ name: string; detail: string }>
+  mentions?: Array<{ name: string; detail: string; color?: AgentColor }>
   draftKey?: string
   onUnknownCommand?: (name: string) => void
 }) {
   const t = useT()
+  const { lang } = useContext(LangContext)
+  const menuId = useId()
   const toast = useToast()
   const [picks, setPicks] = useState<Array<UploadInfo | { id: string; name: string; pending: true }>>([])
   const [over, setOver] = useState(false)
@@ -120,7 +126,7 @@ export function Composer({
   const mention = files || mentions?.length ? /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret)) : null
   const mentionQuery = mention ? mention[2]! : null
   useEffect(() => {
-    if (mentionQuery === null) return setFound([])
+    if (mentionQuery === null || !files) return setFound([])
     let live = true
     const id = setTimeout(() => {
       api<string[]>('GET', `/api/files?q=${encodeURIComponent(mentionQuery)}`)
@@ -131,7 +137,7 @@ export function Composer({
       live = false
       clearTimeout(id)
     }
-  }, [mentionQuery])
+  }, [mentionQuery, files])
 
   const slash = commands && /^\/[\w-]*$/.test(text) ? text.slice(1) : null
   const argMode = commands ? /^\/([\w-]+)\s+(\S*)$/.exec(text) : null
@@ -141,7 +147,7 @@ export function Composer({
     if (mentionQuery !== null && (found.length || mentions?.length)) {
       const q = mentionQuery.toLowerCase()
       const caps = (mentions ?? []).filter((m) => m.name.toLowerCase().startsWith(q)).slice(0, 8)
-      const capItems: MenuItem[] = caps.map((m) => ({ key: `cap:${m.name}`, label: `@${m.name}`, detail: m.detail, apply: (cur: string) => `${cur.slice(0, caret).replace(/@[^\s@]*$/, `@${m.name} `)}${cur.slice(caret)}` }))
+      const capItems: MenuItem[] = caps.map((m) => ({ key: `cap:${m.name}`, label: `@${m.name}`, detail: m.detail, ...(m.color ? { color: m.color } : {}), apply: (cur: string) => `${cur.slice(0, caret).replace(/@[^\s@]*$/, `@${m.name} `)}${cur.slice(caret)}` }))
       const fileItems: MenuItem[] = found.map((f) => ({ key: f, label: f, apply: (cur: string) => `${cur.slice(0, caret).replace(/@[^\s@]*$/, `@${f} `)}${cur.slice(caret)}` }))
       return [...capItems, ...fileItems]
     }
@@ -218,7 +224,7 @@ export function Composer({
 
   return (
     <div
-      className={`composer${disabled ? ' is-disabled' : ''}${big ? ' composer-big' : ''}${over ? ' drop' : ''}`}
+      className={`cmp${disabled ? ' is-disabled' : ''}${big ? ' cmp-big' : ''}${over ? ' drop' : ''}`}
       onDragOver={(e) => {
         if (!canAttach || !e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
@@ -246,13 +252,17 @@ export function Composer({
         </div>
       ) : null}
       {open ? (
-        <ul className="menu" role="listbox" aria-label={mentionQuery !== null ? t('c_files') : t('c_commands')}>
+        <ul className="menu" role="listbox" id={menuId} aria-label={mentionQuery !== null ? t('c_files') : t('c_commands')}>
           {menu.map((m, i) => (
             <li key={m.key} role="presentation">
-              <button role="option" aria-selected={i === sel} className={`menu-item${i === sel ? ' on' : ''}`} onMouseDown={(e) => (e.preventDefault(), choose(m))} onMouseMove={() => setSel(i)}>
-                <span className="mono" dir="ltr">
-                  {m.label}
-                </span>
+              <button role="option" id={`${menuId}-${i}`} tabIndex={-1} aria-selected={i === sel} className={`menu-item${i === sel ? ' on' : ''}`} onMouseDown={(e) => (e.preventDefault(), choose(m))} onMouseMove={() => setSel(i)}>
+                {m.color ? (
+                  <AgentTag name={m.label.slice(1)} color={m.color} />
+                ) : (
+                  <span className="mono" dir="ltr">
+                    {m.label}
+                  </span>
+                )}
                 {m.detail ? <span className="muted menu-detail">{m.detail}</span> : null}
               </button>
             </li>
@@ -262,12 +272,15 @@ export function Composer({
       <textarea
         ref={ref}
         value={text}
-        rows={big ? 3 : 1}
-        dir="auto"
+        rows={big ? 2 : 1}
+        // Empty, the box reads in the interface's direction (the hint is Arabic then); with text, in the text's own.
+        dir={text ? 'auto' : lang === 'ar' ? 'rtl' : 'ltr'}
         disabled={disabled}
         placeholder={placeholder ?? t('placeholder')}
         aria-label={placeholder ?? t('placeholder')}
-        aria-expanded={open}
+        aria-autocomplete="list"
+        aria-controls={open ? menuId : undefined}
+        aria-activedescendant={open ? `${menuId}-${sel}` : undefined}
         onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => {
@@ -317,8 +330,8 @@ export function Composer({
           }
         }}
       />
-      <div className="composer-bar">
-        <div className="composer-controls">
+      <div className="cmp-bar">
+        <div className="cmp-ctl">
           {canAttach ? (
             <>
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => (e.target.files && addFiles(e.target.files), (e.target.value = ''))} />
@@ -329,16 +342,15 @@ export function Composer({
           ) : null}
           {controls}
         </div>
-        <div className="composer-actions">
+        <div className="cmp-act">
           {armed ? <span className="muted small" role="status">{t('c_escAgain')}</span> : null}
-          {busy && canPause && onPause ? (
-            <Button kind="ghost" icon="pause" onClick={onPause} title={t('pause')}>
-              {t('pause')}
-            </Button>
-          ) : null}
-          <button className="send" onClick={() => void submit()} disabled={disabled || sending || uploading || (!text.trim() && !ready.length)} aria-label={t('send')} title={t('send')}>
-            <Icon name="send" size={18} />
-          </button>
+          {busy && canPause && onPause && !text.trim() ? (
+            <button type="button" className="send is-stop" onClick={onPause} aria-label={t('pause')} title={t('pause')}><Icon name="stop" size={14} /></button>
+          ) : (
+            <button type="button" className={`send${big ? ' send-big' : ''}`} onClick={() => void submit()} disabled={disabled || sending || uploading || (!text.trim() && !ready.length)} aria-label={t('send')} title={t('send')}>
+              {big ? <>{t('hm_start')} <kbd>Enter</kbd></> : <Icon name="up" size={16} />}
+            </button>
+          )}
         </div>
       </div>
     </div>

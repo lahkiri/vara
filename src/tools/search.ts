@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import { hidesPrivate, isPrivatePath, privateGate } from '../security/private-access.js'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
-import type { Tool, ToolResult } from './types.js'
+import type { Tool, ToolContext, ToolResult } from './types.js'
 import { staysInside } from './real-path.js'
 
 /**
@@ -164,11 +165,15 @@ function normalizeRel(p: string): string {
 
 /* ---------- path safety (same contract as fs-tools) ---------- */
 
-function resolveInside(cwd: string, p: string): { path: string; rel: string } | { error: string } {
+async function resolveInside(ctx: ToolContext, p: string): Promise<{ path: string; rel: string } | { error: string }> {
+  const cwd = ctx.cwd
   const abs = resolve(cwd, p)
   if (!staysInside(cwd, abs)) {
     return { error: `Path escapes the working directory: ${p}` }
   }
+  // Searching inside a private folder or file is reading it: the person is asked first (or it is refused).
+  const refused = await privateGate(relative(cwd, abs), ctx, 'read')
+  if (refused) return { error: refused }
   const rel = relative(cwd, abs)
   // Normalize to forward slashes so all reported paths are platform-stable.
   return { path: abs, rel: (rel || '.').replace(/\\/g, '/') }
@@ -251,7 +256,7 @@ export function makeGlobTool(engine?: SearchEngine): Tool<z.infer<typeof globSch
     readonly: true,
     schema: globSchema,
     async execute(args, ctx): Promise<ToolResult> {
-      const target = resolveInside(ctx.cwd, args.path ?? '.')
+      const target = await resolveInside(ctx, args.path ?? '.')
       if ('error' in target) return { ok: false, output: target.error }
       const limit = args.limit ?? DEFAULT_GLOB_LIMIT
       const use = engine ?? (await detectEngine())
@@ -286,6 +291,7 @@ export function makeGlobTool(engine?: SearchEngine): Tool<z.infer<typeof globSch
         matches = all.filter(matcher)
       }
 
+      if (hidesPrivate(ctx)) matches = matches.filter((p) => !isPrivatePath(target.rel === '.' ? p : `${target.rel}/${p}`) || isPrivatePath(target.rel))
       const truncated = matches.length > limit
       const shown = matches.slice(0, limit)
       const lines = shown.length === 0 ? ['No files found'] : shown.map((p) => (target.rel === '.' ? p : `${target.rel}/${p}`))
@@ -317,7 +323,7 @@ export function makeGrepTool(engine?: SearchEngine): Tool<z.infer<typeof grepSch
     readonly: true,
     schema: grepSchema,
     async execute(args, ctx): Promise<ToolResult> {
-      const target = resolveInside(ctx.cwd, args.path ?? '.')
+      const target = await resolveInside(ctx, args.path ?? '.')
       if ('error' in target) return { ok: false, output: target.error }
       const use = engine ?? (await detectEngine())
 
@@ -348,6 +354,7 @@ export function makeGrepTool(engine?: SearchEngine): Tool<z.infer<typeof grepSch
             const n = json.data.line_number ?? 0
             const text = (json.data.lines?.text ?? '').trim().slice(0, MAX_LINE_CHARS)
             const rel = target.rel === '.' ? p : `${target.rel}/${p}`
+            if (hidesPrivate(ctx) && isPrivatePath(rel) && !isPrivatePath(target.rel)) continue
             hits.push(`${rel}:${n}:${text}`)
             if (hits.length >= DEFAULT_GREP_MATCHES) break
           } catch {
@@ -385,6 +392,7 @@ export function makeGrepTool(engine?: SearchEngine): Tool<z.infer<typeof grepSch
 
       const hits: string[] = []
       for (const rel of files) {
+        if (hidesPrivate(ctx) && isPrivatePath(rel) && !isPrivatePath(target.rel)) continue
         const abs = join(baseDir, rel)
         let content: string
         try {

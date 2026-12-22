@@ -34,10 +34,25 @@ export interface Palette {
   goal: string
   chat: string
   question: string
+  /** Text a step below the main one: values, answers, help worth reading. */
+  soft: string
+  /** Work in progress. */
+  run: string
+  /** Behind a chosen row. */
+  sel: string
+  /** Behind added and removed lines. */
+  add: string
+  del: string
 }
 
-type Base = Omit<Palette, 'assistant' | 'plan' | 'build' | 'task' | 'goal' | 'chat' | 'question'> &
-  Partial<Pick<Palette, 'assistant' | 'plan' | 'build' | 'task' | 'goal' | 'chat' | 'question'>>
+type Derived = 'assistant' | 'plan' | 'build' | 'task' | 'goal' | 'chat' | 'question' | 'soft' | 'run' | 'sel' | 'add' | 'del'
+type Base = Omit<Palette, Derived> & Partial<Pick<Palette, Derived>>
+
+/** `p` percent of one hex colour over another: how a palette of a dozen colours gets its row and diff backgrounds. */
+export function mixHex(a: string, p: number, b: string): string {
+  const [x, y] = [a, b].map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))) as [number[], number[]]
+  return `#${x.map((v, i) => Math.round(v * (p / 100) + y[i]! * (1 - p / 100)).toString(16).padStart(2, '0')).join('')}`.toUpperCase()
+}
 
 function palette(b: Base): Palette {
   return {
@@ -48,27 +63,35 @@ function palette(b: Base): Palette {
     goal: b.user,
     chat: b.accent,
     question: b.accent,
+    soft: b.accent,
+    run: b.brand,
+    sel: b.border,
+    add: mixHex(b.ok, 18, b.onAccent === '#FFFFFF' ? '#FFFFFF' : '#101112'),
+    del: mixHex(b.err, 18, b.onAccent === '#FFFFFF' ? '#FFFFFF' : '#101112'),
     ...b,
   }
 }
 
 export const THEMES: Palette[] = [
-  palette({ name: 'vara', label: 'VARA (violet)', brand: '#8B6CFF', accent: '#BCAEFF', user: '#D6A8F0', ok: '#8FD19E', warn: '#F0A64B', err: '#F2788A', info: '#7FB0FF', muted: '#8A8399', border: '#3A3550', onAccent: '#FFFFFF' }),
+  // The first three carry the values of design/tokens.mjs (tests/tui-design.test.ts compares them).
+  palette({ name: 'vara', label: 'Dark', brand: '#ECEDEE', accent: '#ABADB1', user: '#8B8E93', ok: '#5CC492', warn: '#E7B450', err: '#F08790', info: '#A695FF', muted: '#8B8E93', border: '#3A3C3F', onAccent: '#151617', run: '#A695FF', sel: '#27292B', add: '#15291F', del: '#2D1B1E', plan: '#ABADB1', build: '#ABADB1', task: '#ABADB1', goal: '#ABADB1' }),
+  palette({ name: 'light', label: 'Light', brand: '#17191A', accent: '#4C5053', user: '#62666A', ok: '#137449', warn: '#845600', err: '#B92B3A', info: '#5638D2', muted: '#62666A', border: '#C9CCCE', onAccent: '#FFFFFF', run: '#5638D2', sel: '#E6E8E8', add: '#E8F6EE', del: '#FBECED', plan: '#4C5053', build: '#4C5053', task: '#4C5053', goal: '#4C5053' }),
+  palette({ name: 'contrast', label: 'High contrast', brand: '#FFFFFF', accent: '#F0F1F2', user: '#D0D3D6', ok: '#7BE8B2', warn: '#FFD36B', err: '#FFA7AF', info: '#CABFFF', muted: '#D0D3D6', border: '#8A8F98', onAccent: '#000000', run: '#CABFFF', sel: '#303336', add: '#0B2C1C', del: '#350F14', plan: '#F0F1F2', build: '#F0F1F2', task: '#F0F1F2', goal: '#F0F1F2' }),
   palette({ name: 'tokyo-night', label: 'Tokyo Night', brand: '#7AA2F7', accent: '#7DCFFF', user: '#BB9AF7', ok: '#9ECE6A', warn: '#E0AF68', err: '#F7768E', info: '#7AA2F7', muted: '#565F89', border: '#3B4261', onAccent: '#1A1B26' }),
   palette({ name: 'catppuccin', label: 'Catppuccin Mocha', brand: '#CBA6F7', accent: '#89DCEB', user: '#F5C2E7', ok: '#A6E3A1', warn: '#F9E2AF', err: '#F38BA8', info: '#89B4FA', muted: '#7F849C', border: '#45475A', onAccent: '#1E1E2E' }),
   palette({ name: 'dracula', label: 'Dracula', brand: '#BD93F9', accent: '#8BE9FD', user: '#FF79C6', ok: '#50FA7B', warn: '#F1FA8C', err: '#FF5555', info: '#8BE9FD', muted: '#6272A4', border: '#44475A', onAccent: '#282A36' }),
   palette({ name: 'nord', label: 'Nord', brand: '#88C0D0', accent: '#8FBCBB', user: '#B48EAD', ok: '#A3BE8C', warn: '#EBCB8B', err: '#BF616A', info: '#81A1C1', muted: '#616E88', border: '#434C5E', onAccent: '#2E3440' }),
   palette({ name: 'gruvbox', label: 'Gruvbox', brand: '#FE8019', accent: '#8EC07C', user: '#D3869B', ok: '#B8BB26', warn: '#FABD2F', err: '#FB4934', info: '#83A598', muted: '#928374', border: '#504945', onAccent: '#282828' }),
   palette({ name: 'rose-pine', label: 'Rosé Pine', brand: '#EBBCBA', accent: '#9CCFD8', user: '#C4A7E7', ok: '#9CCFD8', warn: '#F6C177', err: '#EB6F92', info: '#C4A7E7', muted: '#6E6A86', border: '#403D52', onAccent: '#191724' }),
-  palette({ name: 'github-light', label: 'Light', brand: '#C2410C', accent: '#0E7490', user: '#7C3AED', ok: '#15803D', warn: '#B45309', err: '#B91C1C', info: '#1D4ED8', muted: '#6B7280', border: '#D0D7DE', onAccent: '#FFFFFF' }),
   palette({ name: 'mono', label: 'Monochrome', brand: '#F5F5F5', accent: '#D4D4D4', user: '#E5E5E5', ok: '#D4D4D4', warn: '#BFBFBF', err: '#FFFFFF', info: '#D4D4D4', muted: '#7C7C7C', border: '#4A4A4A', onAccent: '#111111' }),
 ]
 
 /** The live palette. Mutated in place by applyTheme (components read it each render). */
 export const theme: Palette = { ...THEMES[0]! }
 
+/** `github-light` is what the light theme was called before; a saved choice keeps working. */
 export function findTheme(name: string): Palette | undefined {
-  return THEMES.find((t) => t.name === name)
+  return THEMES.find((t) => t.name === (name === 'github-light' ? 'light' : name))
 }
 
 /** Switch the live palette. Unknown names fall back to the default. Returns the applied name. */
@@ -81,10 +104,11 @@ export function applyTheme(name: string): string {
 export function stateColor(state: SessionState): string {
   switch (state) {
     case 'running':
+      return theme.run
     case 'completed':
       return theme.ok
     case 'ready':
-      return theme.accent
+      return theme.muted
     case 'waiting_user':
     case 'paused':
       return theme.warn
@@ -96,18 +120,6 @@ export function stateColor(state: SessionState): string {
   }
 }
 
-export const STATE_LABEL: Record<SessionState, string> = {
-  idle: 'idle',
-  running: 'working',
-  ready: 'ready',
-  waiting_user: 'needs you',
-  paused: 'paused',
-  interrupted: 'interrupted',
-  completed: 'done',
-  failed: 'failed',
-  stopped: 'stopped',
-}
-
 export const glyph = {
   bar: '▌',
   dot: '●',
@@ -115,8 +127,11 @@ export const glyph = {
   fail: '✗',
   pending: '◌',
   warn: '⚠',
-  prompt: '❯',
+  prompt: '›',
   sep: '·',
+  /** The thread from the request to the proof, and the same line where something waits or is proven. */
+  line: '│',
+  heavy: '┃',
   rule: '─',
 } as const
 

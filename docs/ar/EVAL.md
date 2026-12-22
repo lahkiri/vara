@@ -1,8 +1,10 @@
-# `vara eval` — هل يوفّر محرك التكلفة المال دون خفض الجودة؟
+<div dir="rtl">
+
+# ‏`vara eval` — هل يوفّر محرك التكلفة المال دون خفض الجودة؟
 
 [English](../EVAL.md) · **العربية**
 
-[docs/ar/COST.md](COST.md) يشرح ما يفعله محرك التكلفة ويقيس بلا اتصال ما **يرسله** VARA. لكنه لا يجيب عن السؤال الذي يهمّ المستخدم: **هل ما زال الوكيل ينجز المهمة؟** أداة `vara eval` هي الإطار الذي يجيب عن ذلك. تشرح هذه الصفحة كيف يعمل، وما الذي قِيس، وما الذي **لم يُقَس** — وهذا بنفس الأهمية.
+‏[docs/ar/COST.md](COST.md) يشرح ما يفعله محرك التكلفة ويقيس بلا اتصال ما **يرسله** VARA. لكنه لا يجيب عن السؤال الذي يهمّ المستخدم: **هل ما زال الوكيل ينجز المهمة؟** أداة `vara eval` هي الإطار الذي يجيب عن ذلك. تشرح هذه الصفحة كيف يعمل، وما الذي قِيس، وما الذي **لم يُقَس** — وهذا بنفس الأهمية.
 
 ## الحالة في فقرة واحدة
 
@@ -31,16 +33,24 @@
 
 بلا اتصال (بلا شبكة ولا تكلفة ولا نموذج — هذا ما يشغّله CI):
 
+<div dir="ltr">
+
 ```bash
 vara eval --offline
 ```
 
+</div>
+
 على مزوّد حقيقي (يستهلك رصيدك — ابدأ صغيراً، و`--yes` مطلوب):
+
+<div dir="ltr">
 
 ```bash
 vara eval --provider openai --model gpt-4o --tasks sum-off-by-one,noisy-test-output --yes
 vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repeat 3 --yes
 ```
+
+</div>
 
 الخيارات: `--tasks a,b` · `--repeat N` (النماذج غير حتمية — استخدم 3 فأكثر للاستنتاج) · `--arms on,off` · `--model a,b` (تُقارَن النماذج كلٌّ على حدة) · `--out DIR`. رمز الخروج 1 إن ضاعت مهمة كان OFF يحلّها (وبلا اتصال إن فشل أي تشغيل)، فيصلح بوابةً في خط CI. الحدود لكل تشغيل: 30 دوراً و80 استدعاء نموذج و10 دقائق.
 
@@ -48,7 +58,7 @@ vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repe
 
 ## النتيجة بلا اتصال (نموذج مبرمج — اقرأ التحفظات)
 
-`npx tsx src/cli.tsx eval --offline`، 19 مهمة، تكرار واحد، جدول أسعار `claude-3-5-sonnet` بتواريخ `src/llm/registry.ts`:
+‏`npx tsx src/cli.tsx eval --offline`، 19 مهمة، تكرار واحد، جدول أسعار `claude-3-5-sonnet` بتواريخ `src/llm/registry.ts`:
 
 | | OFF | ON | التغيّر |
 | --- | ---: | ---: | ---: |
@@ -69,7 +79,7 @@ vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repe
 
 نماذج Claude Haiku 5.5 وSonnet 5.5 وOpus 5.5 ترفض طلبات كانت نماذج Claude الأقدم تقبلها. أهمها لـ VARA: ميزانية رموز للتفكير (`thinking: {type: "enabled", budget_tokens: N}`) تعيد **400** على هذه النماذج. قبل إصلاح هذه الدفعة، كان أول دور عمل على `claude-haiku-5-5` بأي مستوى تفكير يفشل بهذا الـ 400.
 
-`scripts/strict-anthropic-stub.mjs` بديل محلي لـ Messages API. يجيب من خطة ثابتة (استدعاءا أداة ثم نص) ويرفض الطلب كما هو موثَّق للـ API الحقيقي، إذا:
+‏`scripts/strict-anthropic-stub.mjs` بديل محلي لـ Messages API. يجيب من خطة ثابتة (استدعاءا أداة ثم نص) ويرفض الطلب كما هو موثَّق للـ API الحقيقي، إذا:
 
 - أرسل ميزانية رموز للتفكير، أو `between_tools` (خاص بـ Sonnet 5.5)، أو `disabled` مع `xhigh`/`max`؛
 - أرسل `temperature` أو `top_p` أو `top_k`؛
@@ -131,3 +141,5 @@ vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repe
 ## التوسعة
 
 أضف مهمة في `src/eval/tasks.ts` بـ `make({...})`: ملفات التثبيتة وفحصاً وتعديلاً مرجعياً يطابق مرة واحدة. يفشل `tests/eval.test.ts` إن كانت المهمة محلولة مسبقاً أو مستحيلة أو كان تعديلها غامض المطابقة.
+
+</div>

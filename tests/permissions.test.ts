@@ -6,7 +6,7 @@ import type { ToolContext } from '../src/tools/types.js'
 import { shellTool, writeFileTool } from '../src/tools/index.js'
 
 const baseCtx = (over: Partial<ToolContext> = {}): ToolContext => ({
-  cwd: 'C:\\tmp',
+  cwd: 'C:\\work\\project',
   mode: 'plan',
   sessionId: 's1',
   scope: 'session:s1',

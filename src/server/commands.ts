@@ -30,6 +30,7 @@ import { hostedLock } from '../config/hosted.js'
 import { DeviceStore, rememberDays } from './devices.js'
 import { createHash } from 'node:crypto'
 import { disabledFeatures } from './features.js'
+import { runJob, tick } from '../schedule/run.js'
 
 /** Stands in until the owner adds a provider in the browser; every request says what to do. */
 function noProvider(): Provider {
@@ -37,7 +38,7 @@ function noProvider(): Provider {
     id: 'openai',
     // eslint-disable-next-line require-yield
     async *chat() {
-      yield { type: 'error', message: 'No model provider is set up yet. Open Settings → Providers, add one and pick a model.' }
+      yield { type: 'error', message: 'No model provider is set up yet. Open Settings → Models, add one and pick a model.' }
     },
   } as Provider
 }
@@ -129,7 +130,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   } catch (err) {
     providerReady = false
     const key = config.provider.apiKeyEnv
-    // A person at `vara ui` with no provider yet can still open the page and add one there (Settings → Providers).
+    // A person at `vara ui` with no provider yet can still open the page and add one there (Settings → Models).
     // A hosted service starts the host before its owner has a key: VARA_ALLOW_NO_PROVIDER=1 gives the daemon the same behaviour.
     if (!daemon || process.env['VARA_ALLOW_NO_PROVIDER'] === '1') {
       say('No model provider is set up yet: open the page and add one in Settings (the agent cannot answer until you do).')
@@ -168,12 +169,23 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     void hub.sync(next.mcp.servers as never)
     return next
   }
-  // One quiet request per day, in the background: the host never waits for it.
+  // The update watcher: one quiet request per interval (Settings → About and updates), in the
+  // background — the host never waits for it, and each new release is announced once, not every check.
   let updateNotice: UpdateNotice | null = null
-  void checkForUpdate({ enabled: config.updates.check, deps: { channel: config.updates.channel } }).then((n) => {
-    updateNotice = n
-    if (n) say(daemon ? `a new VARA is available: ${n.latest} (this is ${n.current}); update with: vara update` : `\nA new VARA is available: ${n.latest} (you have ${n.current}). Update with: vara update`)
-  })
+  const pollUpdates = (): void => {
+    void checkForUpdate({
+      enabled: config.updates.check,
+      intervalMs: config.updates.intervalMinutes * 60_000,
+      deps: { channel: config.updates.channel },
+    }).then((n) => {
+      if (n && n.latest !== updateNotice?.latest)
+        say(daemon ? `a new VARA is available: ${n.latest} (this is ${n.current}); update with: vara update` : `\nA new VARA is available: ${n.latest} (you have ${n.current}). Update with: vara update`)
+      updateNotice = n
+    })
+    // Re-read the interval each round, so a change in Settings applies without a restart.
+    setTimeout(pollUpdates, Math.max(5, config.updates.intervalMinutes) * 60_000).unref()
+  }
+  pollUpdates()
   const host = new VaraHost({ config: () => config, provider: () => provider, hub, access, cwd, update: () => updateNotice ?? undefined, providerVersion: () => providerVersion, applyConfig, hostStatus: () => hostStatus() })
   // What the owner's agent may learn about this host: how exposed it is and how many guests — never a token or a link.
   const hostStatus = (): HostStatus => {
@@ -191,6 +203,8 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   const gateway = hostGateway(host, () => config, (l) => say(l))
   const manager = new Manager({
     gateway,
+    // The app's Scheduling screen runs a job with the config and provider this host has right now.
+    scheduleRun: (job) => runJob(job, config, provider),
     config: () => config,
     apply: applyConfig,
     hub,
@@ -217,9 +231,10 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   const wantShare = args.includes('--share')
   const allowedHosts: string[] = publicHost ? [publicHost] : []
   const publicHosts: string[] = []
-  // Hosted plans: a browser may trade the owner's link for its own remembered device token (VARA_REMEMBER_DAYS).
+  // A browser trades the owner's link for a token of its own, so it stays signed in (VARA_REMEMBER_DAYS; Settings → Devices
+  // signs one out). `vara ui` makes a new owner token on every start, which must not sign the person's own browser out.
   const remember = rememberDays()
-  const devices = remember ? new DeviceStore(hostDir, auth ? auth.digest : createHash('sha256').update(ownerToken!).digest(), remember) : undefined
+  const devices = remember ? new DeviceStore(hostDir, auth ? auth.digest : createHash('sha256').update('vara ui').digest(), remember) : undefined
   const disabled = disabledFeatures()
   if (disabled.size) say(`Turned off on this host: ${[...disabled].join(', ')}`)
   let sharing: Sharing | null = null
@@ -320,7 +335,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     if (!lan && !publicHost) console.log('  Network  not exposed (add --lan to reach it from your other devices)')
     console.log('\nThat link contains your owner token - keep it to yourself.')
     console.log('Keep this window open. Ctrl+C stops the host and every guest session.')
-    if (!providerReady) console.log('\nNo model provider yet: add one in Settings → Providers on that page (or run `vara setup` once), then send a message.')
+    if (!providerReady) console.log('\nNo model provider yet: add one in Settings → Models on that page (or run `vara setup` once), then send a message.')
     if (lan) console.log('\nOnly invite people you trust: a guest with "build" power can change files and run commands on THIS machine.')
   }
   if (wantShare && !disabled.has('tunnel')) await startShare(sharing, args, access, config)
@@ -330,6 +345,27 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
 
   // Telegram: starts now if it is switched on and has a token; the settings screens can change that while running.
   if (!disabled.has('gateways')) await gateway.reconcile().catch((e: Error) => say(`gateway: ${e.message}`))
+
+  // Scheduled jobs run while this host runs (the app's Scheduling screen and `vara schedule` share the
+  // same job list): check every 30 seconds, one pass at a time. A job that came due while the host was
+  // stopped runs once when it returns, never once per missed time. Without a working model the due
+  // jobs wait instead of failing and moving their next time.
+  let scheduleTicking = false
+  const scheduleTick = (): void => {
+    if (scheduleTicking || disabled.has('schedule') || !config.schedule.enabled || !providerReady) return
+    scheduleTicking = true
+    void tick(config, async () => provider)
+      .then((ran) => {
+        for (const r of ran) say(`schedule: ${r.job}: ${r.ok ? 'ok' : 'failed'} — ${r.note}`)
+      })
+      .catch((e: Error) => say(`schedule: ${e.message}`))
+      .finally(() => {
+        scheduleTicking = false
+      })
+  }
+  const scheduleTimer = setInterval(scheduleTick, 30_000)
+  scheduleTimer.unref()
+  scheduleTick()
 
   const shutdown = makeShutdown({
     log: logger,
@@ -348,6 +384,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
       { name: 'close the public link', run: () => sharing?.stop() },
       { name: 'stop accepting connections', run: () => server.close() },
       { name: 'stop the messaging gateways', run: () => gateway.stop() },
+      { name: 'stop the scheduler', run: () => clearInterval(scheduleTimer) },
       { name: 'close MCP servers', run: () => hub.closeAll() },
     ],
   })

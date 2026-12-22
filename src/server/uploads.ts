@@ -11,7 +11,8 @@ import { MAX_ATTACHMENTS, prepareAttachment, stage, type Staged } from '../core/
 export interface UploadInfo {
   id: string
   name: string
-  kind: 'image' | 'text'
+  kind: 'image' | 'text' | 'binary'
+  mime?: string
   size: number
   note?: string
 }
@@ -38,7 +39,7 @@ export class Uploads {
     const staged = await stage(prepareAttachment(name, bytes), this.dir)
     const id = `u_${randomBytes(9).toString('base64url')}`
     this.items.set(id, { who, staged, at: now })
-    return { id, name: staged.name, kind: staged.kind, size: staged.size, ...(staged.note ? { note: staged.note } : {}) }
+    return { id, name: staged.name, kind: staged.kind, size: staged.size, ...(staged.mime ? { mime: staged.mime } : {}), ...(staged.note ? { note: staged.note } : {}) }
   }
 
   /** Take the blocks of these uploads (each id works once, for its owner only). Unknown or foreign ids are an error. */

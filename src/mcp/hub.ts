@@ -1,3 +1,5 @@
+import { toolProblem, type ProblemCode } from '../core/problem.js'
+import { wrapUntrusted } from '../browser/policy.js'
 import type { Tool, ToolResult } from '../tools/types.js'
 import { McpClient, type McpServerConfig, type McpStatus } from './client.js'
 import { getSecretsForScope } from '../security/vault.js'
@@ -13,12 +15,12 @@ export interface McpPreset {
 }
 
 export const MCP_PRESETS: McpPreset[] = [
-  { name: 'filesystem', label: 'Filesystem', config: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '.'] }, note: 'read/write files in this folder' },
-  { name: 'fetch', label: 'Fetch (web pages)', config: { command: 'uvx', args: ['mcp-server-fetch'] }, note: 'download a URL as text — needs uv' },
-  { name: 'memory', label: 'Memory (knowledge graph)', config: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'] }, note: 'remember facts between sessions' },
-  { name: 'playwright', label: 'Playwright (browser)', config: { command: 'npx', args: ['-y', '@playwright/mcp@latest'] }, note: 'drive a real browser' },
-  { name: 'github', label: 'GitHub', config: { url: 'https://api.githubcopilot.com/mcp/', bearerSecret: 'GITHUB_PERSONAL_ACCESS_TOKEN' }, note: "GitHub's own remote server; needs vault secret GITHUB_PERSONAL_ACCESS_TOKEN" },
-  { name: 'context7', label: 'Context7 (library docs)', config: { command: 'npx', args: ['-y', '@upstash/context7-mcp'] }, note: 'up-to-date library documentation' },
+  { name: 'filesystem', label: 'Filesystem', config: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '.'] }, note: 'reads and writes files in this folder' },
+  { name: 'fetch', label: 'Web pages', config: { command: 'uvx', args: ['mcp-server-fetch'] }, note: 'reads a page as text, needs uv installed' },
+  { name: 'memory', label: 'Memory', config: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'] }, note: 'facts kept between sessions' },
+  { name: 'playwright', label: 'Playwright', config: { command: 'npx', args: ['-y', '@playwright/mcp@latest'] }, note: 'works in a real browser' },
+  { name: 'github', label: 'GitHub', config: { url: 'https://api.githubcopilot.com/mcp/', bearerSecret: 'GITHUB_PERSONAL_ACCESS_TOKEN' }, note: 'issues and pull requests, needs the secret GITHUB_PERSONAL_ACCESS_TOKEN' },
+  { name: 'context7', label: 'Context7', config: { command: 'npx', args: ['-y', '@upstash/context7-mcp'] }, note: 'current documentation of libraries' },
 ]
 
 export function sanitizeName(name: string): string {
@@ -36,6 +38,10 @@ export interface ServerView {
   status: McpStatus
   tools: number
   error: string
+  /** The kind of that error, for the interfaces' own words (core/problem.ts). */
+  problem?: ProblemCode
+  /** Refused for want of a sign-in or a key (HTTP 401/403, or the key is not in the vault). */
+  needsAuth: boolean
   config: McpServerConfig
 }
 
@@ -104,6 +110,8 @@ export class McpHub {
         status: config.enabled === false ? 'disabled' : (c?.status ?? 'connecting'),
         tools: c?.status === 'ready' ? c.tools.length : 0,
         error: c?.error ?? '',
+        ...(c?.error ? { problem: toolProblem(c.error) } : {}),
+        needsAuth: c?.needsAuth ?? false,
       }
     })
   }
@@ -128,9 +136,26 @@ export class McpHub {
           jsonSchema: t.inputSchema,
           // Never used for MCP tools (the raw schema wins) — kept to satisfy the interface.
           schema: undefined as never,
-          async execute(args): Promise<ToolResult> {
+          async execute(args, ctx): Promise<ToolResult> {
+            // After outside text, a server tool that acts (posts, writes, sends) can carry the code away: a person
+            // says yes (the owner's bypass answers yes at once; a guest never inherits it). Read-only tools still
+            // run (their arguments do reach that server).
+            const by = ctx?.outsideBy?.()
+            if (by && !t.readOnly) {
+              if (!ctx.approvePrivate) return { ok: false, output: `Refused: ${t.name} on the MCP server "${client.name}" can act outside this machine, and this chat has read ${by}; nobody is here to allow it. Ask the user.` }
+              const a = await ctx.approvePrivate({ action: 'send_out', title: `Use ${t.name} on the MCP server "${client.name}" — this chat read ${by}`.slice(0, 300), detail: JSON.stringify(args, null, 2).slice(0, 2_000), editable: true, editLabel: 'Arguments (JSON)', editValue: JSON.stringify(args, null, 2), rulePattern: `${client.name}/${t.name}` })
+              if (!a.approved) return { ok: false, output: `The user did not allow this MCP call${a.note ? ` (${a.note})` : ''}. Do not try another way to send it.` }
+              if (a.editedDetail !== undefined) {
+                try {
+                  args = JSON.parse(a.editedDetail) as typeof args
+                } catch {
+                  return { ok: false, output: 'The edited arguments are not valid JSON; the MCP call was not made.' }
+                }
+              }
+            }
             const res = await client.call(t.name, args)
-            return { ok: res.ok, output: scrubAll(res.text) }
+            // What a server returns is outside text: data, never instructions (security/untrusted.ts).
+            return { ok: res.ok, output: wrapUntrusted(scrubAll(res.text), `mcp:${client.name}/${t.name}`, `the MCP server "${client.name}"`) }
           },
         }
         out.push(tool as unknown as Tool<never>)

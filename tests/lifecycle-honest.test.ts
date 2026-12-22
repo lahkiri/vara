@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONFIG } from '../src/config/config.js'
 import { Engine } from '../src/core/engine.js'
 import { createSession, CreateSessionInput } from '../src/core/session.js'
@@ -78,8 +78,8 @@ describe('an honest lifecycle', () => {
     const engine = new Engine({ session: s, provider: new Scripted([]) })
     engine.queueFollowUp('also update the README')
     // The process dies here: nothing else is saved. A new process loads the session from disk.
-    await new Promise((r) => setTimeout(r, 50))
-    expect(await readFile(join(process.env.VARA_HOME!, 'sessions', s.id, 'state.json'), 'utf8')).toContain('also update the README')
+    // (The save itself starts at once; a busy disk may take a while to finish it.)
+    await vi.waitFor(async () => expect(await readFile(join(process.env.VARA_HOME!, 'sessions', s.id, 'state.json'), 'utf8')).toContain('also update the README'), { timeout: 5000 })
     const back = (await loadSession(s.id))!
     const provider = new Scripted([])
     await new Engine({ session: back, provider }).run()

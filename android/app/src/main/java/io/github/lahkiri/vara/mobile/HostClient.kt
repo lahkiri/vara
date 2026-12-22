@@ -6,7 +6,33 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 
-class HttpError(val status: Int, message: String) : IOException(message)
+/** The host refused: its status, its message and, on newer hosts, the kind of failure ([Problems]). */
+class HttpError(val status: Int, message: String, val code: String? = null) : IOException(message)
+
+/**
+ * Who is asking, sent to every VARA this app talks to (the computer and the phone's own Linux) as `x-vara-client`.
+ * It tells the agent it is seen inside the Android app, in which language, so it never points the person to a
+ * computer menu. A hint only: the server grants nothing on it.
+ */
+object ClientIdentity {
+    const val HEADER = "x-vara-client"
+    @Volatile private var version: String = ""
+    @Volatile private var lang: () -> String = { java.util.Locale.getDefault().language }
+
+    fun configure(appVersion: String, language: () -> String) {
+        version = appVersion
+        lang = language
+    }
+
+    fun value(): String = format(version, lang())
+
+    /** `android-app; v=0.8.2; lang=ar`: the version only if it is plain, the language only Arabic or English. */
+    fun format(appVersion: String, language: String): String {
+        val v = appVersion.takeIf { Regex("^[0-9A-Za-z.+-]{1,40}$").matches(it) }
+        val l = if (language.lowercase().startsWith("ar")) "ar" else "en"
+        return listOfNotNull("android-app", v?.let { "v=$it" }, "lang=$l").joinToString("; ")
+    }
+}
 
 /** Where the paired host is and who this device is (Prefs on the phone; a plain object in tests). */
 interface HostConfig {
@@ -31,10 +57,15 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
     fun raw(method: String, url: String, body: JSONObject? = null, bearer: String? = null, timeoutMs: Int = 8000): Pair<Int, String> {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
-            c.requestMethod = method
+            // HttpURLConnection has no PATCH: the host reads POST + x-http-method-override: PATCH as PATCH.
+            if (method == "PATCH") {
+                c.requestMethod = "POST"
+                c.setRequestProperty("x-http-method-override", "PATCH")
+            } else c.requestMethod = method
             c.connectTimeout = minOf(timeoutMs, 4000)
             c.readTimeout = timeoutMs
             c.setRequestProperty("accept", "application/json")
+            c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
             if (bearer != null) c.setRequestProperty("authorization", "Bearer $bearer")
             if (body != null) {
                 c.doOutput = true
@@ -51,8 +82,8 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
     }
 
     private fun errorOf(status: Int, text: String): HttpError {
-        val msg = try { JSONObject(text).optString("error", "HTTP $status") } catch (e: Exception) { "HTTP $status" }
-        return HttpError(status, msg)
+        val (message, code) = Problems.read(status, text)
+        return HttpError(status, message, code)
     }
 
     @Synchronized
@@ -97,6 +128,87 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
         throw last
     }
 
+    /** Fetch a file's bytes into [dest] (at most [max] bytes; more is refused), signing in first. */
+    fun download(path: String, dest: java.io.File, max: Long) {
+        var last: IOException = IOException("no address for the host")
+        for (b in bases()) {
+            try {
+                var c = fileAt(b, path, token ?: signIn(b))
+                if (c.responseCode == 401) {
+                    c.disconnect()
+                    token = null
+                    c = fileAt(b, path, signIn(b))
+                }
+                try {
+                    val code = c.responseCode
+                    if (code != 200) throw errorOf(code, c.errorStream?.use { InputStreamReader(it, Charsets.UTF_8).readText() } ?: "")
+                    if (c.contentLengthLong > max) throw HttpError(413, "file too big")
+                    base = b
+                    c.inputStream.use { input ->
+                        dest.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                total += n
+                                if (total > max) throw HttpError(413, "file too big")
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    return
+                } finally {
+                    c.disconnect()
+                }
+            } catch (e: HttpError) {
+                dest.delete()
+                throw e
+            } catch (e: IOException) {
+                dest.delete()
+                last = e
+                if (base == b) base = null
+            }
+        }
+        throw last
+    }
+
+    private fun fileAt(b: String, path: String, bearer: String): HttpURLConnection {
+        val c = URL(b + path).openConnection() as HttpURLConnection
+        c.connectTimeout = 4000
+        c.readTimeout = 60_000
+        c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
+        c.setRequestProperty("authorization", "Bearer $bearer")
+        return c
+    }
+
+    /** One request of a previewed page ([PreviewRelay]), signed in; redirects go back to the page as they are. */
+    fun page(method: String, path: String, headers: Map<String, String>, body: ByteArray): HttpURLConnection {
+        val b = base ?: bases().firstOrNull() ?: throw IOException("no address for the host")
+        fun once(bearer: String): HttpURLConnection {
+            val c = URL(b + path).openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 4000
+            c.readTimeout = 60_000
+            if (method == "PATCH") {
+                c.requestMethod = "POST"
+                c.setRequestProperty("x-http-method-override", "PATCH")
+            } else c.requestMethod = method
+            for ((k, v) in headers) c.setRequestProperty(k, v)
+            c.setRequestProperty("authorization", "Bearer $bearer")
+            if (body.isNotEmpty()) {
+                c.doOutput = true
+                c.outputStream.use { it.write(body) }
+            }
+            return c
+        }
+        val c = once(token ?: signIn(b))
+        if (c.responseCode != 401) return c
+        c.disconnect()
+        token = null
+        return once(signIn(b))
+    }
+
     /** Open an SSE stream, signing in first. The caller reads and closes it. */
     override fun openStream(path: String, lastEventId: String?): HttpURLConnection {
         var last: IOException = IOException("no address for the host")
@@ -134,9 +246,57 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
         // The host pings every 15 s: silence for 45 s means the connection is dead.
         c.readTimeout = 45_000
         c.setRequestProperty("accept", "text/event-stream")
+        c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
         c.setRequestProperty("authorization", "Bearer $bearer")
         if (lastEventId != null) c.setRequestProperty("last-event-id", lastEventId)
         return c
+    }
+
+    /**
+     * Upload one attachment's raw bytes (POST /api/uploads); returns the upload id to
+     * reference from the message. Same sign-in and address rules as [call]; a host that
+     * answered with an error is never retried at the other address.
+     */
+    fun upload(name: String, bytes: ByteArray): String {
+        var last: IOException = IOException("no address for the host")
+        for (b in bases()) {
+            try {
+                var c = uploadAt(b, name, bytes, token ?: signIn(b))
+                if (c.first == 401) {
+                    token = null
+                    c = uploadAt(b, name, bytes, signIn(b))
+                }
+                base = b
+                if (c.first >= 400) throw errorOf(c.first, c.second)
+                return JSONObject(c.second).getString("id")
+            } catch (e: HttpError) {
+                throw e
+            } catch (e: IOException) {
+                last = e
+                if (base == b) base = null
+            }
+        }
+        throw last
+    }
+
+    private fun uploadAt(b: String, name: String, bytes: ByteArray, bearer: String): Pair<Int, String> {
+        val c = URL("$b/api/uploads").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 4000
+            c.readTimeout = 60_000
+            c.doOutput = true
+            c.setRequestProperty("content-type", "application/octet-stream")
+            c.setRequestProperty("x-file-name", java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20"))
+            c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
+            c.setRequestProperty("authorization", "Bearer $bearer")
+            c.outputStream.use { it.write(bytes) }
+            val status = c.responseCode
+            val stream = if (status >= 400) c.errorStream else c.inputStream
+            return status to (stream?.use { InputStreamReader(it, Charsets.UTF_8).readText() } ?: "")
+        } finally {
+            c.disconnect()
+        }
     }
 
     fun forgetToken() {

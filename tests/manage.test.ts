@@ -4,11 +4,13 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Provider, ProviderEvent, AssistantTurn } from '../src/llm/provider.js'
 import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
-import { ensureProviders } from '../src/config/providers.js'
+import { activate, addProviderFromPreset, defaultModelFor, ensureProviders, mergeDiscovered } from '../src/config/providers.js'
+import { findPreset } from '../src/llm/presets.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 import { Manager, type ManagerDeps } from '../src/server/manage.js'
+import { approvalRules, rememberApprovalRule } from '../src/core/approval-rules.js'
 import { newOwnerToken, startServer, type RunningServer } from '../src/server/http.js'
 
 class Echo implements Provider {
@@ -112,6 +114,34 @@ describe('manager — providers and models', () => {
     expect(config.providers['mine']!.baseUrl).toBe('https://llm.example.com/v1')
   })
 
+  it('OpenRouter starts with its free router, never with whatever its long list begins with', () => {
+    let c = addProviderFromPreset({ ...DEFAULT_CONFIG, providers: {} }, findPreset('openrouter')!)
+    c = mergeDiscovered(c, 'openrouter', [{ id: '~vendor/dearest-latest' }, { id: 'vendor/other' }, { id: 'openrouter/free' }])
+    expect(defaultModelFor(c.providers['openrouter']!)).toBe('openrouter/free')
+  })
+
+  it('a second try under the same name corrects the provider instead of refusing it', async () => {
+    const add = (custom: object, apiKey?: string) => manager.addProvider({ custom: { type: 'openai', ...custom }, ...(apiKey ? { apiKey } : {}) })
+    expect((await add({ name: 'ktai', baseUrl: 'https://wrong.example.com/v1' }, 'first-key-123')).ok).toBe(true)
+    await manager.refresh('ktai')
+    // Another server never gets the stored key by itself.
+    expect(await add({ name: 'ktai', baseUrl: 'https://right.example.com/v1' })).toMatchObject({ ok: false, error: expect.stringContaining('key again') })
+    expect(config.providers['ktai']!.baseUrl).toBe('https://wrong.example.com/v1')
+    expect((await add({ name: 'KTAI', baseUrl: 'https://right.example.com/v1/' }, 'second-key-456')).ok).toBe(true)
+    expect(config.providers['ktai']!.baseUrl).toBe('https://right.example.com/v1')
+    expect(keys.get(config.providers['ktai']!.apiKeySecret)).toBe('second-key-456')
+    expect(Object.keys(config.providers['ktai']!.models)).toContain('big-model')
+    // Same server, new path: the key may stay. The provider in use changes at once.
+    const before = config
+    config = activate(config, 'ktai', 'big-model')
+    expect((await add({ name: 'ktai', baseUrl: 'https://right.example.com/api/v1' })).ok).toBe(true)
+    expect(config.provider).toMatchObject({ name: 'ktai', model: 'big-model', baseUrl: 'https://right.example.com/api/v1' })
+    // A built-in provider keeps its own address.
+    expect(await add({ name: 'groq', baseUrl: 'https://elsewhere.example.com/v1' }, 'k-123456')).toMatchObject({ ok: false, error: expect.stringContaining('another name') })
+    config = before
+    await manager.removeProvider('ktai')
+  })
+
   it('fetches the provider model list and keeps manual settings', async () => {
     await manager.model('groq', { action: 'context', id: 'llama-3.3-70b-versatile', contextWindow: 12_345 })
     const r = (await manager.refresh('groq')) as any
@@ -182,6 +212,18 @@ describe('manager — settings', () => {
     expect((manager.settings() as { updates: { check: boolean } }).updates.check).toBe(false)
     await manager.patchSettings({ updates: { check: true } })
     expect(config.updates.check).toBe(true)
+  })
+
+  it('the update check interval can be set, and nonsense is ignored', async () => {
+    expect((manager.settings() as { updates: { intervalMinutes: number } }).updates.intervalMinutes).toBe(60)
+    expect((await manager.patchSettings({ updates: { intervalMinutes: 15 } })).ok).toBe(true)
+    expect(config.updates.intervalMinutes).toBe(15)
+    expect((manager.settings() as { updates: { intervalMinutes: number } }).updates.intervalMinutes).toBe(15)
+    await manager.patchSettings({ updates: { intervalMinutes: 1 } })
+    expect(config.updates.intervalMinutes).toBe(15)
+    await manager.patchSettings({ updates: { intervalMinutes: 99999 } })
+    expect(config.updates.intervalMinutes).toBe(15)
+    await manager.patchSettings({ updates: { intervalMinutes: 60 } })
   })
 
   it('reads and patches budgets, agent, verify command and context', async () => {
@@ -266,6 +308,38 @@ describe('HTTP — who may manage what', () => {
     expect((await call('/api/manage/mcp', null)).status).toBe(401)
     expect((await call('/api/files?q=a', guest)).status).toBe(403)
     expect((await call('/api/manage/nothing', ownerToken)).status).toBe(404)
+  })
+
+  it('approval choices kept beyond one chat are listed and can be forgotten, by the owner only', async () => {
+    rememberApprovalRule({ id: 'r1', action: 'shell', effect: 'allow', scope: 'all', duration: 'always', kind: 'prefix', pattern: 'npm test', createdAt: new Date().toISOString() })
+    const list = await call('/api/manage/approval-rules', ownerToken)
+    expect(list.body.rules.map((r: { id: string }) => r.id)).toContain('r1')
+    const mk = await call('/api/admin/invites', ownerToken, 'POST', { preset: 'collaborator' })
+    const guest = (await call('/api/join', null, 'POST', { invite: mk.body.token, name: 'Rae' })).body.accessToken as string
+    expect((await call('/api/manage/approval-rules', guest)).status).toBe(403)
+    expect((await call('/api/manage/approval-rules/r1', guest, 'DELETE')).status).toBe(403)
+    expect((await call('/api/manage/approval-rules/nope', ownerToken, 'DELETE')).status).toBe(404)
+    const after = await call('/api/manage/approval-rules/r1', ownerToken, 'DELETE')
+    expect(after.status).toBe(200)
+    expect(after.body.rules.map((r: { id: string }) => r.id)).not.toContain('r1')
+    expect(approvalRules().some((r) => r.id === 'r1')).toBe(false)
+  })
+
+  it("the Android app's PATCH (POST + x-http-method-override) changes a setting; a guest still cannot", async () => {
+    const send = async (token: string, override: string, body: unknown) => {
+      const res = await fetch(base + '/api/manage/settings', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-http-method-override': override }, body: JSON.stringify(body) })
+      return { status: res.status, body: await res.json().catch(() => null) }
+    }
+    const before = (await call('/api/manage/settings', ownerToken)).body.agent.cheapModel
+    const ok = await send(ownerToken, 'PATCH', { agent: { cheapModel: 'cheap-from-phone' } })
+    expect(ok.status).toBe(200)
+    expect(ok.body.agent.cheapModel).toBe('cheap-from-phone')
+    // Only PATCH is taken from the header: any other value leaves the request a POST (no such route).
+    expect((await send(ownerToken, 'DELETE', { agent: { cheapModel: 'x' } })).status).toBe(404)
+    const mk = await call('/api/admin/invites', ownerToken, 'POST', { preset: 'collaborator' })
+    const joined = await call('/api/join', null, 'POST', { invite: mk.body.token, name: 'Pat' })
+    expect((await send(joined.body.accessToken as string, 'PATCH', { agent: { cheapModel: 'guest' } })).status).toBe(403)
+    await send(ownerToken, 'PATCH', { agent: { cheapModel: before } })
   })
 
   it('PUT key over HTTP stores it and never echoes it', async () => {

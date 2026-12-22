@@ -1,10 +1,15 @@
+import { createReadStream } from 'node:fs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { describedIn } from '../core/builtin-skills.js'
+import { parseClientHeader } from '../core/surfaces.js'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
 import type { AddressInfo } from 'node:net'
-import { PRESETS, presetGrant, type Grant, type GrantPreset, type Principal } from './access.js'
+import qrcode from 'qrcode-generator'
+import { PRESETS, presetGrant, type GrantPatch, type GrantPreset, type Principal } from './access.js'
 import { brandPage, featureMap, hostLang, hostedHints } from './features.js'
 import { taskCaps } from '../config/hosted.js'
+import { problemCode } from '../core/problem.js'
 import type { DeviceStore } from './devices.js'
 import { pairingLink, type PairedDevices, type PairedDevice } from './paired.js'
 import type { StampedEvent, VaraHost } from './host.js'
@@ -32,7 +37,7 @@ import { previews } from '../preview/manager.js'
 /** Bumped when a change would break an app built for the previous one (VARA Mobile checks it after pairing). */
 export const PROTOCOL_VERSION = 1
 /** What this host offers apps, so an older app can hide what a host lacks and the reverse. */
-export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes'] as const
+export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes', 'approval-grammar', 'proof-receipt'] as const
 /** A client's own request id, when it sent a valid-looking one (the host checks it). */
 const clientIdOf = (body: Record<string, unknown>): { clientMsgId?: string } => (typeof body['clientMsgId'] === 'string' ? { clientMsgId: body['clientMsgId'].slice(0, 80) } : {})
 
@@ -44,7 +49,7 @@ export interface ServerOptions {
   ownerToken?: string
   /** SHA-256 of the owner's token (a headless host keeps only this, never the token). Takes precedence over `ownerToken`. */
   ownerTokenDigest?: Buffer
-  /** Remembered devices (hosted plans): device tokens that act as the owner. See devices.ts. */
+  /** Remembered browsers: device tokens that act as the owner. See devices.ts. */
   devices?: DeviceStore
   /** Paired devices (the phone app): keys of their own, QR pairing, revocable. See paired.ts. */
   paired?: PairedDevices
@@ -175,7 +180,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const OFF_MESSAGE = 'That feature is turned off on this host.'
 
   const json = (res: ServerResponse, status: number, body: unknown): void => {
-    const text = JSON.stringify(body)
+    // Every refusal says its kind (core/problem.ts), so each interface can put it in the person's words.
+    const said = status >= 400 && body !== null && typeof body === 'object' ? (body as { error?: unknown; code?: unknown }) : null
+    const text = JSON.stringify(said && typeof said.error === 'string' && said.code === undefined ? { ...said, code: problemCode(said.error, status) } : body)
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text) })
     res.end(text)
   }
@@ -286,7 +293,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (!hostAllowed(req.headers.host, lan, extraHosts)) return json(res, 421, { error: 'unexpected host' })
 
     const url = new URL(req.url ?? '/', origin(req))
-    const method = req.method ?? 'GET'
+    // Android's HttpURLConnection cannot send PATCH: the app sends POST with `x-http-method-override: PATCH`.
+    // Only that one pair is accepted; the request is still a JSON body with a bearer token, so no form or page can
+    // send it from another site.
+    const override = String(req.headers['x-http-method-override'] ?? '').toUpperCase()
+    const method = req.method === 'POST' && override === 'PATCH' ? 'PATCH' : (req.method ?? 'GET')
     const hostName = hostnameOf(req.headers.host)
     const viaTunnel = (opts.publicHosts ?? []).some((h) => h.toLowerCase() === hostName)
     // Through a tunnel every client reaches us from 127.0.0.1: use the forwarded address, in its own
@@ -304,7 +315,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
     /* ---- the page ---- */
     if (method === 'GET' && (url.pathname === '/' || url.pathname.startsWith('/join/'))) {
-      const page = brandPage(opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE, hostedHints())
+      const page = brandPage(opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE, { ...hostedHints(), ...(opts.devices ? { remember: opts.devices.days, renew: opts.ownerTokenDigest ? 'vara serve --rotate-token' : 'vara ui' } : {}) })
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return void res.end(page)
     }
@@ -340,8 +351,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (!pd) return json(res, 404, { error: 'not found' })
       if (!pairing.hit(ip)) return json(res, 429, { error: 'too many attempts, try again later' })
       if (a2(url) === 'pair-complete' && method === 'POST') {
-        // Pairing happens on the host's own network (or machine), never through the public link.
-        if (viaTunnel) return json(res, 403, { error: 'pair on the same network as the host first; the public link is for paired devices' })
+        // Allowed through the public link too (a phone away from the computer's network): the code is single-use, lives
+        // ten minutes, allows five wrong tries in all, the phone checks the host key it scanned, and nothing is trusted
+        // until the owner says yes on the host. Starting a pairing stays host-only (see /api/pair/start).
         const body = await readBody(req)
         const r = pd.requestPairing({ code: str(body['code'], 40), name: str(body['name'], 80), publicKey: str(body['publicKey'], 400), nonce: str(body['nonce'], 200) })
         if (!r.ok) {
@@ -397,9 +409,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (b === 'start' && method === 'POST') {
         const r = opts.paired.startPairing()
         const where = opts.pairAddresses?.() ?? {}
-        // A host that listens on this machine only cannot be reached by a phone: say so instead of showing a QR that fails.
-        const address = where.local ?? origin(req)
-        const reachable = !!where.local
+        // The phone's first address: the local network one, else the public link (a phone away from the computer pairs
+        // through it). A host with neither cannot be reached by a phone: say so instead of showing a QR that fails.
+        const address = where.local ?? where.remote ?? origin(req)
+        const reachable = !!(where.local || where.remote)
         return json(res, 200, { ...r, address, ...(where.remote ? { remote: where.remote } : {}), link: pairingLink(address, r.code, r.fingerprint, where.remote), reachable })
       }
       if (b === 'pending' && method === 'GET') return json(res, 200, { requests: opts.paired.waiting() })
@@ -456,21 +469,23 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const body = await readBody(req)
         const kind = body['kind'] === 'task' || body['kind'] === 'goal' || body['kind'] === 'auto' ? body['kind'] : undefined
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
-        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}) }))
+        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}), ...clientOf(req) }))
       }
       if (b === 'import' && !c && method === 'POST') return reply(await host.importSession(p, await readBody(req)))
       if (b && !c && method === 'GET') return reply(await host.get(p, b))
       if (b && c === 'messages' && method === 'POST') {
         const body = await readBody(req)
-        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId))
+        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId, clientOf(req).client))
       }
       if (b && c === 'attachments' && parts[4] && method === 'GET') {
         const r = await host.attachment(p, b, parts[4])
         if (!r.ok) return json(res, r.status, { error: r.error })
-        res.writeHead(200, { 'content-type': r.value.mime, 'content-length': r.value.bytes.length, 'content-disposition': 'inline' })
+        res.writeHead(200, { 'content-type': r.value.mime, 'content-length': r.value.bytes.length, 'content-disposition': r.value.inline ? 'inline' : `attachment; filename="${parts[4]}"` })
         return void res.end(r.value.bytes)
       }
       if (b && c === 'pause' && method === 'POST') return reply(await host.pause(p, b))
+      if (b && c === 'trust-folder' && method === 'POST') return reply(await host.trustFolder(p, b))
+      if (b && c === 'folder' && method === 'POST') return off('folder') ? json(res, 403, { error: OFF_MESSAGE }) : reply(await host.moveSession(p, b, str((await readBody(req))['path'], 1000)))
       if (b && c === 'mode' && method === 'POST') {
         const mode = (await readBody(req))['mode']
         if (typeof mode !== 'string' || !MODE_NAME.test(mode)) return json(res, 400, { error: 'mode must be plan, build or the name of a custom mode' })
@@ -488,11 +503,39 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (!Number.isInteger(since) || since < 0 || !Number.isInteger(limit) || limit < 1) return json(res, 400, { error: 'since must be a whole number ≥ 0 and limit ≥ 1' })
         return reply(await host.logPage(p, b, since, Math.min(limit, 1000)))
       }
+      // The running page itself, for the owner's phone: any method, any path, one request at a time (preview/manager.ts).
+      if (b && c === 'preview' && parts[4] === 'page') {
+        if (!(await host.previewReadable(p, b))) return json(res, 404, { error: 'no such session' })
+        const at = url.pathname.indexOf('/preview/page') + '/preview/page'.length
+        const sent = method === 'GET' || method === 'HEAD' ? Buffer.alloc(0) : await readRaw(req, MAX_UPLOAD_BYTES)
+        return previews.relay(b, { method, path: (url.pathname.slice(at) || '/') + url.search, headers: req.headers, body: sent }, res)
+      }
       if (b && c === 'preview') {
         if (method === 'GET') return reply(await host.previewState(p, b))
         if (method === 'POST') return reply(await host.previewStart(p, b, str((await readBody(req))['command'], 500)))
         if (method === 'DELETE') return reply(await host.previewStop(p, b))
       }
+      // The session's working folder, one level at a time (owner only): list or search, read text, or the bytes.
+      if (b && c === 'tree' && method === 'GET') {
+        const q = url.searchParams.get('q')
+        if (q !== null) return reply(await host.treeSearch(p, b, str(q, 100)))
+        return reply(await host.treeList(p, b, str(url.searchParams.get('path') ?? '', 2000)))
+      }
+      if (b && c === 'tree-file' && method === 'GET') {
+        const path = str(url.searchParams.get('path') ?? '', 2000)
+        if (parts[4] !== 'raw') return reply(await host.treeRead(p, b, path))
+        const r = await host.treeRaw(p, b, path)
+        if (!r.ok) return json(res, r.status, { error: r.error })
+        // Always a download, never rendered by the browser on this origin (an .html or .svg here could run script).
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-length': String(r.value.size),
+          'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(r.value.name)}`,
+        })
+        createReadStream(r.value.path).pipe(res)
+        return
+      }
+      if (b && c === 'changes' && method === 'GET') return reply(await host.changes(p, b))
       if (b && c === 'insights' && method === 'GET') return reply(await host.insights(p, b))
       if (b && c === 'export' && method === 'GET') return reply(await host.exportMarkdown(p, b))
       if (b && c === 'stop' && method === 'POST') return reply(await host.stop(p, b))
@@ -501,13 +544,31 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if ((body['kind'] !== 'skill' && body['kind'] !== 'mcp') || typeof body['name'] !== 'string' || typeof body['enabled'] !== 'boolean') return json(res, 400, { error: 'kind (skill|mcp), name and enabled are required' })
         return reply(await host.setToggle(p, b, body['kind'], str(body['name'], 80), body['enabled']))
       }
-      if (b && c === 'approvals' && parts[4] && method === 'POST') return reply(await host.resolveApproval(p, b, parts[4], (await readBody(req))['approved'] === true, who.paired?.name))
+      if (b && c === 'approvals' && parts[4] && method === 'POST') {
+        const body = await readBody(req)
+        const d = body['decision'] as Record<string, unknown> | undefined
+        const decision =
+          d && typeof d === 'object'
+            ? {
+                scope: str(d['scope'], 20) as never,
+                duration: str(d['duration'], 20) as never,
+                ruleKind: str(d['ruleKind'], 20) as never,
+                rulePattern: str(d['rulePattern'], 500),
+                ...(typeof d['editedDetail'] === 'string' ? { editedDetail: d['editedDetail'].slice(0, 20_000) } : {}),
+              }
+            : undefined
+        return reply(await host.resolveApproval(p, b, parts[4], body['approved'] === true, who.paired?.name, decision))
+      }
+      if (b && c === 'approval-rules' && parts[4] && method === 'DELETE') return reply(await host.forgetApprovalRule(p, b, parts[4]))
       if (b && c === 'agents' && parts[4] === 'cancel' && method === 'POST') {
         const task = (await readBody(req))['id']
         return reply(await host.cancelAgents(p, b, typeof task === 'string' && task ? str(task, 40) : undefined))
       }
       if (b && c === 'undo' && method === 'POST') {
-        const n = Number((await readBody(req))['count'])
+        const body = await readBody(req)
+        if (body['all'] === true) return reply(await host.undoPath(p, b))
+        if (typeof body['path'] === 'string' && body['path']) return reply(await host.undoPath(p, b, str(body['path'], 2000)))
+        const n = Number(body['count'])
         return reply(await host.undo(p, b, Number.isInteger(n) && n >= 1 && n <= 20 ? n : 1))
       }
       if (b && c === 'compact' && method === 'POST') {
@@ -561,13 +622,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     /* ---- owner management: providers, models, settings, skills, MCP ---- */
     if (a === 'manage') {
       if (parts[2] === 'gateways' && off('gateways')) return json(res, 403, { error: OFF_MESSAGE })
+      if (parts[2] === 'schedule' && off('schedule')) return json(res, 403, { error: OFF_MESSAGE })
       if ((parts[2] === 'mcp' && off('mcp')) || (parts[2] === 'connectors' && off('connectors'))) return json(res, 403, { error: OFF_MESSAGE })
       if (parts[2] === 'providers' && method !== 'GET' && off('providers')) return json(res, 403, { error: OFF_MESSAGE })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       if (!opts.manager) return json(res, 404, { error: 'not found' })
       const body = method === 'GET' || method === 'DELETE' ? {} : await readBody(req)
       const r = await opts.manager.route(method, parts.slice(2), body)
-      return r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error })
+      const value = r.ok && parts[2] === 'skills' && Array.isArray(r.value) ? describedIn(clientOf(req).client?.lang, r.value as Array<{ name: string; description: string; source: string }>) : r.ok ? r.value : undefined
+      return r.ok ? json(res, 200, value) : json(res, r.status, { error: r.error })
     }
 
     /* ---- owner administration ---- */
@@ -580,6 +643,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const body = await readBody(req)
         const preset = (str(body['preset'], 20) || 'participant') as GrantPreset
         if (!(preset in PRESETS)) return json(res, 400, { error: `preset must be one of ${Object.keys(PRESETS).join(', ')}` })
+        const problem = grantProblem(body['grant'])
+        if (problem) return json(res, 400, { error: problem })
         const grant = presetGrant(preset, sanitizeGrant(body['grant']))
         const ttlMin = typeof body['ttlMinutes'] === 'number' && body['ttlMinutes'] > 0 ? Math.min(body['ttlMinutes'], 60 * 24 * 30) : 24 * 60
         const invite = host.access.createInvite(grant, {
@@ -587,12 +652,17 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           ttlMs: ttlMin * 60_000,
           maxUses: typeof body['maxUses'] === 'number' ? Math.max(1, Math.min(100, Math.floor(body['maxUses']))) : 1,
         })
-        return json(res, 200, { id: invite.id, expiresAt: invite.expiresAt, token: invite.token, link: `${opts.publicUrl?.() ?? origin(req)}/join/${invite.token}`, grant })
+        const link = `${opts.publicUrl?.() ?? origin(req)}/join/${invite.token}`
+        // The QR as rows of 1/0, so the phone app can draw it without a QR library of its own.
+        return json(res, 200, { id: invite.id, expiresAt: invite.expiresAt, token: invite.token, link, qr: qrRows(link), grant })
       }
       if (b === 'invites' && c && method === 'DELETE') return json(res, host.access.revokeInvite(c) ? 200 : 404, { ok: true })
       if (b === 'guests' && method === 'GET') return json(res, 200, host.access.listGuests())
       if (b === 'guests' && c && method === 'PATCH') {
-        const grant = host.access.updateGrant(c, sanitizeGrant((await readBody(req))['grant']))
+        const raw = (await readBody(req))['grant']
+        const problem = grantProblem(raw)
+        if (problem) return json(res, 400, { error: problem })
+        const grant = host.access.updateGrant(c, sanitizeGrant(raw))
         if (!grant) return json(res, 404, { error: 'no such guest' })
         return json(res, 200, grant)
       }
@@ -727,19 +797,56 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   }
 }
 
-/** Only known grant fields, with the right types — an owner's typo must not corrupt the file. */
-export function sanitizeGrant(raw: unknown): Partial<Grant> {
+/**
+ * What is wrong with a grant the owner sent, or null. A cap of 0 or less is refused, never read as
+ * "no cap": emptying the field (null) is how a cap is removed, and a typed 0 must not widen access.
+ */
+export function grantProblem(raw: unknown): string | null {
+  if (raw === undefined) return null
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'grant must be an object'
+  const r = raw as Record<string, unknown>
+  if ('maxModelCalls' in r && r['maxModelCalls'] !== null) {
+    const v = r['maxModelCalls']
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 10_000_000) return 'Max model calls: a whole number of 1 or more, or empty for no limit.'
+  }
+  if ('maxCostUsd' in r && r['maxCostUsd'] !== null) {
+    const v = r['maxCostUsd']
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v > 1_000_000) return 'Max cost: an amount above 0, or empty for no limit.'
+  }
+  if ('expiresAt' in r && r['expiresAt'] !== null && (typeof r['expiresAt'] !== 'string' || Number.isNaN(Date.parse(r['expiresAt'])))) return 'Expiry: a date and time, or empty for none.'
+  if ('allowedModels' in r && !Array.isArray(r['allowedModels'])) return 'Allowed models: a list of model ids.'
+  return null
+}
+
+/** Only known grant fields, with the right types — an owner's typo must not corrupt the file. Null clears a cap/expiry. */
+export function sanitizeGrant(raw: unknown): GrantPatch {
   if (!raw || typeof raw !== 'object') return {}
   const r = raw as Record<string, unknown>
-  const out: Partial<Grant> = {}
+  const out: GrantPatch = {}
   for (const k of ['watch', 'sendShared', 'ownSession', 'canChangeMode', 'canInterrupt'] as const) if (typeof r[k] === 'boolean') out[k] = r[k] as boolean
   if (r['mode'] === 'plan' || r['mode'] === 'build') out.mode = r['mode']
   if (r['modelPolicy'] === 'locked' || r['modelPolicy'] === 'list' || r['modelPolicy'] === 'any') out.modelPolicy = r['modelPolicy']
-  if (Array.isArray(r['allowedModels'])) out.allowedModels = r['allowedModels'].filter((m): m is string => typeof m === 'string').slice(0, 50)
-  if (typeof r['maxModelCalls'] === 'number') out.maxModelCalls = Math.floor(r['maxModelCalls'])
-  if (typeof r['maxCostUsd'] === 'number') out.maxCostUsd = r['maxCostUsd']
-  if (typeof r['expiresAt'] === 'string' && !Number.isNaN(Date.parse(r['expiresAt']))) out.expiresAt = r['expiresAt']
+  if (Array.isArray(r['allowedModels'])) out.allowedModels = r['allowedModels'].filter((m): m is string => typeof m === 'string').map((m) => m.trim().slice(0, 200)).filter(Boolean).slice(0, 50)
+  if (r['maxModelCalls'] === null) out.maxModelCalls = null
+  else if (typeof r['maxModelCalls'] === 'number') out.maxModelCalls = Math.floor(r['maxModelCalls'])
+  if (r['maxCostUsd'] === null) out.maxCostUsd = null
+  else if (typeof r['maxCostUsd'] === 'number') out.maxCostUsd = r['maxCostUsd']
+  if (r['expiresAt'] === null) out.expiresAt = null
+  else if (typeof r['expiresAt'] === 'string' && !Number.isNaN(Date.parse(r['expiresAt']))) out.expiresAt = r['expiresAt']
   return out
+}
+
+/** A QR code as rows of '1' (dark) and '0', without the quiet zone — the app draws it and adds its own margin. */
+export function qrRows(text: string): string[] {
+  try {
+    const q = qrcode(0, 'M')
+    q.addData(text)
+    q.make()
+    const n = q.getModuleCount()
+    return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => (q.isDark(r, c) ? '1' : '0')).join(''))
+  } catch {
+    return []
+  }
 }
 
 const PLACEHOLDER_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>VARA</title><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -753,4 +860,10 @@ const PLACEHOLDER_PAGE = `<!doctype html><html><head><meta charset="utf-8"><titl
 export function parseFrameAncestors(raw: string | undefined): string[] {
   const ok = /^https:\/\/(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*(:\d{1,5})?$/
   return [...new Set(String(raw ?? '').split(/[\s,]+/).map((x) => x.trim().toLowerCase().replace(/\/$/, '')).filter((x) => ok.test(x)))]
+}
+
+/** `x-vara-client` (core/surfaces.ts): which client the person uses. Wording only; it grants nothing. */
+function clientOf(req: { headers: Record<string, string | string[] | undefined> }): { client?: NonNullable<ReturnType<typeof parseClientHeader>> } {
+  const c = parseClientHeader(req.headers['x-vara-client'])
+  return c ? { client: c } : {}
 }

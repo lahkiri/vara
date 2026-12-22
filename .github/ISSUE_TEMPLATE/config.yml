@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security / الأمان
+    url: https://github.com/lahkiri/vara/security/policy
+    about: Report a hole privately. / أبلغ عن ثغرة بشكل خاص.
+  - name: Documentation / الوثائق
+    url: https://github.com/lahkiri/vara#documentation
+    about: Guides in English and Arabic. / أدلة بالعربية والإنجليزية.

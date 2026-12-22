@@ -66,7 +66,9 @@ jobs:
         working-directory: android
         env:
           VARA_E2E_REQUIRED: '1'
-        run: ./gradlew --no-daemon test assembleDebug lintDebug
+        # recordPaparazziDebug is the debug unit tests, and also writes a picture of every screen.
+        # --continue: one failing test still leaves the pictures and the lint report to look at.
+        run: ./gradlew --no-daemon --continue testReleaseUnitTest recordPaparazziDebug assembleDebug lintDebug
       - name: Host log (on failure)
         if: failure()
         run: cat "$RUNNER_TEMP/host.log" || true
@@ -75,3 +77,9 @@ jobs:
           name: vara-mobile-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vara-mobile-screens
+          path: android/app/src/test/snapshots/images
+          if-no-files-found: ignore

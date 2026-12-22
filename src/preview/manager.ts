@@ -14,8 +14,10 @@ import { scrubAll } from '../security/redact.js'
  * distinct origin, so the previewed app can never touch VARA's page or token.
  *
  * Safety: loopback only, `Host` is checked (DNS rebinding), framing is limited
- * to VARA's own page, and nothing here is reachable by guests or through a
- * share tunnel. Output is scrubbed like every other tool output.
+ * to VARA's own page, and nothing here is reachable by guests. The owner's phone
+ * is not on this computer, so it reads the page through `relay`: one request at a
+ * time, each one with the owner's token, never rendered on VARA's own origin.
+ * Output is scrubbed like every other tool output.
  */
 
 export type PreviewState = 'starting' | 'running' | 'stopped' | 'failed'
@@ -43,6 +45,8 @@ export interface PreviewDeps {
 
 const MAX_PREVIEWS = 3
 const MAX_LOG_LINES = 500
+/** What a page's request may bring to the app through `relay`; VARA's own headers never do. */
+const PASSED = new Set(['accept', 'accept-language', 'content-type', 'range', 'user-agent', 'x-requested-with', 'if-none-match', 'if-modified-since'])
 const URL_IN_LOG = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})/i
 
 interface Entry {
@@ -252,6 +256,43 @@ export class PreviewManager {
       res.end('the dev server did not answer')
     })
     req.pipe(up)
+  }
+
+  /**
+   * One request to the running app for an owner who is not on this computer (the phone app keeps a small server of its
+   * own and passes its page's requests here). The caller has checked who asks. VARA's token never reaches the app,
+   * and the answer can never run as a page of VARA's origin: it is sandboxed and never sniffed.
+   */
+  relay(sessionId: string, req: { method: string; path: string; headers: IncomingMessage['headers']; body: Buffer }, res: ServerResponse): void {
+    const t = this.entries.get(sessionId)?.target
+    if (!t || this.entries.get(sessionId)?.info.state !== 'running') {
+      res.writeHead(409, { 'content-type': 'application/json' })
+      return void res.end(JSON.stringify({ error: 'the preview is not running', code: 'gone' }))
+    }
+    const origin = `${t.host === '::1' ? '[::1]' : t.host}:${t.port}`
+    const headers: Record<string, string | string[] | undefined> = {}
+    for (const [k, v] of Object.entries(req.headers)) if (PASSED.has(k)) headers[k] = v
+    const cookie = req.headers['x-page-cookie']
+    if (typeof cookie === 'string' && cookie) headers['cookie'] = cookie
+    headers['host'] = origin
+    if (req.body.length) headers['content-length'] = String(req.body.length)
+    const up = httpRequest({ host: t.host, port: t.port, method: req.method, path: req.path, headers }, (ur) => {
+      const out = { ...ur.headers }
+      for (const h of ['connection', 'keep-alive', 'transfer-encoding', 'x-frame-options']) delete out[h]
+      // A redirect inside the app stays inside it, whatever name the app calls itself.
+      if (typeof out.location === 'string') out.location = out.location.replace(/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]):\d+(?=\/|$)/i, '') || '/'
+      out['content-security-policy'] = "sandbox; default-src 'none'"
+      out['x-content-type-options'] = 'nosniff'
+      out['cache-control'] = 'no-store'
+      res.writeHead(ur.statusCode ?? 502, out)
+      ur.pipe(res)
+    })
+    up.on('error', () => {
+      if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: 'the dev server did not answer', code: 'unknown' }))
+    })
+    res.on('close', () => up.destroy())
+    up.end(req.body)
   }
 
   /** Websockets (hot reload): relay the upgrade as raw bytes. */

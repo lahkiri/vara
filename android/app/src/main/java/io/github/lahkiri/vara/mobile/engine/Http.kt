@@ -37,6 +37,23 @@ object Http {
         }
     }
 
+    /** A plain JSON answer (a provider's list of models). */
+    fun getJson(url: String, headers: Map<String, String>): org.json.JSONObject {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000
+            c.readTimeout = 30_000
+            c.setRequestProperty("accept", "application/json")
+            for ((k, v) in headers) c.setRequestProperty(k, v)
+            val status = c.responseCode
+            val text = (if (status >= 400) c.errorStream else c.inputStream)?.use { InputStreamReader(it, Charsets.UTF_8).readText() } ?: ""
+            if (status >= 400) throw ModelError(status, errorText(status, text))
+            return org.json.JSONObject(text)
+        } finally {
+            c.disconnect()
+        }
+    }
+
     /** The provider's own error message (both formats put it at error.message), never the request or the key. */
     fun errorText(status: Int, body: String): String {
         val msg = try {

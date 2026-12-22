@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Box, Text, useInput } from 'ink'
+import { Box, Text, useInput, useStdout } from 'ink'
 import type { VaraConfig, ProviderEntry } from '../config/config.js'
 import {
   activate,
@@ -27,7 +27,9 @@ import { setSecret } from '../security/vault.js'
 import { registerSecret, scrubAll } from '../security/redact.js'
 import { formatTokens } from '../core/context.js'
 import { nextLevel } from '../llm/capabilities.js'
-import { glyph, theme } from './theme.js'
+import { truncate } from './entries.js'
+import { Field, Screen, chosen } from './screen.js'
+import { theme } from './theme.js'
 
 /** Everything the manager does outside React — injectable so it is testable offline. */
 export interface ManagerDeps {
@@ -94,20 +96,12 @@ type Row =
 const CUSTOM_STEPS = ['name', 'type', 'url', 'key', 'models'] as const
 type CustomStep = (typeof CUSTOM_STEPS)[number]
 
-const ORIGIN_COLOR: Record<WindowOrigin, string | undefined> = { manual: theme.brand, api: undefined, known: undefined, assumed: theme.warn }
-const ORIGIN_LABEL: Record<WindowOrigin, string> = { manual: 'manual', api: 'from API', known: 'known', assumed: 'assumed' }
+const ORIGIN_LABEL: Record<WindowOrigin, string> = { manual: 'set by you', api: 'from the provider', known: 'known', assumed: 'a guess' }
 
-/** `think:medium` for models that support it; nothing for the rest. */
-function thinkTag(cfg: VaraConfig, prov: string, id: string): React.ReactElement | null {
+/** "thinks medium" for a model that can be told how hard to think; nothing for the rest. */
+function thinkWords(cfg: VaraConfig, prov: string, id: string): string {
   const { support, level } = thinkingFor(cfg, id, prov)
-  if (!support || !level) return null
-  return <Text color={level === 'off' ? theme.muted : theme.accent}> · think:{level}</Text>
-}
-
-function StatusDot({ status }: { status: 'ok' | 'fail' | 'unknown' }): React.ReactElement {
-  if (status === 'ok') return <Text color={theme.ok}>{glyph.dot}</Text>
-  if (status === 'fail') return <Text color={theme.err}>{glyph.dot}</Text>
-  return <Text dimColor>○</Text>
+  return !support || !level ? '' : level === 'off' ? 'thinking off' : `thinks ${level}`
 }
 
 export function ProviderManager({
@@ -131,6 +125,7 @@ export function ProviderManager({
 }): React.ReactElement {
   const deps: ManagerDeps = { ...defaultDeps, ...depsOverride }
   const depsRef = useRef(deps)
+  const { stdout } = useStdout()
   depsRef.current = deps
 
   const [cfg, setCfg] = useState(config)
@@ -211,11 +206,11 @@ export function ProviderManager({
         if (!entry) return
         const found = await depsRef.current.discover(await depsRef.current.endpoint(entry))
         if (!found.length) {
-          say('The provider returned no models — add one with n.', 'err')
+          say('The provider listed no models. Add one by name with n.', 'err')
           return
         }
         commit((c) => mergeDiscovered(c, name, found))
-        say(`${glyph.ok} ${found.length} models available — press t to test one, a to test all`, 'ok')
+        say(`${found.length} models. t tests one, a tests them all.`, 'ok')
       }),
     [run, commit, say],
   )
@@ -235,7 +230,7 @@ export function ProviderManager({
           done++
           if (mounted.current) setBusy(`Testing models… ${done}/${ids.length}`)
         })
-        say(`${okCount}/${ids.length} working`, okCount === ids.length ? 'ok' : okCount === 0 ? 'err' : 'info')
+        say(`${okCount} of ${ids.length} work`, okCount === ids.length ? 'ok' : okCount === 0 ? 'err' : 'info')
       }),
     [run, commit, say],
   )
@@ -295,7 +290,7 @@ export function ProviderManager({
     const envName = p?.apiKeyEnv ?? e?.apiKeyEnv ?? ''
     const hasEnv = !!(envName && process.env[envName])
     if (!key && !hasEnv) {
-      say('Paste your API key (it is stored encrypted in the vault, never shown).', 'err')
+      say('Paste the key first.', 'err')
       return
     }
     if (p) {
@@ -305,7 +300,7 @@ export function ProviderManager({
     await run('Saving key…', async () => {
       if (key) await depsRef.current.saveKey(e?.apiKeySecret || secretNameFor(name), key)
       setScreen('models')
-      say(`${glyph.ok} key saved for ${name}`, 'ok')
+      say(`Key saved for ${name}`, 'ok')
     })
     void refreshKeys()
     void fetchModels(name)
@@ -317,7 +312,11 @@ export function ProviderManager({
     if (c.step === 'name') {
       const name = v.toLowerCase()
       if (!validProviderName(name)) return say('Use lowercase letters, digits, "-" or "_" (e.g. my-llm).', 'err')
-      if (cfgRef.current.providers[name]) return say(`"${name}" already exists.`, 'err')
+      if (cfgRef.current.providers[name]) {
+        // Not a dead end: its own screen is where the key and the models are changed.
+        openProvider(name)
+        return say(`"${name}" is already there. This is its page: change its key or models here.`, 'info')
+      }
       setCustom({ ...c, name, step: 'type' })
       setText('')
       return say('', 'info')
@@ -328,7 +327,7 @@ export function ProviderManager({
       return
     }
     if (c.step === 'url') {
-      if (!/^https?:\/\//i.test(v)) return say('Base URL must start with http:// or https://', 'err')
+      if (!/^https?:\/\//i.test(v)) return say('The address must start with http:// or https://', 'err')
       setCustom({ ...c, url: v, step: 'key' })
       setText('')
       return say('', 'info')
@@ -423,7 +422,7 @@ export function ProviderManager({
       }
       if (key.return) {
         const parsed = parseTokens(text)
-        if (parsed === undefined) return say('Enter a number like 128000, 128k or 1m (min 256) — empty resets to automatic.', 'err')
+        if (parsed === undefined) return say('Write a number like 128000, 128k or 1m (256 or more), or nothing for automatic.', 'err')
         const id = modelRows[sel]?.[0]
         if (!id) return
         if (ctxStep.stage === 'window') {
@@ -433,7 +432,7 @@ export function ProviderManager({
           return
         }
         commit((c) => setModelContext(c, prov, id, { contextWindow: ctxStep.window ?? null, maxOutputTokens: parsed }))
-        say(`${glyph.ok} context settings saved for ${id}`, 'ok')
+        say(`Saved for ${id}`, 'ok')
         setScreen('models')
         setText('')
         return
@@ -476,7 +475,7 @@ export function ProviderManager({
       if (raw === 'y' || raw === 'Y') {
         try {
           commit((c) => removeProvider(c, prov))
-          say(`removed ${prov}`, 'ok')
+          say(`Removed ${prov}`, 'ok')
         } catch (err) {
           say((err as Error).message, 'err')
         }
@@ -515,7 +514,7 @@ export function ProviderManager({
       }
       if (raw === 'k' && row.kind === 'provider' && !row.entry.keyless) return beginKey(row.name, null)
       if (raw === 'd' && row.kind === 'provider') {
-        if (row.name === activeName) return say('That provider is in use — switch to another one first.', 'err')
+        if (row.name === activeName) return say('VARA is using this one. Switch to another first.', 'err')
         setProv(row.name)
         return setScreen('confirm')
       }
@@ -546,10 +545,10 @@ export function ProviderManager({
     if (raw === 'k' && entry && !entry.keyless) return beginKey(prov, null)
     if (raw === 'h' && id) {
       const { support, level } = thinkingFor(cfgRef.current, id, prov)
-      if (!support) return say('This model has no thinking control (it is not a reasoning model on this endpoint).', 'info')
+      if (!support) return say('This model has no thinking level to set.', 'info')
       const next = nextLevel(support, level)
       commit((c) => setModelThinking(c, prov, id, next))
-      return say(`thinking → ${next} (${support.note}) — applies to work turns`, 'ok')
+      return say(`Thinking ${next}, used while it works (${support.note})`, 'ok')
     }
     if (raw === 'c' && id) {
       setCtxStep({ stage: 'window' })
@@ -560,7 +559,7 @@ export function ProviderManager({
     if (raw === 'x' && id) {
       try {
         commit((c) => removeModel(c, prov, id))
-        say(`removed ${id}`, 'ok')
+        say(`Removed ${id}`, 'ok')
       } catch (err) {
         say((err as Error).message, 'err')
       }
@@ -568,21 +567,9 @@ export function ProviderManager({
   })
 
   /* ---------------- rendering ---------------- */
-  const tone = msg?.tone === 'ok' ? theme.ok : msg?.tone === 'err' ? theme.err : undefined
   const masked = '•'.repeat(Math.min(text.length, 40))
-  const Banner = (
-    <>
-      {busy ? (
-        <Text color={theme.warn}>
-          {glyph.pending} {busy}
-        </Text>
-      ) : msg && msg.text ? (
-        <Text color={tone} wrap="truncate-end">
-          {msg.text}
-        </Text>
-      ) : null}
-    </>
-  )
+  const width = Math.max(40, (stdout?.columns ?? 100) - 4)
+  const banner = busy ? <Text color={theme.run}>{busy}</Text> : msg?.text ? <Text color={msg.tone === 'ok' ? theme.ok : msg.tone === 'err' ? theme.err : theme.soft} wrap="truncate-end">{msg.text}</Text> : null
 
   if (screen === 'key') {
     const p = pendingPreset
@@ -591,63 +578,43 @@ export function ProviderManager({
     const envName = p?.apiKeyEnv ?? e?.apiKeyEnv ?? ''
     const hasEnv = !!(envName && process.env[envName])
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={theme.brand} paddingX={1} marginBottom={1}>
-        <Text bold color={theme.brand}>
-          API key — {p?.label ?? e?.label ?? name}
-        </Text>
-        {p ? <Text dimColor>Get one at {p.note}</Text> : null}
-        <Box marginTop={1}>
-          <Text color={theme.brand}>▸ </Text>
-          <Text>
-            {masked}
-            <Text inverse> </Text>
-            {!text ? <Text dimColor>paste your key</Text> : null}
-          </Text>
+      <Screen title={`Key for ${p?.label ?? e?.label ?? name}`} right="encrypted on this computer, never shown again" foot={banner} keys={[['Enter', hasEnv && !text ? 'use the one that is set' : 'save'], ['Esc', 'cancel']]}>
+        <Field value={masked} hint="paste your key" />
+        <Box marginTop={1} flexDirection="column">
+          {p ? <Text color={theme.soft}>Get one at {p.note}</Text> : null}
+          {hasEnv ? <Text color={theme.ok}>${envName} is already set here. Press Enter to use it.</Text> : null}
         </Box>
-        {hasEnv ? <Text color={theme.ok}>found ${envName} in your environment — press Enter to use it</Text> : null}
-        <Text dimColor>Stored encrypted in the VARA vault. Never printed or logged.</Text>
-        {Banner}
-        <Text dimColor>Enter save · Esc cancel</Text>
-      </Box>
+      </Screen>
     )
   }
 
   if (screen === 'custom') {
     const labels: Record<CustomStep, string> = {
-      name: 'Provider name (e.g. my-llm)',
-      type: 'Protocol — Tab switches',
-      url: 'Base URL (e.g. https://llm.example.com/v1)',
-      key: 'API key (leave empty for none — local server)',
-      models: 'Models: Enter fetches ALL from the provider, or type ids separated by commas',
+      name: 'What should it be called?',
+      type: 'Which protocol does it speak?',
+      url: 'Its address',
+      key: 'Its key, or nothing for a local server',
+      models: 'Which models? Enter asks the provider for all of them, or type names separated by commas',
     }
+    const hints: Record<CustomStep, string> = { name: 'my-llm', type: '', url: 'https://llm.example.com/v1', key: 'paste the key', models: 'all of them' }
     const idx = CUSTOM_STEPS.indexOf(custom.step)
+    const said: Array<[string, string]> = [
+      ...(custom.name ? [['Name', custom.name] as [string, string]] : []),
+      ...(custom.step !== 'name' && custom.step !== 'type' ? [['Protocol', custom.type === 'openai' ? 'OpenAI-compatible' : 'Anthropic'] as [string, string]] : []),
+      ...(custom.url ? [['Address', custom.url] as [string, string]] : []),
+    ]
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={theme.brand} paddingX={1} marginBottom={1}>
-        <Text bold color={theme.brand}>
-          Custom provider <Text dimColor>· step {idx + 1}/{CUSTOM_STEPS.length}</Text>
-        </Text>
-        {custom.name ? <Text dimColor>name: {custom.name}</Text> : null}
-        {custom.step !== 'name' && custom.step !== 'type' ? <Text dimColor>protocol: {custom.type === 'openai' ? 'OpenAI-compatible' : 'Anthropic'}</Text> : null}
-        {custom.url ? <Text dimColor>url: {custom.url}</Text> : null}
-        <Box marginTop={1} flexDirection="column">
-          <Text>{labels[custom.step]}</Text>
+      <Screen title="Add your own provider" right={`${idx + 1} of ${CUSTOM_STEPS.length}`} foot={banner} keys={[['Enter', 'next'], ...(custom.step === 'type' ? [['Tab', 'the other one'] as [string, string]] : []), ['Esc', 'cancel']]}>
+        {said.map(([k, v]) => <Text key={k}><Text color={theme.muted}>{k.padEnd(12)}</Text>{v}</Text>)}
+        <Box marginTop={said.length ? 1 : 0} flexDirection="column">
+          <Text bold>{labels[custom.step]}</Text>
           {custom.step === 'type' ? (
-            <Text>
-              <Text inverse={custom.type === 'openai'}> OpenAI-compatible </Text>
-              <Text> </Text>
-              <Text inverse={custom.type === 'anthropic'}> Anthropic </Text>
-            </Text>
+            (['openai', 'anthropic'] as const).map((t) => <Text key={t} {...chosen(custom.type === t)}>{`  ${t === 'openai' ? 'OpenAI-compatible' : 'Anthropic'}`.padEnd(28)}</Text>)
           ) : (
-            <Text>
-              <Text color={theme.brand}>▸ </Text>
-              {custom.step === 'key' ? masked : text}
-              <Text inverse> </Text>
-            </Text>
+            <Field value={custom.step === 'key' ? masked : text} hint={hints[custom.step]} />
           )}
         </Box>
-        {Banner}
-        <Text dimColor>Enter next · Esc cancel</Text>
-      </Box>
+      </Screen>
     )
   }
 
@@ -655,97 +622,66 @@ export function ProviderManager({
     const id = modelRows[sel]?.[0] ?? ''
     const o = id ? contextOrigin(cfg, prov, id) : null
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={theme.brand} paddingX={1} marginBottom={1}>
-        <Text bold color={theme.brand}>
-          {screen === 'add-model' ? `Add a model to ${prov}` : `Context settings — ${id}`}
-        </Text>
-        {screen === 'ctx' && o ? (
-          <Text dimColor>
-            currently {formatTokens(o.windowTokens)} tokens ({ORIGIN_LABEL[o.origin]})
-          </Text>
-        ) : null}
-        <Box marginTop={1} flexDirection="column">
-          <Text>
-            {screen === 'add-model'
-              ? 'Model id exactly as the provider expects it:'
-              : ctxStep.stage === 'window'
-                ? 'Context window in tokens (e.g. 128k, 1m) — empty = automatic:'
-                : 'Output reserve in tokens (room kept for the answer) — empty = automatic:'}
-          </Text>
-          <Text>
-            <Text color={theme.brand}>▸ </Text>
-            {text}
-            <Text inverse> </Text>
-          </Text>
-        </Box>
-        {Banner}
-        <Text dimColor>Enter {screen === 'ctx' && ctxStep.stage === 'window' ? 'next' : 'save'} · Esc cancel</Text>
-      </Box>
+      <Screen
+        title={screen === 'add-model' ? `Add a model to ${entry?.label ?? prov}` : `Room in ${id}`}
+        right={screen === 'ctx' && o ? `now ${formatTokens(o.windowTokens)} tokens, ${ORIGIN_LABEL[o.origin]}` : undefined}
+        foot={banner}
+        keys={[['Enter', screen === 'ctx' && ctxStep.stage === 'window' ? 'next' : 'save'], ['Esc', 'cancel']]}
+      >
+        <Text bold>{screen === 'add-model' ? 'Its name, exactly as the provider writes it' : ctxStep.stage === 'window' ? 'How many tokens fit in a conversation?' : 'How many tokens to keep free for the answer?'}</Text>
+        <Field value={text} hint={screen === 'add-model' ? 'model name' : '128k, 1m, or nothing for automatic'} />
+      </Screen>
     )
   }
 
   if (screen === 'confirm') {
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={theme.warn} paddingX={1} marginBottom={1}>
-        <Text bold color={theme.warn}>
-          Remove provider “{prov}” and all its model settings?
-        </Text>
-        <Text dimColor>The stored key stays in the vault. y = remove · any other key = cancel</Text>
-      </Box>
+      <Screen title={`Remove ${cfg.providers[prov]?.label ?? prov}?`} keys={[['y', 'remove'], ['Esc', 'keep it']]}>
+        <Text color={theme.soft}>Its models and their settings go too. The key stays in the vault, so adding it again needs no new key.</Text>
+      </Screen>
     )
   }
 
   if (screen === 'list') {
     const start = windowStart(sel, maxRows, rows.length)
+    const name = Math.min(30, Math.floor(width * 0.28))
+    const host = Math.min(34, Math.floor(width * 0.3))
+    const hostOf = (url: string | undefined): string => (url ?? '').replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+    const row = rows[sel]
+    const at = row?.kind === 'provider' ? row : null
+    const stateOf = (r: { name: string; entry: ProviderEntry }): { text: string; color?: string } => {
+      const models = Object.values(r.entry.models)
+      if (keys[r.name] === 'none') return { text: 'no key yet', color: theme.warn }
+      if (r.name === activeName) return { text: 'in use', color: theme.ok }
+      if (models.some((m) => m.status === 'ok')) return { text: 'works', color: theme.ok }
+      return models.some((m) => m.status === 'fail') ? { text: 'last test failed', color: theme.err } : { text: 'not tested', color: theme.muted }
+    }
+    const about = !row ? '' : row.kind === 'custom' ? 'Any address that speaks the OpenAI or the Anthropic protocol.' : row.kind === 'preset' ? row.preset.note : at!.name === activeName ? `VARA thinks with ${cfg.provider.model}.` : keys[at!.name] === 'none' ? 'Press Enter to add its key.' : `${Object.keys(at!.entry.models).length} models. Press Enter to choose one.`
     return (
-      <Box flexDirection="column" borderStyle="round" borderColor={theme.brand} paddingX={1} marginBottom={1}>
-        <Text bold color={theme.brand}>
-          Providers
-        </Text>
-        <Box flexDirection="column" marginTop={1}>
-          {rows.slice(start, start + maxRows).map((row, i) => {
-            const at = start + i === sel
-            const pointer = at ? '▸ ' : '  '
-            if (row.kind === 'custom') {
-              return (
-                <Text key="custom" inverse={at}>
-                  {pointer}
-                  <Text color={theme.brand}>+ Custom provider</Text>
-                  <Text dimColor> — any OpenAI-compatible or Anthropic endpoint</Text>
-                </Text>
-              )
-            }
-            if (row.kind === 'preset') {
-              return (
-                <Text key={row.preset.name} inverse={at} wrap="truncate-end">
-                  {pointer}
-                  <Text dimColor>+ {row.preset.label}</Text>
-                  <Text dimColor> — {row.preset.note}</Text>
-                </Text>
-              )
-            }
-            const models = Object.values(row.entry.models)
-            const ok = models.filter((m) => m.status === 'ok').length
-            const bad = models.filter((m) => m.status === 'fail').length
-            const ks = keys[row.name]
-            return (
-              <Text key={row.name} inverse={at} wrap="truncate-end">
-                {pointer}
-                <Text color={row.name === activeName ? theme.ok : undefined}>{row.name === activeName ? '● ' : '○ '}</Text>
-                <Text bold>{row.entry.label ?? row.name}</Text>
-                <Text dimColor> · {models.length} models</Text>
-                {ok ? <Text color={theme.ok}> · {ok} ok</Text> : null}
-                {bad ? <Text color={theme.err}> · {bad} down</Text> : null}
-                {ks === 'none' ? <Text color={theme.warn}> · no key — Enter to add</Text> : null}
-                {ks === 'env' ? <Text dimColor> · key from env</Text> : null}
-                {row.name === activeName ? <Text color={theme.ok}> · in use ({cfg.provider.model})</Text> : null}
-              </Text>
-            )
-          })}
-        </Box>
-        <Box marginTop={1}>{Banner}</Box>
-        <Text dimColor>↑↓ move · Enter open / add · k key · d remove · Esc close</Text>
-      </Box>
+      <Screen
+        title="Models"
+        right="keys are encrypted on this computer"
+        foot={banner ?? <Text color={theme.soft} wrap="truncate-end">{about}</Text>}
+        keys={[['↑↓', 'move'], ['Enter', at ? 'its models' : 'add'], ...(at && !at.entry.keyless ? [['k', 'replace key'] as [string, string]] : []), ...(at ? [['d', 'remove'] as [string, string]] : []), ['Esc', 'back']]}
+      >
+        <Text color={theme.muted}>{'  '}{'Provider'.padEnd(name)}{'Address'.padEnd(host)}{'Models'.padEnd(8)}{'State'.padStart(Math.max(6, width - name - host - 12))}</Text>
+        {rows.slice(start, start + maxRows).map((r, i) => {
+          const on = start + i === sel
+          if (r.kind !== 'provider') {
+            const label = r.kind === 'custom' ? 'Your own' : r.preset.label
+            return <Text key={r.kind === 'custom' ? 'custom' : r.preset.name} wrap="truncate-end" {...chosen(on)}>{'  '}<Text color={theme.soft}>{`+ ${truncate(label, name - 4)}`.padEnd(name)}</Text><Text color={theme.muted}>{truncate(r.kind === 'custom' ? 'any address' : r.preset.note, width - name - 4).padEnd(Math.max(1, width - name - 2))}</Text></Text>
+          }
+          const st = stateOf(r)
+          return (
+            <Text key={r.name} wrap="truncate-end" {...chosen(on)}>
+              {'  '}{truncate(r.entry.label ?? r.name, name - 2).padEnd(name)}
+              <Text color={theme.soft}>{truncate(hostOf(r.entry.baseUrl), host - 2).padEnd(host)}</Text>
+              {String(Object.keys(r.entry.models).length).padEnd(8)}
+              <Text color={st.color}>{st.text.padStart(Math.max(6, width - name - host - 12))}</Text>{'  '}
+            </Text>
+          )
+        })}
+      </Screen>
     )
   }
 
@@ -753,55 +689,31 @@ export function ProviderManager({
   const start = windowStart(sel, maxRows, modelRows.length)
   const selId = modelRows[sel]?.[0]
   const selModel = selId ? entry?.models[selId] : undefined
+  const name = Math.min(46, Math.floor(width * 0.45))
+  const detail = selModel && selModel.status !== 'unknown' && selModel.statusDetail ? selModel.statusDetail : ''
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={theme.brand} paddingX={1} marginBottom={1}>
-      <Text bold color={theme.brand}>
-        Models — {entry?.label ?? prov}{' '}
-        <Text dimColor>
-          · {allModels.length} total{query ? ` · filter “${query}”` : ''}
-        </Text>
-        {screen === 'filter' ? <Text color={theme.warn}> · typing filter: {query}▏</Text> : null}
-      </Text>
-      <Box flexDirection="column" marginTop={1}>
-        {modelRows.length === 0 ? (
-          <Text dimColor>{allModels.length ? 'No model matches.' : 'No models yet — press r to fetch them from the provider, or n to add one.'}</Text>
-        ) : (
-          modelRows.slice(start, start + maxRows).map(([id, m], i) => {
-            const at = start + i === sel
-            const o = contextOrigin(cfg, prov, id)
-            const inUse = prov === activeName && id === cfg.provider.model
-            return (
-              <Text key={id} inverse={at} wrap="truncate-end">
-                {at ? '▸ ' : '  '}
-                <StatusDot status={m.status} /> <Text bold={inUse}>{id}</Text>
-                {inUse ? <Text color={theme.ok}> (in use)</Text> : null}
-                <Text dimColor> · ctx {formatTokens(o.windowTokens)} </Text>
-                <Text color={ORIGIN_COLOR[o.origin]} dimColor={!ORIGIN_COLOR[o.origin]}>
-                  {ORIGIN_LABEL[o.origin]}
-                </Text>
-                {m.maxOutputTokens ? <Text dimColor> · out {formatTokens(m.maxOutputTokens)}</Text> : null}
-                {thinkTag(cfg, prov, id)}
-              </Text>
-            )
-          })
-        )}
-        {modelRows.length > maxRows ? (
-          <Text dimColor>
-            {sel + 1}/{modelRows.length}
+    <Screen
+      title={`Models of ${entry?.label ?? prov}`}
+      right={query || screen === 'filter' ? `find: ${query}${screen === 'filter' ? '▏' : ''}` : `${allModels.length} model${allModels.length === 1 ? '' : 's'}`}
+      foot={banner ?? <Text color={selModel?.status === 'fail' ? theme.err : theme.soft} wrap="truncate-end">{detail || 'c sets how much fits in a conversation, h how hard it thinks, n adds a model by name.'}</Text>}
+      keys={[['Enter', 'use'], ['t', 'test'], ['a', 'all'], ['r', 'refresh'], ['c', 'room'], ['h', 'thinking'], ['n', 'add'], ['x', 'remove'], ['/', 'find'], ['Esc', 'back']]}
+    >
+      {modelRows.length === 0 ? <Text color={theme.soft}>{allModels.length ? 'No model has that name.' : 'No models yet. Press r to ask the provider for them, or n to add one by name.'}</Text> : (
+        <Text color={theme.muted}>{'  '}{'Model'.padEnd(name)}{'Room'.padEnd(22)}State</Text>
+      )}
+      {modelRows.slice(start, start + maxRows).map(([id, m], i) => {
+        const o = contextOrigin(cfg, prov, id)
+        const inUse = prov === activeName && id === cfg.provider.model
+        return (
+          <Text key={id} wrap="truncate-end" {...chosen(start + i === sel)}>
+            {'  '}<Text bold={inUse}>{truncate(id, name - 2).padEnd(name)}</Text>
+            <Text color={o.origin === 'assumed' ? theme.warn : theme.soft}>{`${formatTokens(o.windowTokens)}, ${ORIGIN_LABEL[o.origin]}`.padEnd(22)}</Text>
+            <Text color={m.status === 'ok' || (inUse && m.status !== 'fail') ? theme.ok : m.status === 'fail' ? theme.err : theme.muted}>{`${inUse ? 'in use' : ''}${m.status === 'fail' ? `${inUse ? ', ' : ''}down` : inUse ? '' : m.status === 'ok' ? 'works' : 'not tested'}`.padEnd(14)}</Text>
+            <Text color={theme.muted}>{thinkWords(cfg, prov, id).padEnd(Math.max(1, width - name - 38))}</Text>
           </Text>
-        ) : null}
-      </Box>
-      {selModel && selModel.status !== 'unknown' && selModel.statusDetail ? (
-        <Text color={selModel.status === 'ok' ? theme.ok : theme.err} wrap="truncate-end">
-          {selModel.status === 'ok' ? glyph.ok : glyph.fail} {selId}: {selModel.statusDetail}
-        </Text>
-      ) : null}
-      <Box marginTop={1}>{Banner}</Box>
-      <Text dimColor wrap="truncate-end">
-        <Text color={theme.ok}>●</Text> works · <Text color={theme.err}>●</Text> down · ○ untested
-      </Text>
-      <Text dimColor>Enter use · t test · a test all · r refresh · c context · h thinking · n add · x remove · / filter · Esc back</Text>
-    </Box>
+        )
+      })}
+      {modelRows.length > maxRows ? <Text color={theme.muted}>  {sel + 1} of {modelRows.length}</Text> : null}
+    </Screen>
   )
 }
-

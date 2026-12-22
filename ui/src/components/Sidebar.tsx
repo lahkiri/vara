@@ -1,34 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useT } from '../i18n'
+import { groupSessions, nameOf, statusOf } from '../status'
 import { relativeTime } from '../transcript'
 import type { Me, SessionSummary, Workspace } from '../types'
-import { Icon, StateBadge } from './ui'
-import { LogoMark, Wordmark } from './Logo'
+import { Icon, Menu, MenuItem, StatusText } from './ui'
+import { Wordmark } from './Logo'
 import { AboutVaraButton, isSimple } from './Simple'
-import { WorkspacePicker } from './Workspaces'
-
+import { WorkspaceDialog, WorkspacePicker } from './Workspaces'
 import type { SettingsTab } from './Settings'
 
-export type Route = { page: 'home' } | { page: 'session'; id: string } | { page: 'team' } | { page: 'settings'; tab?: SettingsTab }
+export type Route = { page: 'home' } | { page: 'session'; id: string } | { page: 'settings'; tab?: SettingsTab }
 
-function Item({ s, active, open, showDir, onOpen, onSplit }: { s: SessionSummary; active: boolean; open: boolean; showDir: boolean; onOpen: (id: string) => void; onSplit?: (id: string) => void }) {
+export const folderOf = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? ''
+
+function Item({ s, active, showDir, onOpen, onSplit }: { s: SessionSummary; active: boolean; showDir: boolean; onOpen: (id: string) => void; onSplit?: (id: string) => void }) {
   const t = useT()
-  const dir = s.cwd.split(/[\\/]/).filter(Boolean).pop() ?? ''
+  const status = statusOf(s)
   return (
-    <li className="si-row">
-      <button className={`session-item${active ? " active" : ""}${open ? " is-open" : ""}`} onClick={() => onOpen(s.id)} aria-current={active ? "page" : undefined}>
-        <span className="si-title" dir="auto">
-          {s.objective}
-        </span>
-        <span className="si-meta">
-          <StateBadge state={s.state} />
-          {s.participant ? <span className="si-who">{s.participant.name}</span> : null}
-          {showDir && dir ? <span className="si-dir" dir="ltr" title={s.cwd}>{dir}</span> : null}
-          <span className="si-time">{relativeTime(s.updatedAt)}</span>
+    <li className="ss-li">
+      <button className={`ss${active ? ' on' : ''}`} onClick={() => onOpen(s.id)} aria-current={active ? 'page' : undefined}>
+        <i className={`dot st-${status.tone}`} aria-hidden="true" />
+        <span className="ss-title clip" dir="auto">{nameOf(s.objective)}</span>
+        <span className="ss-time num">{relativeTime(s.updatedAt)}</span>
+        <span className="ss-sub clip" dir="auto">
+          {s.participant ? <>{s.participant.name}: </> : null}
+          <StatusText status={status} dot={false} />
+          {showDir ? <bdi dir="ltr" title={s.cwd}> {folderOf(s.cwd)}</bdi> : null}
         </span>
       </button>
       {onSplit && !active ? (
-        <button className="si-split icon-btn" onClick={() => onSplit(s.id)} aria-label={t("wb_splitWith") + ": " + s.objective} title={t("wb_splitWith")}>
+        <button className="ss-split icon-btn" onClick={() => onSplit(s.id)} aria-label={`${t('wb_splitWith')}: ${s.objective}`} title={t('wb_splitWith')}>
           <Icon name="columns" size={14} />
         </button>
       ) : null}
@@ -46,26 +47,10 @@ export function filterSessions(list: SessionSummary[], query: string): SessionSu
   })
 }
 
+const MOST = 60
+
 export function Sidebar({
-  me,
-  host,
-  sessions,
-  route,
-  onRoute,
-  onSignOut,
-  open,
-  onClose,
-  onPalette,
-  folder,
-  onFolder,
-  scopeAll,
-  onScope,
-  openIds,
-  onSplit,
-  workspaces,
-  workspace,
-  onWorkspace,
-  onWorkspacesChanged,
+  me, host, sessions, route, onRoute, onSignOut, open, onClose, onPalette, folder, onFolder, recent, onPick, scopeAll, onScope, onSplit, workspaces, workspace, onWorkspace, onWorkspacesChanged,
 }: {
   me: Me
   host: { folder: string; version: string } | null
@@ -79,11 +64,12 @@ export function Sidebar({
   /** Full path of the working folder (owner can change it). */
   folder?: string
   onFolder?: () => void
+  /** Folders used lately, to switch in one press. */
+  recent?: string[]
+  onPick?: (path: string) => void
   /** Show the sessions of every folder, not only this one (the terminal's `/sessions --all`). */
   scopeAll: boolean
   onScope: (all: boolean) => void
-  /** Sessions open in a tab. */
-  openIds: string[]
   onSplit?: (id: string) => void
   /** The owner's workspaces; absent for guests. */
   workspaces?: Workspace[]
@@ -92,136 +78,89 @@ export function Sidebar({
   onWorkspacesChanged?: () => void
 }) {
   const t = useT()
-  const [query, setQuery] = useState('')
-  const search = useRef<HTMLInputElement>(null)
+  const [all, setAll] = useState(false)
+  const [newWs, setNewWs] = useState(false)
   const activeId = route.page === 'session' ? route.id : null
   const owner = me.role === 'owner'
   const simple = isSimple(me)
-  const shown = filterSessions(sessions, query)
-  // The owner sees everyone's work: their own first, then each guest's.
-  const mine = shown.filter((s) => !s.participant)
-  const others = shown.filter((s) => s.participant)
+  const shown = all ? sessions : sessions.slice(0, MOST)
+  // The folder is said only where it tells sessions apart.
+  const many = new Set(sessions.map((s) => s.cwd)).size > 1
+  const name = folderOf(folder ?? host?.folder ?? '')
   const go = (r: Route): void => {
     onRoute(r)
     onClose()
   }
-  // `/sessions` focuses the filter.
-  useEffect(() => {
-    const on = (): void => search.current?.focus()
-    window.addEventListener('vara:sessions', on)
-    return () => window.removeEventListener('vara:sessions', on)
-  }, [])
-  const item = (s: SessionSummary): JSX.Element => (
-    <Item key={s.id} s={s} active={s.id === activeId} open={openIds.includes(s.id)} showDir={scopeAll || !!workspace} onOpen={(id) => go({ page: 'session', id })} {...(onSplit ? { onSplit } : {})} />
-  )
   return (
     <>
-      {open ? <div className="scrim show" onClick={onClose} /> : null}
-      <nav className={`sidebar${open ? ' open' : ''}`} aria-label={t('sessions')}>
+      {open ? <div className="scrim" onClick={onClose} /> : null}
+      <nav className={`side${open ? ' open' : ''}`} aria-label={t('sessions')}>
         <div className="brand">
-          {me.brand ? <span className="brand-mark" aria-hidden="true">{me.brand.trim().charAt(0).toUpperCase()}</span> : <LogoMark size={28} />}
-          <div className="brand-text">
-            <strong>{me.brand ? <span className="brand-name">{me.brand}</span> : <Wordmark height={13} />}</strong>
-            {onFolder ? (
-              <button className="folder-btn muted brand-sub" dir="ltr" onClick={onFolder} title={`${folder ?? ''} — ${t('f_change')}`}>
-                {(folder ?? host?.folder ?? '').split(/[\\/]/).filter(Boolean).pop() ?? ''} <Icon name="chevron" size={11} className="chev open" />
-              </button>
-            ) : host ? (
-              <span className="muted brand-sub" dir="ltr">{host.folder}</span>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="sb-actions">
-          <button className="new-btn" onClick={() => go({ page: 'home' })}>
-            <Icon name="plus" size={16} /> {t('newSession')}
-          </button>
-          <button className="search-btn icon-btn" onClick={() => (onClose(), onPalette())} aria-label={t('pal_title')} title={`${t('pal_title')} (Ctrl K)`}>
-            <Icon name="command" size={15} />
-          </button>
-        </div>
-
-        {workspaces && onWorkspace ? <WorkspacePicker list={workspaces} current={workspace ?? null} onPick={onWorkspace} onChanged={() => onWorkspacesChanged?.()} /> : null}
-
-        <div className="session-filter">
-          <Icon name="search" size={14} />
-          <input
-            ref={search}
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setQuery('')
-              if (e.key === 'Enter' && shown[0]) go({ page: 'session', id: shown[0].id })
-            }}
-            placeholder={t('sb_filter')}
-            aria-label={t('sb_filter')}
-          />
-          {workspace ? null : <div className="seg seg-sm" role="group" aria-label={t('sb_scope')}>
-            <button className={!scopeAll ? 'on' : ''} aria-pressed={!scopeAll} onClick={() => onScope(false)} title={t('sb_thisFolder')}>
-              <Icon name="folder" size={13} />
-            </button>
-            <button className={scopeAll ? 'on' : ''} aria-pressed={scopeAll} onClick={() => onScope(true)} title={t('sb_allFolders')}>
-              <Icon name="list" size={13} />
-            </button>
-          </div>}
-        </div>
-
-        <div className="sidebar-scroll">
-          {sessions.length === 0 ? (
-            <div className="sb-empty">
-              <p className="muted">{t('noSessions')}</p>
-              {!scopeAll && !simple ? (
-                <button className="linklike" onClick={() => onScope(true)}>
-                  {t('sb_showAll')}
-                </button>
-              ) : null}
-            </div>
-          ) : shown.length === 0 ? (
-            <p className="muted pad">{t('sb_noMatch', { q: query })}</p>
-          ) : null}
-          {mine.length ? (
+          {me.brand ? (
             <>
-              <h3>{owner ? t('yourSessions') : t('sharedWithYou')}</h3>
-              <ul>{mine.map(item)}</ul>
+              <span className="brand-mark" aria-hidden="true">{me.brand.trim().charAt(0).toUpperCase()}</span>
+              <strong className="clip">{me.brand}</strong>
             </>
-          ) : null}
-          {others.length ? (
-            <>
-              <h3>{owner ? t('guests') : t('yourSessions')}</h3>
-              <ul>{others.map(item)}</ul>
-            </>
+          ) : (
+            <Wordmark height={13} />
+          )}
+          <span className="sp" />
+          {simple ? null : onFolder ? (
+            <Menu label={`${t('folder')}: ${folder ?? name}`} trigger={<><bdi className="clip" dir="ltr">{name}</bdi><Icon name="caret" size={12} /></>} className="brand-folder">
+              {(close) => (
+                <>
+                  <p className="pop-note mono" dir="ltr">{folder}</p>
+                  {(recent ?? []).filter((p) => p !== folder).slice(0, 5).map((p) => <MenuItem key={p} icon="folder" onClick={() => (close(), onPick?.(p))}><bdi dir="ltr" title={p}>{folderOf(p)}</bdi></MenuItem>)}
+                  <MenuItem icon="plus" onClick={() => (close(), onFolder())}>{t('f_other')}</MenuItem>
+                  <MenuItem icon={scopeAll ? undefined : 'check'} onClick={() => (close(), onScope(!scopeAll))}>{t('sb_onlyHere')}</MenuItem>
+                  {onWorkspace ? <MenuItem icon="plus" onClick={() => (close(), setNewWs(true))}>{t('ws_new')}</MenuItem> : null}
+                </>
+              )}
+            </Menu>
+          ) : host ? (
+            <bdi className="t3 clip" dir="ltr">{name}</bdi>
           ) : null}
         </div>
 
-        <div className="sidebar-foot">
-          {owner && me.features?.team !== false ? (
-            <button className={`nav-btn${route.page === 'team' ? ' active' : ''}`} onClick={() => go({ page: 'team' })}>
-              <Icon name="users" size={17} /> {t('admin')}
-            </button>
+        <button className={`nb${route.page === 'home' ? ' on' : ''}`} onClick={() => go({ page: 'home' })}>
+          <Icon name="plus" /> {t('newSession')} <span className="sp" /> <kbd>Ctrl Shift O</kbd>
+        </button>
+        {simple ? null : (
+          <button className="nb" onClick={() => (onClose(), onPalette())}>
+            <Icon name="search" /> {t('nav_search')} <span className="sp" /> <kbd>Ctrl K</kbd>
+          </button>
+        )}
+        {workspaces?.length && onWorkspace ? <WorkspacePicker list={workspaces} current={workspace ?? null} onPick={onWorkspace} onChanged={() => onWorkspacesChanged?.()} /> : null}
+
+        {newWs ? <WorkspaceDialog ws={null} onClose={() => setNewWs(false)} onSaved={(w) => (setNewWs(false), onWorkspacesChanged?.(), onWorkspace?.(w ? w.id : null))} /> : null}
+
+        <div className="side-scroll">
+          {sessions.length === 0 ? <p className="t3 side-empty">{t('nav_empty')}</p> : null}
+          {groupSessions(shown).map((g) => (
+            <section key={g.key} aria-label={t(g.key)}>
+              <h2 className="sh">{t(g.key)}</h2>
+              <ul>
+                {g.list.map((s) => (
+                  <Item key={s.id} s={s} active={s.id === activeId} showDir={many} onOpen={(id) => go({ page: 'session', id })} {...(onSplit ? { onSplit } : {})} />
+                ))}
+              </ul>
+            </section>
+          ))}
+          {shown.length < sessions.length ? (
+            <button className="link side-empty" onClick={() => setAll(true)}>{t('nav_more', { n: sessions.length - shown.length })}</button>
           ) : null}
-          <button className={`nav-btn${route.page === 'settings' ? ' active' : ''}`} onClick={() => go({ page: 'settings' })}>
-            <Icon name="settings" size={17} /> {t('settings')}
+        </div>
+
+        <div className="side-foot">
+          <button className={`nb${route.page === 'settings' ? ' on' : ''}`} onClick={() => go({ page: 'settings' })}>
+            <Icon name="settings" /> {t('settings')}
           </button>
           {simple ? <AboutVaraButton me={me} /> : null}
-          {simple ? (
-            <button className="nav-btn" onClick={onSignOut}>
-              <Icon name="logout" size={17} /> {t('signOut')}
+          {!owner || simple ? (
+            <button className="nb" onClick={onSignOut}>
+              <Icon name="logout" /> <span className="clip">{t('signOut')}{owner ? '' : ` (${me.name})`}</span>
             </button>
           ) : null}
-          {simple ? null : <button className="nav-btn" onClick={() => (onClose(), window.dispatchEvent(new Event('vara:help')))}>
-            <Icon name="keyboard" size={17} /> {t('cmd_help')}
-          </button>}
-          <div className="who">
-            <span className="who-name" dir="auto">
-              {owner ? (me.brand ?? t('appName')) + (simple ? '' : ' · owner') : me.name}
-            </span>
-            {me.role === 'guest' ? (
-              <button className="icon-btn" onClick={onSignOut} aria-label={t('signOut')} title={t('signOut')}>
-                <Icon name="logout" size={16} />
-              </button>
-            ) : null}
-          </div>
         </div>
       </nav>
     </>

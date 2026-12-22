@@ -1,3 +1,4 @@
+import { proofOf, wholeObjective } from './proof.js'
 import { reasoningForDisk, scrubDeep } from '../security/redact.js'
 import { mkdir, readFile, writeFile, readdir, rename, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -138,7 +139,7 @@ export async function loadSession(id: string): Promise<Session | null> {
   if (!session.activeRequirements?.length) {
     session.activeRequirements = session.config.acceptance.length
       ? [...session.config.acceptance]
-      : [`The stated objective is achieved and verified: ${session.config.objective}`]
+      : [wholeObjective(session.config.objective)]
   }
 
   // Cost-truth migration: sessions persisted before usage accounting lack the
@@ -190,6 +191,19 @@ export interface SessionSummary {
   shared: boolean
   /** Workspace (owner only; never sent to guests). */
   workspaceId?: string
+  /** How many points are proven, for work that was claimed done (core/proof.ts). */
+  proof?: { proven: number; total: number }
+  changed?: { files: number; adds: number; dels: number }
+  /** What it is waiting for: the title of the approval, or the question. Cleaned by the caller like every other text. */
+  asks?: { kind: 'approval' | 'question'; text: string }
+}
+
+/** The parts of a summary that say how the session stands (also taken fresh from a live session). */
+export function standing(s: Session): Pick<SessionSummary, 'proof' | 'asks' | 'changed'> {
+  const approval = s.pendingApprovals?.[0]
+  const asks = approval ? { kind: 'approval' as const, text: approval.title } : s.pendingQuestion ? { kind: 'question' as const, text: s.pendingQuestion.text } : undefined
+  const p = s.state === 'completed' && s.activeRequirements?.length ? proofOf(s) : undefined
+  return { ...(s.changed ? { changed: s.changed } : {}), ...(p ? { proof: { proven: p.proven, total: p.total } } : {}), ...(asks ? { asks: { kind: asks.kind, text: asks.text.slice(0, 160) } } : {}) }
 }
 
 export async function listSessions(): Promise<SessionSummary[]> {
@@ -222,6 +236,7 @@ export async function listSessions(): Promise<SessionSummary[]> {
       participant: session.participant,
       shared: session.shared === true,
       ...(session.workspaceId ? { workspaceId: session.workspaceId } : {}),
+      ...standing(session),
     })
   }
   return out.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))

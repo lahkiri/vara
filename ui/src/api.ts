@@ -1,4 +1,5 @@
-import type { HostEvent } from './types'
+import { currentLang } from './i18n'
+import type { HostEvent, ProblemCode } from './types'
 
 /**
  * Talks to the VARA host. The token lives in sessionStorage for the owner (gone when the
@@ -41,8 +42,18 @@ export const auth = {
 let memory = ''
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, /** The kind of failure (core/problem.ts on the host); the words are in i18n. */ readonly code: ProblemCode = 'unknown') {
     super(message)
+  }
+}
+
+/** A request that never got an answer is a kind of its own: there is nothing wrong with what was asked. */
+async function reach(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init)
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new ApiError(0, (e as Error).message, 'offline')
   }
 }
 
@@ -55,30 +66,33 @@ export const onUnauthorized = (fn: () => void): (() => void) => {
 export interface UploadInfo {
   id: string
   name: string
-  kind: 'image' | 'text'
+  kind: 'image' | 'text' | 'binary'
+  mime?: string
   size: number
   note?: string
 }
 
 /** Send one file (raw bytes) to be attached to the next message. */
 export async function uploadFile(file: File): Promise<UploadInfo> {
-  const res = await fetch('/api/uploads', {
+  const res = await reach('/api/uploads', {
     method: 'POST',
     headers: { authorization: `Bearer ${auth.get()}`, 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name || 'pasted-image') },
     body: file,
   })
-  const data = (await res.json().catch(() => ({}))) as UploadInfo & { error?: string }
-  if (!res.ok) throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`)
+  const data = (await res.json().catch(() => ({}))) as UploadInfo & { error?: string; code?: ProblemCode }
+  if (!res.ok) throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`, data.code)
   return data
 }
 
 export async function api<T>(method: string, path: string, body?: unknown, opts: { anonymous?: boolean; signal?: AbortSignal } = {}): Promise<T> {
   const token = auth.get()
-  const res = await fetch(path, {
+  const res = await reach(path, {
     method,
     headers: {
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
       ...(token && !opts.anonymous ? { authorization: `Bearer ${token}` } : {}),
+      // Which client this is (src/core/surfaces.ts): the agent names this interface's own pages, in its language.
+      'x-vara-client': `pc-web; lang=${currentLang()}`,
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
@@ -95,7 +109,7 @@ export async function api<T>(method: string, path: string, body?: unknown, opts:
   if (!res.ok) {
     if (res.status === 401 && !opts.anonymous) for (const l of unauthorizedListeners) l()
     const msg = typeof data === 'object' && data && 'error' in data ? String((data as { error: unknown }).error) : `HTTP ${res.status}`
-    throw new ApiError(res.status, msg)
+    throw new ApiError(res.status, msg, (data as { code?: ProblemCode } | null)?.code)
   }
   return data as T
 }
@@ -124,6 +138,8 @@ export interface StreamOptions {
   /** No byte for this long (the host pings every 15 s) means the line is dead even if the socket looks open. */
   idleMs?: number
   fetchImpl?: typeof fetch
+  /** The last event the caller already has. */
+  after?: number
   /** Where `online` / `visibilitychange` are heard (the browser window); absent in tests. */
   wake?: { add: (fn: () => void) => () => void }
 }
@@ -159,7 +175,7 @@ export function streamEvents(
   opts: StreamOptions = {},
 ): () => void {
   let stopped = false
-  let last = 0
+  let last = opts.after ?? 0
   let controller: AbortController | null = null
   let opened = 0
   let wakeWait: (() => void) | null = null
@@ -212,6 +228,8 @@ export function streamEvents(
             if (f.id !== null) last = Math.max(last, f.id)
             try {
               const e = JSON.parse(f.data) as HostEvent
+              // This number is not from the host's log (it was restored, or started again): forget it, or every reconnect asks from there again.
+              if (e.type === 'resync') last = 0
               handlers.onEvent(e)
               if (e.type === 'revoked') {
                 stopped = true

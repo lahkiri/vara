@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { Tool, ToolResult } from './types.js'
 
 type Item = { text: string; status: 'pending' | 'in_progress' | 'done' }
-type Args = { items: Item[] }
+type Args = { items: Item[]; mustBeTrue?: string[] }
 
 const MARK: Record<Item['status'], string> = { pending: '[ ]', in_progress: '[~]', done: '[x]' }
 
@@ -15,7 +15,8 @@ export const todoTool: Tool<Args> = {
   name: 'todo',
   description:
     'Keep a short visible checklist for work with 3 or more steps: send the whole list each time with each item "pending", "in_progress" or "done". ' +
-    'Only one item should be in_progress. Update it as you go; skip it for small tasks.',
+    'Only one item should be in_progress. Update it as you go; skip it for small tasks. ' +
+    'Before you change anything, give mustBeTrue: 1 to 6 checkable facts about the result. They become the requirements you prove in complete.',
   readonly: true,
   schema: z
     .object({
@@ -23,13 +24,14 @@ export const todoTool: Tool<Args> = {
         .array(z.object({ text: z.string().min(1).max(200), status: z.enum(['pending', 'in_progress', 'done']) }))
         .min(1)
         .max(20),
+      mustBeTrue: z.array(z.string().min(3).max(160)).min(1).max(6).optional().describe('What must be true at the end, not steps'),
     })
     .describe('The whole checklist'),
   async execute(args): Promise<ToolResult> {
     const doing = args.items.filter((i) => i.status === 'in_progress').length
     const left = args.items.filter((i) => i.status !== 'done').length
     const lines = args.items.map((i) => `${MARK[i.status]} ${i.text}`)
-    return { ok: true, output: `${lines.join('\n')}\n${left === 0 ? 'All items are done.' : `${left} left.`}${doing > 1 ? ' Note: more than one item is in progress — finish one first.' : ''}` }
+    return { ok: true, ...(args.mustBeTrue?.length ? { mustBeTrue: args.mustBeTrue } : {}), output: `${lines.join('\n')}\n${left === 0 ? 'All items are done.' : `${left} left.`}${doing > 1 ? ' Note: more than one item is in progress — finish one first.' : ''}` }
   },
 }
 

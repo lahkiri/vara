@@ -1,4 +1,9 @@
+import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from './swarm.js'
 import { rm } from 'node:fs/promises'
+import { agentProblem, type AgentDef } from './agents.js'
+import { diff, listChanges, markUndone, recordChange, reverted, undoProblem } from './self-changes.js'
+import { surfaceFacts, whereIs, type ClientInfo } from './surfaces.js'
+import { featureMap } from './feature-map.js'
 import { dirname, resolve, sep } from 'node:path'
 import type { McpServerConfig } from '../mcp/client.js'
 import type { McpHub } from '../mcp/hub.js'
@@ -32,9 +37,9 @@ import { addSharedNote, sharedNotesBlock, takeSharedNotes, type SharedNote } fro
  *     other folders are readable by the owner's agent only.
  */
 
-export type SystemTopic = 'overview' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host'
+export type SystemTopic = 'overview' | 'features' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host' | 'changes'
 
-export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host']
+export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'features', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host', 'changes']
 
 export interface SystemQuery {
   topic: SystemTopic
@@ -65,7 +70,8 @@ export interface HostStatus {
 export interface SystemDeps {
   session: Session
   config(): VaraConfig
-  apply(next: VaraConfig): Promise<VaraConfig | void>
+  /** Saves a new config. `quiet` = not recorded as a change the agent made (an undo puts things back). */
+  apply(next: VaraConfig, opts?: { quiet?: boolean }): Promise<VaraConfig | void>
   hub: McpHub
   version: string
   /** NAMES of the secrets in the vault (never values, never hints). */
@@ -85,6 +91,11 @@ export interface SystemPort {
   deleteSkill(name: string): Promise<string>
   putMode(name: string, def: Partial<ModeDef>): Promise<string>
   deleteMode(name: string): Promise<string>
+  /** The user's own agents (core/agents.ts): `kept` in the config, or `chat` for this session only. */
+  putAgent(name: string, def: AgentDef, scope: 'kept' | 'chat'): Promise<string>
+  deleteAgent(name: string, scope: 'kept' | 'chat'): Promise<string>
+  /** Put back one change the agent made to itself (core/self-changes.ts), if nothing changed it again since. */
+  undoChange(id: string): Promise<string>
   setSetting(key: string, value: unknown): Promise<string>
   connector(action: 'add' | 'remove', id: string): Promise<string>
   /** Other chats the owner lets this chat reach (agent.otherChats): list them or read one. */
@@ -97,18 +108,21 @@ export interface SystemPort {
 
 export type OtherChats = 'off' | 'workspace' | 'all'
 
-export const OTHER_CHATS_OFF =
-  "Reading other chats is off. Reading another chat's messages costs tokens, so the owner decides: Settings → Agent → Other chats (or `vara settings`). Tell the user that if they want it."
+/** Reading other chats is off: what the agent is told, with the place that is real for the person's client. */
+export function otherChatsOff(client?: ClientInfo): string {
+  return `Reading other chats is off. Reading another chat's messages costs tokens, so the owner decides. Where they change it, for this person: ${whereIs('otherChats', client)}. Tell the user that, in those words, if they want it.`
+}
+export const OTHER_CHATS_OFF = otherChatsOff()
 
 /**
  * Whether chat `caller` may read, or leave a note for, chat `target` under the owner's `agent.otherChats`. Null means
  * yes; otherwise the reason the agent is told. Its own chat is always readable. A guest's chat reaches nothing, and
  * nothing is ever shared into a guest's chat or a chat guests can see.
  */
-export function otherChatAccess(setting: OtherChats, caller: Pick<Session, 'id' | 'participant' | 'workspaceId'>, target: { id: string; workspaceId?: string | undefined; participant?: unknown; shared?: boolean | undefined }, action: 'read' | 'share'): string | null {
+export function otherChatAccess(setting: OtherChats, caller: Pick<Session, 'id' | 'participant' | 'workspaceId'> & { config?: { client?: ClientInfo } }, target: { id: string; workspaceId?: string | undefined; participant?: unknown; shared?: boolean | undefined }, action: 'read' | 'share'): string | null {
   if (caller.participant) return "A guest's chat cannot reach other chats."
   if (target.id === caller.id) return action === 'share' ? 'That is this chat.' : null
-  if (setting === 'off') return OTHER_CHATS_OFF
+  if (setting === 'off') return otherChatsOff(caller.config?.client)
   if (setting === 'workspace') {
     if (!caller.workspaceId) return 'This chat is in no workspace, and the owner lets chats reach only chats in their own workspace.'
     if (target.workspaceId !== caller.workspaceId) return 'That chat is not in this workspace, and the owner lets chats reach only chats in their own workspace.'
@@ -239,9 +253,10 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
   ['ui.toolDetails', { help: 'show tool-call details (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.toolDetails, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, toolDetails: v } }) }],
   ['ui.sidebar', { help: 'show the side panel (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.sidebar, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, sidebar: v } }) }],
   ['ui.sections.agents', { help: 'show the agents section in the side panel (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.sections.agents, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, sections: { ...c.ui.sections, agents: v } } }) }],
-  ['updates.check', { help: 'check once a day whether a newer VARA exists', parse: bool, get: (c: VaraConfig) => c.updates.check, set: (c: VaraConfig, v: boolean) => ({ ...c, updates: { ...c.updates, check: v } }) }],
-  ['swarm.maxTasks', { help: 'tasks per delegate call (1-4)', parse: whole(1, 4), get: (c: VaraConfig) => c.swarm.maxTasks, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxTasks: v } }) }],
-  ['swarm.maxParallel', { help: 'sub-agents at the same time (1-3)', parse: whole(1, 3), get: (c: VaraConfig) => c.swarm.maxParallel, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxParallel: v } }) }],
+  ['updates.check', { help: 'keep checking whether a newer VARA exists (at updates.intervalMinutes)', parse: bool, get: (c: VaraConfig) => c.updates.check, set: (c: VaraConfig, v: boolean) => ({ ...c, updates: { ...c.updates, check: v } }) }],
+  ['updates.intervalMinutes', { help: 'minutes between update checks while VARA runs (5-1440)', parse: whole(5, 1440), get: (c: VaraConfig) => c.updates.intervalMinutes, set: (c: VaraConfig, v: number) => ({ ...c, updates: { ...c.updates, intervalMinutes: v } }) }],
+  ['swarm.maxTasks', { help: `agents one delegate call may start (1-${MAX_SWARM_TASKS}, usually 4)`, parse: whole(1, MAX_SWARM_TASKS), get: (c: VaraConfig) => c.swarm.maxTasks, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxTasks: v } }) }],
+  ['swarm.maxParallel', { help: `sub-agents at the same time (1-${MAX_SWARM_PARALLEL}, usually 3)`, parse: whole(1, MAX_SWARM_PARALLEL), get: (c: VaraConfig) => c.swarm.maxParallel, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxParallel: v } }) }],
   ['swarm.maxModelCalls', { help: 'model calls one swarm may spend', parse: whole(1, 1_000_000), get: (c: VaraConfig) => c.swarm.maxModelCalls, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxModelCalls: v } }) }],
   [
     'swarm.maxCostUsd',
@@ -270,10 +285,12 @@ export const OWNER_ONLY_SETTINGS: Record<string, string> = {
   'agent.webSearch': 'it decides which sites the agent sends your searches to',
   'agent.desktop': 'it gives the agent your screen, mouse and keyboard',
   'agent.shellApproval': 'it decides which commands need your yes before they run',
-  'agent.otherChats': 'it decides whether chats can read each other (Settings → Agent → Other chats)',
+  'agent.privacy': 'it decides whether the agent may open your private files (keys, .env, dot-folders)',
+  'agent.kinds': 'it decides what you may do without asking (Settings → Permissions)',
+  'agent.otherChats': 'it decides whether chats can read each other',
   'agent.shellPassthrough': "it lets VARA's own keys into the shell",
   defaultVerifyCommand: 'it is a command VARA runs',
-  providers: 'providers and API keys are managed by the owner only (/providers, Settings → Models)',
+  providers: 'providers and API keys are managed by the owner only',
   provider: 'providers and API keys are managed by the owner only',
   mcp: 'use the mcp_manage / connector_manage tools',
   modes: 'use the mode_manage tool',
@@ -371,6 +388,24 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
   const inspect = async (q: SystemQuery): Promise<string> => {
     const cfg = deps.config()
     switch (q.topic) {
+      case 'surface':
+        return json(surfaceFacts(session.config.client))
+      case 'changes':
+        return json({
+          note: 'What the agent changed about VARA itself (newest first), each with its id. undo_change puts one back, with the owner\'s approval, while nothing changed it again since. A change to a chat\'s own agents can only be undone in that chat.',
+          changes: listChanges()
+            .slice(-15)
+            .reverse()
+            .map((c) => {
+              const why = c.undoneAt ? 'already undone' : c.scope === 'chat' && c.sessionId !== session.id ? 'made in another chat: undo it there' : undoProblem(c, c.scope === 'chat' ? session.config : cfg)
+              return { id: c.id, at: c.at, what: scrubSystem(c.title), chat: c.sessionId === session.id ? 'this chat' : c.sessionId, ...(why ? { cannotUndo: why } : { canUndo: true }) }
+            }),
+        })
+      case 'features':
+        return json({
+          note: 'What VARA can do, live from this setup: what each feature is for, whether it is on here, your own tools for it, and where the person changes it on the screen they use. Answer questions about VARA from this, not from memory.',
+          features: featureMap(cfg, session.config.client, { guest: !!session.participant }),
+        })
       case 'overview': {
         const skills = await discoverAllSkills(session.config.cwd, cfg.skills.disabled)
         const here = await folderSessions({ topic: 'sessions' })
@@ -485,7 +520,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
   const chats = async (q: { action: 'list' | 'read' | 'notes'; id?: string; limit?: number }): Promise<string> => {
     const setting = deps.config().agent.otherChats
     if (session.participant) throw new Error("A guest's chat cannot reach other chats.")
-    if (setting === 'off') throw new Error(OTHER_CHATS_OFF)
+    if (setting === 'off') throw new Error(otherChatsOff(session.config.client))
     if (q.action === 'notes') {
       if (session.shared) throw new Error('This chat is shared with guests, so notes from other chats stay unread until it is not.')
       const notes = takeSharedNotes(session.id)
@@ -564,10 +599,67 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       return `Deleted mode "${name}". Sessions still in it become read-only until a mode is chosen.`
     },
 
+    async putAgent(name, def, scope) {
+      const problem = agentProblem(name, def, scrubSystem)
+      if (problem) throw new Error(problem)
+      const c = deps.config()
+      const kept = Object.keys(c.swarm.roles).find((n) => n.toLowerCase() === name.toLowerCase())
+      if (scope === 'chat') {
+        if (kept) throw new Error(`"${kept}" is already a kept agent. Pick another name for this chat's agent.`)
+        const mine = session.config.agents ?? {}
+        const existed = Object.keys(mine).find((n) => n.toLowerCase() === name.toLowerCase())
+        const { [existed ?? name]: _old, ...rest } = mine
+        const next = { ...rest, [name]: def }
+        recordChange(session.id, 'chat', diff({ agents: mine }, { agents: next }))
+        session.config.agents = next
+        return `${existed ? 'Updated' : 'Created'} @${name} for this chat only (${def.color}, ${def.kind === 'work' ? 'may change files' : 'reads only'}).`
+      }
+      const { [kept ?? name]: _old, ...rest } = c.swarm.roles
+      await deps.apply({ ...c, swarm: { ...c.swarm, roles: { ...rest, [name]: def } } })
+      return `${kept ? 'Updated' : 'Created'} @${name}, kept for every chat (${def.color}, ${def.kind === 'work' ? 'may change files' : 'reads only'}).`
+    },
+
+    async deleteAgent(name, scope) {
+      if (scope === 'chat') {
+        const mine = session.config.agents ?? {}
+        const n = Object.keys(mine).find((x) => x.toLowerCase() === name.toLowerCase())
+        if (!n) throw new Error(`This chat has no agent named "${name}".`)
+        const { [n]: _gone, ...rest } = mine
+        recordChange(session.id, 'chat', diff({ agents: mine }, { agents: rest }))
+        session.config.agents = rest
+        return `Removed @${n} from this chat.`
+      }
+      const c = deps.config()
+      const n = Object.keys(c.swarm.roles).find((x) => x.toLowerCase() === name.toLowerCase())
+      if (!n) throw new Error(`No kept agent named "${name}".`)
+      const { [n]: _gone, ...rest } = c.swarm.roles
+      await deps.apply({ ...c, swarm: { ...c.swarm, roles: rest } })
+      return `Deleted @${n}.`
+    },
+
+    async undoChange(id) {
+      const entry = listChanges().find((c) => c.id === id.trim())
+      if (!entry) throw new Error(`No recorded change "${id}". See vara_system topic "changes".`)
+      if (entry.scope === 'chat') {
+        if (entry.sessionId !== session.id) throw new Error('That change was made in another chat (to its own agents); undo it in that chat.')
+        const why = undoProblem(entry, session.config)
+        if (why) throw new Error(why)
+        session.config = reverted(entry, session.config)
+      } else {
+        const c = deps.config()
+        const why = undoProblem(entry, c)
+        if (why) throw new Error(why)
+        await deps.apply(reverted(entry, c), { quiet: true })
+      }
+      markUndone(entry.id)
+      return `Undone: ${entry.title}.`
+    },
+
     async setSetting(key, value) {
       if (OWNER_ONLY_SETTINGS[key] || OWNER_ONLY_SETTINGS[key.split('.')[0] ?? ''] !== undefined) {
         const why = OWNER_ONLY_SETTINGS[key] ?? OWNER_ONLY_SETTINGS[key.split('.')[0] ?? '']
-        throw new Error(`"${key}" can only be changed by the owner by hand: ${why}.`)
+        const place = key === 'agent.otherChats' ? 'otherChats' : key === 'providers' || key === 'provider' ? 'models' : key === 'agent.shellApproval' ? 'permissions' : key === 'mcp' ? 'mcp' : null
+        throw new Error(`"${key}" can only be changed by the owner by hand: ${why}.${place ? ` For this person that is: ${whereIs(place, session.config.client)}.` : ''}`)
       }
       const def = AGENT_SETTINGS[key]
       if (!def) throw new Error(`"${key}" is not a setting you may change. Changeable: ${Object.keys(AGENT_SETTINGS).join(', ')}.`)
@@ -595,7 +687,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       if (!c) throw new Error(`No connector "${id}". Ids: ${CONNECTORS.map((x) => x.id).join(', ')}.`)
       if (cfg.mcp.servers[c.id]) throw new Error(`"${c.name}" is already connected.`)
       if (c.oauth && !(await oauthStatus(c.id)).signedIn) {
-        throw new Error(`${c.name} signs in with a browser, which only the owner can do (you cannot sign in for them). Ask the user to press Connect on it in Settings → Connectors, or run: vara connectors login ${c.id} — then add it again.`)
+        throw new Error(`${c.name} signs in with a browser, which only the owner can do (you cannot sign in for them). Ask the user to press Connect on it in Settings → Tools, or run: vara connectors login ${c.id} — then add it again.`)
       }
       const have = new Set(await deps.secretNames().catch(() => [] as string[]))
       const missing = c.secrets.filter((s) => !have.has(s.name))

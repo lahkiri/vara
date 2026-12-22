@@ -4,8 +4,14 @@ import { spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { Tool, ToolResult } from './types.js'
 import { scrubAll } from '../security/redact.js'
+import { relative, resolve } from 'node:path'
+import { staysInside } from './real-path.js'
+import { hidesPrivate, privateGate } from '../security/private-access.js'
 
 const run = promisify(execFile)
+
+/** Left out of a whole-tree diff unless the owner opened private files (agent.privacy: open). */
+const PRIVATE_PATHSPECS = ['**/.env', '**/.env.*', '**/.ssh/**', '**/.aws/**', '**/.secrets/**', '**/.npmrc', '**/.netrc', '**/.pypirc', '**/*.pem', '**/*.key', '**/*.p12', '**/*.pfx', '**/id_rsa*', '**/id_ed25519*', '**/credentials', '**/credentials.json', '**/secrets.*'].map((g) => `:(exclude,glob)${g}`)
 
 async function git(args: string[], cwd: string): Promise<ToolResult> {
   try {
@@ -35,8 +41,15 @@ export const gitDiffTool: Tool<{ staged?: boolean; path?: string }> = {
       path: z.string().optional().describe('Limit the diff to one path'),
     })
     .describe('Git diff'),
-  execute: (args, ctx) => {
-    const cmd = ['diff', ...(args.staged ? ['--staged'] : []), '--', args.path ?? '.']
+  execute: async (args, ctx) => {
+    if (args.path) {
+      // A diff of a private file shows its content: the person is asked first (security/private-access.ts).
+      const abs = resolve(ctx.cwd, args.path)
+      if (!staysInside(ctx.cwd, abs)) return { ok: false, output: `Path escapes the working directory: ${args.path}` }
+      const refused = await privateGate(relative(ctx.cwd, abs), ctx, 'read')
+      if (refused) return { ok: false, output: refused }
+    }
+    const cmd = ['diff', ...(args.staged ? ['--staged'] : []), '--', args.path ?? '.', ...(args.path || !hidesPrivate(ctx) ? [] : PRIVATE_PATHSPECS)]
     return git(cmd, ctx.cwd)
   },
 }
@@ -131,12 +144,32 @@ export const ghTool: Tool<{ args: string; write?: boolean }> = {
   guard: (args, ctx) => {
     // The arguments decide, not the model's own `write` flag: `repo delete o/r --yes` with write:false is still a write.
     const a = args as { args: string; write?: boolean }
-    if ((a.write || ghWrites(a.args)) && !ctx.allowPublish) {
+    if ((a.write || ghWrites(a.args)) && !ctx.allowPublish && (ctx.rules?.publish !== 'ask' || !ctx.approveCommand)) {
       return 'GitHub write operations are disabled for this session. Ask the user to enable publishing.'
     }
     return null
   },
   async execute(args, ctx): Promise<ToolResult> {
+    let said = false
+    if (ghWrites(args.args) && !ctx.allowPublish) {
+      if (ctx.rules?.publish !== 'ask' || !ctx.approveCommand) return { ok: false, output: 'GitHub write operations are disabled for this session. Ask the user to enable publishing.' }
+      const a = await ctx.approveCommand({ action: 'publish', kind: 'publish', title: 'Write to GitHub', detail: `gh ${args.args}`, editable: true, editLabel: 'gh arguments', editValue: args.args, rulePattern: `gh ${args.args}`, facts: [{ label: 'network', text: 'github.com' }] })
+      if (!a.approved) return { ok: false, output: `The user declined this GitHub call${a.note ? ` (${a.note})` : ''}. Do not retry it; ask what they prefer.` }
+      if (a.editedDetail !== undefined) args = { ...args, args: a.editedDetail.trim() }
+      // A remembered rule is not a person reading this call: after outside text it still asks below.
+      said = a.by !== 'rule'
+    }
+    // After outside text, a GitHub write (an issue, a gist, a release) is a way to send the code out: a person says yes.
+    const by = ctx.outsideBy?.()
+    if (by && !said && ghWrites(args.args) && ctx.rules?.send !== 'allow') {
+      if (!ctx.approvePrivate) return { ok: false, output: `Refused: this GitHub call writes, and this chat has read ${by}; nobody is here to allow it. Ask the user.` }
+      const a = await ctx.approvePrivate({ action: 'send_out', title: `Run gh ${args.args.split(/\s+/).slice(0, 3).join(' ')} — this chat read ${by}`.slice(0, 300), detail: `gh ${args.args}`, editable: true, editLabel: 'gh arguments', editValue: args.args, rulePattern: `gh ${args.args}` })
+      if (!a.approved) return { ok: false, output: `The user did not allow this GitHub call${a.note ? ` (${a.note})` : ''}. Do not try another way to send it.` }
+      if (a.editedDetail !== undefined) {
+        if (ghWrites(a.editedDetail) && !ctx.allowPublish) return { ok: false, output: 'The edited gh call writes, and publishing is disabled for this session; it was not run.' }
+        args = { ...args, args: a.editedDetail.trim() }
+      }
+    }
     return new Promise((resolvePromise) => {
       const child = spawn('gh', args.args.split(/\s+/), {
         cwd: ctx.cwd,

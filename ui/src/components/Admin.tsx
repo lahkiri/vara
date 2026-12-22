@@ -1,3 +1,4 @@
+import { ErrorNote } from './ErrorNote'
 import qrcode from 'qrcode-generator'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
@@ -5,7 +6,10 @@ import { usePolling } from '../hooks'
 import { useT } from '../i18n'
 import { formatCost, relativeTime, until } from '../transcript'
 import type { CreatedInvite, Grant, GuestRecord, GuestRow, InviteRecord, ModelsInfo, Overview } from '../types'
-import { Badge, Button, CopyButton, Dialog, Field, Icon, Switch } from './ui'
+import { nameOf } from '../status'
+import { Page, Part, Seg } from './rows'
+import { Button, CopyButton, Dialog, Field, Icon, Switch } from './ui'
+import { Picker } from './Picker'
 
 /** The same presets the host has (src/server/access.ts) — used only to prefill the form. */
 export const PRESET_GRANTS: Record<'viewer' | 'participant' | 'collaborator', Grant> = {
@@ -19,7 +23,8 @@ export function grantOverrides(base: Grant, next: Grant): Partial<Grant> {
   const out: Partial<Grant> = {}
   for (const k of Object.keys(next) as Array<keyof Grant>) {
     if (k === 'preset') continue
-    if (JSON.stringify(next[k]) !== JSON.stringify(base[k])) (out as Record<string, unknown>)[k] = next[k]
+    // A cap emptied in the form is `undefined`, which JSON would drop (keeping the old cap): send null to clear it.
+    if (JSON.stringify(next[k]) !== JSON.stringify(base[k])) (out as Record<string, unknown>)[k] = next[k] ?? null
   }
   return out
 }
@@ -43,7 +48,7 @@ export function QR({ text, size = 176 }: { text: string; size?: number }) {
   return (
     <svg className="qr" width={size} height={size} viewBox={`${-quiet} ${-quiet} ${cells.n + quiet * 2} ${cells.n + quiet * 2}`} role="img" aria-label="QR" shapeRendering="crispEdges">
       <rect x={-quiet} y={-quiet} width={cells.n + quiet * 2} height={cells.n + quiet * 2} fill="#fff" />
-      <path d={cells.d} fill="#111" />
+      <path d={cells.d} fill="#000" />
     </svg>
   )
 }
@@ -62,24 +67,17 @@ function GrantForm({ grant, onChange, models }: { grant: Grant; onChange: (g: Gr
       </div>
 
       <Field label={t('agentPower')}>
-        <select value={grant.mode} onChange={(e) => set('mode', e.target.value as Grant['mode'])}>
-          <option value="plan">{t('power_plan')}</option>
-          <option value="build">{t('power_build')}</option>
-        </select>
+        <Picker value={grant.mode} options={[{ value: 'plan', label: t('power_plan') }, { value: 'build', label: t('power_build') }]} onChange={(v) => set('mode', v as Grant['mode'])} label={t('agentPower')} search={false} />
       </Field>
       {grant.mode === 'build' ? (
-        <div className="warn-box" role="alert">
+        <div className="note-inline wait" role="alert">
           <Icon name="alert" size={18} /> {t('buildWarning')}
         </div>
       ) : null}
       <Switch checked={grant.canChangeMode} disabled={grant.mode === 'plan'} onChange={(v) => set('canChangeMode', v)} label={t('canChangeMode')} />
 
       <Field label={t('modelPolicy')}>
-        <select value={grant.modelPolicy} onChange={(e) => set('modelPolicy', e.target.value as Grant['modelPolicy'])}>
-          <option value="locked">{t('policy_locked')}</option>
-          <option value="list">{t('policy_list')}</option>
-          <option value="any">{t('policy_any')}</option>
-        </select>
+        <Picker value={grant.modelPolicy} options={[{ value: 'locked', label: t('policy_locked') }, { value: 'list', label: t('policy_list') }, { value: 'any', label: t('policy_any') }]} onChange={(v) => set('modelPolicy', v as Grant['modelPolicy'])} label={t('modelPolicy')} search={false} />
       </Field>
       {grant.modelPolicy === 'list' ? (
         <div className="model-pick" role="group" aria-label={t('modelPolicy')}>
@@ -112,7 +110,7 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
   const [hours, setHours] = useState(24)
   const [uses, setUses] = useState(1)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [created, setCreated] = useState<CreatedInvite | null>(null)
 
   const pick = (p: typeof preset): void => {
@@ -127,7 +125,7 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
       setCreated(inv)
       onCreated()
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     } finally {
       setBusy(false)
     }
@@ -139,13 +137,13 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
         <div className="invite-result">
           <QR text={created.link} />
           <div>
-            <p className="muted">{t('scanQr')}</p>
+            <p className="t2">{t('scanQr')}</p>
             <input className="mono link-input" readOnly value={created.link} onFocus={(e) => e.currentTarget.select()} dir="ltr" aria-label={t('copyLink')} />
             <div className="row">
               <CopyButton text={created.link} label={t('copyLink')} />
             </div>
-            {/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(created.link) ? <div className="warn-box" role="alert"><Icon name="alert" size={18} /> {t('loopbackHint')}</div> : null}
-            <p className="warn-text">{t('inviteOnce')}</p>
+            {/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(created.link) ? <div className="note-inline wait" role="alert"><Icon name="alert" size={18} /> {t('loopbackHint')}</div> : null}
+            <p className="wait">{t('inviteOnce')}</p>
           </div>
         </div>
         <div className="dialog-foot">
@@ -159,27 +157,27 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
 
   return (
     <Dialog title={t('createInvite')} onClose={onClose} wide>
-      <div className="preset-tabs" role="tablist">
+      <div className="g3" role="radiogroup" aria-label={t('te_can')}>
         {(['viewer', 'participant', 'collaborator'] as const).map((p) => (
-          <button key={p} role="tab" aria-selected={preset === p} className={preset === p ? 'on' : ''} onClick={() => pick(p)}>
-            {t(`preset_${p}` as 'preset_viewer')}
+          <button key={p} role="radio" aria-checked={preset === p} className={`pc${preset === p ? ' on' : ''}`} onClick={() => pick(p)}>
+            <b>{t(p === 'viewer' ? 'te_watch' : p === 'participant' ? 'te_join' : 'te_work')}</b>
+            <span className="t3">{t(p === 'viewer' ? 'te_watchHelp' : p === 'participant' ? 'te_joinHelp' : 'te_workHelp')}</span>
           </button>
         ))}
       </div>
-      <p className="muted">{t(`guestBanner_${preset}` as 'guestBanner_viewer')}</p>
       <Field label={t('label')}>
         <input value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} dir="auto" />
       </Field>
       <div className="two">
-        <Field label={`${t('validFor')} (${t('hours')})`}>
-          <input type="number" min={1} max={720} value={hours} onChange={(e) => setHours(Math.max(1, Number(e.target.value) || 1))} />
+        <Field label={t('te_works')}>
+          <Seg value={String(hours)} label={t('te_works')} options={[{ value: '24', label: t('te_day') }, { value: '72', label: t('te_days') }, { value: '168', label: t('te_week') }]} onChange={(v) => setHours(Number(v))} />
         </Field>
         <Field label={t('uses')}>
           <input type="number" min={1} max={100} value={uses} onChange={(e) => setUses(Math.max(1, Number(e.target.value) || 1))} />
         </Field>
       </div>
       <GrantForm grant={grant} onChange={setGrant} models={models} />
-      {error ? <div className="inline-error" role="alert">{error}</div> : null}
+      <ErrorNote error={error} />
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>
           {t('cancel')}
@@ -195,20 +193,20 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
 function EditDialog({ guest, models, onClose, onSaved }: { guest: GuestRecord; models: ModelsInfo | null; onClose: () => void; onSaved: () => void }) {
   const t = useT()
   const [grant, setGrant] = useState<Grant>(guest.grant)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const save = async (): Promise<void> => {
     try {
-      await api('PATCH', `/api/admin/guests/${guest.id}`, { grant })
+      await api('PATCH', `/api/admin/guests/${guest.id}`, { grant: { ...grant, maxModelCalls: grant.maxModelCalls ?? null, maxCostUsd: grant.maxCostUsd ?? null } })
       onSaved()
       onClose()
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     }
   }
   return (
     <Dialog title={`${t('edit')} · ${guest.name}`} onClose={onClose} wide>
       <GrantForm grant={grant} onChange={setGrant} models={models} />
-      {error ? <div className="inline-error" role="alert">{error}</div> : null}
+      <ErrorNote error={error} />
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>
           {t('cancel')}
@@ -221,104 +219,51 @@ function EditDialog({ guest, models, onClose, onSaved }: { guest: GuestRecord; m
   )
 }
 
-/** Owner only: who is in, what they may do, what they use. */
-export function Team({ models, onOpenSession, onToggleSidebar }: { models: ModelsInfo | null; onOpenSession: (id: string) => void; onToggleSidebar: () => void }) {
+/** Settings → Team: who is in, what they may do, what they use. */
+export function TeamPage({ models, onOpenSession }: { models: ModelsInfo | null; onOpenSession: (id: string) => void }) {
   const t = useT()
   const [overview, setOverview] = useState<Overview | null>(null)
   const [records, setRecords] = useState<GuestRecord[]>([])
   const [invites, setInvites] = useState<InviteRecord[]>([])
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<GuestRecord | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [sure, setSure] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
 
   const load = useCallback(() => {
     Promise.all([api<Overview>('GET', '/api/admin/overview'), api<GuestRecord[]>('GET', '/api/admin/guests'), api<InviteRecord[]>('GET', '/api/admin/invites')])
-      .then(([o, g, i]) => {
-        setOverview(o)
-        setRecords(g)
-        setInvites(i)
-        setError(null)
-      })
-      .catch((e: Error) => setError(e.message))
+      .then(([o, g, i]) => (setOverview(o), setRecords(g), setInvites(i), setError(null)))
+      .catch((e: unknown) => setError(e))
   }, [])
   usePolling(load, 5000)
 
   const guests: GuestRow[] = (overview?.guests ?? []).filter((g) => !g.revoked)
   const openInvites = invites.filter((i) => !i.revoked && i.uses < i.maxUses && Date.parse(i.expiresAt) > Date.now())
-
+  const can = (g: Grant): string => t(g.ownSession ? 'te_work' : g.sendShared ? 'te_join' : 'te_watch')
   return (
-    <main className="page">
-      <header className="page-head">
-        <button className="icon-btn only-narrow" onClick={onToggleSidebar} aria-label={t('sessions')}>
-          <Icon name="menu" />
-        </button>
-        <h1>{t('team')}</h1>
-        <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>
-          {t('createInvite')}
-        </Button>
-      </header>
-      {error ? <div className="inline-error" role="alert">{error}</div> : null}
-
-      <section className="card">
-        <h2>{t('guests')}</h2>
-        {guests.length === 0 ? (
-          <p className="muted pad">{t('noGuests')}</p>
-        ) : (
+    <Page title={t('t_team')} about={t('te_about')} action={<Button kind="primary" onClick={() => setCreating(true)}>{t('createInvite')}</Button>}>
+      <ErrorNote error={error} />
+      <Part title={t('te_guests')} about={guests.length ? undefined : t('noGuests')}>
+        {guests.length ? (
           <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>{t('name')}</th>
-                  <th>{t('preset')}</th>
-                  <th>{t('lastSeen')}</th>
-                  <th>{t('sessions')}</th>
-                  <th>{t('calls')}</th>
-                  <th>{t('cost')}</th>
-                  <th />
-                </tr>
-              </thead>
+            <table className="tb">
+              <thead><tr><th>{t('te_person')}</th><th>{t('te_can')}</th><th>{t('sessions')}</th><th>{t('te_spent')}</th><th>{t('te_limit')}</th><th /></tr></thead>
               <tbody>
                 {guests.map((g) => {
                   const rec = records.find((r) => r.id === g.id)
-                  const sessions = overview?.sessions.filter((s) => s.participant?.id === g.id) ?? []
+                  const mine = overview?.sessions.filter((s) => s.participant?.id === g.id) ?? []
+                  const now = mine.find((s) => s.state === 'running')
                   return (
                     <tr key={g.id}>
-                      <td dir="auto">
-                        <strong>{g.name}</strong>
-                      </td>
+                      <td><b dir="auto">{g.name}</b><div className="t3 clip" dir="auto">{now ? t('te_now', { s: `\u2068${nameOf(now.objective)}\u2069` }) : t('te_seen', { t: relativeTime(g.lastSeenAt) })}</div></td>
+                      <td>{rec ? can(rec.grant) : ''}{rec?.grant.mode === 'build' ? <div className="wait small">{t('te_build')}</div> : null}</td>
+                      <td className="num">{mine.length ? <button className="link" onClick={() => onOpenSession(mine[0]!.id)}>{g.sessions}</button> : g.sessions}</td>
+                      <td className="num">{g.modelCalls === 0 ? <span className="t3">{t('te_nothing')}</span> : (formatCost(g.costUsd) ?? t('unknown'))}</td>
+                      <td className="num t3">{rec?.grant.maxCostUsd ? `$${rec.grant.maxCostUsd.toFixed(2)}` : rec?.grant.maxModelCalls ? t('te_calls', { n: rec.grant.maxModelCalls }) : t('a_noLimit')}</td>
                       <td>
-                        <Badge tone={rec?.grant.mode === 'build' ? 'warn' : 'muted'}>{t(`preset_${g.preset}` as 'preset_viewer')}</Badge>
-                        {rec?.grant.mode === 'build' ? <Badge tone="warn">build</Badge> : null}
-                      </td>
-                      <td className="muted">{relativeTime(g.lastSeenAt)}</td>
-                      <td>
-                        {sessions.length ? (
-                          <button className="link-btn" onClick={() => onOpenSession(sessions[0]!.id)}>
-                            {g.sessions}
-                            {g.running ? ` · ${g.running} ${t('running_n')}` : ''}
-                          </button>
-                        ) : (
-                          g.sessions
-                        )}
-                      </td>
-                      <td>{g.modelCalls}</td>
-                      <td>{g.modelCalls === 0 ? '—' : (formatCost(g.costUsd) ?? t('unknown'))}</td>
-                      <td className="actions">
-                        {rec ? (
-                          <Button small kind="ghost" icon="settings" onClick={() => setEditing(rec)}>
-                            {t('edit')}
-                          </Button>
-                        ) : null}
-                        <Button
-                          small
-                          kind="danger"
-                          icon="x"
-                          onClick={() => {
-                            if (window.confirm(t('confirmRevoke'))) void api('DELETE', `/api/admin/guests/${g.id}`).then(load)
-                          }}
-                        >
-                          {t('revoke')}
-                        </Button>
+                        {sure === g.id ? (
+                          <span className="cell-acts"><Button small kind="danger" onClick={() => (setSure(null), void api('DELETE', `/api/admin/guests/${g.id}`).then(load))}>{t('te_removeSure')}</Button><Button small kind="ghost" onClick={() => setSure(null)}>{t('cancel')}</Button></span>
+                        ) : <span className="cell-acts">{rec ? <button className="link" onClick={() => setEditing(rec)}>{t('edit')}</button> : null}<button className="link bad" onClick={() => setSure(g.id)}>{t('remove')}</button></span>}
                       </td>
                     </tr>
                   )
@@ -326,31 +271,28 @@ export function Team({ models, onOpenSession, onToggleSidebar }: { models: Model
               </tbody>
             </table>
           </div>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>{t('openInvites')}</h2>
-        {openInvites.length === 0 ? (
-          <p className="muted pad">{t('noInvites')}</p>
-        ) : (
-          <ul className="invite-list">
-            {openInvites.map((i) => (
-              <li key={i.id}>
-                <Badge>{t(`preset_${i.grant.preset}` as 'preset_viewer')}</Badge>
-                <span dir="auto">{i.label || i.id}</span>
-                <span className="muted">
-                  {i.uses}/{i.maxUses} · {t('expires')} {until(i.expiresAt)}
-                </span>
-                <Button small kind="ghost" icon="trash" title={t('revoke')} onClick={() => void api('DELETE', `/api/admin/invites/${i.id}`).then(load)} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
+        ) : null}
+      </Part>
+      <Part title={t('te_invites')} about={openInvites.length ? undefined : t('noInvites')}>
+        {openInvites.length ? (
+          <table className="tb c">
+            <thead><tr><th>{t('te_for')}</th><th>{t('te_can')}</th><th>{t('te_used')}</th><th>{t('te_ends')}</th><th /></tr></thead>
+            <tbody>
+              {openInvites.map((i) => (
+                <tr key={i.id}>
+                  <td dir="auto">{i.label || i.id}</td>
+                  <td>{can(i.grant)}{i.grant.mode === 'plan' ? <span className="t3">{t('comma')}{t('te_plan')}</span> : null}</td>
+                  <td className="num">{t('te_of', { n: i.uses, m: i.maxUses })}</td>
+                  <td>{until(i.expiresAt)}</td>
+                  <td><button className="link bad" onClick={() => void api('DELETE', `/api/admin/invites/${i.id}`).then(load)}>{t('te_cancel')}</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+      </Part>
       {creating ? <InviteDialog models={models} onClose={() => setCreating(false)} onCreated={load} /> : null}
       {editing ? <EditDialog guest={editing} models={models} onClose={() => setEditing(null)} onSaved={load} /> : null}
-    </main>
+    </Page>
   )
 }

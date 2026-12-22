@@ -1,0 +1,185 @@
+[?1049h[22;0;0t[?1h=[H[2J[?12l[?25h[?1000l[?1002l[?1003l[?1006l[?1005l[?2004h(B[m[?12l[?25h[?1006l[?1000l[?1002l[?1003l[1;1H[1;34r[c[>c[>q]10;?\]11;?\[1;1H[?25l[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[30m[42m
+[2] 0:bash*                     "localhost." 16:44 22-Dec-26(B[m[?12l[?25h[1;1H(B[m[?12l[?25h[?1006l[?1000l[?1002l[?1003l[1;1H[1;34r[1;1H[?25l[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[30m[42m
+[2] 0:bash*                     "localhost." 16:44 22-Dec-26(B[m[?12l[?25h[1;1Hbash-5.2# cat words.txt
+[1;33r[1;1H[33S 65 maple[K
+ 66 oak beech pine cedar poplar cypress spruce fir[K
+ 67 olive cedar[K
+ 68 pine cypress teak lime beech poplar fir willow oak[K
+ 69 plane fir yew[K
+ 70 poplar holly beech spruce lime cedar teak oak cypress willow[K
+ 71 rowan lime cherry willow[K
+ 72 spruce oak fir beech teak pine holly cedar willow poplar lime[K
+ 73 sycamore pine larch cypress ash[K
+ 74 teak poplar oak holly cypress beech willow spruce pine lime fir cedar[K
+ 75 walnut spruce plane oak larch fir[K
+ 76 willow teak spruce poplar pine oak lime holly fir cypress cedar beech alder[K
+ 77 yew willow walnut teak sycamore spruce rowan[K
+ 78 alder[K
+ 79 ash beech birch cedar cherry cypress elm fir[K
+ 80 beech cedar[K
+ 81 birch cypress hazel lime olive poplar sycamore willow ash[K
+ 82 cedar fir lime[K
+ 83 cherry holly olive spruce yew cedar hazel oak rowan willow[K
+ 84 cypress lime poplar willow[K
+ 85 elm oak sycamore beech hazel pine walnut cedar larch poplar yew[K
+ 86 fir pine willow cypress oak[K
+ 87 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar[K
+ 88 holly spruce cedar oak willow fir[K
+ 89 larch t[K[1;34r[33;12H[1;33r[1;1H[33S116 lime willow holly teak fir spruce cypress[K
+117 maple[K
+118 oak beech pine cedar poplar cypress spruce fir[K
+119 olive cedar[K
+120 pine cypress teak lime beech poplar fir willow oak[K
+121 plane fir yew[K
+122 poplar holly beech spruce lime cedar teak oak cypress willow[K
+123 rowan lime cherry willow[K
+124 spruce oak fir beech teak pine holly cedar willow poplar lime[K
+125 sycamore pine larch cypress ash[K
+126 teak poplar oak holly cypress beech willow spruce pine lime fir cedar[K
+127 walnut spruce plane oak larch fir[K
+128 willow teak spruce poplar pine oak lime holly fir cypress cedar beech alder[K
+129 yew willow walnut teak sycamore spruce rowan[K
+130 alder[K
+131 ash beech birch cedar cherry cypress elm fir[K
+132 beech cedar[K
+133 birch cypress hazel lime olive poplar sycamore willow ash[K
+134 cedar fir lime[K
+135 cherry holly olive spruce yew cedar hazel oak rowan willow[K
+136 cypress lime poplar willow[K
+137 elm oak sycamore beech hazel pine walnut cedar larch poplar yew[K
+138 fir pine willow cypress oak[K
+139 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar[K
+bash-5.2# [K[1;34r[33;11H[?25l[17;1H───────────────────────────────[32m─────────────────────────────(B[m[1;1H129 yew willow walnut teak sycamore spruce rowan[K
+130 alder[K
+131 ash beech birch cedar cherry cypress elm fir[K
+132 beech cedar[K
+133 birch cypress hazel lime olive poplar sycamore willow ash[K
+134 cedar fir lime[K
+135 cherry holly olive spruce yew cedar hazel oak rowan willow[K
+136 cypress lime poplar willow[K
+137 elm oak sycamore beech hazel pine walnut cedar larch poplar yew[K
+138 fir pine willow cypress oak[K
+139 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar[K
+bash-5.2# [K[18;1H[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[30m[42m
+[2] 0:bash*                     "localhost." 16:44 22-Dec-26(B[m[?12l[?25h[18;1H[2Abash-5.2# [K[18;1Hroot@localhost.:~# echo hi
+hi
+root@localhost.:~# [?25l[17;1H──────────────────────────────[32m┬─────────────────────────────[18;31H│[19;31H│[20;31H│[21;31H│[22;31H│[23;31H│[24;31H│[25;31H│[26;31H│[27;31H│[28;31H│[29;31H│[30;31H│[31;31H│[32;31H│[33;31H│(B[m[H129 yew willow walnut teak sycamore spruce rowan[K
+130 alder[K
+131 ash beech birch cedar cherry cypress elm fir[K
+132 beech cedar[K
+133 birch cypress hazel lime olive poplar sycamore willow ash[K
+134 cedar fir lime[K
+135 cherry holly olive spruce yew cedar hazel oak rowan willow[K
+136 cypress lime poplar willow[K
+137 elm oak sycamore beech hazel pine walnut cedar larch poplar yew[K
+138 fir pine willow cypress oak[K
+139 hazel poplar ash holly rowan beech larch spruce birch lime sycamore cedar[K
+bash-5.2# [K[18;1Hroot@localhost.:~# echo hi[4X[19;30H[1Khi
+root@localhost.:~# [11X[21;30H[1K
+[1K
+[1K
+[1K
+[1K
+[1K
+[1K
+[1K
+[1K
+[1K
+[1K
+[1K
+[1K[18;32H[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[30m[42m
+[2] 0:bash*                     "localhost." 16:44 22-Dec-26(B[m[?12l[?25h[18;32H[20;1Hroot@localhost.:~# [11X[18;32Hroot@localhost.:~# seq 50[19;32H1[20;32H[?25l[2A36[K[19;32H37[K[20;32H38[K[21;32H39[K[22;32H40[K[23;32H41[K[24;32H42[K[25;32H43[K[26;32H44[K[27;32H45[K[28;32H46[K[29;32H47[K[30;32H48[K[31;32H49[K[32;32H50[K[33;32H[K[?12l[?25hroot@localhost.:~# 

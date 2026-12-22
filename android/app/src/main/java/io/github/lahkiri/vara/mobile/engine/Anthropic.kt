@@ -15,13 +15,22 @@ class AnthropicClient(
     private val key: () -> String,
     private val baseUrl: String = "https://api.anthropic.com",
     private val maxTokens: Int = 64_000,
+    /** How hard to think ([Thinking]); null leaves it to the model. */
+    private val thinking: String? = null,
 ) : ModelClient {
     override val provider = "anthropic"
 
     fun requestBody(system: String, history: List<Msg>, tools: List<ToolSpec>): JSONObject {
         val messages = JSONArray()
         for (m in history) when (m) {
-            is Msg.User -> messages.put(Json.obj("role" to "user", "content" to m.text))
+            is Msg.User -> {
+                val imgs = m.images.filter { it.data != null }
+                if (imgs.isEmpty()) messages.put(Json.obj("role" to "user", "content" to m.text))
+                else messages.put(Json.obj("role" to "user", "content" to Json.arr(
+                    imgs.map { Json.obj("type" to "image", "source" to Json.obj("type" to "base64", "media_type" to it.mime, "data" to it.data)) } +
+                        listOf(Json.obj("type" to "text", "text" to m.text)),
+                )))
+            }
             is Msg.Assistant -> messages.put(Json.obj("role" to "assistant", "content" to (if (m.rawProvider == provider && m.raw != null) m.raw else blocks(m))))
             // Every result of one assistant turn goes back in a single user message.
             is Msg.Results -> messages.put(Json.obj("role" to "user", "content" to Json.arr(m.results.map {
@@ -35,6 +44,7 @@ class AnthropicClient(
             "system" to system,
             "messages" to messages,
         ).apply {
+            Thinking.apply(this, "anthropic", baseUrl, model, thinking)
             if (tools.isNotEmpty()) put("tools", Json.arr(tools.map {
                 // Large inputs (a file body) stream as written instead of after a long silent gap; the input is then
                 // not validated by the API, so the engine checks it before running the tool.

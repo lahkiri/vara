@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Diagnostics strings, kept in their own small file so the crash row ships with its translations in one place. -->
+<resources>
+    <string name="set_last_crash">Last crash</string>
+</resources>

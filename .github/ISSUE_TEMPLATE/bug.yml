@@ -1,0 +1,27 @@
+name: Something is broken / خلل
+description: VARA, its web page or the phone app did the wrong thing. / تصرّف VARA أو صفحته أو تطبيق الهاتف بشكل خاطئ.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security problem? Do not write it here: see [SECURITY.md](https://github.com/lahkiri/vara/blob/main/SECURITY.md).
+        مشكلة أمنية؟ لا تكتبها هنا: انظر [SECURITY.ar.md](https://github.com/lahkiri/vara/blob/main/SECURITY.ar.md).
+  - type: dropdown
+    attributes:
+      label: Where / أين
+      options: [Terminal / الطرفية, Browser / المتصفح, Android app / تطبيق أندرويد, Telegram · Discord · Slack, Installing or updating / التثبيت أو التحديث]
+    validations: { required: true }
+  - type: input
+    attributes:
+      label: Version / الإصدار
+      description: "`vara --version`, or the bottom of the app's Settings. / أو أسفل إعدادات التطبيق."
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: What you did, what happened, what you expected / ماذا فعلت، وماذا حدث، وماذا توقعت
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: Output of `vara doctor`, or the app's crash report (Settings → Last crash)
+      description: Remove keys and private names first. / احذف المفاتيح والأسماء الخاصة أولًا.
+      render: text

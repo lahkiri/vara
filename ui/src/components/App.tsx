@@ -1,20 +1,20 @@
+import { ErrorNote } from './ErrorNote'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api, auth, onUnauthorized } from '../api'
 import { makeRegistry, RegistryContext, useRegisterCommands, type Cmd } from '../commands'
 import { useMe, useResource, useSessions } from '../hooks'
 import { LangContext, applyLang, hasSavedLang, savedLang, useT, type Lang } from '../i18n'
-import { DEFAULT_PREFS, PrefsContext, savedPrefs, storePrefs, type Prefs } from '../prefs'
-import { THEMES, applyAccent, applyTheme, hasSavedTheme, savedTheme, type Theme } from '../theme'
+import { DEFAULT_PREFS, PrefsContext, applySize, savedPrefs, storePrefs, type Prefs } from '../prefs'
+import { THEMES, applyTheme, hasSavedTheme, savedTheme, type Theme } from '../theme'
 import { HostedSignIn, forgetDevice, hostMeta, rememberDevice, isSimple, simpleFlag } from './Simple'
 import type { ModelsInfo, ProvidersState, Workspace } from '../types'
-import { Team } from './Admin'
 import { Home } from './Home'
 import { FolderDialog, type FolderInfo } from './Folder'
 import { Help } from './Help'
 import { Join, SignIn } from './Misc'
 import { Palette } from './Palette'
 import { SessionPage } from './SessionPage'
-import { Settings, isTab } from './Settings'
+import { Settings, settingsTab } from './Settings'
 import { Sidebar, type Route } from './Sidebar'
 import { ToastHost, useToast } from './toast'
 import { Workbench } from './Workbench'
@@ -24,13 +24,13 @@ export function parseRoute(hash: string): Route {
   const h = hash.replace(/^#/, '')
   const s = /^\/s\/([\w-]+)$/.exec(h)
   if (s) return { page: 'session', id: s[1]! }
-  if (h === '/team') return { page: 'team' }
+  if (h === '/team') return { page: 'settings', tab: 'team' }
   const st = /^\/settings(?:\/(\w+))?$/.exec(h)
-  if (st) return isTab(st[1]) ? { page: 'settings', tab: st[1] } : { page: 'settings' }
+  if (st) return { page: 'settings', ...(settingsTab(st[1]) ? { tab: settingsTab(st[1]) } : {}) }
   return { page: 'home' }
 }
 export function routeToHash(r: Route): string {
-  return r.page === 'session' ? `#/s/${r.id}` : r.page === 'team' ? '#/team' : r.page === 'settings' ? (r.tab ? `#/settings/${r.tab}` : '#/settings') : '#/'
+  return r.page === 'session' ? `#/s/${r.id}` : r.page === 'settings' ? (r.tab ? `#/settings/${r.tab}` : '#/settings') : '#/'
 }
 
 /**
@@ -72,9 +72,10 @@ export function App() {
   const [navOpen, setNavOpen] = useState(false)
   const [scopeAll, setScopeAllState] = useState(() => {
     try {
-      return localStorage.getItem('vara.scope') === 'all'
+      // Every folder's sessions, unless the person asked for this folder's only: a session must never have to be found by its folder first.
+      return localStorage.getItem('vara.scope') !== 'here'
     } catch {
-      return false
+      return true
     }
   })
   const setScopeAll = useCallback((v: boolean) => {
@@ -106,6 +107,7 @@ export function App() {
 
   useEffect(() => applyLang(lang), [lang])
   useEffect(() => applyTheme(theme), [theme])
+  useEffect(() => applySize(prefs.size), [prefs.size])
   useEffect(() => onUnauthorized(() => setAuthed(false)), [])
   useEffect(() => {
     const on = (): void => setRouteState(parseRoute(location.hash))
@@ -134,6 +136,12 @@ export function App() {
   const { sessions, reload: reloadSessions, loaded: sessionsLoaded } = useSessions(!!me, scopeAll, activeWorkspace)
 
   useEffect(() => {
+    const on = (): void => void api<ModelsInfo>('GET', '/api/models').then(setModels).catch(() => {})
+    window.addEventListener('vara:models-changed', on)
+    return () => window.removeEventListener('vara:models-changed', on)
+  }, [])
+
+  useEffect(() => {
     if (me?.lang && !langChosen) setLangState(me.lang)
   }, [me?.lang, langChosen])
 
@@ -144,7 +152,6 @@ export function App() {
     if (!me) return
     document.documentElement.classList.toggle('simple', isSimple(me))
     if (me.brand) document.title = me.brand
-    if (isSimple(me)) applyAccent('blue')
     if (me.theme && (isSimple(me) || !hasSavedTheme())) {
       const th = THEMES.find((x) => x.id === me.theme)
       if (th) setTheme(th)
@@ -168,7 +175,7 @@ export function App() {
   if (!authed) {
     return (
       <LangContext.Provider value={ctx}>
-        {hostMeta().brand ? <HostedSignIn meta={hostMeta()} /> : <SignIn />}
+        {hostMeta().brand ? <HostedSignIn meta={hostMeta()} /> : <SignIn onIn={() => setAuthed(true)} aim={route.page === 'session'} />}
       </LangContext.Provider>
     )
   }
@@ -228,7 +235,7 @@ function Shell({
   reloadWorkspaces,
 }: {
   me: ReturnType<typeof useMe>['me']
-  meError: string | null
+  meError: unknown
   sessions: ReturnType<typeof useSessions>['sessions']
   route: Route
   setRoute: (r: Route) => void
@@ -265,6 +272,10 @@ function Shell({
   const loadFolder = useCallback(() => {
     if (owner) api<FolderInfo>('GET', '/api/folder').then(setFolder).catch(() => {})
   }, [owner])
+  /** Work somewhere else from now on: one press, no dialog. */
+  const pickHere = (path: string): void => {
+    api('POST', '/api/folder', { path }).then(() => (loadFolder(), reloadSessions()), (e: unknown) => toast(e, 'err'))
+  }
   useEffect(loadFolder, [loadFolder])
   const providers = useResource<ProvidersState>(owner ? '/api/manage/providers' : null)
   const open = useCallback((id: string) => setRoute({ page: 'session', id }), [setRoute])
@@ -275,14 +286,18 @@ function Shell({
     const add = (c: Cmd): void => void list.push(c)
     add({ id: 'g:new', slash: 'new', group: 'go', title: t('newSession'), shortcut: 'Ctrl Shift O', run: () => setRoute({ page: 'home' }) })
     if (owner) {
-      add({ id: 'g:team', slash: 'team', group: 'go', title: t('admin'), description: t('cmd_teamHelp'), run: () => setRoute({ page: 'team' }) })
+      add({ id: 'g:team', slash: 'team', group: 'go', title: t('admin'), description: t('cmd_teamHelp'), run: () => setRoute({ page: 'settings', tab: 'team' }) })
       add({ id: 'g:providers', slash: 'providers', group: 'settings', title: t('t_models'), description: t('cmd_providersHelp'), run: () => setRoute({ page: 'settings', tab: 'models' }) })
       add({ id: 'g:agent', slash: 'agent', group: 'settings', title: t('t_agent'), description: t('cmd_agentHelp'), run: () => setRoute({ page: 'settings', tab: 'agent' }) })
-      add({ id: 'g:gateway', slash: 'gateway', group: 'settings', title: t('t_gateways'), description: t('cmd_gatewayHelp'), run: () => setRoute({ page: 'settings', tab: 'gateways' }) })
+      add({ id: 'g:limit', slash: 'limit', group: 'settings', title: t('co_limit'), description: t('cmd_limitHelp'), run: () => setRoute({ page: 'settings', tab: 'cost' }) })
+      add({ id: 'g:savings', slash: 'savings', group: 'settings', title: t('co_saved'), description: t('cmd_savingsHelp'), run: () => setRoute({ page: 'settings', tab: 'cost' }) })
+      add({ id: 'g:route', slash: 'route', group: 'settings', title: t('mo_which'), description: t('cmd_routeHelp'), run: () => setRoute({ page: 'settings', tab: 'models' }) })
+      add({ id: 'g:schedule', slash: 'schedule', group: 'settings', title: t('t_schedule'), description: t('cmd_scheduleHelp'), run: () => setRoute({ page: 'settings', tab: 'schedule' }) })
+      add({ id: 'g:gateway', slash: 'gateway', group: 'settings', title: t('t_messaging'), description: t('cmd_gatewayHelp'), run: () => setRoute({ page: 'settings', tab: 'messaging' }) })
       add({ id: 'g:skills', slash: 'skills', group: 'settings', title: t('t_skills'), description: t('cmd_skillsHelp'), run: () => setRoute({ page: 'settings', tab: 'skills' }) })
       add({ id: 'g:memory', slash: 'memory', group: 'settings', title: t('t_memory'), description: t('cmd_memoryHelp'), run: () => setRoute({ page: 'settings', tab: 'memory' }) })
       add({ id: 'g:models', slash: 'models', group: 'settings', title: t('cmd_models'), description: t('cmd_modelsHelp'), run: () => setRoute({ page: 'settings', tab: 'models' }) })
-      add({ id: 'g:connectors', slash: 'connectors', group: 'settings', title: t('t_connectors'), description: t('cmd_connectorsHelp'), run: () => setRoute({ page: 'settings', tab: 'connectors' }) })
+      add({ id: 'g:connectors', slash: 'connectors', group: 'settings', title: t('to_add'), description: t('cmd_connectorsHelp'), run: () => setRoute({ page: 'settings', tab: 'tools' }) })
       add({
         id: 'g:provider',
         slash: 'provider',
@@ -299,11 +314,11 @@ function Shell({
             providers.set(await api<ProvidersState>('POST', '/api/manage/providers/activate', { name: p.name, ...(model ? { model } : {}) }))
             toast(t('p_nowDefault', { model: model ?? p.label }))
           } catch (e) {
-            toast((e as Error).message, 'err')
+            toast(e, 'err')
           }
         },
       })
-      add({ id: 'g:mcp', slash: 'mcp', group: 'settings', title: t('t_mcp'), description: t('cmd_mcpHelp'), run: () => setRoute({ page: 'settings', tab: 'mcp' }) })
+      add({ id: 'g:mcp', slash: 'mcp', group: 'settings', title: t('t_tools'), description: t('cmd_mcpHelp'), run: () => setRoute({ page: 'settings', tab: 'tools' }) })
     }
     add({ id: 'g:palette', slash: 'palette', group: 'go', title: t('pal_title'), shortcut: 'Ctrl K', run: () => setPalette(true) })
     add({ id: 'g:help', slash: 'help', group: 'go', title: t('cmd_help'), description: t('cmd_helpHelp'), run: () => setHelp(true) })
@@ -369,31 +384,27 @@ function Shell({
   if (meError && !me) {
     return (
       <div className="center-screen">
-        <div className="card narrow">
-          <p>{t('error')}: {meError}</p>
-        </div>
+        <div className="door"><ErrorNote error={meError} /></div>
       </div>
     )
   }
   if (!me) {
-    return <div className="center-screen muted">{t('loading')}</div>
+    return <div className="center-screen t3">{t('loading')}</div>
   }
   const toggle = (): void => setNavOpen(true)
 
-  // Guests never see the team page, even by typing the URL.
-  const page = route.page === 'team' && (me.role !== 'owner' || me.features?.team === false) ? ({ page: 'home' } as Route) : route
   return (
     <div className="app">
       {me.role === 'owner' && me.host.update && !updateHidden ? (
-        <div className="update-note" role="status">
+        <div className="topnote" role="status">
           {t('upd_available', { v: me.host.update.latest, c: me.host.update.current })} <code>vara update</code>
-          <button className="linklike" onClick={() => (setUpdateHidden(true), hideUpdate())}>
+          <button className="link" onClick={() => (setUpdateHidden(true), hideUpdate())}>
             {t('close')}
           </button>
         </div>
       ) : null}
       {me.role === 'owner' && me.share ? (
-        <div className="share-banner" role="alert">
+        <div className="topnote topnote-wait" role="alert">
           <strong>{t('share_live')}</strong> <span dir="ltr">{me.share.url}</span>
           {me.share.expiresAt ? <span> · {t('share_until', { t: new Date(me.share.expiresAt).toLocaleTimeString() })}</span> : null}
           <span> — {t('share_risk')}</span>
@@ -401,18 +412,16 @@ function Shell({
       ) : null}
       <Workbench
         sessions={sessions}
-        route={page}
+        route={route}
         onRoute={setRoute}
         navOpen={navOpen}
         sessionsLoaded={sessionsLoaded}
-        folderName={(folder?.current ?? me.host.folder).split(/[\\/]/).filter(Boolean).pop() ?? ''}
-        nav={({ openIds, onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={page} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} openIds={openIds} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
+        nav={({ onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={route} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, recent: folder.recent, onPick: pickHere, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
         renderSession={(id, role) => <SessionPage key={id} id={id} role={role} me={me} models={models} onChanged={reloadSessions} onToggleSidebar={toggle} go={setRoute} />}
         page={
           <>
-            {page.page === 'home' ? <Home me={me} models={models} sessions={sessions} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
-            {page.page === 'team' ? <Team models={models} onOpenSession={open} onToggleSidebar={toggle} /> : null}
-            {page.page === 'settings' ? <Settings me={me} tab={page.tab ?? (owner ? 'models' : 'look')} onTab={(tab) => setRoute({ page: 'settings', tab })} theme={theme} onTheme={setTheme} onToggleSidebar={toggle} /> : null}
+            {route.page === 'home' ? <Home me={me} models={models} sessions={sessions} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} {...(owner && folder && me.features?.folder !== false ? { place: { ...folder, pick: pickHere, more: () => setPickFolder(true) } } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
+            {route.page === 'settings' ? <Settings me={me} models={models} onOpenSession={open} tab={route.tab ?? (owner ? 'models' : 'look')} onTab={(tab) => setRoute({ page: 'settings', tab })} theme={theme} onTheme={setTheme} onToggleSidebar={toggle} /> : null}
           </>
         }
       />

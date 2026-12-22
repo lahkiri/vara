@@ -70,6 +70,13 @@ object Updates {
         return 0
     }
 
+    /** Whether the release [latest] is newer than the installed [tag]. An unreadable or missing tag counts as behind. */
+    fun behind(tag: String?, latest: String): Boolean {
+        val l = order(latest) ?: return false
+        val h = tag?.let { order(it) } ?: return true
+        return compare(l, h) > 0
+    }
+
     enum class Verdict { NEWER, CURRENT, OLDER }
 
     /** Compared by build number (it keeps growing across stable and beta, see scripts/release-meta.mjs). */

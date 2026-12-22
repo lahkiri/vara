@@ -319,10 +319,15 @@ describe('server — owner sessions, sharing and invites', () => {
       const reader = res.body!.getReader()
       const dec = new TextDecoder()
       let text = ''
+      let pending: ReturnType<typeof reader.read> | null = null // a read left behind would swallow the next event
       const end = Date.now() + 600
       while (Date.now() < end) {
-        const { value } = await Promise.race([reader.read(), new Promise<{ value: undefined }>((r) => setTimeout(() => r({ value: undefined }), 150))])
-        if (value) text += dec.decode(value)
+        pending ??= reader.read()
+        const r = await Promise.race([pending, new Promise<null>((x) => setTimeout(() => x(null), 150))])
+        if (!r) continue
+        pending = null
+        if (r.value) text += dec.decode(r.value)
+        if (r.done) break
       }
       ctl.abort()
       return text
@@ -347,10 +352,15 @@ describe('server — owner sessions, sharing and invites', () => {
       const reader = res.body!.getReader()
       const dec = new TextDecoder()
       let text = ''
+      let pending: ReturnType<typeof reader.read> | null = null // a read left behind would swallow the next event
       const end = Date.now() + 500
       while (Date.now() < end) {
-        const { value } = await Promise.race([reader.read(), new Promise<{ value: undefined }>((r) => setTimeout(() => r({ value: undefined }), 120))])
-        if (value) text += dec.decode(value)
+        pending ??= reader.read()
+        const r = await Promise.race([pending, new Promise<null>((x) => setTimeout(() => x(null), 120))])
+        if (!r) continue
+        pending = null
+        if (r.value) text += dec.decode(r.value)
+        if (r.done) break
       }
       ctl.abort()
       return [...text.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]))

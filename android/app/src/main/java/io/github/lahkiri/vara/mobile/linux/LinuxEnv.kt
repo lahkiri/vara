@@ -11,14 +11,24 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPInputStream
 
 /**
+ * Read a program's output line by line until it ends. Stopping the program closes the stream under the reader, and on
+ * Android that read then throws (InterruptedIOException): it is the end of the output, not a failure. Left uncaught on a
+ * thread of its own it closed the whole app each time the phone's VARA was stopped or updated.
+ */
+internal fun readLines(input: java.io.InputStream, each: (String) -> Unit) {
+    try {
+        input.bufferedReader().forEachLine(each)
+    } catch (_: IOException) { }
+}
+
+/**
  * A real Linux on the phone (no root): an official Alpine or Ubuntu system unpacked into the app's own folder and
  * run with proot. Inside it runs the same VARA the computer runs (`vara serve`, from the release's vara.mjs), with
  * the whole project: shell, npm, git, MCP, skills, permission modes. The app reaches it on 127.0.0.1 only, with a
  * random owner token kept sealed on the phone.
  *
  * Everything the user installs inside stays inside: `apk add` / `apt install` / `npm i -g` work as on a computer.
- * Programs that need a real kernel feature proot cannot fake (Docker, systemd, mounting disks) do not work, and
- * a full-screen terminal (vim, htop) is not offered by the app's simple terminal.
+ * Programs that need a real kernel feature proot cannot fake (Docker, systemd, mounting disks) do not work.
  */
 class LinuxEnv(
     /** Native library folder (proot lives there). */
@@ -29,6 +39,8 @@ class LinuxEnv(
     val abis: List<String>,
     /** Where the owner token is kept (sealed by the Keystore on the phone). */
     private val tokens: TokenStore,
+    /** Ask a process of this app to end (true) or end it at once (false). Set to nothing in tests. */
+    private val signal: (pid: Int, gently: Boolean) -> Unit = { _, _ -> },
 ) {
     interface TokenStore {
         fun get(): String?
@@ -52,6 +64,11 @@ class LinuxEnv(
     private val listeners = CopyOnWriteArrayList<(Status) -> Unit>()
     private val logLines = ArrayDeque<String>()
     @Volatile private var server: Process? = null
+    /**
+     * The VARA inside can outlive the app that started it: Android ends and restarts the app, an update replaces it.
+     * It is then used as it is. Without this its sessions vanished from the app while it went on working.
+     */
+    @Volatile private var adopted = false
     @Volatile private var cancel = false
 
     fun listen(l: (Status) -> Unit) { listeners += l }
@@ -88,9 +105,48 @@ class LinuxEnv(
         val i = installed()
         set(when {
             i == null -> Status(Phase.NONE)
-            server?.isAlive == true -> Status(Phase.RUNNING, i.first, coreTag = i.second)
+            running -> Status(Phase.RUNNING, i.first, coreTag = i.second)
             else -> Status(Phase.READY, i.first, coreTag = i.second)
         })
+    }
+
+    /** At the start of the app: is a VARA of ours already running? Blocking. */
+    fun find() {
+        if (!running && installed() != null && ours()) adopt()
+        refresh()
+    }
+
+    private fun adopt() {
+        adopted = true
+        Thread({
+            var missed = 0
+            // A busy phone answers late: only silence three times in a row means that it ended.
+            while (adopted && missed < 3) { Thread.sleep(4000); if (ours()) missed = 0 else missed++ }
+            if (adopted) { adopted = false; say("VARA stopped"); refresh() }
+        }, "vara-linux-watch").apply { isDaemon = true }.start()
+    }
+
+    /** Whether the VARA that answers on our port is this app's: it takes our token. */
+    private fun ours(): Boolean = answers("/api/host", token()) == 200
+
+    private fun answers(path: String, bearer: String? = null): Int? = try {
+        val c = URL("$baseUrl$path").openConnection() as HttpURLConnection
+        c.connectTimeout = 1000; c.readTimeout = 3000
+        if (bearer != null) c.setRequestProperty("authorization", "Bearer $bearer")
+        try { c.responseCode } finally { c.disconnect() }
+    } catch (_: IOException) { null }
+
+    /** Processes of this app that serve VARA and that no one here holds any more. */
+    internal fun strays(proc: File = File("/proc")): List<Int> = proc.listFiles().orEmpty().mapNotNull { it.name.toIntOrNull() }.filter { pid ->
+        val line = try { File(proc, "$pid/cmdline").readText() } catch (_: Exception) { "" }
+        "/opt/vara/vara.mjs" in line && "serve" in line
+    }
+
+    private fun endStrays() {
+        val first = strays()
+        first.forEach { signal(it, true) }
+        for (i in 0 until 20) { if (first.isEmpty() || strays().isEmpty()) return; Thread.sleep(150) }
+        strays().forEach { signal(it, false) }
     }
 
     fun paths(d: Distro) = ProotPaths(libDir, rootfs(d), File(home, "tmp").apply { mkdirs() }, fakeProc())
@@ -169,36 +225,67 @@ class LinuxEnv(
         }
     }
 
+    private fun core(d: Distro) = File(rootfs(d), "opt/vara/vara.mjs")
+
     /** Fetch vara.mjs for [channel] (checked against update.json) into /opt/vara. Returns the release tag. */
     fun installCore(d: Distro, channel: Updates.Channel): String {
         set(status.copy(step = "Downloading the VARA agent (${channel.id})"))
         val m = Updates.latest(channel)
-        val core = m.core ?: throw IOException("release ${m.tag} has no vara.mjs")
-        say("core ${m.tag} ${core.sha256}")
-        val dest = File(rootfs(d), "opt/vara/vara.mjs")
+        val asset = m.core ?: throw IOException("release ${m.tag} has no vara.mjs")
+        say("core ${m.tag} ${asset.sha256}")
         val tmp = File(home, "downloads/vara-${m.tag}.mjs")
-        download(d, "Downloading the VARA agent ${m.tag}", Source(m.url(core), core.sha256), tmp)
-        dest.parentFile!!.mkdirs()
-        tmp.copyTo(dest, overwrite = true)
-        tmp.delete()
-        run(d, "node /opt/vara/vara.mjs --version")
+        download(d, "Downloading the VARA agent ${m.tag}", Source(m.url(asset), asset.sha256), tmp)
+        placeCore(d, tmp)
         return m.tag
     }
 
-    /** Update the agent core in place (the server restarts if it was running). */
-    fun updateCore(channel: Updates.Channel) {
-        val (d, _) = installed() ?: return
-        val wasRunning = server?.isAlive == true
+    /** Put [new] in place of the agent and try it. When it does not even start, the one before it comes back. */
+    internal fun placeCore(d: Distro, new: File, works: () -> Unit = { run(d, "node /opt/vara/vara.mjs --version") }) {
+        val dest = core(d)
+        val before = File(dest.path + ".before")
+        dest.parentFile!!.mkdirs()
+        if (dest.isFile) dest.copyTo(before, overwrite = true)
         try {
+            new.copyTo(dest, overwrite = true)
+            works()
+        } catch (e: Exception) {
+            if (before.isFile) before.copyTo(dest, overwrite = true)
+            throw e
+        } finally {
+            before.delete()
+            new.delete()
+        }
+    }
+
+    /**
+     * Bring the agent to the newest release of [channel]. The server keeps working while the file downloads and
+     * restarts only to change over. A failed update leaves the VARA that was there, running if it was running:
+     * the reason is in the log and, when the person asked for the update ([quiet] false), on the screen.
+     */
+    fun updateCore(channel: Updates.Channel, quiet: Boolean = false) {
+        val (d, had) = installed() ?: return
+        val wasRunning = running
+        var why: String? = null
+        var tag = had
+        try {
+            val m = Updates.latest(channel)
+            if (!Updates.behind(had, m.tag)) return refresh()
+            val asset = m.core ?: throw IOException("release ${m.tag} has no vara.mjs")
+            val tmp = File(home, "downloads/vara-${m.tag}.mjs")
+            val src = Source(m.url(asset), asset.sha256)
+            if (quiet) Fetch.file(src, tmp, { _, _ -> }, { cancel }) else download(d, "Downloading the VARA agent ${m.tag}", src, tmp)
             stop()
             set(Status(Phase.INSTALLING, d, "Updating the VARA agent"))
-            val tag = installCore(d, channel)
-            marker.writeText("distro=${d.id}\ncore=$tag\n")
-            set(Status(Phase.READY, d, coreTag = tag))
-            if (wasRunning) start()
+            placeCore(d, tmp)
+            marker.writeText("distro=${d.id}\ncore=${m.tag}\n")
+            tag = m.tag
+            say("VARA is now ${m.tag}")
         } catch (e: Exception) {
-            fail(d, e.message ?: e.toString())
+            say("update failed: ${e.message ?: e}")
+            if (!quiet) why = e.message ?: e.toString()
         }
+        set(Status(if (running) Phase.RUNNING else Phase.READY, d, error = why, coreTag = tag))
+        if (wasRunning && !running) start()
     }
 
     private fun prepare(d: Distro, root: File) {
@@ -224,7 +311,7 @@ class LinuxEnv(
     fun run(d: Distro, script: String, vars: Map<String, String> = emptyMap()) {
         say("$ $script")
         val p = process(d, script, vars)
-        p.inputStream.bufferedReader().forEachLine { say(it) }
+        readLines(p.inputStream) { say(it) }
         val code = p.waitFor()
         if (code != 0) throw IOException("\"${script.take(60)}\" failed (exit $code); see the log")
     }
@@ -238,19 +325,36 @@ class LinuxEnv(
         return pb.start()
     }
 
+    /** What a terminal runs: the person's own login shell, in the agent's folder, with the variables proot needs. */
+    fun terminal(d: Distro): Pair<List<String>, Map<String, String>> {
+        val p = paths(d)
+        // Alpine's shell shows names without colours unless it is told; Ubuntu's own settings already do.
+        val profile = File(p.rootfs, "etc/profile.d/vara.sh")
+        if (!profile.isFile) runCatching { profile.parentFile?.mkdirs(); profile.writeText("alias ls >/dev/null 2>&1 || alias ls='ls --color=auto'\nalias grep >/dev/null 2>&1 || alias grep='grep --color=auto'\n") }
+        File(p.rootfs, "root/work").mkdirs()
+        return Proot.command(p, "if command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi", mapOf("COLORTERM" to "truecolor"), "/root/work") to Proot.env(p)
+    }
+
     /** The owner token for the server inside: made once, kept sealed, never shown. */
     fun token(): String = tokens.get() ?: newToken().also { tokens.put(it) }
 
     /** Start `vara serve` inside and wait until it answers. Blocking. */
     fun start() {
         val (d, tag) = installed() ?: return
-        if (server?.isAlive == true) return set(Status(Phase.RUNNING, d, coreTag = tag))
+        if (running) return set(Status(Phase.RUNNING, d, coreTag = tag))
+        if (ours()) { adopt(); return set(Status(Phase.RUNNING, d, coreTag = tag)) }
+        // One that no longer takes our token would keep the port: it goes first.
+        endStrays()
         set(Status(Phase.STARTING, d, "Starting VARA", coreTag = tag))
         try {
             val script = "mkdir -p /root/work && exec node /opt/vara/vara.mjs serve --local --port $PORT --cwd /root/work"
-            val p = process(d, script, mapOf("VARA_OWNER_TOKEN" to token(), "VARA_LOG" to "text", "VARA_ALLOW_NO_PROVIDER" to "1"))
+            val p = process(d, script, mapOf("VARA_OWNER_TOKEN" to token(), "VARA_LOG" to "text", "VARA_ALLOW_NO_PROVIDER" to "1", "VARA_RUNTIME" to RUNTIME))
             server = p
-            Thread({ p.inputStream.bufferedReader().forEachLine { say(it) }; say("VARA stopped (exit ${runCatching { p.exitValue() }.getOrNull()})"); refresh() }, "vara-linux-log").start()
+            Thread({
+                readLines(p.inputStream) { say(it) }
+                // A newer server may have taken its place already (an update): then this one has nothing more to say.
+                if (server === p) { say("VARA stopped (exit ${runCatching { p.exitValue() }.getOrNull()})"); refresh() }
+            }, "vara-linux-log").start()
             val end = System.currentTimeMillis() + 90_000
             while (System.currentTimeMillis() < end) {
                 if (!p.isAlive) throw IOException("VARA exited during start; see the log")
@@ -264,11 +368,7 @@ class LinuxEnv(
         }
     }
 
-    fun health(): Boolean = try {
-        val c = URL("$baseUrl/api/health").openConnection() as HttpURLConnection
-        c.connectTimeout = 1000; c.readTimeout = 2000
-        try { c.responseCode == 200 } finally { c.disconnect() }
-    } catch (_: IOException) { false }
+    fun health(): Boolean = answers("/api/health") == 200
 
     fun stop() {
         server?.let { p ->
@@ -276,10 +376,11 @@ class LinuxEnv(
             if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
         }
         server = null
+        if (adopted) { adopted = false; endStrays() }
         if (status.phase == Phase.RUNNING) refresh()
     }
 
-    val running: Boolean get() = server?.isAlive == true
+    val running: Boolean get() = server?.isAlive == true || adopted
 
     /** Remove the system and everything installed in it (the token stays, so links keep working after a reinstall). */
     fun remove() {
@@ -299,6 +400,8 @@ class LinuxEnv(
 
     companion object {
         const val PORT = 7791
+        /** Tells the VARA inside that it runs in Linux on this phone (it then never points to a computer menu). */
+        const val RUNTIME = "android-linux"
         val SUPPORTED = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
 
         fun newToken(): String {

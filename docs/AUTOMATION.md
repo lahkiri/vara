@@ -10,24 +10,25 @@ The idea of an agent that remembers, writes itself playbooks and works on a time
 
 ## 1. Memory
 
-Short notes that outlive a session. **Two plain files you can read and edit by hand:**
+Short notes the agent keeps. **Three plain files you can read and edit by hand:**
 
 | Scope | File | What goes there |
 | --- | --- | --- |
 | about you | `~/.vara/memory/MEMORY.md` | stable preferences ("answer in Arabic", "I use tabs") |
 | about a project | `<project>/.vara/memory.md` | conventions not already in the code or its docs ("integration tests need `docker compose up db`") |
+| this chat only | `~/.vara/sessions/<id>/memory.md` | what matters for one conversation ("call the feature Lantern", "the deadline is Friday"); kept in the chat's own folder, not carried when a chat moves between the phone and the computer |
 
 One note per line (`- note`); lines starting with `#` are ignored. A note is at most 300 characters, a file at most 60 notes.
 
 **Turn it on:** `config.json` → `"memory": { "enabled": true }`, or `/memory on` (terminal), or Settings → Memory (browser). Other settings: `agentWrites` (`ask` default · `auto` · `off`) and `maxTokens` (default 400).
 
-**What it costs.** Nothing while it is off or empty. When on, at most `maxTokens` (estimated at 4 characters per token) of notes go into the system prompt of *your own* work and question turns, newest first, project notes before personal ones; older notes stay on disk and the prompt says how many were left out. Chat turns and sub-agents get nothing. The block only changes when a note changes, so the cached prompt prefix survives.
+**What it costs.** Nothing while it is off or empty. When on, at most `maxTokens` (estimated at 4 characters per token) of notes go into the system prompt of *your own* work and question turns, newest first, this chat's notes, then the project's, then your personal ones; older notes stay on disk and the prompt says how many were left out. Chat turns and sub-agents get nothing. The block only changes when a note changes, so the cached prompt prefix survives.
 
-**What the agent can do.** With memory on, the agent has a `memory` tool: `view`, `add`, `replace`, `remove`. With `agentWrites: "ask"` (the default) every change shows you the exact note on an approval card and waits; a run with nobody to ask (a scheduled run, a sub-agent) is refused, never auto-approved. `auto` lets it write freely, `off` makes it read-only.
+**What the agent can do.** With memory on, the agent has a `memory` tool: `view`, `add`, `replace`, `remove`, with scope `user`, `project` or `session` (this chat). A chat that was never saved (a sub-agent's) has no file of its own, so a `session` note there is refused. With `agentWrites: "ask"` (the default) every change shows you the exact note on an approval card and waits; a run with nobody to ask (a scheduled run, a sub-agent) is refused, never auto-approved. `auto` lets it write freely, `off` makes it read-only.
 
 **What is never stored.** A note that looks like a secret (API key, token, password assignment, JWT, a 43+ character token blob) is **refused**, not redacted and kept (`security/redact.ts`, the same strict check the agent's environment view uses). The prompt labels memory as background facts that never grant permission and never override you or the tools; permissions are enforced by the tools regardless.
 
-**Manage it.** Terminal: `/memory`, `/memory add [user] <note>`, `/memory edit [user] <n> <note>`, `/memory remove [user] <n>`, `/memory on|off`. Shell: `vara memory [list|add|edit|remove]`. Browser: Settings → Memory (owner only; it edits the host's folder and your personal file).
+**Manage it.** Terminal: `/memory`, `/memory add [user] <note>`, `/memory edit [user] <n> <note>`, `/memory remove [user] <n>`, `/memory on|off`. Shell: `vara memory [list|add|edit|remove]`. Browser: Settings → Memory (owner only; it edits the host's folder and your personal file), and a chat's own notes in that chat's side panel → Tools → "Memory for this chat" (owner only; `GET|PUT /api/manage/memory/<chat id>`). The terminal commands edit the project and personal files only. **A guest's session, and any shared session, gets no memory at all:** none of your notes in its prompt and no `memory` tool.
 
 ---
 
@@ -53,6 +54,7 @@ vara schedule add "0 9 * * 1-5" "Review the open changes on this branch and list
 vara schedule add "every 6h" "Run the tests and tell me what broke" --build
 vara schedule list
 vara schedule daemon          # keep running (or: vara schedule tick, from cron / Task Scheduler)
+# While `vara ui` / `vara serve` runs, it also runs due jobs itself; the daemon is for when it does not.
 vara schedule logs morning-review
 ```
 
@@ -61,9 +63,9 @@ vara schedule logs morning-review
 **Safety, by construction:**
 
 - **Off by default** (`schedule.enabled`). Nothing runs while it is off, even if jobs exist.
-- **Owner-only.** Jobs live in `~/.vara/schedules.json` (written with mode 0600 where the OS supports it) and are managed only by the local `vara schedule` command. There is no web route and no agent tool to add, change or run a job, so a guest, a shared session or the agent itself cannot create one.
+- **Owner-only.** Jobs live in `~/.vara/schedules.json` (written with mode 0600 where the OS supports it) and are managed by the local `vara schedule` command or in Settings → Schedule in the browser, or, from your paired phone, Settings → your computer (or phone Linux) → Schedule. There is no agent tool to add, change or run a job, so a guest, a shared session or the agent itself cannot create one. An operator can turn the pages off with `VARA_DISABLE=schedule`.
 - **Read-only unless you say otherwise.** A job runs in plan mode (it can read, search and answer, not change anything) unless you add `--build`. Even then it can never publish (`allowPublish` is forced off) and anything that needs an approval is **refused**, because nobody is there to approve.
-- **Bounded.** One job at a time, a run is stopped after `schedule.maxRunMinutes` (default 20), at most `schedule.maxJobs` (10) jobs; missed runs are not replayed (a job that was due several times runs once); a job that is still marked running is not started again.
+- **Bounded.** One job at a time, a run is stopped after `schedule.maxRunMinutes` (default 20), at most `schedule.maxJobs` (10) jobs; missed runs are not replayed (a job that was due several times runs once); a job that is still marked running is not started again. A running host and `vara schedule daemon` can both be up: each job is claimed under a lock, so only one of them runs it.
 - **Cost-aware.** Runs use your configured model, routing and limit meter like any session; the prompt is yours, nothing is added. Memory notes and skill proposals are not part of a scheduled run.
 - **Logged.** `~/.vara/schedules/<id>.log` (scrubbed, capped at about 200 KB) and each run is saved as a normal session (`vara sessions --all`).
 
@@ -75,4 +77,3 @@ vara schedule logs morning-review
 - Whether real models save *useful* notes and propose *good* skills (rather than too many or too few) is unmeasured; the prompts and limits are conservative guesses.
 - The token budget uses a 4-characters-per-token estimate, not a real tokenizer; for Arabic text the estimate is optimistic.
 - Memory files in a project are plain files: if the project is shared in git, so are its notes (secrets are refused, but personal facts are not).
-- The browser pages (Settings → Memory, proposals) were type-checked and their routes tested; they were **not** looked at in a real browser in this change.

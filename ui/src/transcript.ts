@@ -5,14 +5,14 @@ import type { SessionView, ToolCall, TranscriptItem } from './types'
 export type ChatItem =
   | { kind: 'user'; text: string; author?: string; at: string; images?: Array<{ id: string; name: string }>; files?: string[] }
   | { kind: 'assistant'; text: string; at: string }
-  | { kind: 'tool'; id: string; name: string; args: string; output?: string; ok?: boolean; at: string }
+  | { kind: 'tool'; id: string; name: string; args: string; output?: string; ok?: boolean; at: string; /** When its result came back. */ endAt?: string }
 
 const ATTRIBUTION = /^\[from ([^\]\n]{1,40})\]\s+/
 
 export function buildItems(view: Pick<SessionView, 'transcript'>): ChatItem[] {
-  const outputs = new Map<string, { content: string; ok: boolean }>()
+  const outputs = new Map<string, { content: string; ok: boolean; at: string }>()
   for (const m of view.transcript) {
-    if (m.role === 'tool' && m.toolCallId) outputs.set(m.toolCallId, { content: m.content.replace(/^\[(OK|FAIL)\]\s?/, ''), ok: m.content.startsWith('[OK]') })
+    if (m.role === 'tool' && m.toolCallId) outputs.set(m.toolCallId, { content: m.content.replace(/^\[(OK|FAIL)\]\s?/, ''), ok: m.content.startsWith('[OK]'), at: m.at })
   }
   const items: ChatItem[] = []
   for (const m of view.transcript as TranscriptItem[]) {
@@ -28,7 +28,7 @@ export function buildItems(view: Pick<SessionView, 'transcript'>): ChatItem[] {
       if (m.content.trim()) items.push({ kind: 'assistant', text: m.content, at: m.at })
       for (const c of m.toolCalls ?? []) {
         const out = outputs.get(c.id)
-        items.push({ kind: 'tool', id: c.id, name: c.name, args: c.arguments, ...(out ? { output: out.content, ok: out.ok } : {}), at: m.at })
+        items.push({ kind: 'tool', id: c.id, name: c.name, args: c.arguments, ...(out ? { output: out.content, ok: out.ok, endAt: out.at } : {}), at: m.at })
       }
     }
   }
@@ -41,6 +41,7 @@ export function attachedOf(section: string): { images: Array<{ id: string; name:
   for (const m of section.matchAll(/<image id="([a-f0-9]{16}\.(?:png|jpg|gif|webp))"(?: name="([^"<>]{0,120})")?\/>/g)) images.push({ id: m[1]!, name: m[2] ?? 'image' })
   const files: string[] = []
   for (const m of section.matchAll(/<file (?:name|path)="([^"]{1,200})"/g)) files.push(m[1]!)
+  for (const m of section.matchAll(/<attachment id="[a-f0-9]{16}\.[a-z0-9]{1,10}"(?: name="([^"<>]{0,120})")?/g)) files.push(m[1] ?? 'file')
   return { images, files }
 }
 
@@ -112,9 +113,17 @@ export function until(iso: string, now = Date.now(), lang: Lang = currentLang())
   return lang === 'ar' ? arRelative.format(d, 'day') : `${d}d`
 }
 
+/** Less than a cent. The invisible mark keeps `<` pointing the right way inside an Arabic line. */
+export const UNDER_A_CENT = '\u200e<$0.01'
+
 export function formatCost(usd: number | null, partial = false): string | null {
   if (usd === null) return null
-  return `$${usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2)}${partial ? '+' : ''}`
+  return `${usd > 0 && usd < 0.01 ? UNDER_A_CENT : `$${usd.toFixed(2)}`}${partial ? '+' : ''}`
+}
+
+/** The status bar's cost: the price when known, else the tokens used (no price from the provider), else "$ —". Never "unknown". */
+export function costOrTokens(costUsd: number | null, partial: boolean, tokens: number | null, tokensWord: (n: string) => string): string {
+  return formatCost(costUsd, partial) ?? (tokens !== null ? tokensWord(formatTokens(tokens)) : '$ —')
 }
 
 export function formatTokens(n: number | null): string {

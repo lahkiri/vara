@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { resolve, isAbsolute } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
-import { checkCommandAllowed, commandApproval } from './permissions.js'
+import { approveShellCommand, checkCommandAllowed } from './permissions.js'
 import { staysInside } from './real-path.js'
 import { previews as shared, type PreviewManager } from '../preview/manager.js'
 import { scrubAll } from '../security/redact.js'
@@ -48,10 +48,9 @@ export function makePreviewTool(manager: PreviewManager = shared): Tool<Args> {
         return { ok: true, output: 'preview stopped' }
       }
       if (!args.command) return { ok: false, output: 'action "start" needs a command' }
-      const denial = checkCommandAllowed(args.command, ctx)
-      if (denial.denied) return { ok: false, output: denial.reason }
-      const approval = await commandApproval(args.command, ctx)
+      const approval = await approveShellCommand(args.command, ctx.cwd, ctx)
       if (approval.denied) return { ok: false, output: approval.reason }
+      const command = approval.command
       let runDir = ctx.cwd
       if (args.cwd) {
         const candidate = isAbsolute(args.cwd) ? args.cwd : resolve(ctx.cwd, args.cwd)
@@ -59,7 +58,7 @@ export function makePreviewTool(manager: PreviewManager = shared): Tool<Args> {
         runDir = candidate
       }
       try {
-        const info = await manager.start(id, { command: args.command, cwd: runDir, env: ctx.env, ...(args.port ? { port: args.port } : {}) })
+        const info = await manager.start(id, { command, cwd: runDir, env: ctx.env, ...(args.port ? { port: args.port } : {}) })
         if (info.state !== 'running') {
           return { ok: false, output: `preview did not start: ${info.error ?? info.state}\n${scrubAll(manager.logs(id, 30))}`.trim() }
         }

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Mode } from '../core/types.js'
+import type { ApprovalAnswer, ApprovalAsk, Mode } from '../core/types.js'
 import type { ModePolicy } from '../core/modes.js'
 import type { AdminPort } from '../core/selfmanage.js'
 
@@ -12,25 +12,42 @@ export interface ToolContext {
   /** Environment for spawned processes (base env + injected scoped secrets). */
   env: Record<string, string>
   allowPublish: boolean
+  /** A guest's session: the owner's private files (dot-files, .env, keys) are out of reach of the file tools. */
+  guest?: boolean
+  /** What the agent may do with private files (security/private-access.ts). Absent = ask. */
+  privacy?: 'block' | 'ask' | 'open'
+  /** What outside text this chat has read (a web page, an MCP reply, a guest's message…), or null (security/untrusted.ts). */
+  outsideBy?: () => string | null
+  /** The folder's own instructions, skills and memory are not used in this run (security/project-trust.ts). */
+  projectOff?: boolean
+  /** Ask a person (private files, and sending out after outside text). The owner's bypass answers yes; absent = refused. */
+  approvePrivate?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
   /** Restrictions of the session's custom mode (only ever narrows plan/build). */
   modePolicy?: ModePolicy
   /** Changes to the agent's own setup. Absent = the agent may not manage itself here. */
   admin?: AdminPort
   /** Ask the user to approve a change. Absent or refusing = denied: nothing is ever silent. */
-  approve?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
+  approve?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
+  /** What this run may do, kind by kind (security/kinds.ts). Absent = the older settings alone. */
+  rules?: import('../security/kinds.js').SessionRules
   /** When a shell command needs the owner's yes (agent.shellApproval). Absent = risky. */
   shellApproval?: 'risky' | 'all' | 'off'
   /** Ask the person watching to allow one command. Absent (headless, guest, sub-agent) = nobody to ask = refused. */
-  approveCommand?: (req: { action: string; title: string; detail: string }) => Promise<{ approved: boolean; note?: string }>
+  approveCommand?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
   /** Long files read without a range come back as an outline (default on). */
   smartRead?: boolean
   /** Full text of tool outputs that were shortened (for the `tool_output` tool). */
   outputs?: { get(id: string): Promise<string | null> }
   /** Skills available to this session (for the `skill` tool). */
   skills?: Array<{ name: string; description: string; body: string }>
+  /** Tools this turn may use that were not sent with the request (tools/shelf.ts). */
+  shelf?: Tool<never>[]
   /** Run sub-agents in parallel (absent inside a sub-agent: no recursion). */
   spawn?: (tasks: Array<{ id?: string; title: string; prompt: string; kind?: 'explore' | 'work'; role?: string; dependsOn?: string[] }>) => Promise<string>
 }
+
+/** What the agent claims when it says it is done. The engine checks it; core/proof.ts says what is proven. */
+export type CompletionClaim = Omit<NonNullable<import('../core/types.js').Session['completionClaim']>, 'at' | 'checkedBy'>
 
 export interface ToolResult {
   ok: boolean
@@ -40,7 +57,9 @@ export interface ToolResult {
   /** Set when the tool wants the session to pause for a user decision. */
   pauseForUser?: string
   /** Set when the model claims the objective is met; the engine then verifies. */
-  completeClaim?: { summary: string; verificationPlan: string; verifiedRequirements?: string[] }
+  completeClaim?: CompletionClaim
+  /** Set by `todo`: what must be true at the end, point by point. The engine makes them the requirements. */
+  mustBeTrue?: string[]
   /** Set by `escalate`: the conversation turned out to need real work. */
   escalate?: { to: 'task' | 'goal'; objective: string }
 }
@@ -68,10 +87,11 @@ export function rawToolDefinition(tool: { name: string; description: string; jso
   return { type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.jsonSchema } }
 }
 
-export function zodToJsonSchema(schema: z.ZodType, name: string): Json {
+/** `description` is what the model reads to choose the tool: always the tool's own. */
+export function zodToJsonSchema(schema: z.ZodType, name: string, description?: string): Json {
   const properties: Record<string, Json> = {}
   const required: string[] = []
-  const desc = schema.description
+  const desc = description ?? schema.description
   const inner = unwrap(schema)
   if (inner instanceof z.ZodObject) {
     for (const [key, value] of Object.entries(inner.shape)) {
@@ -127,6 +147,7 @@ function fieldToSchema(schema: z.ZodType): Json {
     }
     return { type: 'object', properties: props, required: req }
   }
+  if (s instanceof z.ZodRecord) return { type: 'object' }
   if (s instanceof z.ZodOptional) return fieldToSchema(s.unwrap())
   if (s instanceof z.ZodDefault) return fieldToSchema(s.removeDefault())
   return {}

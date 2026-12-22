@@ -47,7 +47,8 @@ describe('remembered devices', () => {
   })
 
   it('reads VARA_REMEMBER_DAYS strictly', () => {
-    expect(rememberDays({})).toBe(0)
+    expect(rememberDays({})).toBe(90)
+    expect(rememberDays({ VARA_BRAND: 'Acme' })).toBe(0)
     expect(rememberDays({ VARA_REMEMBER_DAYS: '30' })).toBe(30)
     expect(rememberDays({ VARA_REMEMBER_DAYS: '0' })).toBe(0)
     expect(rememberDays({ VARA_REMEMBER_DAYS: '9999' })).toBe(0)

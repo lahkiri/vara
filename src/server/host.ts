@@ -1,5 +1,9 @@
+import { openShelf } from '../tools/shelf.js'
 import { disabledFeatures } from './features.js'
-import type { EngineEvent, PermissionMode, Session } from '../core/types.js'
+import { tooWide, listDir, rawFile, readText, searchTree, type TreeEntry } from './file-tree.js'
+import { sameClient, type ClientInfo } from '../core/surfaces.js'
+import type { ApprovalDecision, ApprovalRequest, ApprovalRule, EngineEvent, PermissionMode, Session } from '../core/types.js'
+import { approvalRules, folderKey, forgetApprovalRule, validateApprovalDecision } from '../core/approval-rules.js'
 import { PERMISSION_MODES } from '../core/types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
@@ -11,7 +15,7 @@ import { dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { contextStatus, estimateSessionTokens } from '../core/context.js'
-import { runUsage } from '../core/budget.js'
+import { limitOf, runUsage } from '../core/budget.js'
 import { contextSettingsFor } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
 import { closeAllBrowsers } from '../tools/browser-tool.js'
@@ -20,18 +24,26 @@ import { cleanTitle, expandMentions, withBlocks } from '../tui/mentions.js'
 import { adoptStaged, neutralize, readAttachment } from '../core/attachments.js'
 import { Uploads, type UploadInfo } from './uploads.js'
 import { previews, type PreviewInfo } from '../preview/manager.js'
-import { findSessionByUid, listSessions, loadSession, saveSession, type SessionSummary } from '../core/store.js'
+import { gitBranch } from '../core/git-branch.js'
+import { proofOf, type Proof } from '../core/proof.js'
+import { sessionChanges } from '../core/session-changes.js'
+import { findSessionByUid, listSessions, loadSession, saveSession, standing, type SessionSummary } from '../core/store.js'
 import { sessionLog, type LogEvent, type LogRecord } from '../core/event-log.js'
+import { personWords } from '../core/follow-up.js'
+import { sessionProblem, type ProblemCode } from '../core/problem.js'
 import { cleanWorkspaceInput, createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, updateWorkspace, type Workspace } from '../core/workspaces.js'
 import type { SharedNote } from '../core/chat-inbox.js'
 import { SessionRunner } from '../core/runner.js'
 import { makeSessionRunner } from '../core/runner-factory.js'
 import type { McpHub } from '../mcp/hub.js'
 import { scrubAll } from '../security/redact.js'
+import { agentChips, allAgents, type AgentChip } from '../core/agents.js'
 import { VERSION } from '../version.js'
 import { modeNames, resolveModeChoice } from '../core/modes.js'
 import { discoverAllSkills } from '../core/skills.js'
 import { AccessStore, authorize, type Action, type Principal, type SessionRef, type Usage } from './access.js'
+import { projectInputs, trustProject } from '../security/project-trust.js'
+import { readProjectInstructions } from '../core/project.js'
 
 /** What clients receive: engine events plus what only the host knows. */
 export type HostEvent =
@@ -70,8 +82,8 @@ export interface InboxItem {
   /** The event's number in that session's log. */
   seq?: number
   event:
-    | { type: 'approval_request'; request: { id: string; action: string; title: string; detail: string; at: string; expiresAt?: string } }
-    | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean }
+    | { type: 'approval_request'; request: ApprovalRequest }
+    | { type: 'approval_resolved'; id: string; approved: boolean; by?: string; expired?: boolean; waitedMs?: number; decision?: ApprovalDecision; editedDetail?: string; autoRule?: boolean }
     | { type: 'question'; question: { id: string; text: string; at: string } }
     | { type: 'question_answered'; id: string }
     | { type: 'state'; state: string; reason?: string }
@@ -91,6 +103,19 @@ interface Live {
   listeners: Set<{ principal: Principal; send: (e: StampedEvent) => void; close: () => void }>
   /** Provider generation the runner was built with. */
   pv: number
+  /** A guest's own session: model calls left under their grant, set before each run (absent = no cap). */
+  callsLeft?: number
+  /** A guest's session: its total cost may not reach this (what is left of their spending limit). */
+  costCeiling?: number
+}
+
+/** The proof as a client may show it: every text cleaned, requirement prefixes removed. */
+function proofView(s: Session): Proof {
+  const p = proofOf(s)
+  return {
+    ...p,
+    points: p.points.map((x) => ({ ...x, text: cleanTitle(scrubAll(x.text)), files: x.files.map(scrubAll), ...(x.check ? { check: { ...x.check, ...(x.check.command ? { command: scrubAll(x.check.command) } : {}) } } : {}) })),
+  }
 }
 
 export interface HostOptions {
@@ -110,12 +135,44 @@ export interface HostOptions {
   hostStatus?: () => import('../core/systeminfo.js').HostStatus | undefined
 }
 
+/** The inline proof receipt: decisions, evidence and the check, in one place a client can draw in the chat. */
+export interface ProofReceipt {
+  state: string
+  /** Completed only: the command that checked the work, or null = done on the agent's own report. */
+  checkedBy?: string | null
+  verified: number
+  requirements: number
+  evidence: { total: number; ok: number; failed: number; latest?: { at: string; kind: string; ok: boolean; command?: string; exitCode?: number; files?: string[] } }
+  /** Approvals still waiting for an answer. */
+  waiting: number
+  decisions: Array<{
+    id: string
+    action: string
+    title: string
+    approved: boolean
+    by?: string
+    at: string
+    decidedAt: string
+    waitedMs: number
+    scope: string
+    duration: string
+    ruleKind: string
+    rulePattern: string
+    editedDetail?: string
+    autoRule?: boolean
+    expired?: boolean
+  }>
+  updatedAt: string
+}
+
 /** A session as a client may see it: no reasoning blocks, everything scrubbed. */
 export interface SessionView {
   id: string
   objective: string
   state: string
   stateReason?: string
+  /** Why it stopped before it was done, as a kind every interface has words for (core/problem.ts); `detail` is the exact message. */
+  problem?: { code: ProblemCode; detail?: string }
   kind: string
   mode: string
   /** Name of the custom mode, when the session runs in one (`mode` is then its base). */
@@ -134,8 +191,31 @@ export interface SessionView {
   /** Skills and MCP servers switched off for this session only. */
   disabledSkills: string[]
   disabledMcp: string[]
-  /** Changes the agent asked to make to itself, waiting for the owner's yes or no. */
-  pendingApprovals: Array<{ id: string; action: string; title: string; detail: string; at?: string; expiresAt?: string }>
+  /** The owner's kept agents and this chat's own, for @ completion and coloured tags (names and colours only). */
+  agents: AgentChip[]
+  /** What outside text this chat has read (a web page, an MCP reply, a guest): guarded steps now ask a person. */
+  outside?: string
+  /** Where it came from, for clients to name in the person's language, and its host, server or guest name. */
+  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest'
+  outsideDetail?: string
+  /** This chat runs without the folder's own files (not trusted as they are now): which ones (owner only). */
+  projectOff?: string[]
+  /** The folder this chat works in, and whether it is one VARA refuses to work in (owner only). */
+  folder?: string
+  folderRefused?: true
+  /** Changes the agent asked to make to itself, waiting for the owner's yes or no (owner only). */
+  pendingApprovals: ApprovalRequest[]
+  /** Remembered approval choices that apply here: this chat's, this folder's, and everywhere (owner only). */
+  approvalRules?: ApprovalRule[]
+  /**
+   * The proof receipt shown in the chat itself, not only in a side panel: what was decided, what evidence
+   * backs the work, and whether a command checked it. Decisions are owner only.
+   */
+  proofReceipt?: ProofReceipt
+  /** Point by point: what must be true, what changed for it, how it was checked (core/proof.ts). */
+  proof?: Proof
+  /** The checked-out git branch of the session's folder. */
+  branch?: string
   /** The agent's `ask_user` question waiting for the next message. */
   pendingQuestion?: { id: string; text: string; at: string }
   plan: Array<{ text: string; status: 'pending' | 'in_progress' | 'done' }>
@@ -145,11 +225,34 @@ export interface SessionView {
   /** What the REQUESTING principal may do here — the UI shows controls from this, never from guesses. */
   can: { send: boolean; pause: boolean; setMode: boolean; setModel: boolean; manage: boolean; setPermissions: boolean }
   updatedAt: string
-  transcript: Array<{ role: string; content: string; toolCalls?: Array<{ id: string; name: string; arguments: string }>; toolName?: string; toolCallId?: string; at: string }>
+  /** The number of the last event this view holds: take the view, then every event after it, and nothing is missing or doubled. */
+  seq: number
+  /** What the model has written so far in the message it is writing now (absent when it writes none). */
+  draft?: string
+  transcript: Array<{ role: string; content: string; toolCalls?: Array<{ id: string; name: string; arguments: string }>; toolName?: string; toolCallId?: string; queued?: boolean; at: string }>
 }
 
 function refOf(s: Pick<Session, 'id' | 'participant' | 'shared'>): SessionRef {
   return { id: s.id, ...(s.participant ? { participantId: s.participant.id } : {}), shared: s.shared === true }
+}
+
+/** An approval request as a client may see it: everything scrubbed, card grammar included. */
+function approvalView(r: ApprovalRequest): ApprovalRequest {
+  return {
+    id: r.id,
+    action: r.action,
+    title: scrubAll(r.title),
+    detail: scrubAll(r.detail),
+    at: r.at,
+    ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}),
+    ...(r.folder ? { folder: r.folder } : {}),
+    ...(r.alwaysAsk ? { alwaysAsk: true } : {}),
+    ...(r.kind ? { kind: r.kind } : {}),
+    ...(r.packages?.length ? { packages: r.packages.map(scrubAll) } : {}),
+    ...(r.facts?.length ? { facts: r.facts.map((f) => ({ label: f.label, text: scrubAll(f.text), ...(f.key ? { key: f.key } : {}) })) } : {}),
+    ...(r.editable ? { editable: true, ...(r.editLabel ? { editLabel: r.editLabel } : {}), ...(r.editValue !== undefined ? { editValue: scrubAll(r.editValue) } : {}) } : {}),
+    rule: r.rule ? { kind: r.rule.kind, pattern: scrubAll(r.rule.pattern), ...(r.rule.partial ? { partial: true } : {}) } : { kind: 'exact', pattern: scrubAll(r.detail).slice(0, 500) },
+  }
 }
 
 /**
@@ -192,18 +295,44 @@ export class VaraHost {
   async setFolder(p: Principal, path: string): Promise<Result<{ current: string }>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
-    const target = resolve(path.trim())
-    if (!this.withinRoot(target)) return fail(403, 'that folder is outside the area this host allows')
-    let ok = false
-    try {
-      ok = statSync(target).isDirectory()
-    } catch {
-      ok = false
-    }
-    if (!ok) return fail(400, 'that folder does not exist')
-    this.folder = target
+    const target = this.workFolder(path)
+    if (!target.ok) return target
+    this.folder = target.value
     this.fileCache = null
-    return { ok: true, value: { current: target } }
+    return { ok: true, value: { current: target.value } }
+  }
+
+  /** A folder a chat may work in: it exists, inside the area this host allows, and is not the whole machine. */
+  private workFolder(path: string): Result<string> {
+    const target = resolve(path.trim())
+    if (!path.trim()) return fail(400, 'that folder does not exist')
+    if (!this.withinRoot(target)) return fail(403, 'that folder is outside the area this host allows')
+    if (!isDir(target)) return fail(400, 'that folder does not exist')
+    if (tooWide(target)) return fail(400, 'that is a home, root or system folder: VARA never works there (the whole machine would be in reach). Choose a project folder.')
+    return { ok: true, value: target }
+  }
+
+  /**
+   * Owner: move one chat to another folder. An older chat that points at a home or system folder has its file tools
+   * and shell refused; this is the way on, without starting again. The new folder's own instructions are used only
+   * when it is trusted, like in a new chat.
+   */
+  async moveSession(p: Principal, id: string, path: string): Promise<Result<SessionView>> {
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    if (p.kind !== 'owner') return fail(403, 'only the owner can change the folder of a chat')
+    if (live.runner.isRunning) return fail(409, 'the agent is working: pause it first')
+    const target = this.workFolder(path)
+    if (!target.ok) return target
+    const c = live.session.config
+    c.cwd = target.value
+    delete c.startedIn
+    delete c.instructions
+    delete live.session.projectOff
+    delete live.session.projectDeclined
+    await saveSession(live.session)
+    this.refresh(live)
+    return { ok: true, value: this.view(live.session, p) }
   }
 
   /* ---------- workspaces (owner only) ---------- */
@@ -221,6 +350,7 @@ export class VaraHost {
     const target = resolve(folder)
     if (!this.withinRoot(target)) return { status: 403, error: 'that folder is outside the area this host allows' }
     if (!isDir(target)) return { status: 400, error: 'that folder does not exist' }
+    if (tooWide(target)) return { status: 400, error: 'that is a home, root or system folder: VARA never works there. Choose a project folder.' }
     return target
   }
 
@@ -285,6 +415,49 @@ export class VaraHost {
       delete s.config.workspace
       if (s.workspaceId && !s.participant) delete s.workspaceId
     }
+  }
+
+  /**
+   * Owner: the working folder of a session, to browse it (the Files view). Guests never browse: the folder can
+   * hold anything on the machine the session works in.
+   */
+  private async treeRoot(p: Principal, id: string): Promise<Result<string>> {
+    const d = authorize(p, 'admin')
+    if (!d.ok) return fail(403, d.reason)
+    const live = await this.load(id)
+    if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
+    const cwd = live.session.config.cwd
+    if (!this.withinRoot(cwd)) return fail(403, 'that folder is outside the area this host allows')
+    if (tooWide(cwd)) return fail(403, 'this chat works in a home or system folder: the file browser only opens a project folder. Start the chat in a project folder (Settings → folder) to browse its files.')
+    return { ok: true, value: cwd }
+  }
+
+  async treeList(p: Principal, id: string, path: string): Promise<Result<{ root: string; path: string; entries: TreeEntry[] }>> {
+    const r = await this.treeRoot(p, id)
+    if (!r.ok) return r
+    const entries = await listDir(r.value, path).catch(() => null)
+    if (!entries) return fail(404, 'no such folder in this session')
+    return { ok: true, value: { root: r.value, path: path.replace(/^\/+|\/+$/g, ''), entries } }
+  }
+
+  async treeSearch(p: Principal, id: string, q: string): Promise<Result<{ entries: TreeEntry[] }>> {
+    const r = await this.treeRoot(p, id)
+    if (!r.ok) return r
+    return { ok: true, value: { entries: await searchTree(r.value, q) } }
+  }
+
+  async treeRead(p: Principal, id: string, path: string): Promise<Result<{ text: string; truncated: boolean; size: number } | { binary: true; size: number }>> {
+    const r = await this.treeRoot(p, id)
+    if (!r.ok) return r
+    const t = await readText(r.value, path).catch(() => null)
+    return t ? { ok: true, value: t } : fail(404, 'no such file in this session')
+  }
+
+  async treeRaw(p: Principal, id: string, path: string): Promise<Result<{ path: string; name: string; size: number }>> {
+    const r = await this.treeRoot(p, id)
+    if (!r.ok) return r
+    const f = await rawFile(r.value, path).catch(() => null)
+    return f ? { ok: true, value: f } : fail(404, 'no such file in this session')
   }
 
   /** Owner: list sub-folders of a folder, so the interface can offer a folder picker. */
@@ -356,6 +529,9 @@ export class VaraHost {
       hub: this.opts.hub,
       // The engine writes every event to the session log; listeners get them from there (adopt).
       onEvent: () => {},
+      // A guest's call cap bounds each run, not only the next message (the engine resets the budget at run start).
+      callCap: () => live.callsLeft,
+      costCeiling: () => live.costCeiling,
       // Only the owner's own sessions may change the host's setup — never a guest's agent.
       ...(this.opts.applyConfig && !live.session.participant
         ? { applyConfig: this.opts.applyConfig, onShared: (target: string, note: SharedNote) => this.noteShared(target, note), ...(this.opts.update ? { update: () => (this.opts.config().updates.check ? this.opts.update?.() : undefined) } : {}), ...(this.opts.hostStatus ? { host: this.opts.hostStatus } : {}) }
@@ -420,7 +596,7 @@ export class VaraHost {
     for (const live of this.live.values()) {
       const s = live.session
       const title = cleanTitle(scrubAll(s.config.objective))
-      for (const r of s.pendingApprovals ?? []) out.push({ sessionId: s.id, title, at: r.at, event: { type: 'approval_request', request: { id: r.id, action: r.action, title: scrubAll(r.title), detail: scrubAll(r.detail), at: r.at, ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}) } } })
+      for (const r of s.pendingApprovals ?? []) out.push({ sessionId: s.id, title, at: r.at, event: { type: 'approval_request', request: approvalView(r) } })
       if (s.pendingQuestion) out.push({ sessionId: s.id, title, at: s.pendingQuestion.at, event: { type: 'question', question: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } })
     }
     return out.sort((a, b) => a.at.localeCompare(b.at))
@@ -497,6 +673,9 @@ export class VaraHost {
         intent: s.intent,
         shared: s.shared === true,
         ...(s.workspaceId ? { workspaceId: s.workspaceId } : { workspaceId: undefined }),
+        proof: undefined,
+        asks: undefined,
+        ...standing(s),
       }
     })
   }
@@ -520,9 +699,9 @@ export class VaraHost {
     return {
       ok: true,
       value: rows.map((r) => {
-        const { workspaceId: w, ...rest } = r
+        const { workspaceId: w, asks, ...rest } = r
         // Guests never learn the owner's workspaces; a deleted workspace is simply none.
-        return { ...rest, ...(w && known.has(w) ? { workspaceId: w } : {}), objective: cleanTitle(scrubAll(r.objective)) }
+        return { ...rest, ...(w && known.has(w) ? { workspaceId: w } : {}), ...(asks && p.kind === 'owner' ? { asks: { kind: asks.kind, text: cleanTitle(scrubAll(asks.text)) } } : {}), objective: cleanTitle(scrubAll(r.objective)) }
       }),
     }
   }
@@ -538,16 +717,25 @@ export class VaraHost {
 
   private view(s: Session, p: Principal): SessionView {
     const ref = refOf(s)
+    const { seq, draft } = sessionLog(s.id).position()
+    // The finished message joins the transcript a moment before the next event says so: never show it twice.
+    const stopped = sessionProblem(s.state, s.stateReason)
+    const written = [...s.transcript].reverse().find((m) => m.role === 'assistant')?.content ?? ''
+    const branch = gitBranch(s.config.cwd)
     return {
       id: s.id,
       objective: cleanTitle(scrubAll(s.config.objective)),
       state: s.state,
       ...(s.stateReason ? { stateReason: scrubAll(s.stateReason) } : {}),
+      ...(stopped ? { problem: { code: stopped.code, ...(stopped.detail ? { detail: scrubAll(stopped.detail) } : {}) } } : {}),
       kind: s.config.kind,
       mode: s.config.mode,
       ...(s.config.customMode ? { customMode: s.config.customMode } : {}),
       modeChoices: this.modeChoices(p, s),
       permissions: s.config.permissions ?? ({ all: 'ask', risky: 'risky', off: 'auto' } as const)[this.opts.config().agent.shellApproval],
+      ...(p.kind === 'owner' ? { folder: s.config.cwd, ...(tooWide(s.config.cwd) ? { folderRefused: true as const } : {}) } : {}),
+      ...(p.kind === 'owner' && s.projectOff ? { projectOff: projectInputs(s.config.cwd).map((i) => i.file) } : {}),
+      ...(s.taint ? { outside: scrubAll(s.taint.by), outsideKind: s.taint.kind ?? 'web', ...(s.taint.detail ? { outsideDetail: scrubAll(s.taint.detail) } : {}) } : {}),
       ...(s.config.model ? { model: s.config.model } : {}),
       ...(s.intent ? { intent: s.intent } : {}),
       shared: s.shared === true,
@@ -566,11 +754,26 @@ export class VaraHost {
       },
       disabledSkills: s.config.disabledSkills ?? [],
       disabledMcp: s.config.disabledMcp ?? [],
-      pendingApprovals: p.kind === 'owner' ? (s.pendingApprovals ?? []).map((r) => ({ id: r.id, action: r.action, title: scrubAll(r.title), detail: scrubAll(r.detail), at: r.at, ...(r.expiresAt ? { expiresAt: r.expiresAt } : {}) })) : [],
+      // The same rule as the engine's: a guest's own session gets no kept agents.
+      agents: agentChips(allAgents(s.participant ? {} : this.opts.config().swarm.roles, s.config.agents)),
+      pendingApprovals: p.kind === 'owner' ? (s.pendingApprovals ?? []).map(approvalView) : [],
+      ...(p.kind === 'owner'
+        ? {
+            approvalRules: [
+              ...(s.approvalRules ?? []),
+              ...approvalRules().filter((r) => r.scope === 'all' || r.folder === folderKey(s.config.cwd)),
+            ].map((r) => ({ ...r, pattern: scrubAll(r.pattern) })),
+          }
+        : {}),
+      proofReceipt: this.proofReceipt(s, p),
+      proof: proofView(s),
+      ...(branch ? { branch } : {}),
       ...(s.pendingQuestion ? { pendingQuestion: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } : {}),
       plan: latestPlan(s.transcript) ?? [],
       requirements: (s.activeRequirements ?? []).map((r) => cleanTitle(scrubAll(r))),
       verified: s.state === 'completed' ? (s.completionClaim?.verifiedRequirements ?? []) : [],
+      // Done and checked by a command, or done on the model's own report (null): never shown as the same thing.
+      ...(s.state === 'completed' ? { checkedBy: s.completionClaim?.checkedBy ? scrubAll(s.completionClaim.checkedBy) : null } : {}),
       can: {
         send: authorize(p, 'session.send', ref).ok,
         pause: authorize(p, 'session.pause', ref).ok,
@@ -580,16 +783,76 @@ export class VaraHost {
         setPermissions: p.kind === 'owner',
       },
       updatedAt: s.updatedAt,
+      seq,
+      ...(draft && scrubAll(written) !== draft ? { draft } : {}),
       transcript: s.transcript
-        .filter((m) => !(m.role === 'user' && /^\[(ENGINE|STATE|SYSTEM|BUDGET|FOLLOW-UP INSTRUCTION)/.test(m.content)))
+        .flatMap((m) => {
+          const words = m.role === 'user' ? personWords(m.content) : m.content
+          return words === null ? [] : [{ ...m, content: words }]
+        })
+        // Sent while the agent works and not read by it yet: the person sees their message at once, marked as waiting.
+        .concat(s.followUps.filter((f) => f.queued && f.appliedAtTurn === undefined).map((f) => ({ role: 'user' as const, content: f.text, at: f.at, queued: true })))
+        // What the engine keeps where a model answered nothing (the provider failed): the reason is in `stateReason`.
+        .filter((m) => !(m.role === 'assistant' && m.content === '(no output)' && !m.toolCalls?.length))
         .map((m) => ({
           role: m.role,
           content: scrubAll(m.content),
-          ...(m.toolCalls ? { toolCalls: m.toolCalls.map((c) => ({ ...c, arguments: scrubAll(c.arguments) })) } : {}),
+          ...(m.toolCalls ? { toolCalls: m.toolCalls.map(openShelf).map((c) => ({ ...c, arguments: scrubAll(c.arguments) })) } : {}),
           ...(m.toolName ? { toolName: m.toolName } : {}),
           ...(m.toolCallId ? { toolCallId: m.toolCallId } : {}),
+          ...((m as { queued?: boolean }).queued ? { queued: true } : {}),
           at: m.at,
         })),
+    }
+  }
+
+  /** The inline proof receipt for this session (decisions owner only; the check and evidence counts for all). */
+  private proofReceipt(s: Session, p: Principal): ProofReceipt {
+    const latest = s.evidence[s.evidence.length - 1]
+    return {
+      state: s.state,
+      ...(s.state === 'completed' ? { checkedBy: s.completionClaim?.checkedBy ? scrubAll(s.completionClaim.checkedBy) : null } : {}),
+      verified: s.state === 'completed' ? (s.completionClaim?.verifiedRequirements ?? []).length : 0,
+      requirements: (s.activeRequirements ?? []).length,
+      evidence: {
+        total: s.evidence.length,
+        ok: s.evidence.filter((e) => e.ok).length,
+        failed: s.evidence.filter((e) => !e.ok).length,
+        ...(latest
+          ? {
+              latest: {
+                at: latest.at,
+                kind: latest.kind,
+                ok: latest.ok,
+                ...(latest.command ? { command: scrubAll(latest.command) } : {}),
+                ...(latest.exitCode !== undefined ? { exitCode: latest.exitCode } : {}),
+                ...(latest.files?.length ? { files: latest.files.slice(0, 10) } : {}),
+              },
+            }
+          : {}),
+      },
+      waiting: (s.pendingApprovals ?? []).length,
+      decisions:
+        p.kind === 'owner'
+          ? (s.approvalDecisions ?? []).slice(-10).map((d) => ({
+              id: d.id,
+              action: d.action,
+              title: scrubAll(d.title),
+              approved: d.approved,
+              ...(d.by ? { by: d.by } : {}),
+              at: d.at,
+              decidedAt: d.decidedAt,
+              waitedMs: d.waitedMs,
+              scope: d.scope,
+              duration: d.duration,
+              ruleKind: d.ruleKind,
+              rulePattern: scrubAll(d.rulePattern),
+              ...(d.editedDetail ? { editedDetail: scrubAll(d.editedDetail) } : {}),
+              ...(d.autoRule ? { autoRule: true } : {}),
+              ...(d.expired ? { expired: true } : {}),
+            }))
+          : [],
+      updatedAt: s.updatedAt,
     }
   }
 
@@ -622,11 +885,11 @@ export class VaraHost {
     })
   }
 
-  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string }): Promise<Result<SessionView>> {
+  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo }): Promise<Result<SessionView>> {
     return this.idempotent(p, 'create', input.clientMsgId, () => this.createOnce(p, input))
   }
 
-  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string }): Promise<Result<SessionView>> {
+  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo }): Promise<Result<SessionView>> {
     const typed = neutralize(input.message.trim())
     if (!typed) return fail(400, 'write a message first')
     if (input.permissions !== undefined) {
@@ -650,7 +913,8 @@ export class VaraHost {
     if (!wanted.ok) return fail(400, wanted.error)
     const wantMode = wanted.mode
     const modelAsked = input.model !== undefined || (p.kind === 'guest' && p.grant.modelPolicy === 'list')
-    const d = authorize(p, 'session.create', undefined, { mode: wantMode, ...(modelAsked ? { model } : {}), ...(await this.usageOf(p)) })
+    const usage = await this.usageOf(p)
+    const d = authorize(p, 'session.create', undefined, { mode: wantMode, ...(modelAsked ? { model } : {}), ...usage })
     if (!d.ok) return fail(403, d.reason)
 
     const auto = (input.kind ?? 'auto') === 'auto'
@@ -667,11 +931,13 @@ export class VaraHost {
     const session = createSession(parsed, cfg)
     if (wanted.customMode) session.config.customMode = wanted.customMode
     if (input.permissions && p.kind === 'owner') session.config.permissions = input.permissions as PermissionMode
+    if (input.client) session.config.client = input.client
     if (p.kind === 'guest') session.participant = { id: p.id, name: p.name }
     if (ws) session.workspaceId = ws.id
     await adoptStaged(session.id, text)
     await saveSession(session)
     const live = this.adopt(session)
+    if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
     this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(input.clientMsgId ? { clientMsgId: input.clientMsgId } : {}) })
     void this.run(live)
     return { ok: true, value: this.view(session, p) }
@@ -696,7 +962,10 @@ export class VaraHost {
     const wanted = resolveModeChoice(cfg.modes, b.mode)
     if (!wanted.ok) return fail(400, wanted.error)
     const objective = b.history.filter((m) => m.role === 'user').at(-1)?.content ?? b.title
-    const session = createSession(CreateSessionInput.parse({ kind: 'task', mode: wanted.mode, objective, cwd: this.folder, auto: true }), cfg)
+    // The app on the phone puts the session's files in a folder of its own Linux first, and names it here.
+    const folder = b.folder === undefined ? ({ ok: true, value: this.folder } as const) : this.workFolder(b.folder)
+    if (!folder.ok) return folder
+    const session = createSession(CreateSessionInput.parse({ kind: 'task', mode: wanted.mode, objective, cwd: folder.value, auto: true }), cfg)
     session.uid = b.uid
     session.state = 'ready'
     const at = new Date().toISOString()
@@ -760,14 +1029,19 @@ export class VaraHost {
     }
   }
 
+  /** May this person read the running preview of this session? The owner only, from any of their devices. */
+  async previewReadable(p: Principal, id: string): Promise<boolean> {
+    return (await this.previewGate(p, id)) !== null
+  }
+
   async previewStop(p: Principal, id: string): Promise<Result<true>> {
     if (!(await this.previewGate(p, id))) return fail(404, 'no such session')
     await previews.stop(id)
     return { ok: true, value: true }
   }
 
-  /** An image attached to a session, for the people who can read that session. */
-  async attachment(p: Principal, id: string, file: string): Promise<Result<{ mime: string; bytes: Buffer }>> {
+  /** A file attached to a session, for the people who can read that session. Only images serve inline. */
+  async attachment(p: Principal, id: string, file: string): Promise<Result<{ mime: string; bytes: Buffer; inline: boolean }>> {
     const live = await this.load(id)
     if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
     const a = await readAttachment(live.session.id, file)
@@ -779,19 +1053,22 @@ export class VaraHost {
     return u ? { usage: u } : {}
   }
 
-  async send(p: Principal, id: string, text: string, attachments?: string[], clientMsgId?: string): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
-    return this.idempotent(p, `send:${id}`, clientMsgId, () => this.sendOnce(p, id, text, attachments, clientMsgId))
+  async send(p: Principal, id: string, text: string, attachments?: string[], clientMsgId?: string, client?: ClientInfo): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
+    return this.idempotent(p, `send:${id}`, clientMsgId, () => this.sendOnce(p, id, text, attachments, clientMsgId, client))
   }
 
-  private async sendOnce(p: Principal, id: string, text: string, attachments: string[] | undefined, clientMsgId: string | undefined): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
+  private async sendOnce(p: Principal, id: string, text: string, attachments: string[] | undefined, clientMsgId: string | undefined, client?: ClientInfo): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     const ref = refOf(live.session)
     if (!authorize(p, 'session.read', ref).ok) return fail(404, 'no such session')
     const typed = neutralize(text.trim())
     if (!typed && !attachments?.length) return fail(400, 'write a message first')
-    const d = authorize(p, 'session.send', ref, await this.usageOf(p))
+    const usage = await this.usageOf(p)
+    const d = authorize(p, 'session.send', ref, usage)
     if (!d.ok) return fail(403, d.reason)
+    // The person may have moved (phone → browser): later turns name the screens of the client they write from.
+    if (client && !sameClient(live.session.config.client, client)) live.session.config.client = client
     // Already delivered before a host restart (the in-memory record is gone, the log still has it): not again.
     if (clientMsgId && sessionLog(id).recent().some((r) => r.event.type === 'message' && r.event.clientMsgId === clientMsgId && (r.event.author as { id?: string } | undefined)?.id === authorOf(p).id)) return { ok: true, value: { queued: false, duplicate: true } }
     const mentioned = p.kind === 'owner' ? (await expandMentions(typed, this.folder, { dropped: false })).text : typed
@@ -801,21 +1078,45 @@ export class VaraHost {
     await adoptStaged(live.session.id, message)
     this.refresh(live)
 
-    if (p.kind === 'guest') this.enforceGrant(live, p)
+    if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
+    const inOwnersShared = p.kind === 'guest' && ref.shared && !ref.participantId
+    if (inOwnersShared) {
+      // A guest's words in the owner's chat: the run works at the guest's level until the owner writes again, and
+      // the chat counts as having read outside text (security/untrusted.ts).
+      // The level changes when the engine delivers the message (Engine.injectFollowUps), the mark at once.
+      live.session.taint ??= { by: `a message from ${p.name} (a guest)`, kind: 'guest', detail: p.name, at: new Date().toISOString() }
+    }
+    const g = inOwnersShared && p.kind === 'guest' ? this.opts.access.getGuest(p.id)?.grant ?? p.grant : null
+    const guestTurn = g && p.kind === 'guest' ? { id: p.id, name: p.name, mode: g.mode === 'plan' ? ('plan' as const) : ('build' as const) } : undefined
     // Others in a shared session must be able to tell who said what — the model too.
-    const delivered = p.kind === 'guest' && ref.shared && !ref.participantId ? `[from ${p.name}] ${message}` : message
+    const delivered = inOwnersShared ? `[from ${p.name}] ${message}` : message
     this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(clientMsgId ? { clientMsgId } : {}) })
     const wasRunning = live.runner.isRunning
-    live.runner.send(delivered)
+    live.runner.send(delivered, guestTurn)
     if (!wasRunning) void this.run(live)
     return { ok: true, value: { queued: wasRunning } }
   }
 
-  /** A grant can be tightened while a session exists: re-apply it before the next turn. */
-  private enforceGrant(live: Live, p: Principal & { kind: 'guest' }): void {
+  /**
+   * A grant can be tightened while a session exists: re-apply it before the next turn. The guest's call cap also
+   * bounds the run itself (its budget), so one message cannot run past the cap; the check before sending only
+   * stops the NEXT message.
+   */
+  private enforceGrant(live: Live, p: Principal & { kind: 'guest' }, usage?: Usage): void {
     const g = this.opts.access.getGuest(p.id)?.grant ?? p.grant
     const s = live.session
     if (s.participant?.id !== p.id) return
+    if (g.maxModelCalls === undefined || !usage) live.callsLeft = undefined
+    else {
+      // Calls this run already made are in `usage` too; a run's budget counts from its start.
+      live.callsLeft = Math.max(1, g.maxModelCalls - usage.modelCalls + (live.runner.isRunning ? runUsage(s).modelCalls : 0))
+      // A run already going takes the message without restarting: cap it now.
+      if (live.runner.isRunning) s.config.budget = { ...s.config.budget, maxModelCalls: Math.min(limitOf(s.config.budget.maxModelCalls), live.callsLeft) }
+    }
+    // The spending limit, checked before every model call of the run (not only between messages). `usage` already
+    // holds this session's cost, so the ceiling is this session's cost plus what is left. Unknown cost: no room.
+    if (g.maxCostUsd === undefined || !usage) live.costCeiling = undefined
+    else live.costCeiling = usage.costUsd === null ? 0 : (s.usage.costUsd ?? 0) + Math.max(0, g.maxCostUsd - usage.costUsd)
     if (g.mode === 'plan' && s.config.mode === 'build') s.config.mode = 'plan'
     if (g.modelPolicy === 'list' && s.config.model && !g.allowedModels.includes(s.config.model)) {
       s.config.model = g.allowedModels[0]
@@ -830,6 +1131,26 @@ export class VaraHost {
     } catch (err) {
       this.publish(live, { type: 'error', message: scrubAll((err as Error).message) })
     }
+  }
+
+  /** The owner trusts this chat's folder as it is now (after a no): its next run uses the folder's own files. */
+  async trustFolder(p: Principal, id: string): Promise<Result<{ trusted: true }>> {
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    if (p.kind !== 'owner') return fail(403, 'only the owner can trust a folder')
+    trustProject(live.session.config.cwd)
+    delete live.session.projectDeclined
+    // The next run checks again and finds the folder trusted. Between runs the notice goes away now (and the kept
+    // instructions become the file as trusted); during a run it stays until that run ends.
+    if (!live.runner.isRunning) {
+      delete live.session.projectOff
+      const now = readProjectInstructions(live.session.config.cwd)
+      if (now) live.session.config.instructions = now
+      else delete live.session.config.instructions
+      await saveSession(live.session)
+    }
+    this.refresh(live)
+    return { ok: true, value: { trusted: true } }
   }
 
   async pause(p: Principal, id: string): Promise<Result<true>> {
@@ -864,6 +1185,26 @@ export class VaraHost {
     if (!d.ok) return fail(403, d.reason)
     const r = await live.runner.undo(count)
     if (r === 'busy') return fail(409, 'the agent is working: stop it first, then /undo')
+    return { ok: true, value: r }
+  }
+
+  /** The files this session changed, as a real diff against what they were before it. */
+  async changes(p: Principal, id: string): Promise<Result<Awaited<ReturnType<typeof sessionChanges>>>> {
+    const live = await this.load(id)
+    if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
+    return { ok: true, value: await sessionChanges(live.session.id) }
+  }
+
+  /** Put one file, or everything, back to how it was before the session. */
+  async undoPath(p: Principal, id: string, path?: string): Promise<Result<{ restored: Array<{ path: string; what: string }>; failed: Array<{ path: string; why: string }> }>> {
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    const ref = refOf(live.session)
+    if (!authorize(p, 'session.read', ref).ok) return fail(404, 'no such session')
+    const d = authorize(p, 'session.send', ref, await this.usageOf(p))
+    if (!d.ok) return fail(403, d.reason)
+    const r = await live.runner.undoPath(path)
+    if (r === 'busy') return fail(409, 'the agent is working: stop it first, then undo')
     return { ok: true, value: r }
   }
 
@@ -1154,10 +1495,11 @@ export class VaraHost {
     const s = live.session
     const md = [`# ${cleanTitle(scrubAll(s.config.objective))}`, '', `session ${s.id} · ${s.config.model ?? ''} · ${s.state}`, '']
     for (const m of s.transcript) {
-      if (m.role === 'user' && /^\[(ENGINE|SYSTEM|STATE|BUDGET|FOLLOW-UP INSTRUCTION)/.test(m.content)) continue
-      if (m.role === 'user') md.push('## You', '', scrubAll(m.content.split('\n\n[attached files]')[0]!), '')
+      const words = m.role === 'user' ? personWords(m.content) : null
+      if (m.role === 'user' && words === null) continue
+      if (words !== null) md.push('## You', '', scrubAll(words.split('\n\n[attached files]')[0]!), '')
       else if (m.role === 'assistant' && m.content.trim()) md.push('## VARA', '', scrubAll(m.content), '')
-      for (const c of m.toolCalls ?? []) md.push(`> tool: \`${c.name}\` ${scrubAll(c.arguments).slice(0, 200)}`, '')
+      for (const c of (m.toolCalls ?? []).map(openShelf)) md.push(`> tool: \`${c.name}\` ${scrubAll(c.arguments).slice(0, 200)}`, '')
     }
     return { ok: true, value: { filename: `vara-${s.id}.md`, markdown: md.join('\n') } }
   }
@@ -1181,13 +1523,22 @@ export class VaraHost {
   }
 
   /** Owner: answer a change the agent asked to make to itself. */
-  async resolveApproval(p: Principal, id: string, approvalId: string, approved: boolean, by?: string): Promise<Result<true>> {
+  async resolveApproval(p: Principal, id: string, approvalId: string, approved: boolean, by?: string, decision?: ApprovalDecision): Promise<Result<true>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
+    // A card answer that does not fit the request (a remembered rule for a private file, an edit where none is
+    // offered, a rule that does not match) is refused as said, never silently turned into a plain yes.
+    if (decision) {
+      const req = (live.session.pendingApprovals ?? []).find((r) => r.id === approvalId)
+      if (req) {
+        const why = validateApprovalDecision(req, decision)
+        if (why) return fail(400, why)
+      }
+    }
     // The first answer wins; a second one (another device, a late tap) is told it was already decided.
-    if (!live.runner.resolveApproval(approvalId, approved, undefined, by ?? (p.kind === 'owner' ? 'owner' : p.name))) {
+    if (!live.runner.resolveApproval(approvalId, approved, undefined, by ?? (p.kind === 'owner' ? 'owner' : p.name), decision)) {
       const done = sessionLog(id).recent().reverse().find((r) => r.event.type === 'approval_resolved' && r.event.id === approvalId)
       // The same answer from the same device again (a retry after a lost reply) is not a conflict.
       if (done && done.event.approved === approved && !done.event.expired && (done.event.by ?? 'owner') === (by ?? (p.kind === 'owner' ? 'owner' : p.name))) return { ok: true, value: true }
@@ -1195,6 +1546,21 @@ export class VaraHost {
       return fail(404, 'no such request')
     }
     return { ok: true, value: true }
+  }
+
+  /** Owner: forget one remembered approval choice (this chat's, this folder's, or an everywhere rule). */
+  async forgetApprovalRule(p: Principal, id: string, ruleId: string): Promise<Result<true>> {
+    const d = authorize(p, 'admin')
+    if (!d.ok) return fail(403, d.reason)
+    const live = await this.load(id)
+    if (!live) return fail(404, 'no such session')
+    const kept = (live.session.approvalRules ?? []).filter((r) => r.id !== ruleId)
+    if (kept.length !== (live.session.approvalRules ?? []).length) {
+      live.session.approvalRules = kept
+      await saveSession(live.session)
+      return { ok: true, value: true }
+    }
+    return forgetApprovalRule(ruleId) ? { ok: true, value: true } : fail(404, 'no such rule')
   }
 
   /** End a session for good (the terminal's /stop, without quitting the host). */
@@ -1305,9 +1671,9 @@ function isDir(path: string): boolean {
 function inboxEvent(e: HostEvent): InboxItem['event'] | null {
   switch (e.type) {
     case 'approval_request':
-      return { type: 'approval_request', request: { id: e.request.id, action: e.request.action, title: scrubAll(e.request.title), detail: scrubAll(e.request.detail), at: e.request.at, ...(e.request.expiresAt ? { expiresAt: e.request.expiresAt } : {}) } }
+      return { type: 'approval_request', request: approvalView(e.request) }
     case 'approval_resolved':
-      return { type: 'approval_resolved', id: e.id, approved: e.approved, ...(e.by ? { by: e.by } : {}), ...(e.expired ? { expired: true } : {}) }
+      return { type: 'approval_resolved', id: e.id, approved: e.approved, ...(e.by ? { by: e.by } : {}), ...(e.expired ? { expired: true } : {}), ...(e.waitedMs !== undefined ? { waitedMs: e.waitedMs } : {}), ...(e.decision ? { decision: { ...e.decision, rulePattern: scrubAll(e.decision.rulePattern), ...(e.decision.editedDetail ? { editedDetail: scrubAll(e.decision.editedDetail) } : {}) } } : {}), ...(e.editedDetail ? { editedDetail: scrubAll(e.editedDetail) } : {}), ...(e.autoRule ? { autoRule: true } : {}) }
     case 'question':
       return { type: 'question', question: { id: e.question.id, text: scrubAll(e.question.text), at: e.question.at } }
     case 'question_answered':
@@ -1331,6 +1697,8 @@ type ImportBundle = {
   costUsd: number | null
   costPartial: boolean
   phoneFiles: string[]
+  /** Where the session goes on working, when its files are already there. */
+  folder?: string
 }
 
 /**
@@ -1360,5 +1728,5 @@ export function parseImport(input: Record<string, unknown>): ImportBundle | { er
   const cost = input['costUsd']
   const costUsd = typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null
   const files = Array.isArray(input['phoneFiles']) ? input['phoneFiles'].filter((f): f is string => typeof f === 'string').slice(0, 500).map((f) => f.slice(0, 300)) : []
-  return { uid: uid.toLowerCase(), title: title || history[0]!.content.slice(0, 80), mode, history, costUsd, costPartial: input['costPartial'] === true, phoneFiles: files }
+  return { uid: uid.toLowerCase(), title: title || history[0]!.content.slice(0, 80), mode, history, costUsd, costPartial: input['costPartial'] === true, phoneFiles: files, ...(typeof input['folder'] === 'string' ? { folder: input['folder'].slice(0, 1000) } : {}) }
 }

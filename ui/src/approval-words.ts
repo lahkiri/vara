@@ -1,0 +1,81 @@
+import type { Key, Lang } from './i18n'
+import type { PendingApproval } from './types'
+
+type T = (k: Key, v?: Record<string, string | number>) => string
+
+/**
+ * The host says why a command needs a yes in English (src/tools/permissions.ts, src/security/). These are the same
+ * reasons in Arabic; one without a line here is shown as the host wrote it. tests/approval-words.test.ts checks that
+ * none is missing.
+ */
+export const REASONS_AR: Record<string, string> = {
+  'deletes a folder and everything in it': 'يحذف مجلدًا وكل ما فيه',
+  'deletes every file it finds': 'يحذف كل ملف يجده',
+  'throws away uncommitted changes': 'يتخلص من تغييرات لم تُحفظ في Git',
+  'deletes files git does not track': 'يحذف ملفات لا يتتبعها Git',
+  'rewrites or deletes branches on the remote': 'يعيد كتابة فروع أو يحذفها على الخادم',
+  'deletes saved work': 'يحذف عملًا محفوظًا',
+  'rewrites history on the remote': 'يعيد كتابة التاريخ على الخادم',
+  'runs as administrator': 'يعمل بصلاحيات المدير',
+  'changes permissions on a whole tree': 'يغيّر صلاحيات مجلد كامل بما فيه',
+  'runs a script straight from the internet': 'يشغّل نصًا برمجيًا من الإنترنت مباشرة',
+  'deletes something that cannot be brought back': 'يحذف شيئًا لا يمكن استعادته',
+  'turns the firewall off': 'يوقف جدار الحماية',
+  'stops other programs': 'يوقف برامج أخرى',
+  'stops services or the machine': 'يوقف خدمات أو الجهاز',
+  'deletes containers, images or volumes': 'يحذف حاويات أو صورًا أو أقراصًا',
+  'deletes database data': 'يحذف بيانات من قاعدة البيانات',
+  'copies files to another machine': 'ينسخ ملفات إلى جهاز آخر',
+  'opens a raw connection to another machine': 'يفتح اتصالًا مباشرًا بجهاز آخر',
+  'publishes a package': 'ينشر حزمة',
+  'pushes to a remote': 'يدفع إلى خادم بعيد',
+  'puts the output of a command into a name lookup': 'يضع ناتج أمر في استعلام عن اسم',
+  'puts the output of a command into a web address': 'يضع ناتج أمر في عنوان ويب',
+  'runs code that talks to the network': 'يشغّل كودًا يتصل بالشبكة',
+  'runs something on another machine': 'يشغّل شيئًا على جهاز آخر',
+  'sends an email': 'يرسل بريدًا',
+  'sends data to a web address': 'يرسل بيانات إلى عنوان ويب',
+  'writes to GitHub': 'يكتب على GitHub',
+  'names your home folder': 'يذكر مجلد المنزل',
+  "leaves this chat's folder": 'يخرج من مجلد هذه الجلسة',
+}
+
+const RUN = /^Run a command that (?:it )?(.+)$/
+
+/** What the card asks, in the person's language, as a question. */
+export function approvalTitle(r: Pick<PendingApproval, 'title' | 'kind' | 'packages' | 'action'>, t: T, lang: Lang): string {
+  const [head, after] = r.title.split(' — ', 2) as [string, string?]
+  const tail = after && /this chat read|asked after/.test(after) ? ` ${t('gate_after')}` : ''
+  if (r.kind === 'install' && r.packages?.length) return (r.packages.length === 1 ? t('gate_install', { p: `⁨${r.packages[0]}⁩` }) : t('gate_installs', { n: r.packages.length })) + tail
+  if (r.kind === 'publish') return t('gate_publish') + tail
+  if (r.kind === 'commands') return t('gate_command') + tail
+  if (r.kind === 'files') return t(/^Delete /.test(head) ? 'gate_delete' : 'gate_change', { p: `⁨${head.replace(/^(Delete|Change) /, '').split('/').pop()}⁩` }) + tail
+  const why = RUN.exec(head)?.[1]
+  if (why) {
+    const place = /^(names a private file|reaches outside this chat's folder) \((.+)\)$/.exec(why)
+    if (place) return t(place[1]!.startsWith('names') ? 'gate_private' : 'gate_outside', { p: `⁨${place[2]}⁩` }) + tail
+    const said = lang === 'ar' ? (REASONS_AR[why] ?? why) : why
+    return t('gate_run', { why: said }) + tail
+  }
+  return r.title
+}
+
+export function factText(f: NonNullable<PendingApproval['facts']>[number], t: T): string {
+  if (f.label === 'touches' && f.key) return t(`fx_${f.key}` as Key)
+  if (f.label === 'network' && f.key === 'install') return t('fx_network', { h: `⁨${f.text.split(', and whatever')[0]}⁩` })
+  if (f.label === 'network' && f.key === 'git') return t('fx_git')
+  return f.text
+}
+
+/** The same for a list of sessions, where only the host's English title is at hand. */
+export function askedTitle(title: string, t: T, lang: Lang): string {
+  const base = { title, action: '' }
+  const many = /^Install (\d+) packages\b/.exec(title)
+  if (many) return t('gate_installs', { n: many[1]! })
+  const one = /^Install (\S+?)(?: — .*)?$/.exec(title)
+  if (one) return approvalTitle({ ...base, kind: 'install', packages: [one[1]!] }, t, lang)
+  if (/^Push or publish\b/.test(title)) return approvalTitle({ ...base, kind: 'publish' }, t, lang)
+  if (/^(Change|Delete) \S/.test(title)) return approvalTitle({ ...base, kind: 'files' }, t, lang)
+  if (/^Run a command(?: — .*)?$/.test(title)) return approvalTitle({ ...base, kind: 'commands' }, t, lang)
+  return approvalTitle(base, t, lang)
+}

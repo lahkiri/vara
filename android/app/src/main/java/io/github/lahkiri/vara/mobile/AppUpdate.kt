@@ -18,6 +18,22 @@ import java.io.File
 object AppUpdate {
     fun dir(c: Context) = File(c.cacheDir, "updates").apply { mkdirs() }
 
+    /**
+     * After an update was installed its file is still here and still noted as "ready": the app went on offering the
+     * version it already was. What is not newer than [installed] is forgotten and deleted. Called when the app starts.
+     */
+    fun settle(c: Context, prefs: Prefs, installed: String = BuildConfig.VERSION_NAME) {
+        val tag = prefs.updateReadyTag
+        if (tag == null && prefs.updateReadyFile == null) return
+        if (!done(tag, installed)) return
+        prefs.updateReadyFile?.let { File(dir(c), it).delete() }
+        prefs.updateReadyTag = null; prefs.updateReadyVersion = null; prefs.updateReadyFile = null
+        Notify.cancelUpdate(c)
+    }
+
+    /** Whether the release [tag] is already installed, or older than what is. */
+    internal fun done(tag: String?, installed: String): Boolean = tag == null || !Updates.behind("v$installed", tag)
+
     /** Background thread. Returns the verified file. Older downloads are removed. */
     fun download(c: Context, m: Updates.Manifest, progress: (Long, Long) -> Unit, cancelled: () -> Boolean): File {
         val apk = m.apk ?: throw IllegalStateException("this release has no app")

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, streamEvents } from './api'
+import { api, ApiError, streamEvents } from './api'
+import { EMPTY_TEXT, liveWords, withBreak, withSnapshot, withText, type LiveText } from './live-text'
 import { EMPTY_SWARM, reduceSwarm, type SwarmRunModel, type SwarmState } from './swarm-model'
 import type { HostEvent, Me, SessionSummary, SessionView } from './types'
 
-export function useMe(authed: boolean): { me: Me | null; error: string | null; reload: () => void } {
+export function useMe(authed: boolean): { me: Me | null; error: unknown; reload: () => void } {
   const [me, setMe] = useState<Me | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [tick, setTick] = useState(0)
   useEffect(() => {
     if (!authed) {
@@ -15,7 +16,12 @@ export function useMe(authed: boolean): { me: Me | null; error: string | null; r
     let live = true
     api<Me>('GET', '/api/me')
       .then((m) => live && (setMe(m), setError(null)))
-      .catch((e: Error) => live && setError(e.message))
+      .catch((e: unknown) => {
+        if (!live) return
+        setError(e)
+        // The host is starting again, or the network is away: this page comes back by itself.
+        if (e instanceof ApiError && e.code === 'offline') setTimeout(() => live && setTick((t) => t + 1), 3000)
+      })
     return () => {
       live = false
     }
@@ -81,7 +87,7 @@ export interface LiveSession {
   /** The last events as they arrived, newest last (for the Events log). */
   events: LiveEvent[]
   connected: boolean
-  error: string | null
+  error: ApiError | null
   reload: () => void
 }
 
@@ -119,104 +125,123 @@ export function eventLine(e: HostEvent): string {
 }
 
 /** Events that mean the saved transcript changed: refetch it (debounced). */
-const REFRESH_ON = new Set(['resync', 'state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved', 'reopened'])
+const REFRESH_ON = new Set(['resync', 'state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved', 'reopened', 'outside_read', 'project_untrusted'])
+
+/** How far back the event log and the running agents are read when a session is opened. */
+const LOOK_BACK = 400
 
 /**
- * One session, kept fresh: a snapshot from the host, plus its live event stream. The text the
- * model is writing is shown from `stream` until the next non-text event, when the snapshot
- * (which then contains it) takes over — so nothing is duplicated and nothing flickers.
+ * One session, kept fresh: a snapshot from the host, plus every event after it. The snapshot says which event it
+ * holds last (live-text.ts), so what the model is writing is complete from the first moment and never doubled.
  */
 export function useLiveSession(id: string | null): LiveSession {
   const [view, setView] = useState<SessionView | null>(null)
-  const [stream, setStream] = useState('')
+  const [text, setText] = useState<LiveText>(EMPTY_TEXT)
   const [thinking, setThinking] = useState('')
   const [activeTool, setActiveTool] = useState<string | null>(null)
   const [swarm, setSwarm] = useState<SwarmState>(EMPTY_SWARM)
   const [events, setEvents] = useState<LiveEvent[]>([])
   const [connected, setConnected] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const sealed = useRef(false)
+  const [error, setError] = useState<ApiError | null>(null)
+  const seq = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const idRef = useRef(id)
   idRef.current = id
 
-  const load = useCallback(() => {
+  const load = useCallback(async (): Promise<SessionView | null> => {
     const current = idRef.current
-    if (!current) return
-    api<SessionView>('GET', `/api/sessions/${encodeURIComponent(current)}`)
-      .then((v) => {
-        if (idRef.current !== current) return
-        setView(v)
-        setError(null)
-        if (sealed.current) {
-          setStream('')
-          setThinking('')
-        }
-      })
-      .catch((e: Error) => idRef.current === current && setError(e.message))
+    if (!current) return null
+    try {
+      const v = await api<SessionView>('GET', `/api/sessions/${encodeURIComponent(current)}`)
+      if (idRef.current !== current) return null
+      setError(null)
+      const at = v.seq ?? 0
+      // An answer that was overtaken by a newer one: what is on screen is fresher.
+      if (at < seq.current) return v
+      seq.current = at
+      setView(v)
+      setText((s) => withSnapshot(s, at, v.draft) ?? s)
+      return v
+    } catch (e) {
+      if (idRef.current === current) setError(e as ApiError)
+      return null
+    }
   }, [])
 
   const schedule = useCallback(() => {
     if (timer.current) return
     timer.current = setTimeout(() => {
       timer.current = null
-      load()
+      void load()
     }, 140)
   }, [load])
 
   useEffect(() => {
     setView(null)
-    setStream('')
+    setText(EMPTY_TEXT)
     setThinking('')
     setActiveTool(null)
     setSwarm(EMPTY_SWARM)
     setEvents([])
     setError(null)
-    sealed.current = false
+    seq.current = 0
     if (!id) return
-    load()
-    const stop = streamEvents(id, {
-      onStatus: (up, reconnected) => {
+    let stop: (() => void) | null = null
+    let over = false
+    const onEvent = (e: HostEvent): void => {
+      const n = typeof e['seq'] === 'number' ? (e['seq'] as number) : 0
+      if (e.type === 'text') {
+        setText((s) => withText(s, n, String(e['delta'] ?? '')))
+        return
+      }
+      if (e.type === 'thinking') {
+        setThinking((t) => (t + String(e['text'] ?? '')).slice(-4000))
+        return
+      }
+      // Timestamps come from the host, so a replayed stream (after a reload) keeps the real timeline.
+      const stamp = typeof e.at === 'string' && Number.isFinite(Date.parse(e.at)) ? Date.parse(e.at) : Date.now()
+      if (e.type !== 'turn') setEvents((list) => [...list, { at: stamp, type: e.type, text: eventLine(e) }].slice(-EVENT_LOG))
+      if (e.type === 'tool_start') setActiveTool(String(e['name'] ?? ''))
+      if (e.type === 'tool_end') setActiveTool(null)
+      if (e.type === 'tool_start' || e.type === 'tool_end' || e.type === 'subagent' || e.type === 'swarm_report' || e.type === 'state') setSwarm((st) => reduceSwarm(st, e, stamp))
+      if (e.type === 'revoked') setError(new ApiError(401, 'revoked', 'signed_out'))
+      // The host started its numbering again (another host, a restored folder): take what it says from here.
+      if (e.type === 'resync') {
+        seq.current = 0
+        setText(EMPTY_TEXT)
+      }
+      if (n && n <= seq.current) return // the snapshot on screen already holds it
+      if (e.type === 'turn' || e.type === 'tool_start') {
+        setThinking('')
+        setText((s) => withBreak(s, n))
+      }
+      if (REFRESH_ON.has(e.type)) schedule()
+    }
+    const open = async (wait = 600): Promise<void> => {
+      const v = await load()
+      if (over) return
+      if (!v) {
+        // No answer at all (the network, a restart): keep trying. A refusal is final and is on the screen.
+        setTimeout(() => !over && idRef.current === id && seq.current === 0 && void open(Math.min(wait * 2, 15_000)), wait)
+        return
+      }
+      const onStatus = (up: boolean, reconnected?: boolean): void => {
         setConnected(up)
-        // Back after a drop: whatever happened meanwhile is in the saved session, not in the stream.
-        if (up && reconnected) {
-          sealed.current = true
-          schedule()
-        }
-      },
-      onEvent: (e: HostEvent) => {
-        if (e.type === 'text') {
-          if (sealed.current) {
-            sealed.current = false
-            setStream(String(e['delta'] ?? ''))
-          } else setStream((s) => s + String(e['delta'] ?? ''))
-          return
-        }
-        if (e.type === 'thinking') {
-          setThinking((t) => (t + String(e['text'] ?? '')).slice(-4000))
-          return
-        }
-        // Timestamps come from the host, so a replayed stream (after a reload) keeps the real timeline.
-        const stamp = typeof e.at === 'string' && Number.isFinite(Date.parse(e.at)) ? Date.parse(e.at) : Date.now()
-        if (e.type !== 'turn') setEvents((list) => [...list, { at: stamp, type: e.type, text: eventLine(e) }].slice(-EVENT_LOG))
-        if (e.type === 'tool_start') setActiveTool(String(e['name'] ?? ''))
-        if (e.type === 'tool_end') setActiveTool(null)
-        if (e.type === 'tool_start' || e.type === 'tool_end' || e.type === 'subagent' || e.type === 'swarm_report' || e.type === 'state') setSwarm((st) => reduceSwarm(st, e, stamp))
-        if (e.type === 'revoked') setError('revoked')
-        if (REFRESH_ON.has(e.type)) {
-          sealed.current = true
-          schedule()
-        }
-      },
-    })
+        // Back after a drop: the stream resumes where it was; the snapshot settles the rest.
+        if (up && reconnected) schedule()
+      }
+      stop = streamEvents(id, { onEvent, onStatus }, { after: Math.max(0, (v.seq ?? 0) - LOOK_BACK) })
+    }
+    void open()
     return () => {
-      stop()
+      over = true
+      stop?.()
       if (timer.current) clearTimeout(timer.current)
       timer.current = null
     }
   }, [id, load, schedule])
 
-  return { view, stream, thinking, activeTool, swarm: swarm.runs, events, connected, error, reload: load }
+  return { view, stream: liveWords(text), thinking, activeTool, swarm: swarm.runs, events, connected, error, reload: () => void load() }
 }
 
 /** Stick to the bottom while new content arrives, unless the reader scrolled up. */

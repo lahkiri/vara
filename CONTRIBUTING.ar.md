@@ -1,46 +1,75 @@
+<div dir="rtl">
+
 # المساهمة — VARA
 
 [English](CONTRIBUTING.md) · **العربية**
 
-القواعد قصيرة عن قصد: اقرأها مرة وانتقل للعمل.
+القواعد قصيرة عن قصد: اقرأها مرة وانتقل للعمل. والتقارير تساوي الشيفرة قيمة: ما حدث على جهازك، ومع نموذجك، وعلى هاتفك. وكونوا لطفاء بعضكم مع بعض؛ وفي [ميثاق السلوك](CODE_OF_CONDUCT.ar.md) كيف.
 
 ---
 
 ## قبل أول خطوة
+
+<div dir="ltr">
 
 ```bash
 npm install
 npm run check     # يجب أن تكون خضراء من أول يوم — إن لم تكن، أبلغها ولا تتجاوزها
 ```
 
+</div>
+
 ---
 
 ## دورة العمل
 
-1. **فرع لكل تغيير** — من `main`:
+1. **فرع لكل تغيير** — من `dev` (ما على `main` هو آخر إصدار رسمي):
+
+   <div dir="ltr">
+
    ```bash
+   git switch dev && git pull
    git checkout -b fix/وصف-قصير   # أو feat/… أو test/… أو docs/…
    ```
+
+   </div>
+
 2. **غيّر أقل قدر ممكن** — لا إعادة تنسيق ملفات لم تلمسها، ولا «تحسينات» مجاورة.
 3. **الإثبات إلزامي** — سلوك جديد أو إصلاح = اختبار يفشل قبل التغيير وينجح بعده.
 4. **البوابة قبل الدفع:**
+
+   <div dir="ltr">
+
    ```bash
    npm run check    # typecheck + الاختبارات + build
    ```
+
+   </div>
+
    عدد الاختبارات يتغيّر مع كل دفعة — لا تعتمد رقماً مكتوباً في أي مكان، اعتمد نجاح `npm run check` نفسه.
-5. **Commit بـ Conventional Commits:**
+5. ‏**Commit بـ Conventional Commits:**
+
+   <div dir="ltr">
+
    ```
    fix: prevent stale-closure Enter on the welcome screen
 
    - App.tsx: submit reads inputRef instead of the render closure
    - tests/tui-app.test.tsx: regression test that fails without the ref fix
    ```
+
+   </div>
+
    الأنواع: `feat` `fix` `refactor` `docs` `test` `chore` `perf` `ci`.
-6. **Push ثم أبلغ الشريك** بسطر واحد: ماذا تغيّر ولماذا، وأي ملف يستحق نظرته.
+6. **افتح طلب دمج إلى `dev`** وقل ماذا تغيّر ولماذا، وكيف فحصته، وما لم تفحصه. كل دمج في `dev` يُبنى ويُنشر بيتا خلال دقائق.
+
+<div dir="ltr">
 
 ```bash
 git push -u origin fix/وصف-قصير
 ```
+
+</div>
 
 ---
 
@@ -69,5 +98,9 @@ git push -u origin fix/وصف-قصير
 ## ما ليس ضرورياً
 
 - صياغة عربية أو إنجليزية مثالية في رسالة الـ commit — المضمون أهم.
-- إصلاح كل ما تراه سيئاً — سجّله كـ issue أو أخبر الشريك وواصل مهمتك.
-- ميزات جديدة قبل ثبات ما هو قائم.
+- إصلاح كل ما تراه سيئاً — افتح به مسألة (issue) وواصل مهمتك.
+- ميزات جديدة قبل ثبات ما هو قائم. وفي [ما القادم](docs/ar/ROADMAP.md) ما هو مفتوح ولماذا.
+
+البناء والاختبار وخريطة المشروع: [docs/ar/DEVELOPMENT.md](docs/ar/DEVELOPMENT.md).
+
+</div>

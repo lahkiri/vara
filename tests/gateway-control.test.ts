@@ -36,6 +36,7 @@ function rig() {
     config: () => cfg,
     secrets: async () => ({ ...vault }),
     saveSecret: async (n, v) => void (vault[n] = v),
+    deleteSecret: async (n) => void delete vault[n],
     agent: () => ({}) as AgentPort,
     log: () => {},
     fetchImpl: fakeNet,
@@ -86,6 +87,28 @@ describe('gateway control (several platforms)', () => {
     expect(r.started.filter((x) => x === 'slack')).toHaveLength(2)
     r.gw.stop()
     expect(r.stopped).toContain('slack')
+  })
+
+  it('removing a platform\'s setup stops it and deletes only its own tokens', async () => {
+    const r = rig()
+    await r.gw.setSecrets('telegram', { TELEGRAM_BOT_TOKEN: TG })
+    await r.gw.setSecrets('slack', { SLACK_BOT_TOKEN: SLACK_BOT, SLACK_APP_TOKEN: SLACK_APP })
+    r.enable('telegram', true)
+    r.enable('slack', true)
+    await r.gw.reconcile()
+    await r.gw.forget('telegram')
+    expect(r.stopped).toContain('telegram')
+    expect(r.vault['TELEGRAM_BOT_TOKEN']).toBeUndefined()
+    expect(r.vault['SLACK_BOT_TOKEN']).toBe(SLACK_BOT)
+    const st = (await r.gw.status()).providers
+    expect(st.find((p) => p.id === 'telegram')!.fields.every((f) => !f.stored)).toBe(true)
+    expect(st.find((p) => p.id === 'telegram')!.bot).toBeUndefined()
+    expect(st.find((p) => p.id === 'slack')!.running).toBe(true)
+    // Without its token it does not start again, even if still switched on.
+    await r.gw.reconcile()
+    expect(r.started.filter((x) => x === 'telegram')).toHaveLength(1)
+    await expect(r.gw.forget('matrix')).rejects.toThrow(/Unknown gateway/)
+    r.gw.stop()
   })
 
   it('pairing needs the platform\'s tokens first; the code shows in the status until used or expired', async () => {

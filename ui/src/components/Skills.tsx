@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { useResource } from '../hooks'
 import { useT } from '../i18n'
-import type { SkillRow } from '../types'
+import type { ProposalRow, SkillRow } from '../types'
+import { ProposalsPanel } from './Proposals'
+import { Page, Part, Seg } from './rows'
+import { ScanWarnings, scanLines } from './ScanWarnings'
 import { useAct } from './toast'
-import { Badge, Button, Dialog, Field, Switch } from './ui'
+import { Button, Dialog, Field, Switch } from './ui'
 
 const BASE = '/api/manage/skills'
 
@@ -24,14 +28,15 @@ function Editor({ skill, onClose, onSaved }: { skill: SkillRow; onClose: () => v
   if (text === null) {
     return (
       <Dialog title={skill.name} onClose={onClose} wide>
-        <p className="muted pad">{t('loading')}</p>
+        <p className="t3">{t('loading')}</p>
       </Dialog>
     )
   }
   return (
     <Dialog title={<span className="mono" dir="ltr">{skill.name}</span>} onClose={onClose} wide>
-      <p className="muted">{skill.editable ? t('s_editHelp') : t('s_builtinHelp')}</p>
-      <textarea className="code-edit" value={text} onChange={(e) => setText(e.target.value)} readOnly={!skill.editable} spellCheck={false} dir="ltr" rows={16} aria-label={skill.name} />
+      <p className="t2">{skill.editable ? t('s_editHelp') : t('s_builtinHelp')}</p>
+      <ScanWarnings list={skill.warnings} />
+      <textarea className="m" value={text} onChange={(e) => setText(e.target.value)} readOnly={!skill.editable} spellCheck={false} dir="ltr" rows={16} aria-label={skill.name} />
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>
           {skill.editable ? t('cancel') : t('close')}
@@ -64,14 +69,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
         <input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} dir="ltr" maxLength={40} autoFocus placeholder="release-notes" />
       </Field>
       <Field label={t('s_where')}>
-        <div className="seg" role="radiogroup" aria-label={t('s_where')}>
-          <button role="radio" aria-checked={scope === 'user'} className={scope === 'user' ? 'on' : ''} onClick={() => setScope('user')}>
-            {t('s_everywhere')}
-          </button>
-          <button role="radio" aria-checked={scope === 'project'} className={scope === 'project' ? 'on' : ''} onClick={() => setScope('project')}>
-            {t('s_thisProject')}
-          </button>
-        </div>
+        <Seg value={scope} label={t('s_where')} options={[{ value: 'user', label: t('s_everywhere') }, { value: 'project', label: t('s_thisProject') }]} onChange={setScope} />
       </Field>
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>
@@ -85,48 +83,46 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   )
 }
 
-/** Settings → Skills: playbooks the agent loads when they fit. */
-export function SkillsPanel({ skills, set }: { skills: SkillRow[] | null; set: (s: SkillRow[]) => void }) {
+function SkillTable({ rows, onOpen, onToggle }: { rows: SkillRow[]; onOpen: (s: SkillRow) => void; onToggle: (s: SkillRow, on: boolean) => void }) {
+  const t = useT()
+  return (
+    <table className="tb">
+      <tbody>
+        {rows.map((s) => (
+          <tr key={s.name} className={s.enabled ? '' : 'is-off'}>
+            <td>
+              <b><bdi dir="ltr">{s.name}</bdi></b>
+              <div className={s.warnings?.length ? 'bad' : 't3'} dir="auto">{s.warnings?.length ? t('sk_warn', { what: scanLines(s.warnings, t)[0]! }) : s.description}</div>
+            </td>
+            {s.source === 'builtin' ? null : <td className="t3">{t(`s_src_${s.source}` as 's_src_user')}</td>}
+            <td><button className="link" onClick={() => onOpen(s)}>{s.editable ? t('edit') : t('s_view')}</button></td>
+            <td><Switch checked={s.enabled} onChange={(v) => onToggle(s, v)} label={<span className="sr-only">{s.name}</span>} /></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/** Settings → Skills: written instructions the agent loads when they fit, and the ones it would like to add. */
+export function SkillsPage() {
   const t = useT()
   const { act } = useAct()
+  const res = useResource<SkillRow[]>('/api/manage/skills')
+  const proposals = useResource<ProposalRow[]>('/api/manage/skill-proposals')
   const [open, setOpen] = useState<SkillRow | null>(null)
   const [creating, setCreating] = useState(false)
-  if (!skills) return <p className="muted pad">{t('loading')}</p>
+  const skills = res.data
+  const toggle = (s: SkillRow, on: boolean): void => void act('toggle', () => api<SkillRow[]>('PATCH', `${BASE}/${encodeURIComponent(s.name)}`, { enabled: on })).then((r) => r && res.set(r))
+  const mine = (skills ?? []).filter((s) => s.source !== 'builtin')
   return (
-    <div>
-      <div className="lede-row">
-        <p className="lede">{t('s_sub')}</p>
-        <Button icon="plus" onClick={() => setCreating(true)}>
-          {t('s_new')}
-        </Button>
-      </div>
-      <ul className="rows">
-        {skills.map((s) => (
-          <li key={s.name} className={`rowitem${s.enabled ? '' : ' is-off'}`}>
-            <div className="rowitem-main">
-              <div className="rowitem-title">
-                <strong className="mono" dir="ltr">{s.name}</strong>
-                <Badge tone={s.source === 'builtin' ? 'muted' : s.source === 'project' ? 'accent' : 'brand'}>{t(`s_src_${s.source}` as 's_src_user')}</Badge>
-              </div>
-              <span className="muted" dir="auto">{s.description}</span>
-            </div>
-            <Button small kind="ghost" onClick={() => setOpen(s)}>
-              {s.editable ? t('edit') : t('s_view')}
-            </Button>
-            <Switch checked={s.enabled} onChange={(v) => void act('toggle', () => api<SkillRow[]>('PATCH', `${BASE}/${encodeURIComponent(s.name)}`, { enabled: v })).then((r) => r && set(r))} label={<span className="sr-only">{s.name}</span>} />
-          </li>
-        ))}
-      </ul>
-      {open ? <Editor skill={open} onClose={() => setOpen(null)} onSaved={set} /> : null}
-      {creating ? (
-        <CreateDialog
-          onClose={() => setCreating(false)}
-          onCreated={(list, name) => {
-            set(list)
-            setOpen(list.find((s) => s.name === name) ?? null)
-          }}
-        />
-      ) : null}
-    </div>
+    <Page title={t('t_skills')} about={t('sk_about')} action={<Button onClick={() => setCreating(true)}>{t('s_new')}</Button>}>
+      <ProposalsPanel rows={proposals.data} set={proposals.set} onInstalled={res.reload} />
+      {skills ? null : <p className="t3">{res.error ?? t('loading')}</p>}
+      {skills ? <Part title={t('sk_yours')} about={mine.length ? undefined : t('sk_none')}>{mine.length ? <SkillTable rows={mine} onOpen={setOpen} onToggle={toggle} /> : null}</Part> : null}
+      {skills ? <Part title={t('sk_builtin')}><SkillTable rows={skills.filter((s) => s.source === 'builtin')} onOpen={setOpen} onToggle={toggle} /></Part> : null}
+      {open ? <Editor skill={open} onClose={() => setOpen(null)} onSaved={res.set} /> : null}
+      {creating ? <CreateDialog onClose={() => setCreating(false)} onCreated={(list, name) => (res.set(list), setOpen(list.find((s) => s.name === name) ?? null))} /> : null}
+    </Page>
   )
 }

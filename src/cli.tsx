@@ -27,6 +27,7 @@ import type { Session } from './core/types.js'
 import { PERMISSION_MODES } from './core/types.js'
 import { parsePermissionMode } from './core/modes.js'
 import { cliCommandHelp, cliUsage, helpAfterCommand, unknownCommandMessage } from './cli-help.js'
+import { trustProject } from './security/project-trust.js'
 
 
 async function main(): Promise<void> {
@@ -280,7 +281,7 @@ function enterFullscreen(fullscreen: boolean, mouse: boolean): () => void {
 
 async function headlessRun(args: string[]): Promise<void> {
   const objective = args.find((a) => !a.startsWith('--'))
-  if (!objective) fail('Usage: vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--yes] [--permissions ask|risky|auto|bypass]')
+  if (!objective) fail('Usage: vara run "<objective>" [--goal] [--plan] [--cwd <dir>] [--verify <cmd>] [--publish] [--yes] [--trust-project] [--permissions ask|risky|auto|bypass]')
 
   const flag = (name: string): string | undefined => {
     const i = args.indexOf(name)
@@ -306,13 +307,19 @@ async function headlessRun(args: string[]): Promise<void> {
     model: flag('--model') ?? config.provider.model,
   })
   // Nobody answers questions in a headless run: risky commands are refused unless --yes allows every command.
-  if (args.includes('--yes')) config = { ...config, agent: { ...config.agent, shellApproval: 'off' } }
+  // A "never" on the Permissions page still stands.
+  if (args.includes('--yes')) config = { ...config, agent: { ...config.agent, shellApproval: 'off', kinds: { ...config.agent.kinds, ...(config.agent.kinds.install === 'ask' ? { install: 'allow' as const } : {}) } } }
+  if (args.includes('--publish')) config = { ...config, allowPublish: true }
   // --permissions ask|risky|auto|bypass: this run only, the same modes as /permissions and the browser.
   const wantPermissions = flag('--permissions')
   const permissions = wantPermissions === undefined ? undefined : parsePermissionMode(wantPermissions)
   if (permissions === null) fail(`--permissions must be one of: ${PERMISSION_MODES.join(', ')}`)
+  // Nobody is asked whether to trust the folder's own instructions, skills and memory: --trust-project says yes
+  // for the folder as it is now (remembered, like a yes in the terminal or the browser). Without it they are left out.
+  if (args.includes('--trust-project')) trustProject(parsed.cwd)
   const session = createSession(parsed, config)
   if (permissions) session.config.permissions = permissions
+  session.config.client = { surface: 'headless' }
   await saveSession(session)
 
   await runHeadless(session, config)
