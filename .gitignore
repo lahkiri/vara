@@ -12,3 +12,5 @@ ui/ask.html
 ui/proven.html
 ui/unproven.html
 ui/app.css
+out/
+out2/

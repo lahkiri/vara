@@ -2,6 +2,7 @@ name: Film
 on:
   push:
     branches: [media/film]
+    paths-ignore: ['**.md', '**.mp4', '.gitignore', '.github/**']
 jobs:
   render:
     runs-on: ubuntu-latest
