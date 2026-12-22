@@ -1,0 +1,35 @@
+name: Film
+on:
+  push:
+    branches: [media/film]
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: npm init -y >/dev/null && npm i --no-audit --no-fund playwright-core@1.49.1
+      - run: |
+          python3 -m http.server 7801 --bind 127.0.0.1 >/dev/null 2>&1 &
+          sleep 1; mkdir seg
+          node render.mjs $(( ${{ matrix.part }} * 120 )) $(( ${{ matrix.part }} * 120 + 120 )) seg/$(printf %02d ${{ matrix.part }}).mkv
+      - uses: actions/upload-artifact@v4
+        with: { name: 'seg-${{ matrix.part }}', path: seg, if-no-files-found: error }
+  join:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'seg-*', path: seg, merge-multiple: true }
+      - run: |
+          for f in seg/*.mkv; do echo "file '$f'"; done > list.txt
+          ffmpeg -loglevel error -f concat -safe 0 -i list.txt -i score.wav -map 0:v -map 1:a -vf "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset slow -crf 14 -profile:v high -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 320k -movflags +faststart -shortest vara-30s-16x9.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,duration -of csv vara-30s-16x9.mp4; ls -la vara-30s-16x9.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: film, path: vara-30s-16x9.mp4 }

@@ -1,0 +1,14 @@
+snd/
+seg/
+src/
+*.f32
+edit*.py
+all.*
+render.log
+ui/*.png
+pitch.py
+ui/fail.html
+ui/ask.html
+ui/proven.html
+ui/unproven.html
+ui/app.css

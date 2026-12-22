@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Plex;src:url(fonts/plex-sans-latin.woff2);font-weight:100 700}
+@font-face{font-family:Mono;src:url(fonts/plex-mono-400.woff2);font-weight:400}
+@font-face{font-family:Mono;src:url(fonts/plex-mono-500.woff2);font-weight:500}
+*{box-sizing:border-box}html,body{margin:0;background:#0E0F10}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:#0E0F10;-webkit-font-smoothing:antialiased;font-family:Plex}
+.l{position:absolute;inset:0}
+.w{position:absolute;white-space:pre;font-weight:600;line-height:1;letter-spacing:-.045em;color:#ECEDEE;overflow:hidden;padding:.14em .08em .26em .06em}
+.w span{display:inline-block;will-change:auto}.w b{display:inline-block;width:0;height:0}
+iframe{position:absolute;border:0;width:1280px;height:720px;transform-origin:0 0;left:0;top:0;color-scheme:dark}
+.abs{position:absolute}
+.dev{position:absolute;overflow:hidden;background:#0E0F10}
+#B{-webkit-mask:linear-gradient(#000 82%,transparent 97%)}</style></head><body><div id="stage">
+<div class="l" id="ground"></div>
+<svg class="abs" id="behind" viewBox="0 0 637.6 160"><path fill="#ECEDEE" d="M1.88 21A14 14 0 0 1 26.12 7L90.21 118L154.3 7A14 14 0 0 1 178.54 21L102.33 153A14 14 0 0 1 78.09 153ZM135.82 139A14 14 0 0 0 160.07 153L224.16 42L288.24 153A14 14 0 0 0 312.49 139L236.28 7A14 14 0 0 0 212.03 7ZM372.37 146A14 14 0 0 1 344.37 146L344.37 14A14 14 0 0 1 372.37 14ZM358.37 0H404.37A51.62 51.62 0 0 1 404.37 103.24H358.37Z M372.37 28V75.24H404.37A23.62 23.62 0 0 0 404.37 28ZM382.24 96.24A14 14 0 0 1 406.49 82.24L439.26 139A14 14 0 0 1 415.01 153ZM459.01 139A14 14 0 0 0 483.26 153L547.35 42L611.43 153A14 14 0 0 0 635.68 139L559.47 7A14 14 0 0 0 535.22 7Z"/></svg>
+<iframe id="A" src="ui/fail.doc.html"></iframe>
+<iframe id="B" src="ui/ask.doc.html"></iframe>
+<iframe id="D" src="ui/proven.doc.html"></iframe>
+<div class="abs" id="note" style="left:112px;top:962px;font:400 27px Plex;color:#8B8E93">Real interface. Demo project, sequence shortened.</div>
+<div class="l" id="titles"></div>
+<div class="l" id="light" style="background:#F2F3F3"></div>
+<div class="l" id="devs">
+ <div class="dev" id="web"><iframe id="W" src="ui/proven.doc.html"></iframe></div>
+ <div class="dev" id="term"><img src="term.png" class="abs" style="left:0;top:0;width:100%"></div>
+ <div class="dev" id="phone"><img src="phone.png" class="abs" style="left:0;top:0;width:100%"></div>
+</div>
+<div class="l" id="titles2"></div>
+<div class="l" id="world"></div>
+<div class="l" id="amber"><iframe id="C" src="ui/ask.doc.html"></iframe><div class="l" id="titlesA"></div>
+ <svg class="abs" id="cur" width="112" height="112" viewBox="0 0 24 24" style="overflow:visible;filter:drop-shadow(0 6px 10px rgb(0 0 0/.35))"><path d="M4 2.2v17.2l4.7-4.4 2.9 6.6 3.2-1.4-2.9-6.5h6.3z" fill="#fff" stroke="#0E0F10" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+<div class="l" id="green"></div>
+<div class="l" id="end"></div>
+<div class="abs" id="dot" style="border-radius:50%"></div>
+</div>
+<script type="module" src="film.js"></script></body></html>
