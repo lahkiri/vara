@@ -160,12 +160,12 @@ window.seek=t=>{
     cells.forEach((c,j)=>{const a=19.6+j*.07,b=20.42+j*.12,p=k(t,a,b,bez(.5,0,.12,1));st(c.s,{transform:`translateY(${(-480*c.n*p).toFixed(2)}px)`})})}
   // 7. three places, one number
   const lOn=t>=21.4&&t<26.3;show(light,lOn);show($('#devs'),lOn);show($('#titles2'),lOn)
-  if(lOn){const T=[21.72,22.75,23.6],pull=k(t,24.45,25.05,E.io),drop=k(t,25.42,25.9,E.in)
+  if(lOn){const T=[21.72,22.5,23.25],pull=k(t,24.0,24.6,E.io),drop=k(t,25.42,25.9,E.in)
     const lay={web:{x:462,y:326,s:1.04},term:{x:112,y:512,s:.54},phone:{x:1524,y:372,s:.62}}
-    Object.entries(devs).forEach(([n,d],i)=>{const on=t>=T[i]&&(t>=24.45||i===2||t<T[i+1]);show(d.el,on);if(!on)return
-      const e=i===0?k(t,T[0],T[0]+.5,E.out):1,L=lay[n],pz=mix(1.16,1,k(t,21.72,24.2,E.lin)),x=mix(N.x+(d.x-N.x)*pz,L.x,pull),y=mix(N.y+(d.y-N.y)*pz,L.y,pull),s=mix(pz,L.s,pull)
-      const hid=i<2&&pull<.02?0:1;st(d.el,{opacity:(t<24.45?e:hid).toFixed(3),transform:`translate(${x.toFixed(2)}px,${(y+(1-e)*60+drop*(1100+i*90)).toFixed(2)}px) scale(${s.toFixed(4)})`,zIndex:n==='web'?1:n==='term'?0:2})})
-    dn.forEach((w,i)=>play(w,t,T[i]+(i?-.02:.05),i<2?T[i+1]-.16:24.42,{step:.016,din:.45,dout:.16,ostep:.006}));play(three,t,24.6,25.4,{step:.012,din:.5,dout:.25,ostep:.004})}
+    Object.entries(devs).forEach(([n,d],i)=>{const on=t>=T[i]&&(t>=24.0||i===2||t<T[i+1]);show(d.el,on);if(!on)return
+      const e=i===0?k(t,T[0],T[0]+.5,E.out):1,L=lay[n],pz=mix(1.16,1,k(t,21.72,24.0,E.out)),x=mix(N.x+(d.x-N.x)*pz,L.x,pull),y=mix(N.y+(d.y-N.y)*pz,L.y,pull),s=mix(pz,L.s,pull)
+      const hid=i<2&&pull<.02?0:1;st(d.el,{opacity:(t<24.0?e:hid).toFixed(3),transform:`translate(${x.toFixed(2)}px,${(y+(1-e)*60+drop*(1100+i*90)).toFixed(2)}px) scale(${s.toFixed(4)})`,zIndex:n==='web'?1:n==='term'?0:2})})
+    dn.forEach((w,i)=>play(w,t,T[i]+(i?-.02:.05),i<2?T[i+1]-.16:23.94,{step:.016,din:.45,dout:.16,ostep:.006}));play(three,t,24.1,25.42,{step:.012,din:.5,dout:.25,ostep:.004})}
   // 8. the mark
   const eIn=k(t,25.55,26.1,E.io),eOn=t>=25.55;show($('#end'),eOn)
   const path=u=>u<.5?{x:mix(mS.x,mM.x,u*2),y:mix(mS.y,mM.y,u*2)}:{x:mix(mM.x,mE.x,u*2-1),y:mix(mM.y,mE.y,u*2-1)},u=k(t,26.35,27.25,bez(.6,0,.2,1))
@@ -183,10 +183,10 @@ window.seek=t=>{
     else if(t<11.5)d={...hop(D2,D3,9.42,9.8),c:col(C.run,C.warn,k(t,11.2,11.5,E.soft))}
     else if(t<14.62)d={x:amC.x,y:amC.y,r:mix(r1,0,k(t,11.9,12,E.lin)),c:C.warn}
     else if(t<21.5)d={...D5,c:t<17.95?col(C.warn,C.mut,k(t,15.1,15.5,E.soft)):col(C.mut,C.ok,k(t,17.95,18.05,E.soft)),r:t>18.5&&t<18.9?13:t>=18.9?0:13*(1+.55*Math.sin(clamp((t-17.95)/.4)*Math.PI))}
-    else if(t<22.7)d={...D6[0],c:C.ok}
-    else if(t<23.55)d={...hop(D6[0],D6[1],22.72,23.0),c:C.ok}
-    else if(t<24.5)d={...hop(D6[1],D6[2],23.57,23.85),c:C.ok}
-    else if(t<25.7)d={...hop(D6[2],D7,24.55,24.95),c:C.ok}
+    else if(t<22.45)d={...D6[0],c:C.ok}
+    else if(t<23.2)d={...hop(D6[0],D6[1],22.47,22.75),c:C.ok}
+    else if(t<24.0)d={...hop(D6[1],D6[2],23.22,23.5),c:C.ok}
+    else if(t<25.7)d={...hop(D6[2],D7,24.05,24.5),c:C.ok}
     else{const q=k(t,25.7,26.35,E.io),a=D7,p=path(u);d=t<26.35?{x:mix(a.x,mS.x,q),y:mix(a.y,mS.y,q)-Math.sin(q*Math.PI)*90,r:mix(a.r,mR,q),c:C.ok}:{...p,r:mR*(1+.13*Math.sin(clamp((t-27.25)/.35)*Math.PI)),c:C.ok}}}
   const hideDot=t>=12&&t<14.62||t>=18.9&&t<21.5;show(dot,!hideDot);const s=Math.max(d.r,.01)*2
   st(dot,{width:'200px',height:'200px',left:'-100px',top:'-100px',background:d.c,transform:`translate(${d.x.toFixed(3)}px,${d.y.toFixed(3)}px) scale(${(s/200).toFixed(5)})`})
