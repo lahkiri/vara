@@ -158,7 +158,7 @@ private fun Greeting(s: HomeState, a: HomeActions) {
         if (!ready) Group {
             ListRow(stringResource(R.string.welcome_computer), subtitle = stringResource(R.string.welcome_computer_body), icon = VIcons.Computer, onClick = a.connect)
             ListRow(stringResource(R.string.home_add_key), subtitle = stringResource(R.string.home_add_key_body), icon = VIcons.Key, onClick = a.addKey)
-        }
+        } else if (s.phoneReady && s.host == null) LinuxOffer(s.linux, a.installLinux)
     }
 }
 

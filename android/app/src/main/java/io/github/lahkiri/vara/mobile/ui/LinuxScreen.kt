@@ -135,7 +135,7 @@ fun LinuxScreen(s: LinuxState, a: LinuxActions) {
                     item {
                         Text(
                             stringResource(R.string.lx_diag_body, s.distro?.label ?: "", s.abis.joinToString(), s.coreTag ?: "?", s.sizeBytes / 1_048_576),
-                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp),
                         )
                     }
                     item { TextButton(onClick = { showLog = !showLog }, modifier = Modifier.padding(horizontal = 12.dp)) { Text(stringResource(if (showLog) R.string.lx_hide_log else R.string.lx_show_log)) } }

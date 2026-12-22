@@ -79,8 +79,10 @@ class LinuxService : Service() {
             return START_NOT_STICKY
         }
         if (!env.running) Thread({
+            // One that outlived the app is used as it is: it may be in the middle of something.
+            env.find()
             // The moment nobody is working in it: change to the newer VARA first. A failed update starts the one that is there.
-            if (app.prefs.autoUpdateCore && app.prefs.newestTag?.let { Updates.behind(env.installed()?.second, it) } == true)
+            if (!env.running && app.prefs.autoUpdateCore && app.prefs.newestTag?.let { Updates.behind(env.installed()?.second, it) } == true)
                 env.updateCore(Updates.Channel.of(app.prefs.channel), quiet = true)
             env.start()
             App.main.post { if (!env.running) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() } else watch() }

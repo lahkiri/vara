@@ -93,12 +93,16 @@ class App : Application() {
     fun needLinux() {
         if (linux.running) return
         if (linux.installed() == null) throw java.io.IOException(getString(R.string.lx_none))
+        if (linux.status.phase == LinuxEnv.Phase.FAILED) linux.refresh() // an old failure says nothing about this try
         main.post { prefs.linuxOn = true; keepLinux() }
         val end = System.currentTimeMillis() + 100_000
+        var idle = 0
         while (System.currentTimeMillis() < end) {
             if (linux.running && linux.status.phase == LinuxEnv.Phase.RUNNING) return
             if (linux.status.phase == LinuxEnv.Phase.FAILED) break
             Thread.sleep(250)
+            // It was being updated a moment ago, or Android refused the first try.
+            if (linux.status.phase == LinuxEnv.Phase.READY && ++idle % 12 == 0) main.post { keepLinux() }
         }
         throw java.io.IOException(linux.status.error ?: getString(R.string.lx_failed))
     }
