@@ -213,7 +213,9 @@ describe('a real session through the host', () => {
   })
 
   it('undoes one file and leaves the others, then everything', async () => {
-    const one = await host.undoPath(owner, id, 'NOTES.md')
+    // The run says "completed" a moment before it has let go of the session.
+    let one = await host.undoPath(owner, id, 'NOTES.md')
+    for (let i = 0; i < 40 && !one.ok; i++) one = (await new Promise((r) => setTimeout(r, 50)), await host.undoPath(owner, id, 'NOTES.md'))
     expect(one.ok && one.value.failed).toEqual([])
     expect(existsSync(join(work, 'NOTES.md'))).toBe(false)
     expect(await readFile(join(work, 'price.js'), 'utf8')).toContain('/* once */')

@@ -741,7 +741,7 @@ const en = {
   dv_lastSeen: "Last seen",
   dv_revoke: "Sign out",
   dv_revokeConfirm: "Sign out \"{name}\"? It stops working at once and must be paired again.",
-  cmd_gatewayHelp: 'Reach VARA from Telegram: token, pairing, on/off',
+  cmd_gatewayHelp: 'Reach VARA from Telegram, Discord or Slack',
   gw_sub: 'Reach VARA from the messaging apps you already use. Set up only the ones you want: each is off until you give it its token, pair one private chat, and switch it on. Only that chat can talk to VARA.',
   gw_step1: '1 · Connect your bot',
   gw_step1Help: 'In Telegram open @BotFather, send /newbot and copy the token it gives you. It is checked with Telegram and kept in the encrypted vault; it is never shown again.',
@@ -1498,6 +1498,10 @@ const en = {
   er_continue: 'Continue',
   er_continueSay: 'Continue.',
   er_models: 'Open Models',
+  cmd_limitHelp: 'Stop at an amount',
+  cmd_savingsHelp: 'An estimate, and how it is counted',
+  cmd_routeHelp: 'Strong, standard and cheap',
+  cmd_scheduleHelp: 'Work that starts on its own',
 } as const
 
 export type Key = keyof typeof en
@@ -2236,7 +2240,7 @@ const ar: Record<Key, string> = {
   dv_lastSeen: "آخر ظهور",
   dv_revoke: "أخرجه",
   dv_revokeConfirm: "إخراج «{name}»؟ يتوقف فورًا ويجب ربطه من جديد.",
-  cmd_gatewayHelp: 'تواصل مع VARA من Telegram: التوكن والربط والتشغيل',
+  cmd_gatewayHelp: 'كلّم VARA من Telegram أو Discord أو Slack',
   gw_sub: 'تواصل مع VARA من تطبيقات المراسلة التي تستعملها أصلاً. اضبط ما تريده فقط: كلٌّ معطّل حتى تعطيه توكنه وتقرن محادثة خاصة واحدة وتشغّله. ولا يكلّم VARA إلا تلك المحادثة.',
   gw_step1: '١ · اربط بوتك',
   gw_step1Help: 'في Telegram افتح @BotFather وأرسل /newbot وانسخ التوكن الذي يعطيك. يُفحص مع Telegram ويُحفظ في الخزنة المشفّرة ولا يظهر ثانية.',
@@ -2993,6 +2997,10 @@ const ar: Record<Key, string> = {
   er_continue: 'أكمل',
   er_continueSay: 'أكمل.',
   er_models: 'افتح النماذج',
+  cmd_limitHelp: 'التوقف عند مبلغ',
+  cmd_savingsHelp: 'تقدير، وكيف يُحسب',
+  cmd_routeHelp: 'قوي وعادي ورخيص',
+  cmd_scheduleHelp: 'عمل يبدأ من تلقاء نفسه',
 }
 
 const dictionaries: Record<Lang, Record<Key, string>> = { en, ar }

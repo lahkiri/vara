@@ -283,11 +283,15 @@ function Shell({
       add({ id: 'g:team', slash: 'team', group: 'go', title: t('admin'), description: t('cmd_teamHelp'), run: () => setRoute({ page: 'settings', tab: 'team' }) })
       add({ id: 'g:providers', slash: 'providers', group: 'settings', title: t('t_models'), description: t('cmd_providersHelp'), run: () => setRoute({ page: 'settings', tab: 'models' }) })
       add({ id: 'g:agent', slash: 'agent', group: 'settings', title: t('t_agent'), description: t('cmd_agentHelp'), run: () => setRoute({ page: 'settings', tab: 'agent' }) })
-      add({ id: 'g:gateway', slash: 'gateway', group: 'settings', title: t('t_gateways'), description: t('cmd_gatewayHelp'), run: () => setRoute({ page: 'settings', tab: 'messaging' }) })
+      add({ id: 'g:limit', slash: 'limit', group: 'settings', title: t('co_limit'), description: t('cmd_limitHelp'), run: () => setRoute({ page: 'settings', tab: 'cost' }) })
+      add({ id: 'g:savings', slash: 'savings', group: 'settings', title: t('co_saved'), description: t('cmd_savingsHelp'), run: () => setRoute({ page: 'settings', tab: 'cost' }) })
+      add({ id: 'g:route', slash: 'route', group: 'settings', title: t('mo_which'), description: t('cmd_routeHelp'), run: () => setRoute({ page: 'settings', tab: 'models' }) })
+      add({ id: 'g:schedule', slash: 'schedule', group: 'settings', title: t('t_schedule'), description: t('cmd_scheduleHelp'), run: () => setRoute({ page: 'settings', tab: 'schedule' }) })
+      add({ id: 'g:gateway', slash: 'gateway', group: 'settings', title: t('t_messaging'), description: t('cmd_gatewayHelp'), run: () => setRoute({ page: 'settings', tab: 'messaging' }) })
       add({ id: 'g:skills', slash: 'skills', group: 'settings', title: t('t_skills'), description: t('cmd_skillsHelp'), run: () => setRoute({ page: 'settings', tab: 'skills' }) })
       add({ id: 'g:memory', slash: 'memory', group: 'settings', title: t('t_memory'), description: t('cmd_memoryHelp'), run: () => setRoute({ page: 'settings', tab: 'memory' }) })
       add({ id: 'g:models', slash: 'models', group: 'settings', title: t('cmd_models'), description: t('cmd_modelsHelp'), run: () => setRoute({ page: 'settings', tab: 'models' }) })
-      add({ id: 'g:connectors', slash: 'connectors', group: 'settings', title: t('t_connectors'), description: t('cmd_connectorsHelp'), run: () => setRoute({ page: 'settings', tab: 'tools' }) })
+      add({ id: 'g:connectors', slash: 'connectors', group: 'settings', title: t('to_add'), description: t('cmd_connectorsHelp'), run: () => setRoute({ page: 'settings', tab: 'tools' }) })
       add({
         id: 'g:provider',
         slash: 'provider',
@@ -308,7 +312,7 @@ function Shell({
           }
         },
       })
-      add({ id: 'g:mcp', slash: 'mcp', group: 'settings', title: t('t_mcp'), description: t('cmd_mcpHelp'), run: () => setRoute({ page: 'settings', tab: 'tools' }) })
+      add({ id: 'g:mcp', slash: 'mcp', group: 'settings', title: t('t_tools'), description: t('cmd_mcpHelp'), run: () => setRoute({ page: 'settings', tab: 'tools' }) })
     }
     add({ id: 'g:palette', slash: 'palette', group: 'go', title: t('pal_title'), shortcut: 'Ctrl K', run: () => setPalette(true) })
     add({ id: 'g:help', slash: 'help', group: 'go', title: t('cmd_help'), description: t('cmd_helpHelp'), run: () => setHelp(true) })

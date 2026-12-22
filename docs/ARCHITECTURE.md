@@ -135,7 +135,7 @@ There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrc
 | `delegate` `skill` `escalate` | ✓ | ✓ |
 | `switch_mode` | ✓ (needs approval) | ✓ (needs approval) |
 | `skill_write` `skill_toggle` `mcp_manage` | ✗ | ✓ (each needs approval, §7.7) |
-| `complete` | — | ✓ — followed by independent verification |
+| `complete` | The / and @ menus in the message box (Tab or Enter picks) | same |
 | MCP tools (`mcp__<server>__<tool>`) | only those the server marks read-only | ✓ |
 
 **The core principle:** permissions are **enforced on the tool itself**, not by telling the model not to write. The only path to execution is `authorize()` in `tools/permissions.ts`:
@@ -429,14 +429,18 @@ React 18 bundled by esbuild into the host (see `ui-assets.ts`). Key points:
 - **Safe rendering:** a small markdown parser produces nodes (no `innerHTML`); only `http(s)` and `mailto` links are clickable.
 - **Live updates:** `fetch`-based SSE so the token stays in a header; reconnects with backoff and resumes after the last event id. Events carry the host's timestamp, so a replay after a reload keeps the real timeline.
 - **Commands everywhere:** one command list (`ui/src/commands.ts`) feeds `/` in the message box, the palette (`Ctrl K`) and `/help`; a command that is not allowed for the person is simply absent.
-- **A workbench, not a page** (`Workbench.tsx`): sidebar | tab strip with one or two sessions | side panel | bottom dock | status bar.
-  - *Resizing is pure math* (`layout.ts`, unit-tested). Drag a handle, or focus it and press ← → (↑ ↓ for the dock); Shift takes 64 px instead of 16, Home / End go to the limits, Enter or a double click resets that pane. Handles are real ARIA separators (`aria-valuenow`). Limits: sidebar 200–440 px, side panel 280–720 px, dock 120–640 px. The conversation never gets narrower than 360 px: the side panel gives way first, then the sidebar, and the saved sizes are left alone, so a larger window brings the layout back.
-  - *Layouts:* status bar → Layout, or `/layout-focus`, `/layout-review`, `/layout-swarm`, `/layout-preview`; `/layout-reset` restores the default. Remembered per browser (`localStorage`: `vara.layout.v1`, open tabs `vara.tabs.v1`, folder scope `vara.scope`) and never sent to the host.
-  - *Tabs* (`tabs.ts`): open sessions are tabs (at most 12). Drag a tab to reorder it, or onto the right half of the conversation to open it beside the current one (split view, two sessions, from 1100 px wide); the divider between them resizes like the others. From the keyboard: Alt ← / → switch, Alt Shift ← / → move, Delete closes. A tab whose session no longer exists is dropped.
-  - *Side panel* of the focused session: Proof, Cost, Agents, Files, Tools. *Dock:* Output (a terminal-like feed of what ran and what came back; `/last` jumps to the last call), Preview (the running app), Events (this page's live event log).
-  - Below 900 px the side panel and the dock become drawers, the sidebar a menu, and split view is off.
-- **Sub-agents are first-class** (`swarm-model.ts`, `AgentsPanel.tsx`, tested): every `delegate` call is a *run*. A run is rebuilt from two sources: the saved conversation (the call's plan and its merged report; survives a reload) and the live `subagent` / `swarm_report` events. The Agents panel shows the run's state, a **Trace** (one lane per agent on a shared time axis, elbow lines for dependencies; runs read back from the saved conversation have no timestamps, so their lanes are placed by dependency level and the panel says so) or a list, each agent's steps, calls, cost and report, and the merged report. The conversation draws the same team inline, the session header and the status bar show `n of m running`, and `Ctrl Shift A` or `/agents` opens the panel. **Cost is never invented:** a finished agent's calls and cost come from the host, an unknown cost shows as *unknown* (never `$0`), and the running total is "at least" while any agent's cost is unknown. A host that sends no per-agent figures falls back to the merged report's totals. **Cancel:** `POST /api/sessions/:id/agents/cancel` with `{ "id": "<task>" }` cancels one running agent, with no id the whole swarm; the session itself carries on (pause and stop are separate buttons).
-- **Pages:** home (start screen), session (conversation, composer), Team (owner), Settings (owner: models & providers, agent, skills, connectors, MCP; everyone: look & feel, this host). English and Arabic (`i18n.ts`, right-to-left via logical CSS properties, including the layout and the trace), 9 themes, a mobile layout, visible keyboard focus, reduced motion respected.
+- **A workbench, not a page** (`Workbench.tsx`): the sidebar, and one sheet with the conversation and the work beside it.
+  - *The thread* (`steps.ts`, `Thread.tsx`): one line runs from the request to the proof. Tool calls become steps in plain words ("Read 6 files", "Changed coupons.ts +5 −5", "Ran npm test, 45 passed"); a finished run folds into one line, and its last command stays in view. What waits for the person (an approval, a question, a problem) ends the thread as a card, and is the only thing with a coloured edge.
+  - *The work* (`Work.tsx`): Proof, Changes, Terminal, Preview, Files; Agents when there are any; Cost, Tools and Log under More. A step opens its own evidence: a changed file opens in Changes, a command in Terminal.
+  - *Resizing is pure math* (`layout.ts`, unit-tested). Drag a handle, or focus it and press ← →; Shift takes 64 px instead of 16, Home / End go to the limits, Enter or a double click resets it. Handles are real ARIA separators. The work keeps at least 380 px: the conversation gives way first, then the sidebar, and the saved sizes are left alone.
+  - *Below 960 px* there is one column: Session, Proof, Changes and More are tabs over it, and the sidebar is a drawer. From 1100 px two sessions fit side by side (`Ctrl \`).
+  - *Remembered per browser* (`localStorage`: `vara.layout.v2`, `vara.prefs`, open tabs, folder scope) and never sent to the host. Open sessions as tabs is a switch in Appearance.
+- **Proof, point by point** (`src/core/proof.ts`): before it changes anything the agent states what must be true at the end (`todo` with `mustBeTrue`); those points replace the single "the objective is met" requirement, and can be joined by others but never dropped. At the end it names the command that checks each point. Whether that command ran, passed, and ran on the final files is VARA's own record; a point is *proven* only by that record, and the page says which points are not.
+- **Changes** (`src/core/session-changes.ts`): a real line diff of every file the session touched against its first saved copy, with undo per file. Files changed by a command (an install) are not in it, and the page says so.
+- **Settings**: thirteen pages in four groups, the same names in the terminal and the app: Agent (Models, Permissions, How it works, Memory, Skills), Connections (Tools, Messaging apps, Devices, Team), Usage (Cost and limits, Schedule), This computer (Appearance, About and updates). Every page is made of the same few parts (`rows.tsx`).
+- **Sub-agents are first-class** (`swarm-model.ts`, `AgentsPanel.tsx`, tested): every `delegate` call is a *run*, rebuilt from the saved conversation and the live `subagent` / `swarm_report` events. The Agents tab shows one lane per agent on a shared clock, its time and cost, and what it found. A run read back from the saved conversation has no timestamps, so its lanes are placed by dependency and the page says so. **Cost is never invented:** an unknown cost shows as *unknown*, never `$0`. **Cancel:** `POST /api/sessions/:id/agents/cancel` with `{ "id": "<task>" }` cancels one running agent, with no id all of them; the session itself carries on.
+- **Colours** come from one file, `design/tokens.mjs` (see `DESIGN.md`): green is proven, amber waits for you, violet is working, red is removed or broken; everything else is neutral. A test refuses any other colour in a stylesheet and checks the contrast of every pair in every theme.
+- **English and Arabic** (`i18n.ts`): right to left with logical CSS properties; code, paths and diffs stay left to right; numbers take the right word form in both languages.
 - **Owner token** lives in sessionStorage; a guest's in localStorage. Tests cover the pure logic (`tests/ui-logic.test.ts`, `tests/ui-workbench.test.ts`) and the routes the UI depends on (`tests/agents-http.test.ts`).
 
 ### Terminal ↔ browser parity
@@ -449,47 +453,47 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
 
 | Terminal command | In the browser | Same? |
 | --- | --- | --- |
-| `/new` | New session tab (Ctrl Shift O); the + button in the tab strip | same |
+| `/new` | New session (Ctrl Shift O) at the top of the sidebar | same |
 | `/palette` | Command palette (Ctrl K) | same |
-| `/sessions` | Sidebar filter and the "this folder / all folders" switch; /sessions --all | same |
+| `/sessions` | The sidebar: what needs you first, then by day; Search (Ctrl K); /sessions --all for every folder | same |
 | `/resume` | Open by the start of an id, or click a session in the sidebar | same |
 | `/mode` | Mode menu in the message box; Alt M flips plan/build | same |
 | `/permissions` | Permissions menu in the message box (owner); /permissions in the palette | same |
 | `/kind` | In a session: task or goal; Auto is chosen on the start screen | adapted |
-| `/providers` | Settings → Models & providers | same |
+| `/providers` | Settings → Models | same |
 | `/provider` | Makes another provider (and optionally a model) the default | same |
 | `/model` | Model menu in the message box | same |
-| `/models` | Settings → Models: status, context and thinking per model, with a filter | same |
-| `/context` | Side panel → Cost: window, usage and where the size comes from | same |
+| `/models` | Settings → Models: which model does what, each provider’s list, size, thinking, price, tests | same |
+| `/context` | The Context gauge in the header; the Cost tab says what fills it and where the size comes from | same |
 | `/settings` | Settings (Ctrl O) | same |
-| `/theme` | Nine themes; Settings → Look and feel | same |
-| `/agents` | Side panel → Agents (Ctrl Shift A): your agents (@Name, in their colours), roles, status, trace, calls and cost, reports; cancel one agent or all | same |
-| `/mcp` | Settings → MCP servers (add, switch, reconnect, remove) | same |
-| `/connectors` | Settings → Connectors (guided token entry) | same |
+| `/theme` | Settings → Appearance: Match system, Dark, Light, High contrast, and seven palettes | same |
+| `/agents` | The Agents tab (Ctrl Shift A): who worked, when, for how long, at what cost, what they found; stop one or all | same |
+| `/mcp` | Settings → Tools (add, switch, reconnect, remove) | same |
+| `/connectors` | Settings → Tools, under Add a tool | same |
 | `/think` | Thinking menu in the message box | same |
-| `/gateway` | /gateway opens Settings → Gateways: the whole setup (token, pairing code, on/off) on one page | same |
-| `/undo` | /undo in the message box or the palette | same |
+| `/gateway` | Settings → Messaging apps: token, pairing code and switch on one page | same |
+| `/undo` | /undo; Undo on a file in Changes; Undo all in Proof | same |
 | `/checkpoints` | The list is not shown in the browser yet; /undo works | planned |
 | `/compact` | /compact in the message box or the palette; auto-compact runs on its own | same |
 | `/autocompact` | On by default; the web switch for it is not built yet (config context.autoCompact) | planned |
-| `/cost` | Side panel → Cost, and the status bar | same |
-| `/limit` | Not in the browser yet: arrives with the cost-engine board | planned |
-| `/savings` | Not in the browser yet: the Cost tab shows this session’s savings; the 7-day and all-time view arrives with the cost-engine board | planned |
-| `/route` | Not in the browser yet: arrives with the cost-engine board | planned |
+| `/cost` | The Cost tab of a session; Settings → Cost and limits for the month | same |
+| `/limit` | Settings → Cost and limits: amount, period, stop at the limit | same |
+| `/savings` | Settings → Cost and limits: saved this month; the Cost tab for one session | same |
+| `/route` | Settings → Models: which model does what | same |
 | `/attach` | Clip button, drag and drop, paste; /attach opens the file picker | same |
-| `/preview` | Bottom dock → Preview; /preview start <command>, stop, logs | same |
+| `/preview` | The Preview tab, at the width of a computer, a tablet or a phone; /preview start <command>, stop, logs | same |
 | `/export` | Downloads the conversation as a markdown file (the browser picks the folder) | adapted |
 | `/skills` | Settings → Skills (list, create, edit, switch; skills the agent proposed wait at the top for your approval) | same |
 | `/memory` | Settings → Memory (edit both note files, switch memory on or off) | same |
 | `/skill` | Makes the agent apply a skill now; each skill is also its own /name | same |
-| `/status` | Side panel → Proof: turns, calls, time limit, context, evidence | same |
-| `/evidence` | Side panel → Proof: the evidence timeline | same |
-| `/last` | Bottom dock → Output, scrolled to the last tool call | same |
-| `/pause` | Pause button; Esc twice | same |
-| `/enable` | Side panel → Tools, per session; /enable <skill\|server> | same |
-| `/disable` | Side panel → Tools, per session; /disable <skill\|server> | same |
-| `/approve` | Approval cards above the message box; /approve [id] | same |
-| `/deny` | Approval cards above the message box; /deny [id] | same |
+| `/status` | The words beside the title, and the Proof tab | same |
+| `/evidence` | The Proof tab: what must be true, what changed, how it was checked | same |
+| `/last` | The Terminal tab, at the last command | same |
+| `/pause` | The stop button in the message box; Esc twice | same |
+| `/enable` | More → Tools, for this session; /enable <skill\|server> | same |
+| `/disable` | More → Tools, for this session; /disable <skill\|server> | same |
+| `/approve` | The card at the end of the conversation, or Y; /approve [id] | same |
+| `/deny` | The card at the end of the conversation, or N; /deny [id] | same |
 | `/stop` | Session menu → Stop (the page stays open) | same |
 | `/quit` | Close the tab; the session is saved as it runs (guests: Sign out) | not applicable |
 | `/help` | Help and shortcuts (commands and both keyboards) | same |
@@ -508,7 +512,7 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
 | `home-move` | Tab and arrow keys through the recent list | same |
 | `arm-interrupt` | Esc once in the message box while an agent runs | same |
 | `interrupt` | Esc a second time pauses it | same |
-| `toggle-sidebar` | Ctrl B hides the sidebar; Ctrl . the side panel | adapted |
+| `toggle-sidebar` | Ctrl B hides the sidebar; Ctrl . the work beside the conversation | adapted |
 | `close-tab` | Alt W (the browser keeps Ctrl W) | adapted |
 | `switch-tab` | Alt ← / Alt →; Alt Shift ← / → moves a tab | same |
 | `scroll` | Page Up / Page Down in the conversation | same |
@@ -534,10 +538,10 @@ The terminal is the reference. `ui/src/parity.ts` lists, for every command, key 
 | Models: c context · h thinking | Context dialog, Thinking menu on each model | same |
 | Models: n add · x remove | Add a model field, Remove | same |
 | Models: / filter | Filter field above the model list (more than six models) | same |
-| MCP: Enter add · t on/off · r reconnect · d remove | Settings → MCP servers: Add, switch, Reconnect, Remove | same |
-| Sessions overlay: type to filter · Tab scope · Enter open | Sidebar filter · folder/all switch · Enter opens the first match | same |
-| Settings: theme, mode, verify command, cheap model, budgets, context, skills | Settings → Agent, Skills, Look and feel | same |
-| Start screen: recent sessions, Ctrl N tabs | Home page and session tabs | same |
+| MCP: Enter add · t on/off · r reconnect · d remove | Settings → Tools: Add, switch, Reconnect, Remove | same |
+| Sessions overlay: type to filter · Tab scope · Enter open | Search (Ctrl K) · the folder menu in the sidebar · Enter opens the first match | same |
+| Settings: theme, mode, verify command, cheap model, budgets, context, skills | Settings → How it works, Models, Skills, Appearance | same |
+| Start screen: recent sessions, Ctrl N tabs | Home page, the sidebar, and session tabs when switched on in Appearance | same |
 
 <!-- parity:end -->
 

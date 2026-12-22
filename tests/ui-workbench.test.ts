@@ -6,7 +6,7 @@ import { COMMANDS } from '../src/tui/commands'
 import { SHORTCUTS } from '../ui/src/components/Help'
 import { dictionariesForTest } from '../ui/src/i18n'
 import { COMMAND_PARITY, KEY_PARITY, SCREEN_PARITY } from '../ui/src/parity'
-import { DEFAULT_LAYOUT, LIMITS, MIN_EDITOR, NARROW, PRESETS, applyPreset, canSplit, clampSize, fitToWindow, matchPreset, modeFor, parseLayout, resetPane, serializeLayout, setPane, showDock, showSide, sizeFromDrag, sizeFromKey, splitFromDrag, splitFromKey, togglePane } from '../ui/src/layout'
+import { DEFAULT_LAYOUT, LIMITS, MIN_WORK, NARROW, PRESETS, applyPreset, canSplit, clampSize, fitToWindow, closeWork, matchPreset, modeFor, parseLayout, serializeLayout, setNav, setTalk, showWork, sizeFromDrag, sizeFromKey, splitFromDrag, splitFromKey } from '../ui/src/layout'
 import { EMPTY_TABS, MAX_TABS, closeTab, moveTab, openTab, parseTabs, pruneTabs, splitWith, stepTab, swapSplit, unsplit } from '../ui/src/tabs'
 import { EMPTY_SWARM, levels, mergeRuns, parseSwarmReport, reduceSwarm, runStatus, runTotals, summarizeSwarm, swarmFromTranscript, traceLayout, type SwarmState } from '../ui/src/swarm-model'
 import type { ChatItem } from '../ui/src/transcript'
@@ -17,32 +17,26 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 describe('layout math', () => {
   it('clamps sizes to the pane limits', () => {
     expect(clampSize('nav', 10)).toBe(LIMITS.nav.min)
-    expect(clampSize('side', 99999)).toBe(LIMITS.side.max)
-    expect(clampSize('dock', 200.4)).toBe(200)
+    expect(clampSize('talk', 99999)).toBe(LIMITS.talk.max)
+    expect(clampSize('talk', 440.4)).toBe(440)
   })
 
-  it('drag direction follows the inline axis (LTR and RTL)', () => {
-    // sidebar at the inline start: dragging toward the end grows it
+  it('dragging a handle follows the reading direction', () => {
     expect(sizeFromDrag('nav', 260, 40, false)).toBe(300)
     expect(sizeFromDrag('nav', 260, 40, true)).toBe(220)
-    // side panel at the inline end: dragging toward the start grows it
-    expect(sizeFromDrag('side', 340, -60, false)).toBe(400)
-    expect(sizeFromDrag('side', 340, -60, true)).toBe(280)
-    // dock: callers pass the upward movement as a positive delta
-    expect(sizeFromDrag('dock', 200, 50, false)).toBe(250)
+    expect(sizeFromDrag('talk', 480, 40, false)).toBe(520)
+    expect(sizeFromDrag('talk', 480, 40, true)).toBe(440)
     expect(sizeFromDrag('nav', 260, 9999, false)).toBe(LIMITS.nav.max)
   })
 
   it('keyboard resizing mirrors in RTL, Shift takes a big step, Home/End/Enter jump', () => {
     expect(sizeFromKey('nav', 260, 'ArrowRight', false, false)).toBe(276)
     expect(sizeFromKey('nav', 260, 'ArrowRight', false, true)).toBe(244)
-    expect(sizeFromKey('side', 340, 'ArrowLeft', true, false)).toBe(404)
-    expect(sizeFromKey('dock', 200, 'ArrowUp', false, false)).toBe(216)
-    expect(sizeFromKey('dock', 200, 'ArrowLeft', false, false)).toBeNull()
+    expect(sizeFromKey('talk', 480, 'ArrowRight', true, false)).toBe(544)
     expect(sizeFromKey('nav', 260, 'Home', false, false)).toBe(LIMITS.nav.min)
-    expect(sizeFromKey('side', 400, 'End', false, false)).toBe(LIMITS.side.max)
-    expect(sizeFromKey('side', 400, 'Enter', false, false)).toBe(LIMITS.side.def)
-    expect(sizeFromKey('side', 400, 'a', false, false)).toBeNull()
+    expect(sizeFromKey('talk', 400, 'End', false, false)).toBe(LIMITS.talk.max)
+    expect(sizeFromKey('talk', 400, 'Enter', false, false)).toBe(LIMITS.talk.def)
+    expect(sizeFromKey('talk', 400, 'a', false, false)).toBeNull()
   })
 
   it('the split divider stays inside its bounds and mirrors in RTL', () => {
@@ -55,64 +49,44 @@ describe('layout math', () => {
     expect(splitFromKey(0.5, 'Enter', false, false)).toBe(0.5)
   })
 
-  it('panes give way so the conversation keeps its minimum width', () => {
-    const wide = fitToWindow(DEFAULT_LAYOUT, 1600, 900)
-    expect(wide.nav).toBe(LIMITS.nav.def)
-    expect(wide.side).toBe(LIMITS.side.def)
-    const tight = fitToWindow({ ...DEFAULT_LAYOUT, side: { size: 600, open: true } }, 1000, 900)
-    expect(tight.nav + tight.side + MIN_EDITOR).toBeLessThanOrEqual(1000)
-    expect(tight.side).toBeLessThan(600)
-    // a closed pane takes no room, and the stored sizes are untouched
-    const closed = fitToWindow({ ...DEFAULT_LAYOUT, side: { size: 600, open: false } }, 1000, 900)
-    expect(closed.side).toBe(0)
-    const dock = fitToWindow({ ...DEFAULT_LAYOUT, dock: { size: 500, open: true } }, 1600, 600)
-    expect(dock.dock).toBe(600 - 220)
+  it('the conversation gives way so the work keeps its room', () => {
+    const wide = fitToWindow(DEFAULT_LAYOUT, 1600)
+    expect(wide).toEqual({ nav: LIMITS.nav.def, talk: LIMITS.talk.def })
+    const tight = fitToWindow(setTalk(DEFAULT_LAYOUT, LIMITS.talk.max), 1000)
+    expect(tight.nav + tight.talk + MIN_WORK).toBeLessThanOrEqual(1000)
+    expect(fitToWindow(setNav(DEFAULT_LAYOUT, { open: false }), 1600).nav).toBe(0)
   })
 
-  it('modes and split availability by window width', () => {
+  it('one column below the narrow width; two sessions need more', () => {
     expect(modeFor(NARROW - 1)).toBe('narrow')
-    expect(modeFor(1000)).toBe('medium')
-    expect(modeFor(1500)).toBe('wide')
+    expect(modeFor(NARROW)).toBe('wide')
     expect(canSplit(1099)).toBe(false)
     expect(canSplit(1100)).toBe(true)
   })
 
   it('presets apply and are recognised again', () => {
     for (const p of PRESETS) expect(matchPreset(applyPreset(DEFAULT_LAYOUT, p.id))).toBe(p.id)
-    const swarm = applyPreset(DEFAULT_LAYOUT, 'swarm')
-    expect(swarm.sideTab).toBe('agents')
-    expect(swarm.dock.open).toBe(true)
-    const dragged = setPane(swarm, 'side', { size: 333 })
-    expect(matchPreset(dragged)).toBeNull()
-    expect(applyPreset(DEFAULT_LAYOUT, 'focus').side.open).toBe(false)
+    expect(applyPreset(DEFAULT_LAYOUT, 'agents').work).toEqual({ open: true, tab: 'agents' })
+    expect(applyPreset(DEFAULT_LAYOUT, 'focus').work.open).toBe(false)
   })
 
-  it('reset, toggle and show helpers', () => {
-    const l = setPane(DEFAULT_LAYOUT, 'nav', { size: 400 })
-    expect(resetPane(l, 'nav').nav.size).toBe(LIMITS.nav.def)
-    expect(togglePane(DEFAULT_LAYOUT, 'dock').dock.open).toBe(true)
-    const a = showSide({ ...DEFAULT_LAYOUT, side: { size: 340, open: false } }, 'agents')
-    expect(a.side.open).toBe(true)
-    expect(a.sideTab).toBe('agents')
-    expect(showSide(a, 'agents', true).side.open).toBe(false)
-    expect(showSide(a, 'cost', true).sideTab).toBe('cost')
-    expect(showDock(DEFAULT_LAYOUT, 'preview').dock.open).toBe(true)
-    expect(showDock(showDock(DEFAULT_LAYOUT, 'preview'), 'preview', true).dock.open).toBe(false)
+  it('showing the work: a tab opens it, the same tab again closes it when asked to toggle', () => {
+    const a = showWork(closeWork(DEFAULT_LAYOUT), 'agents')
+    expect(a.work).toEqual({ open: true, tab: 'agents' })
+    expect(showWork(a, 'agents', true).work.open).toBe(false)
+    expect(showWork(a, 'cost', true).work).toEqual({ open: true, tab: 'cost' })
   })
 
   it('persistence round-trips and survives garbage', () => {
     const l = applyPreset(DEFAULT_LAYOUT, 'preview')
     expect(parseLayout(serializeLayout(l))).toEqual(l)
-    expect(parseLayout('{nope')).toEqual(DEFAULT_LAYOUT)
-    expect(parseLayout(null)).toEqual(DEFAULT_LAYOUT)
-    expect(parseLayout('7')).toEqual(DEFAULT_LAYOUT)
-    const bad = parseLayout(JSON.stringify({ nav: { size: -50, open: 'yes' }, side: { size: 'wide' }, split: 9, sideTab: 'hack', dockTab: 5 }))
+    for (const x of ['{nope', null, '7']) expect(parseLayout(x)).toEqual(DEFAULT_LAYOUT)
+    const bad = parseLayout(JSON.stringify({ nav: { size: -50, open: 'yes' }, talk: { size: 'wide' }, split: 9, work: { open: 1, tab: 'hack' } }))
     expect(bad.nav.size).toBe(LIMITS.nav.min)
     expect(bad.nav.open).toBe(true)
-    expect(bad.side.size).toBe(LIMITS.side.def)
+    expect(bad.talk.size).toBe(LIMITS.talk.def)
     expect(bad.split).toBe(0.78)
-    expect(bad.sideTab).toBe('proof')
-    expect(bad.dockTab).toBe('output')
+    expect(bad.work.tab).toBe(DEFAULT_LAYOUT.work.tab)
   })
 })
 

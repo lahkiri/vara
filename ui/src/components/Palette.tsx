@@ -1,12 +1,13 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { RegistryContext, matchCommands, parseSlash, type Cmd } from '../commands'
 import { useT } from '../i18n'
-import { nameOf } from '../status'
+import { nameOf, statusOf, type Status } from '../status'
 import { relativeTime } from '../transcript'
 import type { SessionSummary } from '../types'
 import { Icon } from './ui'
 
 interface Item {
+  status?: Status
   key: string
   title: string
   description?: string
@@ -64,7 +65,7 @@ export function Palette({ onClose, sessions, onOpen }: { onClose: () => void; se
     const sess: Item[] = sessions
       .filter((s) => !q.trim() || s.objective.toLowerCase().includes(q.trim().toLowerCase()))
       .slice(0, q.trim() ? 12 : 5)
-      .map((s) => ({ key: `s:${s.id}`, title: nameOf(s.objective), group: 'open', right: relativeTime(s.updatedAt), run: () => onOpen(s.id) }))
+      .map((s) => ({ key: `s:${s.id}`, title: nameOf(s.objective), group: 'open', status: statusOf(s), right: relativeTime(s.updatedAt), run: () => onOpen(s.id) }))
     return [...found, ...sess]
   }, [q, cmds, sessions, onOpen, slash?.name, slash?.arg])
 
@@ -115,6 +116,7 @@ export function Palette({ onClose, sessions, onOpen }: { onClose: () => void; se
               <li key={it.key} role="presentation">
                 {head ? <div className="palette-group">{head}</div> : null}
                 <button role="option" aria-selected={i === sel} className={`palette-item${i === sel ? ' on' : ''}`} onMouseMove={() => setSel(i)} onClick={() => choose(it)}>
+                  {it.status ? <i className={`dot st-${it.status.tone}`} aria-hidden="true" /> : null}
                   <span className="palette-title" dir="auto">
                     {it.title}
                   </span>
@@ -126,9 +128,7 @@ export function Palette({ onClose, sessions, onOpen }: { onClose: () => void; se
                       ))}
                     </span>
                   ) : it.right ? (
-                    <span className="palette-right muted mono" dir="ltr">
-                      {it.right}
-                    </span>
+                    <span className="palette-right t3">{it.status && (it.status.tone === 'wait' || it.status.tone === 'run') ? t(it.status.key, it.status.vars) : it.right}</span>
                   ) : null}
                 </button>
               </li>
