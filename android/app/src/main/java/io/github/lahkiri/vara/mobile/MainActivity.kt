@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity(), Nav {
                 if (st.phase == LinuxEnv.Phase.RUNNING) model.startsChanged()
                 if (st.phase == LinuxEnv.Phase.RUNNING || was == LinuxEnv.Phase.RUNNING) model.refresh()
                 (chat as? LinuxChat)?.linuxChanged()
+                if (was == LinuxEnv.Phase.INSTALLING) measureLinux()
             }
         }
     }
@@ -232,6 +233,8 @@ class MainActivity : ComponentActivity(), Nav {
 
     override fun onResume() {
         super.onResume()
+        front = true
+        looking()
         lastCrash = crashLine()
         InboxService.start(this)
         app.keepLinux()
@@ -244,9 +247,19 @@ class MainActivity : ComponentActivity(), Nav {
         scheduleUpdateTicker()
     }
 
+    private var front = false
+
+    /** The session on screen, for the notifications: what is in front of the person is not announced over it. */
+    private fun looking() {
+        app.watching = if (front) chat?.key?.substringAfterLast(':') else null
+        app.watching?.let { Notify.cancel(this, "s:$it") }
+    }
+
     override fun onPause() {
         App.main.removeCallbacks(refresher)
         App.main.removeCallbacks(updateTicker)
+        front = false
+        looking()
         super.onPause()
     }
 
@@ -329,12 +342,14 @@ class MainActivity : ComponentActivity(), Nav {
             else -> RemoteChat(this, model, id)
         }
         chat = c
+        looking()
         c.start()
     }
 
     private fun closeChat() {
         chat?.close()
         chat = null
+        looking()
     }
 
     override fun openFiles(sessionId: String) {
@@ -762,8 +777,10 @@ class MainActivity : ComponentActivity(), Nav {
 
     private fun openLinux() {
         push(Screen.Linux)
-        Thread({ linuxSize = app.linux.bytes(); App.main.post { linuxState = linuxView() } }, "vara-linux-size").start()
+        measureLinux()
     }
+
+    private fun measureLinux() = Thread({ linuxSize = app.linux.bytes(); App.main.post { linuxState = linuxView() } }, "vara-linux-size").start()
 
     override fun installLinux() {
         if (app.linux.status.phase != LinuxEnv.Phase.INSTALLING) installLinux(Distro.ALPINE)

@@ -3,7 +3,7 @@ name: The app on an emulator
 # The app used on a real Android: Linux installed, the terminal, a session, then killed, updated and restarted.
 on:
   pull_request:
-    paths: ['android/**', '.github/workflows/emulator.yml']
+    paths: ['android/**', 'src/server/**', '.github/workflows/emulator.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,8 +24,18 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build the agent of this branch, as a release does
+        run: npm ci && npm run build:ui && node scripts/package-release.mjs --version 0.8.2-beta.9999
       - name: Build the app
         working-directory: android
+        env:
+          # A beta name, so the app takes the newest beta of the agent before it gets the one built above.
+          VARA_VERSION_NAME: 0.8.2-beta.9999
+          VARA_VERSION_CODE: '99999999'
         run: ./gradlew --no-daemon assembleDebug
       - name: Start an Android 14 phone
         timeout-minutes: 12
@@ -45,7 +55,7 @@ jobs:
           for i in $(seq 1 120); do [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && exit 0; sleep 3; done
           cat "$RUNNER_TEMP/emulator.log"; exit 1
       - name: Use the app
-        run: python3 android/emulator/drive.py android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out"
+        run: python3 android/emulator/drive.py android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out" release/stage/vara/vara.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

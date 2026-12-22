@@ -352,6 +352,8 @@ class RemoteTranscript(
                     items += ChatItem.Assistant(k("a"), e.optString("delta"), streaming = true)
                 }
             }
+            // The model starts again: what it says now is a new paragraph, not the end of the last one.
+            "turn" -> endLive()
             "message" -> {
                 endLive()
                 val a = e.optJSONObject("author")

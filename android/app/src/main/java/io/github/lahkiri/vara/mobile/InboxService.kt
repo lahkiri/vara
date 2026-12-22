@@ -92,20 +92,23 @@ class InboxNotes(private val c: Context, private val prefix: String, private val
         val sid = it.optString("sessionId")
         val title = it.optString("title").take(80)
         val e = it.optJSONObject("event") ?: return
+        // The person is looking at this session: the screen says it already, and a note would cover it.
+        val seen = c.app.watching == sid
         when (e.optString("type")) {
             "approval_request" -> {
                 val r = e.getJSONObject("request")
                 val key = "a:" + r.getString("id")
-                if (shown.add(key)) Notify.message(c, key, c.getString(R.string.n_approval), "$title — ${r.optString("title")}", prefix + sid)
+                if (!seen && shown.add(key)) Notify.message(c, key, c.getString(R.string.n_approval), "$title — ${r.optString("title")}", prefix + sid)
             }
             "approval_resolved" -> Notify.cancel(c, "a:" + e.optString("id"))
             "question" -> {
                 val q = e.getJSONObject("question")
                 val key = "q:" + q.getString("id")
-                if (shown.add(key)) Notify.message(c, key, c.getString(R.string.n_question), "$title — ${q.optString("text")}", prefix + sid)
+                if (!seen && shown.add(key)) Notify.message(c, key, c.getString(R.string.n_question), "$title — ${q.optString("text")}", prefix + sid)
             }
             "question_answered" -> Notify.cancel(c, "q:" + e.optString("id"))
             "state" -> {
+                if (seen) return
                 val st = e.optString("state")
                 val text = when (st) {
                     "completed", "ready" -> c.getString(R.string.n_done)

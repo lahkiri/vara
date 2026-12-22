@@ -79,6 +79,9 @@ class App : Application() {
         // started from the background, which would crash the app.
     }
 
+    /** The session the person is looking at now, or null. */
+    @Volatile var watching: String? = null
+
     /** Start the phone's Linux when it is installed, wanted and not running. Never throws: Android may refuse a start from the background, and the next look tries again. */
     fun keepLinux() {
         if (!prefs.linuxOn || linux.running || linux.installed() == null) return

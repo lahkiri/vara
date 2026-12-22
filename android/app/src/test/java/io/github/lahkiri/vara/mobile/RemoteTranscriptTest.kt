@@ -104,6 +104,16 @@ class RemoteTranscriptTest {
         assertFalse((r.state(emptyList()).items.last() as ChatItem.Assistant).streaming)
     }
 
+    @Test fun aNewTurnIsANewParagraph() {
+        val r = t()
+        r.load(view)
+        val before = r.state(emptyList()).items.size
+        r.event(ev("type" to "text", "delta" to "Done."))
+        r.event(ev("type" to "turn", "turn" to 2))
+        r.event(ev("type" to "text", "delta" to "Checked."))
+        assertEquals(listOf("Done.", "Checked."), r.state(emptyList()).items.drop(before).map { (it as ChatItem.Assistant).text })
+    }
+
     @Test fun toolStepsAndApprovals() {
         val r = t()
         r.load(view)

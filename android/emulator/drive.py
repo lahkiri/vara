@@ -4,12 +4,13 @@
 It installs Alpine in the app, works in the terminal (vim and htop included), has a session with the full agent and a
 scripted model, then does what broke before: the app killed, updated, and the phone restarted. No real model, no key.
 
-    python3 android/emulator/drive.py app-debug.apk out-folder
+    python3 android/emulator/drive.py app-debug.apk out-folder [vara.mjs of this branch]
 """
 import http.server, json, os, re, subprocess, sys, threading, time, urllib.request
 import xml.etree.ElementTree as ET
 
 APK, OUT = sys.argv[1], sys.argv[2]
+CORE = sys.argv[3] if len(sys.argv) > 3 else None
 PKG = 'io.github.lahkiri.vara.mobile'
 ROOT = 'files/linux/alpine/rootfs'
 MODEL_PORT, VARA_PORT = 7811, 7791
@@ -128,7 +129,8 @@ class Model(http.server.BaseHTTPRequestHandler):
         if body.get('tools') and not ran:
             send({'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'shell', 'arguments': json.dumps({'command': 'echo made-on-the-phone > proof.txt && cat proof.txt'})}}]}); send({}, 'tool_calls')
         else:
-            for w in ['The file ', 'is written: ', 'made-on-the-phone.']: send({'content': w}); time.sleep(.1)
+            for w in ['The file ', 'is written: ', 'made-on-the-phone.']:
+                send({'content': w}); time.sleep(.1)
             send({}, 'stop')
         self.wfile.write(b'data: [DONE]\n\n')
 
@@ -154,7 +156,7 @@ def install():
     linux_page(); tap('^Install Alpine'); shot('installing')
     until('Alpine and VARA are installed', lambda: find('VARA is running|VARA is stopped|failed|Remove and start over') is not None, 900)
     assert find('failed|Remove and start over') is None, 'the install failed'
-    shot('installed')
+    wait('Space used: [1-9]', 20); shot('installed')
     if find('^Start VARA$') is not None: tap('^Start VARA$')
     until('VARA answers in the phone', alive, 120)
 
@@ -184,6 +186,8 @@ def session():
     # The model's address goes in as a file: the page that adds one is tested elsewhere.
     adb('shell', 'am', 'force-stop', PKG); time.sleep(2)
     adb('shell', f"run-as {PKG} sh -c 'mkdir -p {ROOT}/root/.vara && cat > {ROOT}/root/.vara/config.json'", data=json.dumps(CONFIG).encode())
+    if CORE:
+        adb('shell', f"run-as {PKG} sh -c 'cat > {ROOT}/opt/vara/vara.mjs'", data=open(CORE, 'rb').read(), check=True)
     launch()
     until('Linux starts by itself when the app opens', alive, 90)
     home(); time.sleep(3); tap('^Start something$'); write('make a proof file'); shot('compose'); tap('^Send$')

@@ -101,7 +101,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ### Known problems
 
-- The phone's new terminal, its write box and Linux starting by itself are tested on a computer and as pictures; they have not been used on a real phone yet.
+- The phone's new terminal and Linux starting by itself were used on an Android 14 emulator, through a kill, an update and a restart; not yet on a real phone, whose maker may stop apps more strictly.
 - A phone with strict battery rules may still stop Linux: set VARA's battery saver to "No restrictions".
 - A page that needs a live socket may not work fully in the app's preview.
 
