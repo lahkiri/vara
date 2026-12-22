@@ -191,7 +191,7 @@ export function Field({ label, children, hint }: { label: ReactNode; children: R
 }
 
 /** A small pop-over menu: opens under its button, closes on outside click or Escape. */
-export function Menu({ label, icon = 'more', up, trigger, className, children }: { label: string; icon?: string; /** Open upward (for menus at the bottom of the window). */ up?: boolean; /** What the button shows instead of an icon. */ trigger?: ReactNode; className?: string; children: (close: () => void) => ReactNode }) {
+export function Menu({ label, icon = 'more', up, trigger, className, wrap, children }: { label: string; icon?: string; wrap?: string; /** Open upward (for menus at the bottom of the window). */ up?: boolean; /** What the button shows instead of an icon. */ trigger?: ReactNode; className?: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -218,7 +218,7 @@ export function Menu({ label, icon = 'more', up, trigger, className, children }:
     }
   }, [open])
   return (
-    <div className="pop-wrap" ref={ref}>
+    <div className={`pop-wrap${wrap ? ` ${wrap}` : ''}`} ref={ref}>
       <button className={trigger ? `trigger ${className ?? ''}` : 'icon-btn'} onClick={() => setOpen((o) => !o)} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}>
         {trigger ?? <Icon name={icon} />}
       </button>

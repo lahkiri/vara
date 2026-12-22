@@ -6,9 +6,10 @@ import { nameOf } from '../status'
 import type { CostView, SessionSummary } from '../types'
 import { Picker } from './Picker'
 import { Box, Page, Part, Row, Rows, Toggle } from './rows'
+import { UNDER_A_CENT } from '../transcript'
 import { useAct } from './toast'
 
-export const usd = (n: number): string => (n > 0 && n < 0.01 ? '<$0.01' : `$${n.toFixed(2)}`)
+export const usd = (n: number): string => (n > 0 && n < 0.01 ? UNDER_A_CENT : `$${n.toFixed(2)}`)
 
 /** One bar a day. Hovering or focusing a day names it; the figures are in the label for people who hear the page. */
 function Days({ days, today, limit }: { days: number[]; today: number; limit: number | null }) {

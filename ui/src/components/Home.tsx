@@ -67,6 +67,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
   const [mode, setMode] = useState<string>(guest ? guest.grant.mode : 'build')
   const [model, setModel] = useState<string>('')
   const [perm, setPerm] = useState<string>('')
+  const [more, setMore] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const canPickMode = !guest || (guest.grant.canChangeMode && guest.grant.mode === 'build')
   const modelList = models && models.allowed !== 'any' ? models.allowed : []
@@ -143,11 +144,15 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
                     ) : (
                       <span className="t3" title={t('mode')}>{mode === 'plan' ? t('mode_s_plan') : mode === 'build' ? t('mode_build') : mode}</span>
                     )}
-                    {owner ? <PermissionSelect value={perm} onChange={setPerm} allowDefault /> : null}
                     {canPickModel && modelList.length > 1 ? (
                       <Picker className="model-picker" value={model || models?.current || ''} options={modelOptions(modelList, models?.provider)} onChange={(m) => setModel(m === models?.current ? '' : m)} label={t('model')} display={modelDisplay(current)} search={modelList.length > 6} />
                     ) : current ? <span className="t3 clip" title={t('model')}><bdi>{modelDisplay(current)}</bdi></span> : null}
-                    <Picker value={kind} options={[{ value: 'auto', label: t('kind_auto') }, { value: 'task', label: t('kind_task') }, { value: 'goal', label: t('kind_goal') }]} onChange={(k) => setKind(k as typeof kind)} label={t('kind')} />
+                    {/* Rarely changed, so on a phone they wait behind one button. */}
+                    <button type="button" className="icon-btn only-narrow cmp-tune" aria-expanded={more} aria-label={t('more')} onClick={() => setMore(!more)}><Icon name="more" /></button>
+                    <span className={`cmp-more${more ? ' on' : ''}`}>
+                      {owner ? <PermissionSelect value={perm} onChange={setPerm} allowDefault /> : null}
+                      <Picker value={kind} options={[{ value: 'auto', label: t('kind_auto') }, { value: 'task', label: t('kind_task') }, { value: 'goal', label: t('kind_goal') }]} onChange={(k) => setKind(k as typeof kind)} label={t('kind')} />
+                    </span>
                   </>
                 )
               }

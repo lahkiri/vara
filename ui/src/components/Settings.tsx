@@ -16,7 +16,7 @@ import { SimpleSettings, isSimple } from './Simple'
 import { SkillsPage } from './Skills'
 import { TeamPage } from './Admin'
 import { ToolsPage } from './ToolsPage'
-import { Icon } from './ui'
+import { Icon, Menu, MenuItem } from './ui'
 
 export type SettingsTab = 'models' | 'perm' | 'agent' | 'memory' | 'skills' | 'tools' | 'messaging' | 'devices' | 'team' | 'cost' | 'schedule' | 'look' | 'about'
 
@@ -98,6 +98,18 @@ export function Settings({ me, models, onOpenSession, tab, onTab, theme, onTheme
       <header className="top">
         <button className="icon-btn only-narrow" onClick={onToggleSidebar} aria-label={t('sessions')}><Icon name="menu" /></button>
         <h1>{t('settings')}</h1>
+        {/* On a narrow window the list of pages is a menu: a strip of thirteen tabs hides most of them, even the open one. */}
+        <Menu label={t('settings')} className="set-pick" wrap="set-pick-wrap" trigger={<>{t(`t_${active}` as Key)}<Icon name="caret" size={14} /></>}>
+          {(close) => GROUPS.map((g) => {
+            const mine = g.tabs.filter((x) => tabs.includes(x))
+            return mine.length ? (
+              <div key={g.title} role="group" aria-label={t(g.title)}>
+                <p className="pop-note">{t(g.title)}</p>
+                {mine.map((x) => <MenuItem key={x} {...(x === active ? { icon: 'check' } : {})} onClick={() => (close(), onTab(x))}>{t(`t_${x}` as Key)}</MenuItem>)}
+              </div>
+            ) : null
+          })}
+        </Menu>
         <span className="sp" />
         <div className="set-find">
           <label className="find"><Icon name="search" size={14} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQ('')} placeholder={t('set_find')} aria-label={t('set_find')} /></label>

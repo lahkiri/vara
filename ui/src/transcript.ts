@@ -113,9 +113,12 @@ export function until(iso: string, now = Date.now(), lang: Lang = currentLang())
   return lang === 'ar' ? arRelative.format(d, 'day') : `${d}d`
 }
 
+/** Less than a cent. The invisible mark keeps `<` pointing the right way inside an Arabic line. */
+export const UNDER_A_CENT = '\u200e<$0.01'
+
 export function formatCost(usd: number | null, partial = false): string | null {
   if (usd === null) return null
-  return `${usd > 0 && usd < 0.01 ? '<$0.01' : `$${usd.toFixed(2)}`}${partial ? '+' : ''}`
+  return `${usd > 0 && usd < 0.01 ? UNDER_A_CENT : `$${usd.toFixed(2)}`}${partial ? '+' : ''}`
 }
 
 /** The status bar's cost: the price when known, else the tokens used (no price from the provider), else "$ —". Never "unknown". */
