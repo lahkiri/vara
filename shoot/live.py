@@ -2,7 +2,7 @@
 does is written here: only what the person types and touches.
     live.py app.apk drive.py out <tip|snake> [ar]"""
 import json, os, re, subprocess, sys, threading, time
-APK, DRIVE, OUT, WHAT = sys.argv[1:5]; AR = len(sys.argv) > 5 and sys.argv[5] == 'ar'
+APK, DRIVE, OUT, WHAT = sys.argv[1:5]; CORE_FILE = sys.argv[5] if len(sys.argv) > 5 else None
 ASK = {'tip': 'Build a tip calculator that also splits the bill. Test the math, then open it so I can try it.',
        'snake': 'Make a snake game I can play on this phone. Test the rules, then open it for me.'}[WHAT]
 src = open(DRIVE).read().split('class Model(')[0]
@@ -26,6 +26,7 @@ adb('install', '-r', '-g', APK, check=True); launch(); tap('Look around first')
 tap('^Settings$'); scroll_to('^Linux on this phone$'); tap('^Linux on this phone$'); tap('^Install Alpine')
 until('installed', lambda: find('VARA is running|VARA is stopped') is not None, 900)
 shell(f'am force-stop {PKG}'); time.sleep(2)
+if CORE_FILE: adb('shell', f'cat > {DATA}/opt/vara/vara.mjs', data=open(CORE_FILE, 'rb').read())
 own = shell(f'stat -c %u:%g /data/data/{PKG}/files').strip()
 shell(f'mkdir -p {DATA}/root/.vara'); adb('shell', f'cat > {DATA}/root/.vara/config.json', data=json.dumps(CONFIG).encode()); shell(f'chown -R {own} {DATA}/root/.vara; restorecon -R /data/data/{PKG}/files/linux/alpine/rootfs/root')
 launch(); until('VARA is up', alive, 90)
@@ -60,12 +61,13 @@ try:
     json.dump([{k: n.get(k) for k in ('text', 'content-desc', 'class', 'bounds', 'clickable')} for n in nodes], open(f'{OUT}/preview.json', 'w'), indent=1)
     if WHAT == 'tip':
         boxes = [n for n in nodes if n.get('class', '').endswith('EditText')]
-        for n, v in zip(boxes[:3], ('86.50', '18', '3')):
-            shell('input tap ' + ' '.join(middle(n))); time.sleep(.8); shell('input keyevent KEYCODE_MOVE_END; ' + 'input keyevent KEYCODE_DEL; ' * 8)
-            for c in v: shell(f"cmd input text '{c}'")
-            time.sleep(.8)
-        key('KEYCODE_BACK'); time.sleep(1); go = find(r'(?i)^(calculate|split)', screen())
-        if go is not None and go.get('clickable') == 'true': shell('input tap ' + ' '.join(middle(go)))
+        if boxes:
+            shell('input tap ' + ' '.join(middle(boxes[0]))); time.sleep(1); shell('input keyevent KEYCODE_MOVE_END; ' + 'input keyevent KEYCODE_DEL; ' * 8)
+            for c in '86.50': shell(f"cmd input text '{c}'")
+            time.sleep(1); shell('input keyevent 111'); time.sleep(1.2)
+        for want in (r'^20 ?%$', r'^(\+|.*(one more|increase|more people|add person).*)$', r'^(\+|.*(one more|increase|more people|add person).*)$'):
+            n = find('(?i)' + want, screen())
+            if n is not None: shell('input tap ' + ' '.join(middle(n))); time.sleep(1.3)
     else:
         go = find(r'(?i)(start|play|tap to)', nodes)
         if go is not None: shell('input tap ' + ' '.join(middle(go)))

@@ -6,16 +6,38 @@ on:
     paths: ['shoot/live.txt']
 permissions: { contents: read }
 jobs:
+  # The app and its agent as the branch in live.txt has them.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: film }
+      - id: ref
+        run: echo "ref=$(head -1 film/shoot/live.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: { ref: '${{ steps.ref.outputs.ref }}', path: app }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - working-directory: app
+        run: npm ci --no-audit --no-fund && npm run build:ui && node scripts/package-release.mjs --version 0.9.1
+      - working-directory: app/android
+        env: { VARA_VERSION_NAME: '0.9.1', VARA_VERSION_CODE: '9010000' }
+        run: ./gradlew --no-daemon assembleDebug
+      - run: mkdir got && cp app/android/app/build/outputs/apk/debug/app-debug.apk app/release/stage/vara/vara.mjs app/android/emulator/drive.py got/
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: got }
   shoot:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 80
     strategy: { fail-fast: false, matrix: { what: [tip, snake], take: [1, 2] } }
     env: { GH_TOKEN: '${{ github.token }}' }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { ref: dev, path: app }
-      - run: gh release download v0.9.0 -R lahkiri/vara -p '*.apk' -D got && ls -la got
+      - uses: actions/download-artifact@v4
+        with: { name: app, path: got }
       - name: Meter
         env: { DEMO_API_KEY: '${{ secrets.DEMO_API_KEY }}' }
         run: |
@@ -35,7 +57,7 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 -partition-size 6000 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 180 "$A" wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
           for i in $(seq 1 120); do [ "$("$A" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && exit 0; sleep 3; done; exit 1
-      - run: python3 shoot/live.py got/*.apk app/android/emulator/drive.py "$RUNNER_TEMP/out" ${{ matrix.what }}
+      - run: python3 shoot/live.py got/app-debug.apk got/drive.py "$RUNNER_TEMP/out" ${{ matrix.what }} got/vara.mjs
       - run: cp "$RUNNER_TEMP/ledger.jsonl" "$RUNNER_TEMP/out/" || true
         if: always()
       - uses: actions/upload-artifact@v4
