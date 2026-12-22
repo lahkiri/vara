@@ -16,7 +16,7 @@ import { shellTool } from '../src/tools/shell-tool.js'
 import type { Tool, ToolContext } from '../src/tools/types.js'
 
 /**
- * Wissem's phone, a chat on his server: "وش ملفاتك الحالية" listed .ssh, .aws, .secrets, keystores and database
+ * A phone and a chat on a server: "وش ملفاتك الحالية" listed .ssh, .aws, .secrets, keystores and database
  * dumps — the chat worked in the home folder and the owner's agent saw every private file. These tests drive the
  * same tools and the real engine with a fake model that does exactly what it is told.
  */

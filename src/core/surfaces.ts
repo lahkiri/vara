@@ -99,7 +99,7 @@ const TUI: Record<Place, Words> = {
 const APP: Partial<Record<Place, Words>> = {
   otherChats: { en: 'Settings → your computer (or phone Linux) → How it works → Other chats', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← طريقة العمل ← المحادثات الأخرى' },
   models: { en: 'Settings → your computer (or phone Linux) → Models', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← النماذج' },
-  limits: { en: 'Settings → your computer (or phone Linux) → How it works (task and goal limits)', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← طريقة العمل (حدود المهمة والهدف)' },
+  limits: { en: 'Settings → your computer (or phone Linux) → How it works (task and goal limits), or → Limit and savings (money and tokens)', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← طريقة العمل (حدود المهمة والهدف)، أو ← الحد والتوفير (المال والتوكنز)' },
   connectors: { en: 'Settings → your computer (or phone Linux) → Connectors', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الموصلات' },
   secrets: { en: 'Settings → your computer (or phone Linux) → Connectors (each connector asks for its key)', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الموصلات (كل موصل يطلب مفتاحه)' },
   memory: { en: 'Settings → your computer (or phone Linux) → Memory', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الذاكرة' },
@@ -108,7 +108,7 @@ const APP: Partial<Record<Place, Words>> = {
   workspaces: { en: 'Settings → your computer (or phone Linux) → Workspaces', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← مساحات العمل' },
   schedule: { en: 'Settings → your computer (or phone Linux) → Schedule', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الجدولة' },
   permissions: { en: 'the permissions label under the message box (this session), or Settings → your computer (or phone Linux) → Permissions (every session)', ar: 'الصلاحيات المكتوبة أسفل مربع الرسالة (هذه الجلسة)، أو الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الصلاحيات (كل الجلسات)' },
-  mode: { en: 'the form for a new session (Mode and workspace, under the message box on the first screen)', ar: 'نموذج الجلسة الجديدة (الوضع ومساحة العمل، أسفل مربع الرسالة في الشاشة الأولى)' },
+  mode: { en: 'the mode written under the message box, on the first screen and in a session; your own modes: Settings → your computer (or phone Linux) → Your modes', ar: 'الوضع المكتوب أسفل مربع الرسالة، في الشاشة الأولى وداخل الجلسة؛ وأوضاعك الخاصة: الإعدادات ← حاسوبك (أو لينكس الهاتف) ← أوضاعك' },
   skills: { en: 'Settings → your computer (or phone Linux) → Skills', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← المهارات' },
   mcp: { en: 'Settings → your computer (or phone Linux) → Tools', ar: 'الإعدادات ← حاسوبك (أو لينكس الهاتف) ← الأدوات' },
 }
@@ -116,11 +116,11 @@ const APP: Partial<Record<Place, Words>> = {
 /** The app's screens, as named in the app (Arabic and English). */
 export const APP_SCREENS: Words[] = [
   { en: 'the first screen: what needs you, then the sessions, and the box to start one', ar: 'الشاشة الأولى: ما يحتاجك، ثم الجلسات، ومربع لبدء جلسة' },
-  { en: 'Settings (the icon at the top of the first screen) → This phone → Model and key, Remembered approvals, Linux on this phone, Spending limit per session', ar: 'الإعدادات (الأيقونة أعلى الشاشة الأولى) ← هذا الهاتف ← النموذج والمفتاح، الموافقات المحفوظة، لينكس على هذا الهاتف، حد الإنفاق لكل جلسة' },
-  { en: 'Settings → Your computers → the computer: Models, Permissions, How it works, Memory, Skills, Tools, Connectors, Messaging apps, Team, Workspaces, Schedule, Remembered choices', ar: 'الإعدادات ← حواسيبك ← الحاسوب: النماذج، الصلاحيات، طريقة العمل، الذاكرة، المهارات، الأدوات، الموصلات، تطبيقات المراسلة، الفريق، مساحات العمل، الجدولة، الخيارات المحفوظة' },
+  { en: 'Settings (the icon at the top of the first screen) → This phone → Models and keys, Remembered approvals, Linux on this phone, Spending limit per session', ar: 'الإعدادات (الأيقونة أعلى الشاشة الأولى) ← هذا الهاتف ← النماذج والمفاتيح، الموافقات المحفوظة، لينكس على هذا الهاتف، حد الإنفاق لكل جلسة' },
+  { en: 'Settings → Your computers → the computer: Models, Permissions, How it works, Your agents, Your modes, Limit and savings, Memory, Skills, Tools, Connectors, Messaging apps, Team, Workspaces, Schedule, Remembered choices, About this VARA', ar: 'الإعدادات ← حواسيبك ← الحاسوب: النماذج، الصلاحيات، طريقة العمل، وكلاؤك، أوضاعك، الحد والتوفير، الذاكرة، المهارات، الأدوات، الموصلات، تطبيقات المراسلة، الفريق، مساحات العمل، الجدولة، الخيارات المحفوظة، عن هذا الـVARA' },
   { en: 'Settings → Connection and devices', ar: 'الإعدادات ← الاتصال والأجهزة' },
   { en: 'Settings → App → Notifications, Language, Look, Cost, Updates', ar: 'الإعدادات ← التطبيق ← الإشعارات، اللغة، المظهر، التكلفة، التحديثات' },
-  { en: 'in a session: Changes and Files in the menu at the top; permissions, model and limit under the message box', ar: 'داخل الجلسة: التغييرات والملفات في القائمة أعلاها، والصلاحيات والنموذج والحد أسفل مربع الرسالة' },
+  { en: 'in a session: the tabs Session, Changes, Preview, Commands, Agents and Cost (shown when there is something in them), Files in the menu at the top; mode, permissions, model and limit under the message box', ar: 'داخل الجلسة: تبويبات الجلسة والتغييرات والمعاينة والأوامر والوكلاء والتكلفة (تظهر حين يكون فيها شيء)، والملفات في القائمة أعلاها، والوضع والصلاحيات والنموذج والحد أسفل مربع الرسالة' },
 ]
 
 const lang = (c: ClientInfo | undefined): 'ar' | 'en' => c?.lang ?? 'en'

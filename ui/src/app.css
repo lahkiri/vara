@@ -332,4 +332,6 @@ button.top-item { flex: none; } button.top-item:hover { color: var(--text); }
 .wb:has(.setup) .wb-nav, .wb:has(.setup) > .splitter { display: none; } .wb:has(.setup) .sheet { margin-inline-start: 8px; }
 .gate-bar + .t3 { margin-block-start: 10px; } .gate-why { margin-block-start: 4px; overflow-wrap: anywhere; }
 /* A name in another script keeps its own direction, but the list keeps one edge. */
-[dir="rtl"] :is(.lt, .ss, .pop-item, .crd) [dir="auto"] { text-align: right; } [dir="ltr"] :is(.lt, .ss, .pop-item, .crd) [dir="auto"] { text-align: left; }
+[dir="rtl"] :is(.lt, .ss, .pop-item, .crd, .mx, .two, .proof) [dir="auto"]:not(pre, code) { text-align: right; } [dir="ltr"] :is(.lt, .ss, .pop-item, .crd, .mx, .two, .proof) [dir="auto"]:not(pre, code) { text-align: left; }
+/* A cell whose words run the other way still starts at the column's own edge. */
+[dir="rtl"] .mx td[dir="auto"] { padding-left: 16px; padding-right: 0; }

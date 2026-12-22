@@ -29,7 +29,6 @@ export function readProjectInstructions(cwd: string): { file: string; text: stri
 
 /**
  * A verify command for the project, from what is in the folder. Returns undefined when it cannot tell — never a guess.
- * (docs/ROADMAP.md R2.)
  */
 export function detectVerifyCommand(cwd: string): string | undefined {
   const has = (f: string): boolean => existsSync(join(cwd, f))

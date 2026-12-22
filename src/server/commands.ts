@@ -38,7 +38,7 @@ function noProvider(): Provider {
     id: 'openai',
     // eslint-disable-next-line require-yield
     async *chat() {
-      yield { type: 'error', message: 'No model provider is set up yet. Open Settings → Providers, add one and pick a model.' }
+      yield { type: 'error', message: 'No model provider is set up yet. Open Settings → Models, add one and pick a model.' }
     },
   } as Provider
 }
@@ -130,7 +130,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   } catch (err) {
     providerReady = false
     const key = config.provider.apiKeyEnv
-    // A person at `vara ui` with no provider yet can still open the page and add one there (Settings → Providers).
+    // A person at `vara ui` with no provider yet can still open the page and add one there (Settings → Models).
     // A hosted service starts the host before its owner has a key: VARA_ALLOW_NO_PROVIDER=1 gives the daemon the same behaviour.
     if (!daemon || process.env['VARA_ALLOW_NO_PROVIDER'] === '1') {
       say('No model provider is set up yet: open the page and add one in Settings (the agent cannot answer until you do).')
@@ -335,7 +335,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     if (!lan && !publicHost) console.log('  Network  not exposed (add --lan to reach it from your other devices)')
     console.log('\nThat link contains your owner token - keep it to yourself.')
     console.log('Keep this window open. Ctrl+C stops the host and every guest session.')
-    if (!providerReady) console.log('\nNo model provider yet: add one in Settings → Providers on that page (or run `vara setup` once), then send a message.')
+    if (!providerReady) console.log('\nNo model provider yet: add one in Settings → Models on that page (or run `vara setup` once), then send a message.')
     if (lan) console.log('\nOnly invite people you trust: a guest with "build" power can change files and run commands on THIS machine.')
   }
   if (wantShare && !disabled.has('tunnel')) await startShare(sharing, args, access, config)

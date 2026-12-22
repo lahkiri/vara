@@ -201,7 +201,7 @@
     <string name="pv_model">Model</string>
     <string name="queued">Will be sent when it is back</string>
     <string name="retry">Retry</string>
-    <string name="set_model_key">Model and key</string>
+    <string name="set_model_key">Models and keys</string>
     <string name="set_budget">Spending limit per session</string>
     <string name="set_cost_body">Today and this month, by session</string>
     <string name="set_audit_body">Approvals, pairings and moves made from this phone</string>
@@ -391,7 +391,7 @@
     <string name="files_no_app">No app on this phone can open this file.</string>
     <string name="files_where_computer">The working folder of this session on the computer. Files open and download through the host.</string>
     <string name="files_loading">Loading…</string>
-    <string name="chat_outside">This chat read text from outside: %1$s. Text like that can carry hidden orders, so changes to VARA itself and sending anything out now wait for your yes (unless this chat is in bypass mode).</string>
+    <string name="chat_outside">This chat read text from outside (%1$s). Changes to VARA and sending anything out now wait for your yes.</string>
     <string name="chat_outside_bypass">This chat read text from outside: %1$s, which can carry hidden orders. It is in bypass mode — the highest permission, your responsibility — so nothing waits: changes to VARA, memory and sending anything out are allowed at once.</string>
     <string name="outside_web">a web page</string>
     <string name="outside_web_named">a web page (%1$s)</string>

@@ -198,7 +198,7 @@
     <string name="pv_model">النموذج</string>
     <string name="queued">يُرسل حين يعود الاتصال</string>
     <string name="retry">إعادة المحاولة</string>
-    <string name="set_model_key">النموذج والمفتاح</string>
+    <string name="set_model_key">النماذج والمفاتيح</string>
     <string name="set_budget">حد الإنفاق لكل جلسة</string>
     <string name="set_cost_body">اليوم وهذا الشهر، حسب الجلسة</string>
     <string name="set_audit_body">الموافقات والاقترانات والنقل التي تمت من هذا الهاتف</string>
@@ -388,7 +388,7 @@
     <string name="files_no_app">لا يوجد تطبيق على هذا الهاتف يفتح هذا الملف.</string>
     <string name="files_where_computer">مجلد عمل هذه الجلسة على الحاسوب. الملفات تُفتح وتُنزَّل عبر المضيف.</string>
     <string name="files_loading">جارٍ التحميل…</string>
-    <string name="chat_outside">قرأت هذه المحادثة نصًا من الخارج: %1$s. نص كهذا قد يحمل أوامر مخفية، لذلك صار تغيير VARA نفسه وإرسال أي شيء للخارج ينتظر موافقتك (إلا إذا كانت هذه المحادثة في وضع التجاوز).</string>
+    <string name="chat_outside">قرأت هذه المحادثة نصًا من الخارج (%1$s). تغيير VARA وإرسال أي شيء للخارج ينتظران الآن موافقتك.</string>
     <string name="chat_outside_bypass">قرأت هذه المحادثة نصًا من الخارج: %1$s، وقد يحمل أوامر مخفية. وهي في وضع التجاوز — أعلى صلاحية، على مسؤوليتك — فلا شيء ينتظر: تغيير VARA والذاكرة وإرسال أي شيء للخارج مسموح فورًا.</string>
     <string name="outside_web">صفحة ويب</string>
     <string name="outside_web_named">صفحة ويب (⁨%1$s⁩)</string>

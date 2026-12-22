@@ -2,7 +2,7 @@ import type { TranscriptMessage } from './types.js'
 import { estimateTokens } from './context.js'
 
 /**
- * Folding old turns into a summary (ROADMAP R5).
+ * Folding old turns into a summary.
  *
  * Compaction shortens old tool output but keeps every message; after many turns
  * even the shortened history is long, and it is re-sent on every call. A summary
