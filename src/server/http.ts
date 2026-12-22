@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { describedIn } from '../core/builtin-skills.js'
 import { parseClientHeader } from '../core/surfaces.js'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
@@ -627,7 +628,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (!opts.manager) return json(res, 404, { error: 'not found' })
       const body = method === 'GET' || method === 'DELETE' ? {} : await readBody(req)
       const r = await opts.manager.route(method, parts.slice(2), body)
-      return r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error })
+      const value = r.ok && parts[2] === 'skills' && Array.isArray(r.value) ? describedIn(clientOf(req).client?.lang, r.value as Array<{ name: string; description: string; source: string }>) : r.ok ? r.value : undefined
+      return r.ok ? json(res, 200, value) : json(res, r.status, { error: r.error })
     }
 
     /* ---- owner administration ---- */

@@ -281,3 +281,31 @@ Good uses: search five areas at once; review by angle (correctness, security, te
 6. **Taking back** something you changed: topic "changes", then \`undo_change\`.
 7. Secrets are invisible to you on purpose: only names. Never read ~/.vara, the vault or environment variables, and never ask for a secret in the chat.`),
 ]
+
+/** The same descriptions for a person who reads Arabic. Only screens use them: the model always gets the English ones. */
+const IN_ARABIC: Record<string, string> = {
+  'code-review': 'مراجعة تغيير أو فرع أو ملفات بحثًا عن أخطاء حقيقية',
+  debug: 'شيء يفشل أو ينهار أو يعطي نتيجة خاطئة',
+  'write-tests': 'إضافة اختبارات لشيفرة ينقصها الاختبار',
+  'explain-code': 'كيف يعمل مشروع أو وحدة أو مسار',
+  'plan-feature': 'تغيير كبير يحتاج تفكيرًا قبل الكتابة',
+  refactor: 'تحسين البنية دون تغيير السلوك',
+  'security-check': 'البحث عن طرق لإساءة استعمال مشروع أو تغيير',
+  performance: 'شيء بطيء أو ثقيل أو يكلّف كثيرًا',
+  'frontend-design': 'بناء صفحة أو واجهة أو تحسينها',
+  'new-project': 'بدء مشروع أو نموذج أولي من الصفر',
+  docs: 'كتابة الوثائق أو تصحيحها',
+  'git-commit': 'حفظ التغييرات الحالية في git',
+  'pull-request': 'تجهيز العمل ليراجعه الآخرون ويدمجوه',
+  'upgrade-dependencies': 'تحديث الحزم أو إطار العمل أو بيئة التشغيل',
+  'database-change': 'تغيير بنية قاعدة البيانات أو نقل بيانات محفوظة',
+  'team-of-agents': 'عمل كبير ينقسم إلى أجزاء مستقلة',
+  'create-skill': 'حفظ طريقة عمل كمهارة جديدة',
+  'setup-mcp': 'ربط خدمة أو خادم MCP',
+  'vara-environment': 'أسئلة عن VARA نفسه أو تغييره',
+}
+
+/** A list of skills as a screen in `lang` shows it. A person's own skill keeps the words they wrote. */
+export function describedIn<T extends { name: string; description: string; source: string }>(lang: string | undefined, skills: T[]): T[] {
+  return lang === 'ar' ? skills.map((s) => (s.source === 'builtin' && IN_ARABIC[s.name] ? { ...s, description: IN_ARABIC[s.name]! } : s)) : skills
+}

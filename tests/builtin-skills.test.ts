@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_SKILLS } from '../src/core/builtin-skills.js'
+import { BUILTIN_SKILLS, describedIn } from '../src/core/builtin-skills.js'
 import { skillIndex, validSkillName } from '../src/core/skills.js'
 import { offerTools, toolsFor } from '../src/tools/registry.js'
 
@@ -29,5 +29,14 @@ describe('the skills that ship with VARA', () => {
     const { shelf } = offerTools('build', 'task', { hasSkills: true, canManage: true })
     const known = new Set([...toolsFor('task', 'build', { hasSkills: true, canManage: true }), ...shelf].map((t) => t.name).concat('find_tool', 'use_tool', 'preview', 'web_fetch'))
     for (const s of BUILTIN_SKILLS) for (const [, name] of s.body.matchAll(/`([a-z]+_[a-z_]+)`/g)) expect(known.has(name!), `${s.name}: ${name}`).toBe(true)
+  })
+
+  it('are described in Arabic on an Arabic screen, all of them; a skill of your own keeps its words', () => {
+    const mine = { name: 'debug', description: 'my way', source: 'user' }
+    const shown = describedIn('ar', [...BUILTIN_SKILLS, mine])
+    for (const s of shown.slice(0, -1)) expect(s.description, s.name).toMatch(/^[\u0600-\u06FF]/)
+    expect(shown.at(-1)).toEqual(mine)
+    expect(describedIn('en', BUILTIN_SKILLS)).toBe(BUILTIN_SKILLS)
+    expect(skillIndex(BUILTIN_SKILLS)).not.toMatch(/[\u0600-\u06FF]/)
   })
 })
