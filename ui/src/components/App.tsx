@@ -1,3 +1,4 @@
+import { ErrorNote } from './ErrorNote'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api, auth, onUnauthorized } from '../api'
 import { makeRegistry, RegistryContext, useRegisterCommands, type Cmd } from '../commands'
@@ -71,9 +72,10 @@ export function App() {
   const [navOpen, setNavOpen] = useState(false)
   const [scopeAll, setScopeAllState] = useState(() => {
     try {
-      return localStorage.getItem('vara.scope') === 'all'
+      // Every folder's sessions, unless the person asked for this folder's only: a session must never have to be found by its folder first.
+      return localStorage.getItem('vara.scope') !== 'here'
     } catch {
-      return false
+      return true
     }
   })
   const setScopeAll = useCallback((v: boolean) => {
@@ -173,7 +175,7 @@ export function App() {
   if (!authed) {
     return (
       <LangContext.Provider value={ctx}>
-        {hostMeta().brand ? <HostedSignIn meta={hostMeta()} /> : <SignIn />}
+        {hostMeta().brand ? <HostedSignIn meta={hostMeta()} /> : <SignIn onIn={() => setAuthed(true)} aim={route.page === 'session'} />}
       </LangContext.Provider>
     )
   }
@@ -233,7 +235,7 @@ function Shell({
   reloadWorkspaces,
 }: {
   me: ReturnType<typeof useMe>['me']
-  meError: string | null
+  meError: unknown
   sessions: ReturnType<typeof useSessions>['sessions']
   route: Route
   setRoute: (r: Route) => void
@@ -270,6 +272,10 @@ function Shell({
   const loadFolder = useCallback(() => {
     if (owner) api<FolderInfo>('GET', '/api/folder').then(setFolder).catch(() => {})
   }, [owner])
+  /** Work somewhere else from now on: one press, no dialog. */
+  const pickHere = (path: string): void => {
+    api('POST', '/api/folder', { path }).then(() => (loadFolder(), reloadSessions()), (e: unknown) => toast(e, 'err'))
+  }
   useEffect(loadFolder, [loadFolder])
   const providers = useResource<ProvidersState>(owner ? '/api/manage/providers' : null)
   const open = useCallback((id: string) => setRoute({ page: 'session', id }), [setRoute])
@@ -308,7 +314,7 @@ function Shell({
             providers.set(await api<ProvidersState>('POST', '/api/manage/providers/activate', { name: p.name, ...(model ? { model } : {}) }))
             toast(t('p_nowDefault', { model: model ?? p.label }))
           } catch (e) {
-            toast((e as Error).message, 'err')
+            toast(e, 'err')
           }
         },
       })
@@ -378,9 +384,7 @@ function Shell({
   if (meError && !me) {
     return (
       <div className="center-screen">
-        <div className="nothing">
-          <p>{t('error')}: {meError}</p>
-        </div>
+        <div className="door"><ErrorNote error={meError} /></div>
       </div>
     )
   }
@@ -412,11 +416,11 @@ function Shell({
         onRoute={setRoute}
         navOpen={navOpen}
         sessionsLoaded={sessionsLoaded}
-        nav={({ onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={route} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
+        nav={({ onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={route} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, recent: folder.recent, onPick: pickHere, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
         renderSession={(id, role) => <SessionPage key={id} id={id} role={role} me={me} models={models} onChanged={reloadSessions} onToggleSidebar={toggle} go={setRoute} />}
         page={
           <>
-            {route.page === 'home' ? <Home me={me} models={models} sessions={sessions} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
+            {route.page === 'home' ? <Home me={me} models={models} sessions={sessions} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} {...(owner && folder && me.features?.folder !== false ? { place: { ...folder, pick: pickHere, more: () => setPickFolder(true) } } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
             {route.page === 'settings' ? <Settings me={me} models={models} onOpenSession={open} tab={route.tab ?? (owner ? 'models' : 'look')} onTab={(tab) => setRoute({ page: 'settings', tab })} theme={theme} onTheme={setTheme} onToggleSidebar={toggle} /> : null}
           </>
         }

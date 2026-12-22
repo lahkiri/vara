@@ -1,3 +1,4 @@
+import { ErrorNote } from './ErrorNote'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useT } from '../i18n'
@@ -22,12 +23,12 @@ export function FolderDialog({ info, onClose, onChanged }: { info: FolderInfo; o
   const { busy, act } = useAct()
   const [view, setView] = useState<Browse | null>(null)
   const [typed, setTyped] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
 
   const open = (path: string): void => {
     api<Browse>('GET', `/api/folder/browse?path=${encodeURIComponent(path)}`)
       .then((b) => (setView(b), setTyped(b.path), setError(null)))
-      .catch((e: Error) => setError(e.message))
+      .catch((e: unknown) => setError(e))
   }
   useEffect(() => open(info.current), [info.current])
 
@@ -63,7 +64,7 @@ export function FolderDialog({ info, onClose, onChanged }: { info: FolderInfo; o
         <input value={typed} onChange={(e) => setTyped(e.target.value)} dir="ltr" aria-label={t('f_path')} className="mono" style={{ flex: 1 }} />
         <Button type="submit">{t('f_go')}</Button>
       </form>
-      {error ? <div className="inline-error" role="alert">{error}</div> : null}
+      <ErrorNote error={error} />
       {view ? (
         <ul className="folder-list" dir="ltr">
           {view.parent ? (

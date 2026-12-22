@@ -1,3 +1,4 @@
+import { filterSessions, folderOf } from './Sidebar'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { RegistryContext, matchCommands, parseSlash, type Cmd } from '../commands'
 import { useT } from '../i18n'
@@ -62,14 +63,17 @@ export function Palette({ onClose, sessions, onOpen }: { onClose: () => void; se
       return cmds.filter((c) => c.slash && c.slash.startsWith(name)).map(toItem)
     }
     const found = matchCommands(cmds, q).map(toItem)
-    const sess: Item[] = sessions
-      .filter((s) => !q.trim() || s.objective.toLowerCase().includes(q.trim().toLowerCase()))
+    const sess: Item[] = filterSessions(sessions, q)
+      // By its words, its folder, its id or who wrote it.
       .slice(0, q.trim() ? 12 : 5)
-      .map((s) => ({ key: `s:${s.id}`, title: nameOf(s.objective), group: 'open', status: statusOf(s), right: relativeTime(s.updatedAt), run: () => onOpen(s.id) }))
+      .map((s) => ({ key: `s:${s.id}`, title: nameOf(s.objective), group: 'open', status: statusOf(s), description: folderOf(s.cwd), right: relativeTime(s.updatedAt), run: () => onOpen(s.id) }))
     return [...found, ...sess]
   }, [q, cmds, sessions, onOpen, slash?.name, slash?.arg])
 
-  const ordered = useMemo(() => [...items].sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)), [items])
+  // Someone who types words looks for a session; a "/" looks for a command.
+  const order = q.trim() && !q.startsWith('/') ? ['open', ...GROUP_ORDER] : GROUP_ORDER
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const ordered = useMemo(() => [...items].sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group)), [items])
   useEffect(() => setSel(0), [q])
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })

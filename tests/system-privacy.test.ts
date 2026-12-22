@@ -185,7 +185,7 @@ describe('changes beyond selfmanage: only what is allowed, only valid', () => {
 
   it('changes an allowed setting after validating it', async () => {
     const { port, applied } = setup()
-    await expect(port.setSetting('swarm.maxParallel', '9')).rejects.toThrow(/whole number from 1 to 3/)
+    await expect(port.setSetting('swarm.maxParallel', '17')).rejects.toThrow(/whole number from 1 to 16/)
     await expect(port.setSetting('agent.defaultMode', 'root')).rejects.toThrow(/plan, build/)
     expect(await port.setSetting('swarm.maxParallel', '2')).toMatch(/2/)
     expect(await port.setSetting('agent.defaultMode', 'plan')).toMatch(/plan/)
@@ -356,7 +356,8 @@ describe('through the engine: the card shows the exact change, and the agent is 
     const overview = s.transcript.find((m) => m.toolName === 'vara_system')!
     expect(overview.content).toContain('"vara": "t"')
     const names = (requests[0]!.tools as Array<{ function: { name: string } }>).map((t) => t.function.name)
-    expect(names).toEqual(expect.arrayContaining(['vara_system', 'setting_change', 'skill_delete', 'mode_manage', 'connector_manage']))
+    expect(names).toEqual(expect.arrayContaining(['vara_system', 'find_tool', 'use_tool']))
+    expect(names).not.toContain('setting_change') // on the shelf (tools/shelf.ts), and still callable by name, as above
     expect(requests[0]!.system).toContain('Your own environment')
     expect(requests[0]!.system).toContain('can never read API keys')
   })

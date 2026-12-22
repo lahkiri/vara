@@ -1,4 +1,5 @@
 /** A real headless Chrome over the DevTools Protocol (src/browser), for the scripts that take the README pictures. */
+import './demo-home.js'
 import { writeFileSync } from 'node:fs'
 import { connectCdp } from '../src/browser/cdp.js'
 import { findBrowser, launchBrowser } from '../src/browser/chrome.js'
@@ -15,7 +16,7 @@ export async function openBrowser() {
   const call = (method: string, params: Record<string, unknown> = {}) => cdp.send(method, params, sessionId)
   await call('Page.enable')
   const evaluate = async (expression: string): Promise<unknown> => ((await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })) as { result?: { value?: unknown } }).result?.value
-  const png = async (): Promise<Buffer> => Buffer.from(((await call('Page.captureScreenshot', { format: 'png' })) as { data: string }).data, 'base64')
+  const png = async (more: Record<string, unknown> = {}): Promise<Buffer> => Buffer.from(((await call('Page.captureScreenshot', { format: 'png', ...more })) as { data: string }).data, 'base64')
   return {
     evaluate,
     png,
@@ -29,6 +30,17 @@ export async function openBrowser() {
     type: (text: string) => evaluate(`(() => { const t = document.querySelector('textarea'); t.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true })) })()`),
     enter: () => evaluate(`document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`),
     click: (text: string) => evaluate(`(() => { const b = [...document.querySelectorAll('button, a, [role=button], [role=tab]')].find((x) => x.offsetParent && x.textContent.trim().startsWith(${JSON.stringify(text)})); b?.click(); return !!b })()`),
+    /** One element alone on a transparent ground, for layering in a video. `solid` gives it the colour of the surface it sits on. */
+    async cut(selector: string, file: string, solid = false): Promise<boolean> {
+      const box = (await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const s = document.createElement('style'); s.id = 'cut'; s.textContent = '*{visibility:hidden!important}.cut,.cut *{visibility:visible!important}html,body{background:transparent!important}'; document.head.append(s); ${solid ? "let s0 = e; while (s0 && /, 0\\)$|transparent/.test(getComputedStyle(s0).backgroundColor)) s0 = s0.parentElement; const c = s0 && getComputedStyle(s0).backgroundColor; e.dataset.was = e.getAttribute('style') ?? ''; if (c) e.style.cssText += ';border-radius:12px;background:' + c;" : ''} e.classList.add('cut'); const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } })()`)) as { x: number; y: number; width: number; height: number } | null
+      if (!box) return false
+      await call('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
+      await sleep(250)
+      writeFileSync(file, await png({ clip: { ...box, scale: 1 } }))
+      await call('Emulation.setDefaultBackgroundColorOverride', {})
+      await evaluate(`document.getElementById('cut').remove(); (() => { const e = document.querySelector('.cut'); e.classList.remove('cut'); if (e.dataset.was !== undefined) e.setAttribute('style', e.dataset.was) })()`)
+      return (console.log('saved', file), true)
+    },
     save: async (file: string) => (writeFileSync(file, await png()), console.log('saved', file)),
     close: async () => void (await chrome.close?.()),
   }

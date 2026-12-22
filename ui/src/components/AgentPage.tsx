@@ -89,8 +89,8 @@ export function AgentPage() {
 
       <Part title={t('ag_team')} about={t('ag_teamHelp')}>
         <Rows>
-          <Row label={t('sw_tasks')} help={t('sw_tasksHelp')}><Seg value={String(s.swarm.maxTasks)} label={t('sw_tasks')} options={['1', '2', '3', '4'].map((v) => ({ value: v, label: v }))} onChange={(v) => void patch({ swarm: { maxTasks: Number(v) } })} /></Row>
-          <Row label={t('sw_parallel')} help={t('sw_parallelHelp')}><Seg value={String(s.swarm.maxParallel)} label={t('sw_parallel')} options={['1', '2', '3'].map((v) => ({ value: v, label: v }))} onChange={(v) => void patch({ swarm: { maxParallel: Number(v) } })} /></Row>
+          <Row label={t('sw_tasks')} help={t('sw_tasksHelp', { n: s.swarm.most?.tasks ?? 4 })}><Box number width={90} value={String(s.swarm.maxTasks)} label={t('sw_tasks')} onCommit={(v) => patch({ swarm: { maxTasks: whole(v) } })} /></Row>
+          <Row label={t('sw_parallel')} help={t('sw_parallelHelp', { n: s.swarm.most?.parallel ?? 3 })}><Box number width={90} value={String(s.swarm.maxParallel)} label={t('sw_parallel')} onCommit={(v) => patch({ swarm: { maxParallel: whole(v) } })} /></Row>
           <Row label={t('sw_calls')} help={t('sw_callsHelp')}><Box number width={90} value={String(s.swarm.maxModelCalls)} label={t('sw_calls')} onCommit={(v) => patch({ swarm: { maxModelCalls: whole(v) } })} /></Row>
           <Row label={t('sw_cost')} help={t('sw_costHelp')}><Box number width={110} value={s.swarm.maxCostUsd === null ? '' : String(s.swarm.maxCostUsd)} label={t('sw_cost')} placeholder={t('a_noLimit')} unit="$" onCommit={(v) => patch({ swarm: { maxCostUsd: v ? Number(v) : null } })} /></Row>
         </Rows>

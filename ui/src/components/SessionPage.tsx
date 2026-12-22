@@ -1,8 +1,10 @@
+import { SessionRows } from './Home'
+import { ErrorNote } from './ErrorNote'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { useRegisterCommands, type Cmd } from '../commands'
 import { showState } from '../favicon'
-import { useLiveSession, useResource, useStickToBottom } from '../hooks'
+import { useLiveSession, useResource, useSessions, useStickToBottom } from '../hooks'
 import { LangContext, useT } from '../i18n'
 import { LIMITS, PRESETS, sizeFromDrag, sizeFromKey, type WorkTab } from '../layout'
 import { nameOf, statusOf } from '../status'
@@ -31,13 +33,19 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   const toast = useToast()
   const wb = useWorkbench()
   const live = useLiveSession(id)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [insights, setInsights] = useState<Insights | null>(null)
   const [focusFile, setFocusFile] = useState<{ path: string; n: number } | null>(null)
   const [focusCommand, setFocusCommand] = useState<{ id: string; n: number } | null>(null)
   const { view } = live
   const scroll = useStickToBottom<HTMLDivElement>(`${view?.transcript.length}:${live.stream.length}:${view?.state}`)
   const isOwner = me.role === 'owner'
+  // The outside-text note can be put away for this session; a small shield stays, because the rule it speaks of does too.
+  const [noteOff, setNoteOff] = useState(() => stored(`vara.note.${id}`) === 'off')
+  const hideNote = (off: boolean): void => {
+    setNoteOff(off)
+    store(`vara.note.${id}`, off ? 'off' : null)
+  }
   const focused = !wb || wb.focused === id
   const tab: WorkTab = wb?.layout.work.tab ?? 'changes'
   const rtl = lang === 'ar'
@@ -84,7 +92,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
       onChanged()
       if (ok) toast(ok)
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     }
   }
   const post = (path: string, body: unknown = {}): Promise<unknown> => api('POST', `/api/sessions/${encodeURIComponent(id)}${path}`, body)
@@ -126,7 +134,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
       const r = await api<{ filename: string; markdown: string }>('GET', `/api/sessions/${encodeURIComponent(id)}/export`)
       downloadText(r.filename, r.markdown)
     } catch (e) {
-      toast((e as Error).message, 'err')
+      toast(e, 'err')
     }
   }
   const sendText = (text: string, attachments: string[] = []): Promise<void> => run(() => post('/messages', { text, ...(attachments.length ? { attachments } : {}) }))
@@ -273,14 +281,8 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   if (live.error && !view) {
     return (
       <main className="session" aria-label={t('sessions')}>
-        <div className="nothing">
-          <h2>{live.error === 'revoked' ? t('error') : t('s_unavailable')}</h2>
-          <p className="t2" dir="auto">{live.error === 'revoked' ? t('s_revoked') : live.error}</p>
-          <div className="bar">
-            <Button kind="primary" onClick={() => go({ page: 'home' })}>{t('newSession')}</Button>
-            {wb ? <Button kind="ghost" onClick={() => wb.closeTab(id)}>{t('wb_closeTab')}</Button> : null}
-          </div>
-        </div>
+        <button className="icon-btn only-narrow" onClick={onToggleSidebar} aria-label={t('sessions')}><Icon name="menu" /></button>
+        <Lost error={live.error} onPick={(x) => go({ page: 'session', id: x })} onHome={() => go({ page: 'home' })} {...(live.error.code === 'offline' ? { onRetry: live.reload } : {})} {...(wb ? { onClose: () => wb.closeTab(id) } : {})} />
       </main>
     )
   }
@@ -319,10 +321,10 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
     <Approvals items={view.pendingApprovals} onAnswer={(aid, approved, decision) => void run(() => post(`/approvals/${encodeURIComponent(aid)}`, { approved, decision }))} />
   ) : view.state === 'waiting_user' ? (
     <Question text={view.pendingQuestion?.text ?? view.stateReason ?? ''} canSend={view.can.send} onPick={(a) => void sendText(a)} />
-  ) : view.can.send && view.stateReason && ['paused', 'failed', 'interrupted'].includes(view.state) ? (
+  ) : view.can.send && view.problem ? (
     <Problem
       state={view.state}
-      reason={view.stateReason}
+      problem={view.problem}
       changed={changes.data?.files.length ?? 0}
       providers={isOwner ? providers.data : null}
       onContinue={() => void sendText(t('er_continueSay'))}
@@ -345,6 +347,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
         {view.shared ? <span className="chip" title={t('share')}><Icon name="users" size={12} /> {t('sharedBadge')}</span> : null}
         {view.participant ? <span className="chip">{view.participant.name}</span> : null}
         {view.permissions === 'bypass' && !simple ? <span className="wait small" title={t('perm_bypassWarn')}>{t('perm_bypass')}</span> : null}
+        {isOwner && view.outside && noteOff ? <button className="icon-btn wait" onClick={() => hideNote(false)} aria-label={t('outside_show')} title={t('outside_show')}><Icon name="shield" size={14} /></button> : null}
         {!live.connected ? <span className="t3 small">{t('connecting')}</span> : null}
         <span className="sp" />
         {view.branch && !simple ? <span className="top-item t2 only-wide" title={t('hd_branch')}><Icon name="branch" size={14} /><bdi dir="ltr" className="m clip">{view.branch}</bdi></span> : null}
@@ -394,7 +397,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
             />
           </div>
           {!scroll.atBottom ? <button className="jump" onClick={scroll.jump}><Icon name="down" size={14} /> {t('newMessages')}</button> : null}
-          {error ? <div className="inline-error" role="alert">{error}</div> : null}
+          <ErrorNote error={error} />
           {isOwner && view.projectOff?.length ? (
             <div className="note" role="status">
               <Icon name="shield" size={14} />
@@ -404,10 +407,11 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
               </span>
             </div>
           ) : null}
-          {isOwner && view.outside ? (
+          {isOwner && view.outside && !noteOff ? (
             <details className="note" role="status">
               <summary><Icon name="shield" size={14} /> <span>{t('outside_title', { what: outsideName(view, t) })} {t(view.permissions === 'bypass' ? 'outside_rule_bypass' : 'outside_rule')}</span></summary>
               <p className="t3">{t('outside_why')}</p>
+              <button className="link" onClick={() => hideNote(true)}>{t('outside_hide')}</button>
             </details>
           ) : null}
           <Composer
@@ -477,6 +481,45 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
         ) : null}
       </div>
     </main>
+  )
+}
+
+const stored = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const store = (key: string, value: string | null): void => {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    /* a convenience */
+  }
+}
+
+/**
+ * A session that cannot be shown. Never an empty page: what happened, and the sessions that are here, from every
+ * folder, one press away.
+ */
+function Lost({ error, onPick, onHome, onRetry, onClose }: { error: ApiError; onPick: (id: string) => void; onHome: () => void; onRetry?: () => void; onClose?: () => void }) {
+  const t = useT()
+  const { sessions } = useSessions(error.code !== 'offline', true)
+  return (
+    <div className="lost">
+      <ErrorNote error={error.code === 'gone' ? new ApiError(404, error.message, 'session_gone') : error}>
+        {onRetry ? <Button kind="primary" onClick={onRetry}>{t('er_again')}</Button> : <Button kind="primary" onClick={onHome}>{t('newSession')}</Button>}
+        {onClose ? <Button kind="ghost" onClick={onClose}>{t('wb_closeTab')}</Button> : null}
+      </ErrorNote>
+      {sessions.length ? (
+        <section>
+          <h2 className="sh">{t('s_here')}</h2>
+          <SessionRows sessions={sessions.slice(0, 8)} onPick={onPick} />
+        </section>
+      ) : null}
+    </div>
   )
 }
 

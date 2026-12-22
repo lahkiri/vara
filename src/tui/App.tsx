@@ -1,3 +1,5 @@
+import { openShelf } from '../tools/shelf.js'
+import { personWords } from '../core/follow-up.js'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Text, useApp, useInput } from 'ink'
 import type { EngineEvent, Mode, Session, SessionIntent, SessionKind, SessionState } from '../core/types.js'
@@ -1118,10 +1120,11 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         const file = join(cur.config.cwd, rest[0] ?? `vara-${cur.id}.md`)
         const md = [`# ${cleanTitle(cur.config.objective)}`, '', `session ${cur.id} · ${cur.config.model ?? ''} · ${cur.state}`, '']
         for (const m of cur.transcript) {
-          if (m.role === 'user' && /^\[(ENGINE|SYSTEM|STATE|BUDGET|FOLLOW-UP INSTRUCTION)/.test(m.content)) continue
-          if (m.role === 'user') md.push('## You', '', m.content.split('\n\n[attached files]')[0]!, '')
+          const words = m.role === 'user' ? personWords(m.content) : null
+          if (m.role === 'user' && words === null) continue
+          if (words !== null) md.push('## You', '', words.split('\n\n[attached files]')[0]!, '')
           else if (m.role === 'assistant' && m.content.trim()) md.push('## VARA', '', m.content, '')
-          for (const c of m.toolCalls ?? []) md.push(`> tool: \`${c.name}\` ${c.arguments.slice(0, 200)}`, '')
+          for (const c of (m.toolCalls ?? []).map(openShelf)) md.push(`> tool: \`${c.name}\` ${c.arguments.slice(0, 200)}`, '')
         }
         void writeFile(file, md.join('\n'), 'utf8')
           .then(() => push({ kind: 'note', text: `exported → ${file}`, color: 'green' }))
@@ -1633,7 +1636,18 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         onClose={close}
       />
     ) : overlay === 'changes' && active ? (
-      <ChangesScreen sessionId={active.id} maxRows={Math.max(4, screenRows - 2)} onClose={close} />
+      <ChangesScreen
+        sessionId={active.id}
+        maxRows={Math.max(4, screenRows - 2)}
+        onClose={close}
+        onUndo={async (path) => {
+          const r = await runnerRef.current?.undoPath(path)
+          if (!r) return { ok: false, text: 'Open the session first.' }
+          if (r === 'busy') return { ok: false, text: 'The agent is working: stop it first (Esc), then undo.' }
+          const bad = r.failed[0]
+          return bad ? { ok: false, text: `${bad.path}: ${bad.why}` } : r.restored.length ? { ok: true, text: `Put back: ${r.restored.map((x) => x.path).join(', ')}` } : { ok: false, text: 'There is nothing to put back.' }
+        }}
+      />
     ) : overlay === 'sessions' ? (
       <SessionBrowser
         cwd={active?.config.cwd ?? process.cwd()}

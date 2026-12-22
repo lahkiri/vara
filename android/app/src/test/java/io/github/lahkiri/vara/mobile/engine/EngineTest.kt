@@ -259,7 +259,8 @@ class EngineTest {
         val m = e.create("t", "build", "openai", "m", 1.0)
         assertEquals("failed", e.send(m.id, "go"))
         assertEquals("failed", store.meta(m.id)!!.state)
-        assertTrue(store.events(m.id).any { it.optString("type") == "error" && it.optString("message").contains("another provider") })
+        assertTrue(store.meta(m.id)!!.stateReason!!.contains("another provider"))
+        assertEquals("key_refused", store.meta(m.id)!!.problem)
     }
 
     @Test fun `the same message id is delivered once`() {

@@ -54,6 +54,7 @@ import io.github.lahkiri.vara.mobile.HostSchedule
 import io.github.lahkiri.vara.mobile.HostTeam
 import io.github.lahkiri.vara.mobile.HostWorkspace
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 import io.github.lahkiri.vara.mobile.grantProblem
 import io.github.lahkiri.vara.mobile.presetGrant
 
@@ -106,7 +107,7 @@ private fun whenText(iso: String): String = "\u2068${shortTime(iso)}\u2069"
 
 /* ---------------- workspaces ---------------- */
 
-data class HostWorkspacesState(val host: HostView, val data: List<HostWorkspace>?, val busy: Boolean = false, val error: String? = null)
+data class HostWorkspacesState(val host: HostView, val data: List<HostWorkspace>?, val busy: Boolean = false, val error: Said? = null)
 
 class HostWorkspacesActions(val back: () -> Unit, val open: (String?) -> Unit, val retry: () -> Unit)
 
@@ -145,7 +146,7 @@ fun HostWorkspacesScreen(s: HostWorkspacesState, a: HostWorkspacesActions) {
     }
 }
 
-data class HostWorkspaceEditState(val host: HostView, val workspace: HostWorkspace?, val isNew: Boolean, val busy: Boolean = false, val error: String? = null)
+data class HostWorkspaceEditState(val host: HostView, val workspace: HostWorkspace?, val isNew: Boolean, val busy: Boolean = false, val error: Said? = null)
 
 class HostWorkspaceEditActions(
     val back: () -> Unit,
@@ -297,7 +298,7 @@ private fun presetName(preset: String): String = stringResource(
 
 /* ---------------- team ---------------- */
 
-data class HostTeamState(val host: HostView, val data: HostTeam?, val busy: Boolean = false, val error: String? = null)
+data class HostTeamState(val host: HostView, val data: HostTeam?, val busy: Boolean = false, val error: Said? = null)
 
 class HostTeamActions(
     val back: () -> Unit,
@@ -394,7 +395,7 @@ fun HostTeamScreen(s: HostTeamState, a: HostTeamActions) {
     }
 }
 
-data class HostInviteState(val host: HostView, val data: HostTeam?, val busy: Boolean = false, val error: String? = null)
+data class HostInviteState(val host: HostView, val data: HostTeam?, val busy: Boolean = false, val error: Said? = null)
 
 class HostInviteActions(
     val back: () -> Unit,
@@ -458,7 +459,7 @@ fun HostInviteScreen(s: HostInviteState, a: HostInviteActions) {
 
 data class HostGuestEditState(
     val host: HostView, val guest: HostGuest?, val models: List<String>, val currentModel: String,
-    val busy: Boolean = false, val error: String? = null,
+    val busy: Boolean = false, val error: Said? = null,
 )
 
 class HostGuestEditActions(val back: () -> Unit, val save: (HostGrant) -> Unit, val retry: () -> Unit)
@@ -490,7 +491,7 @@ fun HostGuestEditScreen(s: HostGuestEditState, a: HostGuestEditActions) {
     }
 }
 
-data class HostInviteReadyState(val host: HostView, val created: HostCreatedInvite?, val busy: Boolean = false, val error: String? = null)
+data class HostInviteReadyState(val host: HostView, val created: HostCreatedInvite?, val busy: Boolean = false, val error: Said? = null)
 
 class HostInviteReadyActions(val back: () -> Unit, val copy: (String) -> Unit, val share: (String) -> Unit)
 
@@ -559,7 +560,7 @@ fun HostInviteReadyScreen(s: HostInviteReadyState, a: HostInviteReadyActions) {
 
 /* ---------------- scheduling ---------------- */
 
-data class HostScheduleState(val host: HostView, val data: HostSchedule?, val busy: Boolean = false, val error: String? = null)
+data class HostScheduleState(val host: HostView, val data: HostSchedule?, val busy: Boolean = false, val error: Said? = null)
 
 class HostScheduleActions(
     val back: () -> Unit,
@@ -674,7 +675,7 @@ fun HostScheduleScreen(s: HostScheduleState, a: HostScheduleActions) {
     }
 }
 
-data class HostJobEditState(val host: HostView, val job: HostJob?, val isNew: Boolean, val busy: Boolean = false, val error: String? = null)
+data class HostJobEditState(val host: HostView, val job: HostJob?, val isNew: Boolean, val busy: Boolean = false, val error: Said? = null)
 
 class HostJobEditActions(
     val back: () -> Unit,
@@ -741,7 +742,7 @@ fun HostJobEditScreen(s: HostJobEditState, a: HostJobEditActions) {
     }
 }
 
-data class HostJobLogState(val host: HostView, val job: HostJob?, val log: String?, val busy: Boolean = false, val error: String? = null)
+data class HostJobLogState(val host: HostView, val job: HostJob?, val log: String?, val busy: Boolean = false, val error: Said? = null)
 
 class HostJobLogActions(val back: () -> Unit, val retry: () -> Unit)
 

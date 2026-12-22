@@ -1,3 +1,4 @@
+import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from '../core/swarm.js'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -290,11 +291,11 @@ const ConfigSchema = z.object({
   limits: LimitsSchema.default({}),
   /** MCP servers (Model Context Protocol): extra tools from local or remote servers. */
   mcp: z.object({ servers: z.record(McpServerSchema).default({}) }).default({}),
-  /** Limits for `delegate` swarms. They can only lower the built-in ceilings (4 tasks, 3 parallel). */
+  /** The size of a team of agents (`delegate`): 4 and 3 unless you say otherwise, up to the ceilings in core/swarm.ts. */
   swarm: z
     .object({
-      maxTasks: z.number().int().min(1).max(4).default(4),
-      maxParallel: z.number().int().min(1).max(3).default(3),
+      maxTasks: z.number().int().min(1).max(MAX_SWARM_TASKS).default(4),
+      maxParallel: z.number().int().min(1).max(MAX_SWARM_PARALLEL).default(3),
       /** Model calls the whole swarm may spend (the guard that works even when cost is unknown). */
       maxModelCalls: z.number().int().min(1).default(120),
       /** Stop starting sub-agents once the KNOWN cost reaches this. null = no cost cap. */

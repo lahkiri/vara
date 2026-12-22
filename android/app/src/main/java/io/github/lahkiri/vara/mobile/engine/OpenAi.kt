@@ -13,6 +13,12 @@ class OpenAiClient(
     private val key: () -> String,
     private val baseUrl: String = "https://api.openai.com/v1",
     override val provider: String = "openai",
+    /** The longest answer to allow; null leaves it to the provider. */
+    private val maxTokens: Int? = null,
+    /** How hard to think ([Thinking]); null leaves it to the model. */
+    private val thinking: String? = null,
+    /** Whether the provider's own list says the model reasons. */
+    private val reasons: Boolean? = null,
 ) : ModelClient {
 
     fun requestBody(system: String, history: List<Msg>, tools: List<ToolSpec>): JSONObject {
@@ -34,6 +40,9 @@ class OpenAiClient(
             is Msg.Results -> for (r in m.results) messages.put(Json.obj("role" to "tool", "tool_call_id" to r.id, "content" to (if (r.isError) "ERROR: " else "") + r.content))
         }
         return Json.obj("model" to model, "stream" to true, "messages" to messages, "stream_options" to Json.obj("include_usage" to true)).apply {
+            Thinking.apply(this, "openai", baseUrl, model, thinking, reasons)
+            // OpenAI's own service names the limit differently for its reasoning models.
+            if (maxTokens != null) put(if (baseUrl.contains("api.openai.com")) "max_completion_tokens" else "max_tokens", maxTokens)
             if (tools.isNotEmpty()) put("tools", Json.arr(tools.map {
                 Json.obj("type" to "function", "function" to Json.obj("name" to it.name, "description" to it.description, "parameters" to it.schema))
             }))

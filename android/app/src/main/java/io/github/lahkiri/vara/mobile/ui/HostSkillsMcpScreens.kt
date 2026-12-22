@@ -46,6 +46,7 @@ import io.github.lahkiri.vara.mobile.HostProposal
 import io.github.lahkiri.vara.mobile.HostScanWarning
 import io.github.lahkiri.vara.mobile.HostSkill
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 import io.github.lahkiri.vara.mobile.toast
 
 /* ---------------- skills and proposals ---------------- */
@@ -55,7 +56,7 @@ data class HostSkillsState(
     val skills: List<HostSkill>?,
     val proposals: List<HostProposal>,
     val busy: Boolean = false,
-    val error: String? = null,
+    val error: Said? = null,
 )
 
 class HostSkillsActions(
@@ -311,7 +312,7 @@ fun HostProposalScreen(s: HostSkillsState, id: String, a: HostProposalActions) {
 
 /* ---------------- MCP servers ---------------- */
 
-data class HostMcpState(val host: HostView, val data: HostMcp?, val busy: Boolean = false, val error: String? = null)
+data class HostMcpState(val host: HostView, val data: HostMcp?, val busy: Boolean = false, val error: Said? = null)
 
 class HostMcpActions(
     val back: () -> Unit,
@@ -372,7 +373,7 @@ private fun McpRow(srv: HostMcpServer, busy: Boolean, a: HostMcpActions) {
                 }
             }
         } else if (srv.status == "error" && srv.error.isNotBlank()) {
-            Text(srv.error, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, maxLines = 3, modifier = Modifier.padding(start = 18.dp, top = 4.dp))
+            Text(toolSaid(srv.problem, srv.error).title, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, modifier = Modifier.padding(start = 18.dp, top = 4.dp))
         }
     }
 }
@@ -455,14 +456,12 @@ fun HostMcpServerScreen(s: HostMcpState, name: String, a: HostMcpServerActions) 
                         Pill(stringResource(if (srv.kind == "remote") R.string.mc_remote else R.string.mc_local), Vara.colors.muted)
                         if (srv.connector) Pill(stringResource(R.string.mc_connector), Vara.colors.muted)
                     }
-                    if (srv.status == "error" && srv.error.isNotBlank()) {
-                        Text(srv.error, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, modifier = Modifier.padding(top = 6.dp))
-                    }
                     if (srv.connector) {
                         Text(stringResource(R.string.mc_connector_note), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
             }
+            if (srv.status == "error" && srv.error.isNotBlank() && !(srv.needsAuth && srv.kind == "remote")) item { ErrorNote(toolSaid(srv.problem, srv.error)) }
             if (srv.status == "error" && srv.needsAuth && srv.kind == "remote") {
                 item { Banner(stringResource(R.string.mc_needs_auth), "warn", VIcons.Shield) }
             }
@@ -686,7 +685,7 @@ data class HostLoginState(
     /** none | pending | done | error */
     val state: String,
     val busy: Boolean = false,
-    val error: String? = null,
+    val error: Said? = null,
 )
 
 class HostLoginActions(

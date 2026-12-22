@@ -2,7 +2,7 @@
 
 **English** · [العربية](CONTRIBUTING.ar.md)
 
-The rules are short on purpose: read them once, then get to work.
+The rules are short on purpose: read them once, then get to work. Reports count as much as code: what happened on your machine, with your model, on your phone. Be kind to each other; the [code of conduct](CODE_OF_CONDUCT.md) says how.
 
 ---
 
@@ -17,8 +17,9 @@ npm run check     # must be green from day one — if it is not, report it, do n
 
 ## Workflow
 
-1. **One branch per change**, from `main`:
+1. **One branch per change**, from `dev` (what is on `main` is the last official release):
    ```bash
+   git switch dev && git pull
    git checkout -b fix/short-description   # or feat/… test/… docs/…
    ```
 2. **Change as little as possible** — no reformatting of files you did not touch, no drive-by "improvements".
@@ -36,7 +37,7 @@ npm run check     # must be green from day one — if it is not, report it, do n
    - tests/tui-app.test.tsx: regression test that fails without the ref fix
    ```
    Types: `feat` `fix` `refactor` `docs` `test` `chore` `perf` `ci`.
-6. **Push, then tell your partner** in one line: what changed, why, and which file deserves a look.
+6. **Open a pull request into `dev`** and say what changed, why, how you checked it, and what you did not check. Every merge into `dev` is built and published as a beta within minutes.
 
 ```bash
 git push -u origin fix/short-description
@@ -69,5 +70,7 @@ git push -u origin fix/short-description
 ## What is not necessary
 
 - Perfect English or Arabic in a commit message — substance matters more.
-- Fixing everything you think is bad — file an issue or tell your partner, and carry on with your task.
-- New features before what exists is stable.
+- Fixing everything you think is bad — open an issue and carry on with your task.
+- New features before what exists is stable. [What comes next](docs/ROADMAP.md) says what is open and why.
+
+How to build, test and find your way around: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

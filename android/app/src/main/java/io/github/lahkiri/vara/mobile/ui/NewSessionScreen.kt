@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import io.github.lahkiri.vara.mobile.PickedFile
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 
 data class Workspace(val id: String, val name: String)
 
@@ -58,7 +59,7 @@ data class NewSessionState(
     val workspaces: List<Workspace> = emptyList(),
     val preferred: Place = Place.PHONE,
     val busy: Boolean = false,
-    val error: String? = null,
+    val error: Said? = null,
     val linux: NewSessionLinux = NewSessionLinux(),
 )
 
@@ -117,7 +118,7 @@ fun NewSessionScreen(s: NewSessionState, a: NewSessionActions) {
                     Attachments(picks, { picks = it }) { clip -> Box(Modifier.padding(6.dp)) { clip() } }
                 }
             }
-            if (s.error != null) Banner(s.error, "bad", VIcons.Warning)
+            if (s.error != null) ErrorNote(s.error)
 
             SectionLabel(stringResource(R.string.ns_where))
             Group {

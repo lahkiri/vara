@@ -6,8 +6,8 @@
  *
  * capture-screens.ts starts it to take the README pictures. It never touches the real ~/.vara.
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { demoHome, demoWork as work } from './demo-home.js'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { VaraConfig } from '../src/config/config.js'
@@ -29,9 +29,9 @@ export interface DemoHost {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 export async function startDemoHost(opts: { port?: number; pace?: number; firstRun?: boolean; outOfCredit?: boolean; seedOnly?: boolean } = {}): Promise<DemoHost> {
-  // The data folder must be chosen before any VARA module loads: paths are fixed at import time.
-  const work = mkdtempSync(join(tmpdir(), 'vara-demo-'))
-  process.env['VARA_HOME'] = join(work, 'home')
+  // demo-home.ts chose the data folder. If a VARA module was loaded before it, stop: the demo would go to the real one.
+  const { VARA_HOME } = await import('../src/config/paths.js')
+  if (VARA_HOME !== demoHome) throw new Error(`the demo would write into ${VARA_HOME}: import ./demo-home.js first`)
   const project = join(work, 'northwind')
   mkdirSync(project)
   const { CREDIT, MOVE, PAST, SPEED, Storyteller, TAX, writeProject } = await import('./demo-story.js')
@@ -46,6 +46,7 @@ export async function startDemoHost(opts: { port?: number; pace?: number; firstR
   const { VaraHost } = await import('../src/server/host.js')
   const { newOwnerToken, startServer } = await import('../src/server/http.js')
   const { Manager } = await import('../src/server/manage.js')
+  const { DeviceStore } = await import('../src/server/devices.js')
 
 
 
@@ -78,7 +79,7 @@ export async function startDemoHost(opts: { port?: number; pace?: number; firstR
     mapLimit: async (items, _limit, fn) => Promise.all(items.map(fn)),
   })
   const token = newOwnerToken()
-  const server = await startServer({ host, manager, ownerToken: token, port: opts.port ?? 7790, bind: '127.0.0.1', onError: (e) => console.error('[demo]', e) })
+  const server = await startServer({ host, manager, ownerToken: token, devices: new DeviceStore(work, Buffer.from('demo'), 1), port: opts.port ?? 7790, bind: '127.0.0.1', onError: (e) => console.error('[demo]', e) })
   const owner = { kind: 'owner' as const }
   access.createInvite(presetGrant('collaborator'), { label: 'Contractor', ttlMs: 48 * 3_600_000, maxUses: 1 })
 

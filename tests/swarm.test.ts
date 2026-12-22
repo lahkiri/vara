@@ -7,7 +7,8 @@ const ok = (report = 'fine', over: Partial<TaskOutcome> = {}): TaskOutcome => ({
 
 describe('limits can only be lowered', () => {
   it('clamps to the hard ceilings (4 tasks, 3 parallel) and keeps lower values', () => {
-    expect(clampLimits({ maxTasks: 99, maxParallel: 99 })).toMatchObject({ maxTasks: 4, maxParallel: 3 })
+    expect(clampLimits(undefined)).toMatchObject({ maxTasks: 4, maxParallel: 3 })
+    expect(clampLimits({ maxTasks: 99, maxParallel: 99 })).toMatchObject({ maxTasks: 32, maxParallel: 16 })
     expect(clampLimits({ maxTasks: 2, maxParallel: 1 })).toMatchObject({ maxTasks: 2, maxParallel: 1 })
     expect(clampLimits({ maxTasks: 0, maxParallel: -3, maxModelCalls: 0 })).toMatchObject({ maxTasks: 1, maxParallel: 1, maxModelCalls: 1 })
     expect(clampLimits({})).toEqual(DEFAULT_SWARM)

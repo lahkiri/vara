@@ -1,3 +1,4 @@
+import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from './swarm.js'
 import { rm } from 'node:fs/promises'
 import { agentProblem, type AgentDef } from './agents.js'
 import { diff, listChanges, markUndone, recordChange, reverted, undoProblem } from './self-changes.js'
@@ -254,8 +255,8 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
   ['ui.sections.agents', { help: 'show the agents section in the side panel (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.sections.agents, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, sections: { ...c.ui.sections, agents: v } } }) }],
   ['updates.check', { help: 'keep checking whether a newer VARA exists (at updates.intervalMinutes)', parse: bool, get: (c: VaraConfig) => c.updates.check, set: (c: VaraConfig, v: boolean) => ({ ...c, updates: { ...c.updates, check: v } }) }],
   ['updates.intervalMinutes', { help: 'minutes between update checks while VARA runs (5-1440)', parse: whole(5, 1440), get: (c: VaraConfig) => c.updates.intervalMinutes, set: (c: VaraConfig, v: number) => ({ ...c, updates: { ...c.updates, intervalMinutes: v } }) }],
-  ['swarm.maxTasks', { help: 'tasks per delegate call (1-4)', parse: whole(1, 4), get: (c: VaraConfig) => c.swarm.maxTasks, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxTasks: v } }) }],
-  ['swarm.maxParallel', { help: 'sub-agents at the same time (1-3)', parse: whole(1, 3), get: (c: VaraConfig) => c.swarm.maxParallel, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxParallel: v } }) }],
+  ['swarm.maxTasks', { help: `agents one delegate call may start (1-${MAX_SWARM_TASKS}, usually 4)`, parse: whole(1, MAX_SWARM_TASKS), get: (c: VaraConfig) => c.swarm.maxTasks, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxTasks: v } }) }],
+  ['swarm.maxParallel', { help: `sub-agents at the same time (1-${MAX_SWARM_PARALLEL}, usually 3)`, parse: whole(1, MAX_SWARM_PARALLEL), get: (c: VaraConfig) => c.swarm.maxParallel, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxParallel: v } }) }],
   ['swarm.maxModelCalls', { help: 'model calls one swarm may spend', parse: whole(1, 1_000_000), get: (c: VaraConfig) => c.swarm.maxModelCalls, set: (c: VaraConfig, v: number) => ({ ...c, swarm: { ...c.swarm, maxModelCalls: v } }) }],
   [
     'swarm.maxCostUsd',

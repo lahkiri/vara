@@ -40,7 +40,7 @@ A **deep** document: how everything works and why it was designed that way. To j
 | MCP | `src/mcp/*` | Model Context Protocol client (stdio + HTTP) and server hub |
 | Skills | `src/core/skills.ts`, `builtin-skills.ts` | Discover and index `SKILL.md` playbooks |
 | Memory · proposals | `src/core/memory.ts`, `proposals.ts`, `tools/memory-tool.ts`, `tools/proposal-tool.ts` | Notes that persist between sessions (token-budgeted, secrets refused); skills the agent proposes (the owner approves) — [AUTOMATION.md](AUTOMATION.md) |
-| Schedule | `src/schedule/*` | `vara schedule`: interval / cron specs, job store, headless runs with a log (off by default, owner only: CLI or the phone app; the running host ticks due jobs) |
+| Schedule | `src/schedule/*` | `vara schedule`: interval / cron specs, job store, headless runs with a log (off by default, owner only: the CLI, the browser or the phone app; the running host ticks due jobs) |
 | Runner | `src/core/runner.ts`, `runner-factory.ts` | Engine lifecycle across pauses; the one place that wires a session to provider, skills, budgets, MCP |
 | Models | `src/llm/*` | HTTP/SSE, normalisation, pricing, model discovery |
 | Security | `src/security/*` | Secret encryption and output scrubbing |
@@ -53,31 +53,31 @@ Design rule: **the interfaces hold no business logic**, and the engine knows not
 
 ### 1.1 What is actually in the tree
 
-The table above is the shape; this is the weight. Counts are a snapshot of v0.8.1 as on the dev branch on 2026-12-21 (`node scripts/size.mjs` prints them), and they are here so a reader can size the project instead of guessing from the README's feature list:
+The table above is the shape; this is the weight. Counts are a snapshot of v0.8.1 as on the dev branch on 2026-12-22 (`node scripts/size.mjs` prints them), and they are here so a reader can size the project instead of guessing from the README's feature list:
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
-| `src/core/` | 36 | 8,899 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
-| `src/tools/` | 26 | 3,653 | 34 built-in tools, `authorize()`, the file guard and checkpoints |
-| `src/tui/` | 27 | 6,198 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
-| `src/server/` | 17 | 6,629 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/core/` | 43 | 9,683 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
+| `src/tools/` | 27 | 3,886 | 34 built-in tools, `authorize()`, the file guard and checkpoints |
+| `src/tui/` | 30 | 6,597 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
+| `src/server/` | 19 | 6,894 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
 | `src/llm/` | 12 | 1,862 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
-| `src/mcp/` | 6 | 1,498 | MCP client (stdio + HTTP), hub, connectors, OAuth |
+| `src/mcp/` | 6 | 1,502 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
 | `src/eval/` | 6 | 1,054 | the measuring harness: 19 tasks, scripted and real providers, report |
 | `src/web/` | 4 | 593 | web search chain, page extraction, provider keys |
 | `src/browser/` | 4 | 486 | DevTools-protocol driver, launch, policy per site |
-| `src/schedule/` | 4 | 486 | cron/interval spec, job store, headless runs |
-| `src/config/` | 5 | 819 | config shape, paths, provider presets, secret refs |
+| `src/schedule/` | 4 | 510 | cron/interval spec, job store, headless runs |
+| `src/config/` | 5 | 834 | config shape, paths, provider presets, secret refs |
 | `src/update/` | 2 | 412 | release fetch, SHA-256, atomic swap, rollback |
-| `src/preview/` | 1 | 324 | the reverse proxy that fronts your dev server |
-| `src/security/` | 10 | 1,031 | the vault (AES-256-GCM) and the scrubber |
+| `src/preview/` | 1 | 365 | the reverse proxy that fronts your dev server |
+| `src/security/` | 11 | 1,123 | the vault (AES-256-GCM) and the scrubber |
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
-| `src/*.ts(x)` | 7 | 1,128 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
-| **`src/` total** | **177** | **36,508** | |
-| `ui/src/` | 76 | 15,725 | the React workbench: 50 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 68 Kotlin files | 15,451 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 29 files / 3,559 lines |
-| `tests/` | 144 test files | 21,431 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
+| **`src/` total** | **191** | **38,367** | |
+| `ui/src/` | 84 | 15,666 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `android/app/` | 77 Kotlin files | 17,893 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 33 files / 4,026 lines |
+| `tests/` | 158 test files | 22,711 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 
@@ -89,7 +89,7 @@ There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrc
 
 0. **Intent routing** (`routeIntent`, using `classifyIntent` in `intent.ts`) — before the first turn: what kind of message is this? A session pinned by hand (TASK/GOAL) is not classified; unfinished work stays work; anything else is classified, and the model has the last word through the `escalate` tool. Chat has no tools, a question has read tools, work has all tools. **A text-only reply in chat/question ends the turn** (`ready`) — no repeating.
 1. **Late instructions** — any follow-up the user typed while it worked is injected at the start of the next safe turn, and its turn is recorded (`appliedAtTurn`) so it is transparent.
-2. **Budget check** — `maxTurns` / `maxDurationMs` / `maxModelCalls`, counted from the start of the current run, with the limits set now; `0` = no limit (`core/budget.ts`, ROADMAP R15). Warnings at 70% (review requirements), 80% (stop non-essential work) and 90% (mandatory checkpoint report); each fires once.
+2. **Budget check** — `maxTurns` / `maxDurationMs` / `maxModelCalls`, counted from the start of the current run, with the limits set now; `0` = no limit (`core/budget.ts`). Warnings at 70% (review requirements), 80% (stop non-essential work) and 90% (mandatory checkpoint report); each fires once.
 3. **Model call** — system message (`prompt.ts`) + transcript (compacted) + follow-ups.
 4. **Tool execution** — every call goes through the single `authorize()` (see §4). The result is recorded as a `tool` message.
 5. **Stall detection** — turns with no text, no tools and no evidence move the session to `waiting_user` instead of burning budget; the stall counter only resets on real progress (a successful tool or a completion claim).
@@ -253,12 +253,12 @@ Counters live in `session.savings`, shown by `/cost`, the terminal side panel an
 
 ## 7.3 Sub-agents and the swarm (`delegate`)
 
-`delegate` calls `Engine.spawnSubagents`, which validates a plan (`planSwarm` in `core/swarm.ts`) and runs it (`runSwarm`). A plan is up to 4 tasks; each may have an `id`, a **role** and `dependsOn`.
+`delegate` calls `Engine.spawnSubagents`, which validates a plan (`planSwarm` in `core/swarm.ts`) and runs it (`runSwarm`). A plan is up to `maxTasks` tasks; each may have an `id`, a **role** and `dependsOn`.
 
 - **Roles:** `researcher` and `reviewer` are read-only, `implementer` and `tester` may edit files; a role adds its instructions to the sub-agent's prompt. An explicit `kind` beats the role; in PLAN mode every task is read-only.
 - **Your own agents (`core/agents.ts`, tested in `tests/custom-agents.test.ts`):** a name, a role (its instructions), a colour (`blue`, `green`, `purple`, `orange`, `red`, `teal`, `pink`, `yellow`, `gray`), a one-line description, and whether it may change files. Kept agents are in `config.json` → `swarm.roles` (older entries without a colour get purple); an agent for one chat only is in that session's `config.agents` and never shadows a kept one. The main agent's prompt lists them (`# Your agents`). Writing `@Name` hands the request to that agent through `delegate` (role `Name`); a short message that names an agent is treated as a question, not small talk, so its sub-agent reads only unless the message asks for a change. `agent_manage` lets the agent create, edit or delete them (scope `chat` or `kept`), always with approval, only in the owner's sessions; names are a letter then letters, digits, `-` or `_` (max 24), never a built-in role, and a role that looks like a secret is refused. A guest's own session gets no kept agents (not in its prompt, its `delegate` roles or its session view), only agents made in that chat; the owner's shared sessions keep them (tested in `tests/guest-agents.test.ts`). **Web** (`ui/src/components/MyAgents.tsx`, tested in `tests/agents-web.test.tsx`): Settings → How it works → Your agents edits the kept ones through `GET /api/manage/agents` and `PUT|DELETE /api/manage/agents/:name` (owner only, the same checks as `agent_manage`, run on the host); the session view carries `agents` (name, colour, description, kind, scope; never the instructions) for `@` completion, coloured `@Name` tags in messages, and the Agents panel.
 - **Shared task list:** every sub-agent is shown the whole plan (who does what) and, for a task that depends on others, the reports of those tasks. A task starts only when its dependencies are done; if one fails, what depends on it is skipped and the rest still runs. A plan with an unknown id, a duplicate or a cycle is refused with a reason the model can act on.
-- **Limits** (`config.json` → `swarm`, also Settings → How it works): `maxTasks` ≤ 4 and `maxParallel` ≤ 3 can only be *lowered*; `maxModelCalls` (default 120) is spent by the whole swarm and no new sub-agent starts after it; `maxCostUsd` stops new sub-agents once the **known** cost reaches it. Unknown cost is never counted as zero, so the call cap is the guard that always works.
+- **Limits** (`config.json` → `swarm`, also Settings → How it works): `maxTasks` is 4 and `maxParallel` 3 unless the owner sets another size, up to 32 and 16 (the size `tests/swarm-load.test.ts` runs); `maxModelCalls` (default 120) is spent by the whole swarm and no new sub-agent starts after it; `maxCostUsd` stops new sub-agents once the **known** cost reaches it. Unknown cost is never counted as zero, so the call cap is the guard that always works.
 - **One merged report:** a header (done / failed / skipped, calls, cost) and every report in plan order; if a file-editing agent ran, the parent is told to verify before claiming anything.
 - **Live:** each status change is a `subagent` event (id, title, role, dependsOn, status `waiting|running|done|failed|skipped`, plus `swarm` — which `delegate` call —, `kind`, `steps`, and when finished `calls`, `costUsd` (`null` = unknown, never 0), the scrubbed `report` and `cancelled`); a `swarm_report` event carries the merged report and totals. The terminal shows them in the conversation, in a side-panel section and in `/agents` (§9); the browser as a board.
 - **Cancel:** `Engine.cancelSubagents(id?)` (via `SessionRunner.cancelAgents`) stops one running sub-agent or, with no id, the whole swarm: running ones are stopped (`child.stop()`), queued ones are skipped (`runSwarm`'s `shouldStop`), a cancelled agent reports `failed` + `cancelled`, and what depended on it is skipped by the normal rule. A sub-agent that ends *paused / stopped / interrupted* (a provider error, its own budget) is reported **failed**, whatever text it left.
@@ -276,9 +276,15 @@ Each agent is an **ephemeral** session (not saved, events not logged) with the p
 
 **Editing a server.** Each row in Settings → Tools is one line (state, name, local or remote, tools count, on/off); tapping it shows where the server runs, its tools and its actions (Edit, Replace key, Sign out, Reconnect, Remove). A server that asks for a key or sign-in says so without a tap. *Edit* changes the command or the URL (`PATCH /api/manage/mcp/:name {input}`, owner only); the name stays, since its key and sign-in are stored under it. A command stays a command (its environment and `secretEnv` kept) and a URL stays a URL. A URL that moves to **another origin** drops the key (`bearerSecret`, every header, and the derived vault entry when nothing else uses it) and the sign-in instead of sending them to the new host; any URL change of a signed-in server signs it out. A connector's server is changed under Connectors.
 
+### 7.4.1 The shelf: tools that are not sent with every request (`tools/shelf.ts`)
+
+Every tool definition is paid for on every request. The tools that change VARA itself (settings, skills, modes, agents, MCP servers, connectors) are needed once in many sessions, and a few MCP servers can bring a hundred tools. Those wait on a shelf: the management tools always (except `switch_mode`), and MCP tools once their definitions pass 10,000 characters. The model gets two small tools instead: `find_tool` returns the matching tools with their arguments, `use_tool` runs one. The engine opens `use_tool` **before** anything else looks at the call, so `authorize()`, approvals, plan mode, custom modes, records and the display all see the real tool. The two definitions never change, so finding a tool does not disturb the prompt cache. Tested in `tests/shelf.test.ts`.
+
 ## 7.5 Skills
 
 `discoverSkills(cwd)`: built-in → `~/.vara/skills` → `<project>/.vara/skills` (the later one wins a name clash). The index (name + description) goes in the system message; the body is loaded through the `skill` tool only when needed. Skills named in `skills.disabled` are hidden from the agent.
+
+Nineteen skills are built in (`core/builtin-skills.ts`; the list is in [REFERENCE](REFERENCE.md)). A description is at most 60 characters, so all nineteen cost under 300 tokens in a request; the steps themselves cost nothing until one is opened. `tests/builtin-skills.test.ts` keeps both limits and checks that a skill names only tools that exist.
 
 ---
 
@@ -367,7 +373,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 | --- | --- | --- |
 | **Attachments** | `core/attachments.ts`, `server/uploads.ts`, `tui/mentions.ts` | A file is judged by its **bytes**: PNG/JPEG/GIF/WebP images (≤5 MB) go to vision models, text and text-PDFs are inlined (≤120 KB of text), and anything else — video, zip, binary, scanned PDF, SVG — is stored as a `binary` attachment (≤8 MB, ≤6 per message), never rendered or inlined. It waits in staging (`~/.vara/uploads`, bound to who uploaded it, expires in 1 h), is moved into `sessions/<id>/attachments/` when its message is sent, and the transcript holds only `<image id="…"/>` / `<attachment id="…"/>`. The model is given the stored file's exact path with an honest note that it was not sent as media; the file tools may read **only that session's attachments folder** by exact attachment id, and the shell-reach gate exempts exactly that path, so the agent can unzip/probe it. Ids must match a fixed pattern and resolve **inside that session's folder only**; typed text is `neutralize()`d so nobody can forge a marker. Downloads serve only real images inline; everything else is `application/octet-stream` as a download. |
 | **Vision** | `llm/capabilities.ts` (`visionSupport`), engine `toModelMessages` | Detected from the model id or the provider's list (`models[].vision` overrides). With vision the marker becomes an image block (OpenAI `image_url` data URL / Anthropic `image` base64); without, a one-line honest note. Each image counts ~1,600 tokens against the context budget. |
-| **Live preview** | `preview/manager.ts`, `tools/preview-tool.ts` | The dev server runs with `PORT` set; VARA fronts it with a reverse proxy on **127.0.0.1 and its own port** (own origin, websockets relayed, `Host` checked, framing limited to the host page). The web UI frames it with `sandbox`. The tool is build-mode only and obeys the same command policy as `shell`. API `/api/sessions/:id/preview` is **owner-only** (404 for guests). |
+| **Live preview** | `preview/manager.ts`, `tools/preview-tool.ts` | The dev server runs with `PORT` set; VARA fronts it with a reverse proxy on **127.0.0.1 and its own port** (own origin, websockets relayed, `Host` checked, framing limited to the host page). The web UI frames it with `sandbox`. The tool is build-mode only and obeys the same command policy as `shell`. API `/api/sessions/:id/preview` is **owner-only** (404 for guests). **From a phone:** the owner's app reads the page through `/api/sessions/:id/preview/page/…`: the host fetches it from its own 127.0.0.1 and answers with a sandboxing policy and no VARA token in reach of the page, so no port is opened to the network. Websockets do not pass this way. |
 | **Public link** | `server/tunnel.ts`, `server/share.ts` | A tunnel *provider* is a recipe (binary, arguments, how to spot the public URL): cloudflared quick tunnel, or an ssh reverse tunnel. On a request whose `Host` is the tunnel's: the **owner token is refused**, rate limits use the forwarded client address in their own namespace (so strangers cannot lock the owner out), `/api/me` tells the owner the link is live. If the tunnel process dies (network change, relay restart), it is reopened with the same tool up to 3 times (2 s, 5 s, 15 s apart; the allowance comes back after a minute up), keeping the expiry. A quick tunnel comes back under a new address: the old host name leaves the allow-list at once and the owner is told the new link. The ssh tunnel sends keep-alives every 15 s and gives up after 45 s of silence, so a dead relay is noticed. Torn down on expiry, on the last failed reopen, or on host close. **Browser side** (`ui/src/api.ts` `streamEvents`): a live stream with no byte for 40 s (the host pings every 15 s) is dropped and reopened, the retry skips its backoff when the network comes back or the tab is shown again, and every reconnect reloads the session, because events may have been missed. Lists and the Team page stop polling while the tab is hidden (`usePolling`). |
 | **Updates** | `update/updater.ts` | Latest stable release → archive for this OS → SHA-256 against `SHA256SUMS.txt` → unpack → run the new `--version` and require the release's version → swap entry by entry (atomic renames; unchanged launchers untouched) with the old files kept in `<install>.prev`; any failure restores. Only for the packaged install. The notice checks once a day, never throws, and is off with `updates.check=false` or `VARA_NO_UPDATE_CHECK`. Network, extraction and process execution are injected for tests. |
 
@@ -379,7 +385,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 - `policy.ts` (pure, tested): `localhost` is always allowed; other sites need approval (once per site per session); private networks, link-local and cloud-metadata addresses are refused; a small built-in list of banking/crypto sites is always refused; every sub-request the page makes is checked too, so a page cannot send data to a host nobody approved; downloads are refused.
 - The agent never types into password or payment fields (`isSecretField`); controls that look irreversible (pay, delete, send, submit…) and pressing Enter to submit each need approval; with nobody to approve (guests, headless runs) they are refused.
 - Page text comes back inside an `UNTRUSTED_WEB_CONTENT` boundary with a reminder that it is data. This reduces, but cannot remove, prompt-injection risk — the controls above (origin, approval, no secrets) are what limit the damage.
-- A screenshot is saved in the session's `attachments/` folder and returned as an image marker; the engine appends one hidden `[ENGINE]` message with the markers after all tool results of the turn (see ROADMAP R9), so vision models see it. Off by default: `agent.browser`.
+- A screenshot is saved in the session's `attachments/` folder and returned as an image marker; the engine appends one hidden `[ENGINE]` message with the markers after all tool results of the turn, so vision models see it. Off by default: `agent.browser`.
 
 **Desktop (`src/desktop/`, `src/tools/desktop-tool.ts`).** The `desktop` tool takes screenshots and moves the mouse/types like a person: PowerShell + user32 on Windows (verified on Windows 10), `screencapture` + AppleScript on macOS and `xdotool` + `scrot`/ImageMagick on Linux (written to the same interface but **not verified** in this build). Off by default (`agent.desktop`), offered only in sessions that can ask the owner, approved once per session, and never for guests, headless runs or public links. It refuses to act while a password-manager, bank, sign-in or security-prompt window is in front, never sends keys that leave the app (Win+R, Ctrl+Alt+Del, Alt+F4…), pastes non-ASCII or long text instead of typing it, keeps an action budget (40 a minute, 300 a session), returns a screenshot after every action as evidence, and has a **kill switch**: pausing or stopping the session cancels the next action at once (`killDesktop`, called from `SessionRunner.pause`). Coordinates are in the pixels of the last screenshot (downscaled to 1280 wide); `policy.ts` maps them back.
 
@@ -584,7 +590,7 @@ Sessions are filtered by `cwd` (with a Windows-safe comparison) — `vara sessio
 
 These are **deliberate decisions**, not omissions:
 
-- **Context is trimmed, not summarised** — old text is dropped as the window fills. Smart summarisation is deferred.
+- **Context is summarised only with a cheaper model** — with one set, old turns are folded into a summary once (`core/summarize.ts`); without one, the oldest tool output is dropped as the window fills.
 - **Pricing is limited to the registry** — an unregistered model has cost `null` by design (more correct than guessing).
 - **The provider is chosen per session, not per turn** — a session stores the model name, not the provider, so reopening an old session after switching provider may send a model name the new provider does not know.
 - **Stall detection is simple** (counting empty turns) — a finer detector is deferred.

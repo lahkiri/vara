@@ -27,6 +27,8 @@ data class Meta(
     var movedTo: String? = null,
     var remoteId: String? = null,
     var pendingQuestion: String? = null,
+    /** The kind of the failure that stopped it (Problems), or null. */
+    var problem: String? = null,
 ) {
     /** Unknown when nothing could be priced; "at least" when some calls could not be. */
     val costUsd: Double? get() = if (pricedCalls == 0 && unpricedCalls > 0) null else knownCostUsd
@@ -36,14 +38,14 @@ data class Meta(
         "id" to id, "uid" to uid, "title" to title, "mode" to mode, "provider" to provider, "model" to model,
         "budgetUsd" to budgetUsd, "createdAt" to createdAt, "updatedAt" to updatedAt, "state" to state, "stateReason" to stateReason,
         "knownCostUsd" to knownCostUsd, "pricedCalls" to pricedCalls, "unpricedCalls" to unpricedCalls,
-        "movedTo" to movedTo, "remoteId" to remoteId, "pendingQuestion" to pendingQuestion,
+        "movedTo" to movedTo, "remoteId" to remoteId, "pendingQuestion" to pendingQuestion, "problem" to problem,
     )
 
     companion object {
         fun from(j: JSONObject) = Meta(
             j.getString("id"), j.getString("uid"), j.optString("title"), j.optString("mode", "build"), j.optString("provider"), j.optString("model"),
             j.optDouble("budgetUsd", 0.5), j.optString("createdAt"), j.optString("updatedAt"), j.optString("state", "ready"), j.optStr("stateReason"),
-            j.optDouble("knownCostUsd", 0.0), j.optInt("pricedCalls"), j.optInt("unpricedCalls"), j.optStr("movedTo"), j.optStr("remoteId"), j.optStr("pendingQuestion"),
+            j.optDouble("knownCostUsd", 0.0), j.optInt("pricedCalls"), j.optInt("unpricedCalls"), j.optStr("movedTo"), j.optStr("remoteId"), j.optStr("pendingQuestion"), j.optStr("problem"),
         )
     }
 }

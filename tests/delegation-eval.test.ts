@@ -7,7 +7,7 @@ import { DEFAULT_CONFIG } from '../src/config/config.js'
 import { Engine } from '../src/core/engine.js'
 import { createSession, CreateSessionInput } from '../src/core/session.js'
 import type { EngineEvent } from '../src/core/types.js'
-import { buildSystemPrompt, DELEGATION_NOTE } from '../src/core/prompt.js'
+import { buildSystemPrompt, delegationNote } from '../src/core/prompt.js'
 import { toolDefinitions } from '../src/tools/registry.js'
 import { delegateTool } from '../src/tools/control-tools.js'
 import { agentsText, applyAgentEvent, swarmSummaryLine, type SwarmView } from '../src/tui/agents.js'
@@ -178,12 +178,12 @@ describe('what makes the model delegate well', () => {
   it('the work prompt carries the delegation guidance and the tool description says "one call, parallel"', () => {
     const s = session()
     const prompt = buildSystemPrompt(s, { intent: 'task' })
-    expect(prompt).toContain(DELEGATION_NOTE)
+    expect(prompt).toContain(delegationNote())
     expect(prompt).toMatch(/ONE call with all the independent tasks/)
     expect(prompt).toMatch(/dependsOn/)
     expect(delegateTool.description).toMatch(/IN PARALLEL/)
     expect(delegateTool.description).toMatch(/ONE call/)
-    expect(delegateTool.description).toMatch(/self-contained/)
+    expect(delegateTool.description).toMatch(/complete on its own/)
   })
 
   it('a sub-agent is told it cannot delegate, and is not even offered the tool', () => {

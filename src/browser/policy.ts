@@ -3,7 +3,7 @@ import { cleanHidden } from '../security/untrusted.js'
 /**
  * What the browser agent may touch. Everything here is pure so it can be tested without a browser.
  *
- * Principles (docs/PLAN.md §4 item 10):
+ * Principles:
  *  - The agent browses in its OWN throw-away profile, never the user's logged-in browser.
  *  - Reading an origin the user has not approved needs approval; private networks and the
  *    cloud metadata address are refused outright unless the user explicitly allowed them.

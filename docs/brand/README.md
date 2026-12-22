@@ -11,6 +11,7 @@ A *vara* is an old Spanish unit of length, and the rod used to measure it.
 | Place | File |
 |---|---|
 | README header | `banners/readme-dark.png`, `banners/readme-light.png`, Arabic: `banners/readme-ar-dark.png`, `banners/readme-ar-light.png` |
+| README sections | `banners/part-proof.png`, `banners/part-places.png`, `banners/part-yours.png`, Arabic: the same names with `-ar`. Made by `scripts/compose-pictures.ts` from real screens |
 | GitHub social preview | `banners/social-preview.png` (1280 x 640) |
 | Avatar, any round crop | `icons/avatar-500.png` |
 | X, LinkedIn, Discord | `banners/x-header.png`, `banners/linkedin.png`, `banners/discord.png` |
@@ -35,6 +36,8 @@ A *vara* is an old Spanish unit of length, and the rod used to measure it.
 - The point is green in the logo. Its other colors are only for the state of a session, always with the state in words nearby.
 - On green, use a graphite rod and a paper point.
 - Do not mirror, turn, stretch or add shadows, glow or gradients. The mark is not mirrored in Arabic.
+
+![In use](in-use.png)
 
 ## Colors
 

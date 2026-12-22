@@ -11,7 +11,7 @@ import type { SettingsTab } from './Settings'
 
 export type Route = { page: 'home' } | { page: 'session'; id: string } | { page: 'settings'; tab?: SettingsTab }
 
-const folderOf = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? ''
+export const folderOf = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? ''
 
 function Item({ s, active, showDir, onOpen, onSplit }: { s: SessionSummary; active: boolean; showDir: boolean; onOpen: (id: string) => void; onSplit?: (id: string) => void }) {
   const t = useT()
@@ -50,7 +50,7 @@ export function filterSessions(list: SessionSummary[], query: string): SessionSu
 const MOST = 60
 
 export function Sidebar({
-  me, host, sessions, route, onRoute, onSignOut, open, onClose, onPalette, folder, onFolder, scopeAll, onScope, onSplit, workspaces, workspace, onWorkspace, onWorkspacesChanged,
+  me, host, sessions, route, onRoute, onSignOut, open, onClose, onPalette, folder, onFolder, recent, onPick, scopeAll, onScope, onSplit, workspaces, workspace, onWorkspace, onWorkspacesChanged,
 }: {
   me: Me
   host: { folder: string; version: string } | null
@@ -64,6 +64,9 @@ export function Sidebar({
   /** Full path of the working folder (owner can change it). */
   folder?: string
   onFolder?: () => void
+  /** Folders used lately, to switch in one press. */
+  recent?: string[]
+  onPick?: (path: string) => void
   /** Show the sessions of every folder, not only this one (the terminal's `/sessions --all`). */
   scopeAll: boolean
   onScope: (all: boolean) => void
@@ -81,6 +84,8 @@ export function Sidebar({
   const owner = me.role === 'owner'
   const simple = isSimple(me)
   const shown = all ? sessions : sessions.slice(0, MOST)
+  // The folder is said only where it tells sessions apart.
+  const many = new Set(sessions.map((s) => s.cwd)).size > 1
   const name = folderOf(folder ?? host?.folder ?? '')
   const go = (r: Route): void => {
     onRoute(r)
@@ -105,8 +110,9 @@ export function Sidebar({
               {(close) => (
                 <>
                   <p className="pop-note mono" dir="ltr">{folder}</p>
-                  <MenuItem icon="folder" onClick={() => (close(), onFolder())}>{t('f_change')}</MenuItem>
-                  <MenuItem icon={scopeAll ? 'check' : undefined} onClick={() => (close(), onScope(!scopeAll))}>{t('sb_showAll')}</MenuItem>
+                  {(recent ?? []).filter((p) => p !== folder).slice(0, 5).map((p) => <MenuItem key={p} icon="folder" onClick={() => (close(), onPick?.(p))}><bdi dir="ltr" title={p}>{folderOf(p)}</bdi></MenuItem>)}
+                  <MenuItem icon="plus" onClick={() => (close(), onFolder())}>{t('f_other')}</MenuItem>
+                  <MenuItem icon={scopeAll ? undefined : 'check'} onClick={() => (close(), onScope(!scopeAll))}>{t('sb_onlyHere')}</MenuItem>
                   {onWorkspace ? <MenuItem icon="plus" onClick={() => (close(), setNewWs(true))}>{t('ws_new')}</MenuItem> : null}
                 </>
               )}
@@ -135,7 +141,7 @@ export function Sidebar({
               <h2 className="sh">{t(g.key)}</h2>
               <ul>
                 {g.list.map((s) => (
-                  <Item key={s.id} s={s} active={s.id === activeId} showDir={scopeAll || !!workspace} onOpen={(id) => go({ page: 'session', id })} {...(onSplit ? { onSplit } : {})} />
+                  <Item key={s.id} s={s} active={s.id === activeId} showDir={many} onOpen={(id) => go({ page: 'session', id })} {...(onSplit ? { onSplit } : {})} />
                 ))}
               </ul>
             </section>

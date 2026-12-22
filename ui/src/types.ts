@@ -215,13 +215,21 @@ export interface ChangedFile {
 }
 export interface Changes { files: ChangedFile[]; adds: number; dels: number }
 
+/** The kinds of failure the host names (src/core/problem.ts), and `offline`: no answer at all. */
+export type ProblemCode = import('../../src/core/problem').ProblemCode | 'offline'
+
 export interface SessionView {
   id: string
+  /** The number of the last event this view holds. */
+  seq?: number
+  /** What the model has written so far in the message it is writing now. */
+  draft?: string
   /** Owner only. */
   workspaceId?: string
   objective: string
   state: string
   stateReason?: string
+  problem?: { code: ProblemCode; detail?: string }
   kind: string
   mode: 'plan' | 'build'
   customMode?: string
@@ -322,6 +330,8 @@ export interface ModelRow {
   id: string
   status: 'ok' | 'fail' | 'unknown'
   statusDetail?: string
+  /** Why it does not work, when it does not. */
+  problem?: ProblemCode
   checkedAt?: string
   active: boolean
   contextTokens: number
@@ -428,7 +438,7 @@ export interface SettingsState {
   agent: { autoIntent: boolean; defaultMode: 'plan' | 'build'; shellApproval: 'risky' | 'all' | 'off'; privacy?: 'ask' | 'block' | 'open'; approvalTimeoutMin?: number; otherChats?: 'off' | 'workspace' | 'all'; cheapModel: string; browser: boolean; desktop: boolean; webSearch: { enabled: boolean; fetch: boolean; providers: string[] } }
   defaultVerifyCommand: string
   allowPublish: boolean
-  swarm: { maxTasks: number; maxParallel: number; maxModelCalls: number; maxCostUsd: number | null }
+  swarm: { maxTasks: number; maxParallel: number; maxModelCalls: number; maxCostUsd: number | null; /** The most this VARA carries; older hosts do not say. */ most?: { tasks: number; parallel: number } }
   updates: { check: boolean; channel: 'stable' | 'beta' }
   budgets: { task: BudgetRow; goal: BudgetRow }
   context: { windowTokens: number | null; maxOutputTokens: number }
@@ -455,6 +465,7 @@ export interface McpServerRow {
   status: 'disabled' | 'connecting' | 'ready' | 'error'
   tools: number
   error: string
+  problem?: ProblemCode
   /** Refused for want of a key or a sign-in (HTTP 401/403, or the key is not in the vault). */
   needsAuth?: boolean
   auth?: 'none' | 'key' | 'oauth'

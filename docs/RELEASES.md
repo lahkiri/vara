@@ -7,34 +7,36 @@ VARA has two release channels, so the people who use it are not asked to update 
 | | Stable (default) | Beta (opt-in) |
 |---|---|---|
 | Branch | `main` | `dev` |
-| Tag | `v0.5.9` | `v0.5.9-beta.1`, `v0.5.9-beta.2`, … (made automatically for every push to `dev`) |
+| Tag | `v0.5.9` | `v0.5.9-beta.1`, `v0.5.9-beta.2`, … (made by itself for every push to `dev`) |
 | On GitHub | the "latest" release | a pre-release |
 | Who gets it | every install, the installers, `vara update` | installs set to Beta (Settings → About and updates), or one run of `vara update --beta` |
-| How often | about once a week | every change that lands on `dev` (code, not documentation) |
+| How often | when a beta has proven itself | every change that lands on `dev` (code, not documentation) |
 
 ## The rule (a starting point, not a promise)
 
-- Work happens on `dev`. Every pull request targets `dev`, and a beta is tagged from `dev` when there is something worth trying.
-- A stable release is cut when **about 15 betas** have gone out **or about a week** has passed since the last stable one, whichever comes first, and only from a beta that has run without new problems.
+- Work happens on `dev`. Every pull request targets `dev`, and every merge that changes code becomes a beta. Related changes go in together, so there are few betas and each is worth trying.
+- **A version is official when it has been used, not when it is finished:** its packages install and start on all three systems, its interface can be used from start to end, approvals work, no known fault loses work or opens a door, and people have worked with it for days. Merging `dev` into `main` is the owner's decision alone.
+- **A badge can be taken back.** 0.7.0 and 0.4.0 were published as official and are marked as pre-releases today, each with the reason on its page: a welcome screen that could not be read on a real phone, and approval buttons that did nothing.
 - An urgent fix (security, data loss, an install that does not start) may go straight to `main` as a stable patch, and is then merged back into `dev`.
 - The repository's own front page is not a release: README text and pictures, and documentation that describes what is already on `main`, go to `main` as soon as they are ready (through `dev`, or straight to `main` and then merged back), without waiting for the next stable release.
 
 ## How
 
-```bash
-# a beta, from dev
-git switch dev && git pull
-npm version 0.5.9-beta.1 --no-git-tag-version   # bump, commit, push to dev
-git tag v0.5.9-beta.1 && git push origin v0.5.9-beta.1
+A beta needs nothing: merge into `dev`. An official release:
 
-# a stable release: dev into main through a pull request, then on main
-npm version 0.5.9 --no-git-tag-version          # bump, add the CHANGELOG section, commit
+```bash
+# dev into main through a pull request, then on main
+npm version 0.5.9 --no-git-tag-version          # bump, name the CHANGELOG section after it, commit
 git tag v0.5.9 && git push origin v0.5.9
 ```
 
 The `Release` workflow sees the hyphen in a beta tag and publishes it as a pre-release; any other tag becomes the latest stable release. Both are built, smoke-tested and installed with the real install scripts the same way.
 
 A beta install moves to the next stable release as soon as that release is newer than its beta. Switching an install from Beta back to Stable takes effect at the next stable release that is newer than the beta it runs.
+
+## The release page
+
+Its title and text are made from the newest section of `CHANGELOG.md` (`scripts/release-notes.mjs`), so they are written once: the line `**In short:** …` under the heading becomes the title, the bold start of each entry becomes *What is new*, and a list under `### Known problems` is copied. The page keeps the newest three betas; older beta pages are put away by themselves and their tags stay.
 
 ## Automatic betas and the phone app
 

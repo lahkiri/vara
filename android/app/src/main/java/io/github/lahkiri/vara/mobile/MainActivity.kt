@@ -21,10 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.github.lahkiri.vara.mobile.ui.ChangedFile
-import io.github.lahkiri.vara.mobile.ui.ChangesActions
-import io.github.lahkiri.vara.mobile.ui.ChangesScreen
-import io.github.lahkiri.vara.mobile.ui.ChangesState
 import io.github.lahkiri.vara.mobile.ui.HomeActions
 import io.github.lahkiri.vara.mobile.ui.HostPermissionsScreen
 import androidx.compose.foundation.layout.Box
@@ -37,6 +33,7 @@ import io.github.lahkiri.vara.mobile.ui.DialogSpec
 import io.github.lahkiri.vara.mobile.ui.AuditScreen
 import io.github.lahkiri.vara.mobile.ui.ChatScreen
 import io.github.lahkiri.vara.mobile.ui.CostScreen
+import io.github.lahkiri.vara.mobile.ui.CoreUpdate
 import io.github.lahkiri.vara.mobile.ui.DeviceItem
 import io.github.lahkiri.vara.mobile.ui.DevicesActions
 import io.github.lahkiri.vara.mobile.ui.DevicesScreen
@@ -60,14 +57,16 @@ import io.github.lahkiri.vara.mobile.ui.PairForm
 import io.github.lahkiri.vara.mobile.ui.PairScreen
 import io.github.lahkiri.vara.mobile.ui.PairState
 import io.github.lahkiri.vara.mobile.ui.Place
-import io.github.lahkiri.vara.mobile.ui.ProviderActions
-import io.github.lahkiri.vara.mobile.ui.ProviderChoice
-import io.github.lahkiri.vara.mobile.ui.ProviderInfo
-import io.github.lahkiri.vara.mobile.ui.ProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddMcpScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddProviderScreen
 import io.github.lahkiri.vara.mobile.ui.HostAddSkillScreen
+import io.github.lahkiri.vara.mobile.ui.HostAgentEditScreen
 import io.github.lahkiri.vara.mobile.ui.HostAgentScreen
+import io.github.lahkiri.vara.mobile.ui.HostAgentsScreen
+import io.github.lahkiri.vara.mobile.ui.HostHealthScreen
+import io.github.lahkiri.vara.mobile.ui.HostLimitsScreen
+import io.github.lahkiri.vara.mobile.ui.HostModeEditScreen
+import io.github.lahkiri.vara.mobile.ui.HostModesScreen
 import io.github.lahkiri.vara.mobile.ui.HostConnectorScreen
 import io.github.lahkiri.vara.mobile.ui.HostConnectorsScreen
 import io.github.lahkiri.vara.mobile.ui.HostGatewaysScreen
@@ -95,9 +94,12 @@ import io.github.lahkiri.vara.mobile.ui.HostSkillsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsActions
 import io.github.lahkiri.vara.mobile.ui.SettingsScreen
 import io.github.lahkiri.vara.mobile.ui.SettingsState
+import io.github.lahkiri.vara.mobile.ui.StartChoice
 import io.github.lahkiri.vara.mobile.ui.Tab
 import io.github.lahkiri.vara.mobile.ui.VaraTheme
 import io.github.lahkiri.vara.mobile.ui.WelcomeScreen
+import io.github.lahkiri.vara.mobile.ui.ago
+import io.github.lahkiri.vara.mobile.ui.apart
 import io.github.lahkiri.vara.mobile.ui.money
 import io.github.lahkiri.vara.mobile.ui.LinuxActions
 import io.github.lahkiri.vara.mobile.ui.LinuxScreen
@@ -122,12 +124,10 @@ sealed interface Screen {
     data class Chat(val key: String) : Screen
     data object NewSession : Screen
     data object Pair : Screen
-    data object Provider : Screen
     data object Cost : Screen
     data object Audit : Screen
     data class Files(val sessionId: String) : Screen
     data object Welcome : Screen
-    data class Changes(val key: String) : Screen
     data object Linux : Screen
     data object Terminal : Screen
     data object Updates : Screen
@@ -147,16 +147,15 @@ class MainActivity : ComponentActivity(), Nav {
     private val stack = mutableStateListOf<Screen>()
     private var chat by mutableStateOf<ChatCtl?>(null)
     private var pair by mutableStateOf(PairState(PairForm()))
-    private var providerError by mutableStateOf<String?>(null)
     private var newBusy by mutableStateOf(false)
-    private var newError by mutableStateOf<String?>(null)
+    private var newError by mutableStateOf<Said?>(null)
     private var openFile by mutableStateOf<FileEntry?>(null)
     private var filePreview by mutableStateOf<FilePreview?>(null)
     private var filesDir by mutableStateOf("")
     private var filesQuery by mutableStateOf("")
     private var filesEntries by mutableStateOf<List<FileEntry>?>(null)
     private var filesResults by mutableStateOf<List<FileEntry>?>(null)
-    private var filesError by mutableStateOf<String?>(null)
+    private var filesError by mutableStateOf<Said?>(null)
     private var filesSeq = 0
     /** The file waiting for the person to choose where to save it (the system's own save dialog). */
     private var pendingSave: java.io.File? = null
@@ -303,7 +302,6 @@ class MainActivity : ComponentActivity(), Nav {
         if (gone is Screen.Chat) closeChat()
         if (gone is Screen.Pair) polling = false
         if (gone is Screen.Files) closeFiles()
-        if (gone is Screen.Changes) changes = ChangesState(null)
         (top as? Screen.Chat)?.let { if (chat == null) startChat(it.key) }
         model.refresh()
     }
@@ -311,9 +309,8 @@ class MainActivity : ComponentActivity(), Nav {
     override fun openChat(key: String) {
         // One chat at a time: opening another replaces the open one in the stack. Linux sessions ("l:") are
         // native chats like phone and computer sessions; the web interface is never a session screen.
-        while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top is Screen.Changes || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
+        while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
         closeChat()
-        chatDraft = ""
         push(Screen.Chat(key))
         startChat(key)
     }
@@ -341,48 +338,25 @@ class MainActivity : ComponentActivity(), Nav {
         loadFiles(sessionId)
     }
 
-    // ---- the changes of a session ----
+    /** Undoing is asked once, with what it means. */
+    fun confirmUndoAll(go: () -> Unit) = showDialog(DialogSpec.Confirm(getString(R.string.ch_undo_all_q), getString(R.string.ch_undo_all), true, go))
 
-    private var changes by mutableStateOf(ChangesState(null))
-    /** Words put in the message box of the chat that opens next ("about this file: …"). */
-    private var chatDraft by mutableStateOf("")
-
-    /** A call to the computer ("h:") or to this phone's Linux ("l:"), for one session. */
-    private fun sessionCall(key: String, method: String, path: String, body: JSONObject? = null): String =
-        "/api/sessions/${key.substring(2)}$path".let { if (key.startsWith("l:")) app.linuxLink.call(method, it, body) else app.client.call(method, it, body) }
-
-    override fun openChanges(key: String) {
-        chatDraft = ""
-        push(Screen.Changes(key))
-        loadChanges(key)
+    override fun openModels(key: String) = when {
+        key.startsWith("h:") -> openHost(HostTarget.COMPUTER, HostPage.Providers)
+        key.startsWith("l:") -> openHost(HostTarget.LINUX, HostPage.Providers)
+        else -> openProvider()
     }
 
-    private fun loadChanges(key: String) {
-        changes = changes.copy(error = null, busy = true)
-        work({ ChangedFile.list(JSONObject(sessionCall(key, "GET", "/changes"))) }, { changes = ChangesState(it) }, { changes = changes.copy(error = it, busy = false) })
-    }
-
-    private fun changesActions(key: String) = ChangesActions(
-        back = ::back,
-        retry = { loadChanges(key) },
-        undo = { f ->
-            showDialog(DialogSpec.Confirm(getString(R.string.ch_undo_q, f.path.substringAfterLast('/')), getString(R.string.ch_undo_file), true) { undo(key, JSONObject().put("path", f.path)) { loadChanges(key) } })
-        },
-        ask = { f -> chatDraft = getString(R.string.ch_ask_draft, f.path) + " "; back() },
-    )
-
-    fun confirmUndoAll(key: String, done: () -> Unit) =
-        showDialog(DialogSpec.Confirm(getString(R.string.ch_undo_all_q), getString(R.string.ch_undo_all), true) { undo(key, JSONObject().put("all", true), done) })
-
-    private fun undo(key: String, body: JSONObject, done: () -> Unit) = work({ JSONObject(sessionCall(key, "POST", "/undo", body)) }, { r ->
-        val failed = r.optJSONArray("failed")?.length() ?: 0
-        toast(if (failed > 0) getString(R.string.ch_undo_part, failed) else getString(R.string.ch_undone))
-        done()
-    })
-
+    /** This phone's own providers; straight to adding one while there is none. */
     override fun openProvider() {
-        providerError = null
-        push(Screen.Provider)
+        openHost(HostTarget.PHONE, HostPage.Providers)
+        if (app.models.choices().isEmpty()) push(Screen.Host(HostTarget.PHONE, HostPage.AddProvider))
+    }
+
+    /** A provider, key or model of this phone changed: the screens and new sessions follow. */
+    fun phoneModelsChanged() {
+        model.startsChanged()
+        model.touch()
     }
 
     /** Settings, what waits and the connection open over the sessions; Back returns to where you were. */
@@ -397,18 +371,16 @@ class MainActivity : ComponentActivity(), Nav {
             BackHandler(enabled = stack.size > 1) { back() }
             when (val s = top) {
                 is Screen.Tabs -> Tabs(s.tab)
-                is Screen.Chat -> chat?.let { c -> c.state?.let { st -> ChatScreen(st, c.actions(this), chatDraft) } }
-                is Screen.Changes -> ChangesScreen(changes, changesActions(s.key))
+                is Screen.Chat -> chat?.let { c -> c.state?.let { st -> ChatScreen(st, c.actions(this), c.work) } }
                 Screen.NewSession -> {
                     val linux = linuxCard()
                     val phoneReady = model.phoneReady || (linux.running && linux.hasModel)
                     NewSessionScreen(
-                        NewSessionState(phoneReady, if (model.phoneReady) app.prefs.model else null, model.host, model.workspaces, if (phoneReady || !app.prefs.paired) Place.PHONE else Place.COMPUTER, newBusy, newError, linux),
+                        NewSessionState(phoneReady, model.provider?.model, model.host, model.workspaces, if (phoneReady || !app.prefs.paired) Place.PHONE else Place.COMPUTER, newBusy, newError, linux),
                         NewSessionActions(::back, ::startSession, ::openProvider, { push(Screen.Pair) }, installLinux = { installLinux(Distro.ALPINE) }, startLinux = { LinuxService.start(this) }, openLinux = ::openLinux),
                     )
                 }
                 Screen.Pair -> PairScreen(pair, PairActions(if (stack.size > 1) ::back else null, { pair = pair.copy(form = it) }, ::pastePair, ::doPair))
-                Screen.Provider -> ProviderScreen(model.provider ?: ProviderInfo(app.prefs.provider, app.prefs.model, app.prefs.baseUrl, false), CHOICES, ProviderActions(::back, ::saveProvider, ::removeKey), providerError)
                 Screen.Cost -> CostScreen(model.costSummary(), ::back)
                 Screen.Audit -> AuditScreen(model.audit(), ::back)
                 is Screen.Files -> FilesScreen(filesState(s.sessionId), filesActions(s.sessionId))
@@ -419,20 +391,28 @@ class MainActivity : ComponentActivity(), Nav {
                     onLanguage = ::switchLanguage,
                     linux = linuxCard(),
                 )
-                Screen.Linux -> LinuxScreen(linuxState, LinuxActions(::back, ::installLinux, { app.linux.cancelInstall() }, { LinuxService.start(this) }, { LinuxService.stop(this) }, ::openTerminal, ::updateCore, ::pickChannel, ::removeLinux))
+                Screen.Linux -> LinuxScreen(linuxState, LinuxActions(::back, ::installLinux, { app.linux.cancelInstall() }, { LinuxService.start(this) }, { LinuxService.stop(this) }, ::openTerminal, ::openUpdates, ::removeLinux))
                 Screen.Terminal -> TerminalScreen(
                     getString(R.string.lx_terminal_title, app.linux.status.distro?.label ?: "Linux"), shellLines,
                     TerminalActions(::back, { l -> val sh = app.shell; Thread({ sh?.send(l) }, "vara-shell-send").start() }, { app.shell?.interrupt() }, { app.shell?.clear() }),
                 )
                 Screen.Rules -> PhoneRulesScreen(phoneRules, ::back) { r -> if (app.local.store.forgetApprovalRule(r.id)) toast(getString(R.string.rr_forgotten)); phoneRules = readPhoneRules() }
                 Screen.Updates -> UpdatesScreen(
-                    updates.copy(channel = app.prefs.channel, coreTag = linuxState.coreTag, intervalMinutes = app.prefs.updateIntervalMinutes, autoDownload = app.prefs.autoDownloadUpdates),
-                    UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, ::cancelUpdateDownload, ::installUpdate, if (app.linux.installed() != null) ::updateCore else null, ::pickUpdateInterval, ::setAutoDownload),
+                    updates.copy(channel = app.prefs.channel, intervalMinutes = app.prefs.updateIntervalMinutes, autoDownload = app.prefs.autoDownloadUpdates,
+                        lastChecked = app.prefs.updateCheckedAt.takeIf { it > 0 }?.let { ago(java.time.Instant.ofEpochMilli(it).toString()) },
+                        core = app.linux.installed()?.let { (_, tag) -> CoreUpdate(tag, app.prefs.newestTag, app.prefs.newestTag?.let { n -> Updates.behind(tag, n) } == true, linuxState.phase == LinuxEnv.Phase.INSTALLING, app.prefs.autoUpdateCore, linuxState.error) }),
+                    UpdatesActions(::back, ::pickChannel, { checkUpdates(false) }, ::downloadUpdate, ::cancelUpdateDownload, ::installUpdate, ::updateCore, ::pickUpdateInterval, ::setAutoDownload) { on -> app.prefs.autoUpdateCore = on; model.touch(); if (on) keepCoreNew(Updates.Channel.of(app.prefs.channel)) },
                 )
                 is Screen.Host -> {
                     val h = hostSettings(s.target)
                     val nav: (HostPage?) -> Unit = { p -> if (p == null) back() else push(Screen.Host(s.target, p)) }
                     when (val pg = s.page) {
+                        HostPage.Agents -> HostAgentsScreen(h.ownState(), h.agentsActions(nav))
+                        is HostPage.AgentEdit -> HostAgentEditScreen(h.ownState(), pg.name, h.agentEditActions(nav))
+                        HostPage.Modes -> HostModesScreen(h.ownState(), h.modesActions(nav))
+                        is HostPage.ModeEdit -> HostModeEditScreen(h.ownState(), pg.name, h.modeEditActions(nav))
+                        HostPage.Limits -> HostLimitsScreen(h.ownState(), h.limitsActions(nav))
+                        HostPage.About -> HostHealthScreen(h.ownState(), h.aboutActions(nav))
                         HostPage.Hub -> HostHubScreen(h.hubState(), h.hubActions(nav))
                         HostPage.Providers -> HostProvidersScreen(h.providersState(), h.providersActions(nav))
                         is HostPage.Provider -> HostProviderScreen(h.providersState(), pg.name, h.providerActions(pg.name, nav))
@@ -481,10 +461,11 @@ class MainActivity : ComponentActivity(), Nav {
                     HomeState(
                         model.sessions, model.host, model.phoneReady || (app.linux.running && model.linuxHasModel), LocalDate.now().toString(), model.loading,
                         startPlace = if (model.host == null) Place.PHONE else Place.COMPUTER, waiting = model.inbox.size,
+                        phoneStart = model.phoneStart, hostStart = model.hostStart,
                     ),
                     HomeActions(
                         open = { openChat(it.key) }, options = ::newSession, refresh = { model.refresh() }, settings = { open(Tab.SETTINGS) }, inbox = { open(Tab.INBOX) },
-                        connect = { push(Screen.Pair) }, addKey = ::openProvider, start = { place, text, picks -> startSession(place, "build", text, null, picks) },
+                        connect = { push(Screen.Pair) }, addKey = ::openProvider, start = { place, c, text, picks -> startSession(place, c.mode, text, null, picks, c) }, models = { openModels(if (it == Place.COMPUTER) "h:" else if (app.linux.running) "l:" else "p:") },
                     ),
                 )
                 Tab.INBOX -> InboxScreen(model.inbox, { openChat(it.sessionKey) }, model::decide, ::back)
@@ -523,7 +504,7 @@ class MainActivity : ComponentActivity(), Nav {
         showDialog(DialogSpec.Choice(
             getString(R.string.set_last_crash), listOf(getString(R.string.crash_share), getString(R.string.crash_delete)), -1,
             { i -> if (i == 0) shareText(text) else { Crash.clear(); lastCrash = null } },
-            getString(R.string.crash_body) + "\n\n\u2068" + text.take(1500) + "\u2069",
+            getString(R.string.crash_body) + "\n\n" + apart(text.take(1500)),
         ))
     }
 
@@ -536,18 +517,19 @@ class MainActivity : ComponentActivity(), Nav {
         push(Screen.NewSession)
     }
 
-    private fun startSession(place: Place, mode: String, text: String, workspaceId: String?, picks: List<PickedFile> = emptyList()) {
+    private fun startSession(place: Place, mode: String, text: String, workspaceId: String?, picks: List<PickedFile> = emptyList(), choice: StartChoice = StartChoice()) {
         if (text.isBlank() && picks.isEmpty()) return
         newError = null
         val message = text.ifBlank { "(see the attached files)" }
-        if (place == Place.PHONE && app.linux.running) return startOnLinux(mode, message, picks)
+        if (place == Place.PHONE && app.linux.running) return startOnLinux(mode, message, picks, choice)
         if (place == Place.PHONE) {
-            if (!app.prefs.hasKey) {
+            if (app.models.active() == null) {
                 toast(getString(R.string.need_key))
                 return openProvider()
             }
             val title = text.lineSequence().firstOrNull { it.isNotBlank() }?.take(80) ?: picks.firstOrNull()?.name ?: message
-            val m = app.local.create(title, mode)
+            val own = choice.model?.split('\n')?.takeIf { it.size == 2 }?.let { (p, id) -> app.models.find(p, id) }
+            val m = app.local.create(title, mode, own)
             app.local.send(m.id, text, Protocol.clientMsgId(), picks)
             openChat("p:" + m.id)
             (chat as? LocalChat)?.expect(text.ifBlank { getString(R.string.attach_sending) })
@@ -557,7 +539,9 @@ class MainActivity : ComponentActivity(), Nav {
         newBusy = true
         val body = JSONObject().put("message", message).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
         if (workspaceId != null) body.put("workspaceId", workspaceId)
+        if (choice.model != null) body.put("model", choice.model)
         work({
+            choice.folder?.let { c.call("POST", "/api/folder", JSONObject().put("path", it)) }
             if (picks.isNotEmpty()) {
                 val ids = JSONArray()
                 for (pick in picks) ids.put(c.upload(pick.name, AttachmentIO.read(this, pick)))
@@ -570,7 +554,7 @@ class MainActivity : ComponentActivity(), Nav {
         }, {
             newBusy = false
             // From the new-session form the error shows there; from the home screen's box, as a toast.
-            if (top == Screen.NewSession) newError = it else toast(it)
+            if (top == Screen.NewSession) newError = it else toast(it.line)
         })
     }
 
@@ -603,6 +587,8 @@ class MainActivity : ComponentActivity(), Nav {
                 app.prefs.updateCheckedAt = System.currentTimeMillis()
                 r.onSuccess { m ->
                     offer = m
+                    app.prefs.newestTag = m.tag
+                    keepCoreNew(ch)
                     val v = Updates.verdict(m, BuildConfig.VERSION_CODE.toLong())
                     // The background watcher may have downloaded it while this screen was away.
                     if (app.prefs.updateReadyTag == m.tag) app.prefs.updateReadyFile?.let { name ->
@@ -610,12 +596,12 @@ class MainActivity : ComponentActivity(), Nav {
                         if (f.isFile) apkFile = f
                     }
                     val alreadyReady = v == Updates.Verdict.NEWER && app.prefs.updateReadyTag == m.tag && apkFile?.isFile == true
-                    updates = updates.copy(checking = false, error = null, lastChecked = java.time.LocalTime.now().withNano(0).toString(), ready = alreadyReady,
+                    updates = updates.copy(checking = false, error = null, ready = alreadyReady,
                         offer = UpdateOffer(m.tag, m.version, m.prerelease, v == Updates.Verdict.NEWER, v == Updates.Verdict.OLDER, m.apk?.size ?: 0, m.notes))
                     model.touch()
                     if (v == Updates.Verdict.NEWER && !alreadyReady && app.prefs.autoDownloadUpdates &&
                         autoSuppressedTag != m.tag && !updates.downloading) downloadUpdate()
-                }.onFailure { e -> updates = updates.copy(checking = false, error = if (quiet) updates.error else friendly(this, e)) }
+                }.onFailure { e -> updates = updates.copy(checking = false, error = if (quiet) updates.error else Problems.of(this, e)) }
             }
         }
     }
@@ -633,7 +619,7 @@ class MainActivity : ComponentActivity(), Nav {
                     app.prefs.updateReadyTag = m.tag; app.prefs.updateReadyVersion = m.version; app.prefs.updateReadyFile = f.name
                     updates = updates.copy(downloading = false, ready = true)
                 }
-                    .onFailure { e -> updates = updates.copy(downloading = false, error = if (e is io.github.lahkiri.vara.mobile.linux.Fetch.BadHash) getString(R.string.up_bad_file) else if (cancelDownload) null else friendly(this, e)) }
+                    .onFailure { e -> updates = updates.copy(downloading = false, error = if (e is io.github.lahkiri.vara.mobile.linux.Fetch.BadHash) Said(getString(R.string.up_bad_file)) else if (cancelDownload) null else Problems.of(this, e)) }
             }
         }, "vara-update").start()
     }
@@ -644,7 +630,7 @@ class MainActivity : ComponentActivity(), Nav {
             toast(getString(R.string.up_need_permission))
             return AppUpdate.askPermission(this)
         }
-        runCatching { AppUpdate.install(this, f) }.onFailure { updates = updates.copy(error = friendly(this, it)) }
+        runCatching { AppUpdate.install(this, f) }.onFailure { updates = updates.copy(error = Problems.of(this, it)) }
     }
 
     private fun cancelUpdateDownload() {
@@ -706,12 +692,27 @@ class MainActivity : ComponentActivity(), Nav {
     private fun computerName(): String = model.host?.name?.ifBlank { null } ?: getString(R.string.hs_computer_name)
 
     private fun hostSettings(t: HostTarget): HostSettings = hosts.getOrPut(t) {
-        val call: (String, String, JSONObject?) -> String = if (t == HostTarget.COMPUTER) { m, p, b -> app.client.call(m, p, b) } else { m, p, b -> app.linuxLink.call(m, p, b) }
+        val call: (String, String, JSONObject?) -> String = when (t) {
+            HostTarget.COMPUTER -> { m, p, b -> app.client.call(m, p, b) }
+            HostTarget.LINUX -> { m, p, b -> app.linuxLink.call(m, p, b) }
+            HostTarget.PHONE -> { m, p, b -> app.models.call(m, p, b).also { logModels(m, p, b) } }
+        }
         HostSettings(this, t, ManageApi(t, call), ::computerName)
     }
 
-    private fun openHost(t: HostTarget) {
-        push(Screen.Host(t, HostPage.Hub))
+    /** The activity log says when a key or the model of new sessions changed on this phone; never the key. */
+    private fun logModels(method: String, path: String, body: JSONObject?) {
+        val name = path.substringAfter("/providers/", "").substringBefore('/')
+        val log = app.local.store
+        when {
+            path.endsWith("/activate") -> "${body?.optString("name")}, ${body?.optString("model")}".let { log.auditAdd("Model set: $it", "this phone", "model", it) }
+            path.endsWith("/key") && method == "DELETE" -> log.auditAdd("Model key removed", "this phone", "key_removed")
+            path.endsWith("/key") || body?.optString("apiKey")?.isNotEmpty() == true -> name.ifEmpty { body?.optString("preset").orEmpty() }.let { log.auditAdd("Model key saved: $it", "this phone", "model_key", it) }
+        }
+    }
+
+    private fun openHost(t: HostTarget, page: HostPage = HostPage.Hub) {
+        push(Screen.Host(t, page))
         hostSettings(t).load()
     }
 
@@ -750,6 +751,17 @@ class MainActivity : ComponentActivity(), Nav {
         LinuxService.updateCore(this, ch)
     }
 
+    /** The phone's VARA follows the channel by itself, but never while one of its sessions is working. */
+    private fun keepCoreNew(ch: Updates.Channel) {
+        val (_, tag) = app.linux.installed() ?: return
+        val newest = app.prefs.newestTag ?: return
+        val phase = app.linux.status.phase
+        if (!app.prefs.autoUpdateCore || !Updates.behind(tag, newest) || model.linuxWorking) return
+        if (phase == LinuxEnv.Phase.INSTALLING || phase == LinuxEnv.Phase.STARTING) return
+        // Android refuses a service start from an app that just went to the background: the next check tries again.
+        runCatching { LinuxService.updateCore(this, ch, quiet = true) }
+    }
+
     private fun pickChannel() = showDialog(DialogSpec.Choice(
         getString(R.string.up_channel), listOf(getString(R.string.up_stable), getString(R.string.up_beta)), if (app.prefs.channel == "beta") 1 else 0,
         { i ->
@@ -777,11 +789,14 @@ class MainActivity : ComponentActivity(), Nav {
     }
 
     /** A session in the phone's Linux VARA (the full agent), then its page. The owner token goes to 127.0.0.1 only. */
-    private fun startOnLinux(mode: String, text: String, picks: List<PickedFile> = emptyList()) {
+    private fun startOnLinux(mode: String, text: String, picks: List<PickedFile> = emptyList(), choice: StartChoice = StartChoice()) {
         newBusy = true
         val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
+        // A name with a line break is one of this phone's own models, chosen before Linux started.
+        choice.model?.takeIf { '\n' !in it }?.let { body.put("model", it) }
         work({
             val link = app.linuxLink
+            choice.folder?.let { link.call("POST", "/api/folder", JSONObject().put("path", it)) }
             // No model in the Linux VARA yet: give it this phone's, or send the person to its model settings.
             if (!link.hasModel() && !app.shareModelWithLinux()) null
             else {
@@ -797,50 +812,12 @@ class MainActivity : ComponentActivity(), Nav {
             if (id == null) {
                 // Never a silent web page: the form says what is missing, and the Linux screen is one tap away.
                 val msg = getString(R.string.lx_need_model)
-                if (top == Screen.NewSession) newError = msg else toast(msg)
+                if (top == Screen.NewSession) newError = Said(msg) else toast(msg)
             } else openChat("l:$id")
         }, {
             newBusy = false
-            if (top == Screen.NewSession) newError = it else toast(it)
+            if (top == Screen.NewSession) newError = it else toast(it.line)
         })
-    }
-
-    // ---- model key: sealed by the Keystore, sent only to the chosen provider ----
-
-    private fun saveProvider(provider: String, modelId: String, base: String?, key: String?) {
-        val prefs = app.prefs
-        val k = key?.trim()?.takeIf { it.isNotEmpty() }
-        val b = base?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
-        // A saved key is reused only for the provider and address it was typed for, never sent somewhere new.
-        val reuse = prefs.hasKey && Validate.keyMatches(prefs.keyFor, provider, b)
-        providerError = Validate.provider(provider, modelId, b, k != null || reuse)?.let { getString(it) }
-        if (providerError != null) return
-        try {
-            if (k != null) {
-                prefs.sealedKey = SecretBox.seal(k)
-                prefs.keyHint = k.takeLast(4)
-                prefs.keyFor = Validate.target(provider, b)
-            }
-        } catch (e: Exception) {
-            providerError = e.message ?: getString(R.string.err_generic)
-            return
-        }
-        prefs.provider = provider
-        prefs.model = modelId.trim()
-        prefs.baseUrl = b
-        app.local.store.auditAdd("Model set: $provider, ${modelId.trim()}" + (if (k != null) " (new key)" else ""), "this phone", if (k != null) "model_key" else "model", "$provider, ${modelId.trim()}")
-        model.touch()
-        toast(getString(R.string.saved))
-        back()
-    }
-
-    private fun removeKey() {
-        app.prefs.sealedKey = null
-        app.prefs.keyHint = null
-        app.prefs.keyFor = null
-        SecretBox.delete()
-        app.local.store.auditAdd("Model key removed", "this phone", "key_removed")
-        model.touch()
     }
 
     // ---- files (a real browser: folders, search, preview, share, save) ----
@@ -1001,7 +978,7 @@ class MainActivity : ComponentActivity(), Nav {
         }, { (addr, req) ->
             pair = pair.copy(status = "waiting", message = getString(R.string.pair_accept_on_computer), ourKey = req.ourFingerprint)
             waitForOwner(addr, remote, fp, req)
-        }, { err -> pair = pair.copy(status = "error", message = err) })
+        }, { err -> pair = pair.copy(status = "error", message = listOfNotNull(err.title, err.help).joinToString("\n")) })
     }
 
     private fun pairHttpProblem(e: HttpError): String = when {
@@ -1115,6 +1092,16 @@ class MainActivity : ComponentActivity(), Nav {
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
     }
 
+    /** Hand a text file to another app: a copy in the cache's own folder, read-only for the app the person picks. */
+    fun shareFile(name: String, text: String, type: String) = work({
+        val dir = java.io.File(cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
+        java.io.File(dir, name.replace('/', '_').replace('\\', '_')).apply { writeText(text) }
+    }, { f ->
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.updates", f)
+        val i = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { startActivity(Intent.createChooser(i, name)) } catch (_: Exception) { toast(getString(R.string.files_no_app)) }
+    })
+
     fun shareText(text: String) {
         val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         try { startActivity(Intent.createChooser(i, null)) } catch (_: Exception) { toast(getString(R.string.files_no_app)) }
@@ -1212,39 +1199,5 @@ class MainActivity : ComponentActivity(), Nav {
     companion object {
         const val EXTRA_OPEN = "open"
         const val EXTRA_UPDATES = "updates"
-
-        /** Model suggestions per provider; any model name can be typed. */
-        val CHOICES = listOf(
-            ProviderChoice("anthropic", "https://api.anthropic.com", listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")),
-            ProviderChoice("openai", "https://api.openai.com/v1", listOf()),
-            ProviderChoice("openrouter", "https://openrouter.ai/api/v1", listOf()),
-            ProviderChoice("compatible", null, listOf()),
-        )
     }
-}
-
-/** Checks on the model settings, kept apart from Android so they are unit-tested. Returns a message id or null. */
-object Validate {
-    fun provider(provider: String, model: String, baseUrl: String?, hasKey: Boolean): Int? = when {
-        !hasKey -> R.string.pv_need_key
-        model.isBlank() -> R.string.pv_need_model
-        // The key travels with every request: only over HTTPS, so it is never sent in the clear.
-        baseUrl != null && !baseUrl.startsWith("https://") -> R.string.pv_https
-        provider == "compatible" && baseUrl == null -> R.string.pv_need_base
-        provider !in setOf("anthropic", "openai", "openrouter", "compatible") -> R.string.err_generic
-        else -> null
-    }
-
-    fun defaultBase(provider: String): String? = when (provider) {
-        "anthropic" -> "https://api.anthropic.com"
-        "openai" -> "https://api.openai.com/v1"
-        "openrouter" -> "https://openrouter.ai/api/v1"
-        else -> null
-    }
-
-    /** Where a key is for: the provider and the exact address its requests go to. */
-    fun target(provider: String, baseUrl: String?): String = provider + "|" + (baseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() } ?: defaultBase(provider) ?: "")
-
-    /** A saved key may be used only for the provider and address it was saved for. */
-    fun keyMatches(savedFor: String?, provider: String, baseUrl: String?): Boolean = savedFor != null && savedFor == target(provider, baseUrl)
 }

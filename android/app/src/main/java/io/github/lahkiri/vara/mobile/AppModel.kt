@@ -21,6 +21,11 @@ import io.github.lahkiri.vara.mobile.ui.Place
 import io.github.lahkiri.vara.mobile.ui.ProviderInfo
 import io.github.lahkiri.vara.mobile.ui.Question
 import io.github.lahkiri.vara.mobile.ui.SessionItem
+import io.github.lahkiri.vara.mobile.ui.StartOption
+import io.github.lahkiri.vara.mobile.ui.StartSet
+import io.github.lahkiri.vara.mobile.ui.WorkState
+import io.github.lahkiri.vara.mobile.ui.apart
+import io.github.lahkiri.vara.mobile.ui.shortModel
 import io.github.lahkiri.vara.mobile.ui.Workspace
 import org.json.JSONArray
 import org.json.JSONObject
@@ -135,9 +140,48 @@ class AppModel(private val act: MainActivity) {
     fun touch() { version++ }
 
     val provider: ProviderInfo?
-        get() = if (!prefs.hasKey) null else ProviderInfo(prefs.provider, prefs.model, prefs.baseUrl, true, prefs.keyHint)
+        get() = app.models.active()?.let { ProviderInfo(it.label, it.model) }
 
-    val phoneReady: Boolean get() = prefs.hasKey
+    val phoneReady: Boolean get() = app.models.active() != null
+
+    /** A session in the phone's Linux is at work or waits for an answer: its VARA must not restart now. */
+    val linuxWorking: Boolean get() = linuxInbox.isNotEmpty() || linuxSessions.any { it.state == "running" }
+
+    var hostStart by mutableStateOf(StartSet())
+        private set
+    private var linuxStart by mutableStateOf(StartSet())
+    private var startAt = 0L
+
+    /** What a new session here can start with: this phone's own models, or those of its Linux while that runs. */
+    val phoneStart: StartSet
+        get() = if (app.linux.running) linuxStart else app.models.active().let { on ->
+            StartSet(app.models.choices().map { StartOption(it.provider + "\n" + it.model, shortModel(it.model), it.label) }, on?.let { it.provider + "\n" + it.model })
+        }
+
+    /** Models, modes and folders of the computer and the Linux: read at most once a minute, quietly. */
+    private fun loadStarts() {
+        if (System.currentTimeMillis() - startAt < 60_000) return
+        startAt = System.currentTimeMillis()
+        if (prefs.paired) App.io.execute { startSet { m, p -> app.client.call(m, p) }?.let { s -> App.main.post { hostStart = s } } }
+        if (app.linux.running) App.io.execute { startSet { m, p -> app.linuxLink.call(m, p) }?.let { s -> App.main.post { linuxStart = s } } }
+    }
+
+    /** The next look reads them again: a model or folder was changed from here. */
+    fun startsChanged() { startAt = 0 }
+
+    private fun startSet(call: (String, String) -> String): StartSet? {
+        val m = runCatching { JSONObject(call("GET", "/api/models")) }.getOrNull() ?: return null
+        val names = m.optJSONArray("allowed")
+        val modes = runCatching { JSONArray(call("GET", "/api/manage/modes")) }.getOrNull()
+        val f = runCatching { JSONObject(call("GET", "/api/folder")) }.getOrNull()
+        val recent = f?.optJSONArray("recent")
+        return StartSet(
+            if (names == null) emptyList() else List(names.length()) { i -> names.getString(i).let { StartOption(it, shortModel(it), m.optString("provider").ifBlank { null }) } },
+            m.optString("current").ifBlank { null },
+            listOf("plan", "build") + if (modes == null) emptyList() else List(modes.length()) { modes.getJSONObject(it).optString("name") }.filter { it.isNotBlank() && it != "plan" && it != "build" },
+            listOfNotNull(f?.optString("current")?.ifBlank { null }) + if (recent == null) emptyList() else List(recent.length()) { recent.getString(it) },
+        )
+    }
 
     fun hostOffline(): HostInfo? = if (!prefs.paired) null else HostInfo(prefs.hostName ?: prefs.localUrl ?: "", null, prefs.hostFingerprint, prefs.localUrl, prefs.remoteUrl, Conn.CONNECTING, null)
 
@@ -169,6 +213,7 @@ class AppModel(private val act: MainActivity) {
     fun refresh() {
         refreshLocal()
         refreshLinux()
+        loadStarts()
         if (!prefs.paired) {
             host = null
             remoteSessions = emptyList()
@@ -395,6 +440,9 @@ class AppModel(private val act: MainActivity) {
 abstract class ChatCtl(val key: String) {
     var state by mutableStateOf<ChatState?>(null)
         protected set
+    /** The work beside the conversation: which tab is in front, and what it shows. */
+    var work by mutableStateOf(WorkState())
+        protected set
     abstract fun start()
     abstract fun close()
     abstract fun actions(nav: Nav): ChatActions
@@ -406,8 +454,8 @@ interface Nav {
     fun openChat(key: String)
     fun openFiles(sessionId: String)
     fun openProvider()
-    /** Every change a session made; [key] is "h:<id>" or "l:<id>". */
-    fun openChanges(key: String)
+    /** Where the models of that session's VARA are kept ("h:<id>", "l:<id>"), or this phone's own ("p:<id>"). */
+    fun openModels(key: String)
 }
 
 /** A session on this phone: rebuilt from its log after each event, with the answer streamed in as it is written. */
@@ -480,11 +528,32 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             val current = rt.store.meta(id)?.budgetUsd ?: act.app.prefs.budgetUsd
             act.pickLimit(R.string.budget_this_session, current) { v -> App.io.execute { rt.engine.setBudget(id, v); App.main.post { reload() } } }
         },
-        pickModel = nav::openProvider,
+        pickModel = { pickModel(nav) },
+        setMode = ::pickMode,
+        goOn = { send(act.getString(R.string.er_continue_say), emptyList(), nav) },
+        models = nav::openProvider,
     )
 
+    /** This session's model, from every provider with a key on this phone. New sessions keep their own default. */
+    private fun pickModel(nav: Nav) {
+        val list = act.app.models.choices()
+        val m = rt.store.meta(id) ?: return
+        val labels = list.map { apart(shortModel(it.model)) + ", " + apart(it.label) } + act.getString(R.string.models_more)
+        act.showDialog(io.github.lahkiri.vara.mobile.ui.DialogSpec.Choice(act.getString(R.string.pv_model), labels, list.indexOfFirst { it.provider == m.provider && it.model == m.model }, { i ->
+            val c = list.getOrNull(i)
+            if (c == null) nav.openProvider() else App.io.execute { rt.setModel(id, c); App.main.post { reload() } }
+        }))
+    }
+
+    private fun pickMode() {
+        val modes = listOf("plan", "build")
+        act.showDialog(io.github.lahkiri.vara.mobile.ui.DialogSpec.Choice(act.getString(R.string.ns_mode), modes.map { modeWord(act, it) }, modes.indexOf(rt.store.meta(id)?.mode ?: "build"), { i ->
+            App.io.execute { rt.setMode(id, modes[i]); App.main.post { reload() } }
+        }))
+    }
+
     private fun send(text: String, picks: List<PickedFile>, nav: Nav) {
-        if (!act.app.prefs.hasKey) {
+        if (act.app.models.choices().isEmpty()) {
             act.toast(act.getString(R.string.need_key))
             nav.openProvider()
             return
@@ -526,302 +595,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             nav.openChat("h:$remoteId")
         }, { err ->
             // Nothing changed here: the session is still this phone's.
-            act.toast(act.getString(R.string.move_failed, err))
+            act.toast(act.getString(R.string.move_failed, err.line))
         })
-    }
-}
-
-/** A session on the computer: its view, the live stream on top, and an offline copy saved after each change. */
-class RemoteChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("h:$id") {
-    private val app = act.app
-    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, checkLabel = { if (it != null) act.getString(R.string.checked_by, it) else act.getString(R.string.not_checked) }, proofLabel = { proofLines(act, it) }, proofDecisionLabel = { proofDecisionLine(act, it) })
-    private var stream: EventStream? = null
-    private var unsent: Pair<String, String>? = null
-    @Volatile private var closed = false
-
-    override fun start() = load()
-
-    override fun close() {
-        closed = true
-        stream?.stop()
-        stream = null
-    }
-
-    private fun publish() { state = rc.state(app.outbox.forSession(id)) }
-
-    private fun load() {
-        stream?.stop()
-        val c = app.client
-        App.io.execute {
-            val r = runCatching {
-                val lastSeq = JSONObject(c.call("GET", "/api/sessions/$id/log?since=0&limit=1")).optLong("lastSeq", 0)
-                lastSeq to JSONObject(c.call("GET", "/api/sessions/$id"))
-            }
-            r.onSuccess { (_, view) -> app.mirror.saveSession(id, view) }
-            val skills = if (r.isSuccess) runCatching { Slash.parse(JSONArray(c.call("GET", "/api/manage/skills"))) }.getOrDefault(emptyList()) else emptyList()
-            App.main.post {
-                if (closed) return@post
-                r.onSuccess { (lastSeq, view) ->
-                    rc.load(view)
-                    rc.skills = skills
-                    rc.copyFrom = null
-                    rc.conn = Conn.CONNECTING
-                    publish()
-                    openStream(lastSeq)
-                }
-                r.onFailure { e ->
-                    val copy = app.mirror.session(id)
-                    if (copy != null) {
-                        rc.load(copy.first)
-                        rc.copyFrom = copy.second
-                    } else act.toast(friendly(act, e))
-                    rc.conn = Conn.OFFLINE
-                    publish()
-                }
-            }
-        }
-    }
-
-    private fun openStream(lastSeq: Long) {
-        val c = app.client
-        stream = EventStream(c, "/api/sessions/$id/events", lastSeq.toString(), { _, _, data ->
-            App.main.post {
-                if (closed) return@post
-                val e = try { JSONObject(data) } catch (_: Exception) { return@post }
-                if (e.optString("type") == "revoked") {
-                    act.toast(act.getString(R.string.err_signed_out))
-                    stream?.stop()
-                    return@post
-                }
-                if (e.optString("type") == "resync") return@post load()
-                if (rc.event(e)) refreshView()
-                publish()
-            }
-        }, { ok, _ ->
-            val refused = if (ok && app.outbox.forSession(id).isNotEmpty()) app.flushOutbox(id) else emptyList()
-            App.main.post {
-                if (closed) return@post
-                rc.conn = if (ok) Conn.LIVE else Conn.OFFLINE
-                refused.forEach { act.toast(act.getString(R.string.outbox_refused) + " " + it) }
-                publish()
-            }
-        }).start()
-    }
-
-    /** After a run stops: the cost changed, and the offline copy is brought up to date. */
-    private fun refreshView() {
-        val c = app.client
-        App.io.execute {
-            val r = runCatching { JSONObject(c.call("GET", "/api/sessions/$id")) }
-            r.onSuccess { app.mirror.saveSession(id, it) }
-            App.main.post { r.onSuccess { if (!closed) { rc.refresh(it); publish() } } }
-        }
-    }
-
-    override fun actions(nav: Nav) = ChatActions(
-        back = nav::back,
-        send = { text, picks -> send(text, picks) },
-        decide = { aid, ok, decision ->
-            val c = app.client
-            act.work({ c.call("POST", "/api/sessions/$id/approvals/$aid", JSONObject().put("approved", ok).put("decision", decisionJson(decision))) }, { })
-        },
-        pause = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/pause") }, { act.toast(act.getString(R.string.paused_done)) }) },
-        stop = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/stop") }, { act.toast(act.getString(R.string.stopped_done)) }) },
-        continueHere = { continueHere(nav) },
-        retry = { load() },
-        setPermissions = if (rc.canSetPermissions) ::pickPermissions else null,
-        // The host refuses anyone but the owner; the banner shows only to the owner (the view says so only to them).
-        trustFolder = { val c = app.client; act.work({ c.call("POST", "/api/sessions/$id/trust-folder") }, { act.toast(act.getString(R.string.chat_trusted)); load() }) },
-        // The computer's working folder for this session (owner devices; the host refuses anyone else).
-        changes = { nav.openChanges("h:$id") },
-        undoAll = { act.confirmUndoAll("h:$id") { load() } },
-        files = { nav.openFiles("h:$id") },
-    )
-
-    /** The four modes, said plainly. Enforced by the computer's engine; only the owner's devices may change it. */
-    private fun pickPermissions() {
-        val modes = listOf("ask", "risky", "auto", "bypass")
-        val labels = listOf(R.string.perm_ask_long, R.string.perm_risky_long, R.string.perm_auto_long, R.string.perm_bypass_long).map(act::getString)
-        act.showDialog(io.github.lahkiri.vara.mobile.ui.DialogSpec.Choice(act.getString(R.string.perm_title), labels, modes.indexOf(rc.permissions ?: "risky").coerceAtLeast(0), { i ->
-            val mode = modes[i]
-            val c = app.client
-            act.work({ c.call("POST", "/api/sessions/$id/permissions", JSONObject().put("permissions", mode)) }, { rc.permissions = mode; publish() })
-        }, act.getString(R.string.perm_body)))
-    }
-
-    private fun send(msg: String, picks: List<PickedFile> = emptyList()) {
-        val c = app.client
-        val box = app.outbox
-        // The same text sent again after a failure keeps its id: the host delivers it once.
-        val clientMsgId = unsent?.takeIf { it.first == msg }?.second ?: Protocol.clientMsgId()
-        unsent = msg to clientMsgId
-        rc.addOwn(msg, clientMsgId, queued = true)
-        publish()
-        App.io.execute {
-            val outcome: String? = try {
-                if (box.forSession(id).isNotEmpty()) app.flushOutbox(id)
-                if (box.forSession(id).isNotEmpty()) throw java.io.IOException("still offline")
-                val body = JSONObject().put("text", msg).put("clientMsgId", clientMsgId)
-                if (picks.isNotEmpty()) {
-                    val ids = JSONArray()
-                    for (pick in picks) ids.put(c.upload(pick.name, AttachmentIO.read(act, pick)))
-                    body.put("attachments", ids)
-                }
-                c.call("POST", "/api/sessions/$id/messages", body)
-                null
-            } catch (e: HttpError) {
-                friendly(act, e)
-            } catch (e: java.io.IOException) {
-                // Attachments are not queued offline (the picker grant may not survive);
-                // say so instead of pretending the message will go later.
-                if (picks.isNotEmpty()) act.getString(R.string.attach_offline) else { box.add(Outbox.Item(id, msg, clientMsgId)); "queued" }
-            }
-            App.main.post {
-                when (outcome) {
-                    null -> { unsent = null; rc.addOwn(msg, clientMsgId, queued = false) }
-                    "queued" -> unsent = null
-                    else -> act.toast(outcome)
-                }
-                publish()
-            }
-        }
-    }
-
-    /** Spec §4.3, computer → phone: a new phone session from the words so far. The phone's limits apply from here. */
-    private fun continueHere(nav: Nav) {
-        if (!app.prefs.hasKey) {
-            act.toast(act.getString(R.string.need_key))
-            nav.openProvider()
-            return
-        }
-        val title = rc.title
-        val history = rc.history()
-        act.work({ app.local.createFrom(title, history) }, { m -> nav.openChat("p:" + m.id) })
-    }
-}
-
-/**
- * A session in the VARA inside this phone's Linux, shown in the native chat: the same stream, messages, approvals,
- * stop and files as a computer session, over 127.0.0.1 with the Linux owner token. Shell, npm and git calls arrive
- * as tool steps and open to their output. Keyed "l:<id>".
- */
-class LinuxChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("l:$id") {
-    private val app = act.app
-    private val link = app.linuxLink
-    private val rc = RemoteTranscript({ ok, by -> act.getString(if (ok) R.string.approved_by else R.string.declined_by, by) }, id, Place.PHONE, checkLabel = { if (it != null) act.getString(R.string.checked_by, it) else act.getString(R.string.not_checked) }, proofLabel = { proofLines(act, it) }, proofDecisionLabel = { proofDecisionLine(act, it) })
-    private var stream: EventStream? = null
-    private var unsent: Pair<String, String>? = null
-    @Volatile private var closed = false
-
-    override fun start() = load()
-
-    override fun close() {
-        closed = true
-        stream?.stop()
-        stream = null
-    }
-
-    private fun publish() { state = rc.state(emptyList()) }
-
-    private fun load() {
-        stream?.stop()
-        App.io.execute {
-            val r = runCatching {
-                val lastSeq = JSONObject(link.call("GET", "/api/sessions/$id/log?since=0&limit=1")).optLong("lastSeq", 0)
-                lastSeq to JSONObject(link.call("GET", "/api/sessions/$id"))
-            }
-            val skills = if (r.isSuccess) runCatching { Slash.parse(JSONArray(link.call("GET", "/api/manage/skills"))) }.getOrDefault(emptyList()) else emptyList()
-            App.main.post {
-                if (closed) return@post
-                r.onSuccess { (lastSeq, view) ->
-                    rc.load(view)
-                    rc.skills = skills
-                    rc.conn = Conn.CONNECTING
-                    publish()
-                    openStream(lastSeq)
-                }
-                r.onFailure { e ->
-                    rc.conn = Conn.OFFLINE
-                    act.toast(friendly(act, e))
-                    publish()
-                }
-            }
-        }
-    }
-
-    private fun openStream(lastSeq: Long) {
-        stream = EventStream(link, "/api/sessions/$id/events", lastSeq.toString(), { _, _, data ->
-            App.main.post {
-                if (closed) return@post
-                val e = try { JSONObject(data) } catch (_: Exception) { return@post }
-                if (e.optString("type") == "resync") return@post load()
-                if (rc.event(e)) refreshView()
-                publish()
-            }
-        }, { ok, _ ->
-            App.main.post {
-                if (closed) return@post
-                rc.conn = if (ok) Conn.LIVE else Conn.OFFLINE
-                publish()
-            }
-        }).start()
-    }
-
-    private fun refreshView() {
-        App.io.execute {
-            val r = runCatching { JSONObject(link.call("GET", "/api/sessions/$id")) }
-            App.main.post { r.onSuccess { if (!closed) { rc.refresh(it); publish(); model.refreshLinux() } } }
-        }
-    }
-
-    override fun actions(nav: Nav) = ChatActions(
-        back = nav::back,
-        send = { text, picks -> send(text, picks) },
-        decide = { aid, ok, decision ->
-            act.work({ link.call("POST", "/api/sessions/$id/approvals/$aid", JSONObject().put("approved", ok).put("decision", decisionJson(decision))) }, { model.refreshLinux() })
-        },
-        pause = { act.work({ link.call("POST", "/api/sessions/$id/pause") }, { act.toast(act.getString(R.string.paused_done)) }) },
-        stop = { act.work({ link.call("POST", "/api/sessions/$id/stop") }, { act.toast(act.getString(R.string.stopped_done)) }) },
-        changes = { nav.openChanges("l:$id") },
-        undoAll = { act.confirmUndoAll("l:$id") { load() } },
-        files = { nav.openFiles("l:$id") },
-        retry = { load() },
-        setPermissions = if (rc.canSetPermissions) ::pickPermissions else null,
-        trustFolder = { act.work({ link.call("POST", "/api/sessions/$id/trust-folder") }, { act.toast(act.getString(R.string.chat_trusted)); load() }) },
-    )
-
-    /** The four modes, enforced by the Linux VARA; only the owner's device may change it. */
-    private fun pickPermissions() {
-        val modes = listOf("ask", "risky", "auto", "bypass")
-        val labels = listOf(R.string.perm_ask_long, R.string.perm_risky_long, R.string.perm_auto_long, R.string.perm_bypass_long).map(act::getString)
-        act.showDialog(io.github.lahkiri.vara.mobile.ui.DialogSpec.Choice(act.getString(R.string.perm_title), labels, modes.indexOf(rc.permissions ?: "risky").coerceAtLeast(0), { i ->
-            val mode = modes[i]
-            act.work({ link.call("POST", "/api/sessions/$id/permissions", JSONObject().put("permissions", mode)) }, { rc.permissions = mode; publish() })
-        }, act.getString(R.string.perm_body)))
-    }
-
-    private fun send(msg: String, picks: List<PickedFile> = emptyList()) {
-        val clientMsgId = unsent?.takeIf { it.first == msg }?.second ?: Protocol.clientMsgId()
-        unsent = msg to clientMsgId
-        rc.addOwn(msg, clientMsgId, queued = true)
-        publish()
-        App.io.execute {
-            val failure: String? = try {
-                val body = JSONObject().put("text", msg).put("clientMsgId", clientMsgId)
-                if (picks.isNotEmpty()) {
-                    val ids = JSONArray()
-                    for (pick in picks) ids.put(link.upload(pick.name, AttachmentIO.read(act, pick)))
-                    body.put("attachments", ids)
-                }
-                link.call("POST", "/api/sessions/$id/messages", body)
-                null
-            } catch (e: Exception) {
-                friendly(act, e)
-            }
-            App.main.post {
-                if (failure == null) { unsent = null; rc.addOwn(msg, clientMsgId, queued = false) } else act.toast(failure)
-                publish()
-            }
-        }
     }
 }

@@ -4,6 +4,7 @@ import io.github.lahkiri.vara.mobile.LinuxViews
 import io.github.lahkiri.vara.mobile.Mirror
 import io.github.lahkiri.vara.mobile.ui.Place
 import org.json.JSONArray
+import io.github.lahkiri.vara.mobile.PhoneModels
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,11 +26,11 @@ class LinuxLinkTest {
         }
     }
 
-    private val none = """{"active":{"name":"openai","model":"gpt-4o"},"providers":[{"name":"openai","key":"none"}]}"""
+    private val none = """{"active":{"name":"openai","model":"gpt-4o"},"providers":[{"name":"openai","key":"none"}],"presets":[{"name":"anthropic"},{"name":"openai"},{"name":"openrouter"}]}"""
 
     @Test fun sharesThePhonesModelOnlyWith127001AndTheOwnerToken() {
         val f = Fake { m, url, _ -> if (m == "GET") 200 to none else 200 to "{}" }
-        LinuxLink(7791, { "owner-token-xxxxxxxxxxxxxxxxxxxx" }, f).useThisPhonesModel("anthropic", "claude-opus-5-5", null, "sk-ant-secret")
+        LinuxLink(7791, { "owner-token-xxxxxxxxxxxxxxxxxxxx" }, f).useThisPhonesModel(PhoneModels.Choice("anthropic", "Anthropic", "anthropic", "https://api.anthropic.com", "claude-opus-5-5"), "sk-ant-secret")
         assertTrue(f.seen.all { it.second.startsWith("http://127.0.0.1:7791/api/manage/providers") })
         assertTrue(f.bearers.all { it == "owner-token-xxxxxxxxxxxxxxxxxxxx" })
         val add = f.seen.first { it.first == "POST" }
@@ -44,11 +45,11 @@ class LinuxLinkTest {
 
     @Test fun anAddedProviderGetsItsKeyReplacedAndACompatibleOneIsCustom() {
         val state = JSONObject("""{"active":{"name":"openai"},"providers":[{"name":"openai","key":"none"},{"name":"openrouter","key":"vault"}]}""")
-        val p1 = LinuxLink.plan("openrouter", "deepseek/x", null, state)
+        val p1 = LinuxLink.plan("openrouter", "openai", "deepseek/x", "https://openrouter.ai/api/v1", state)
         assertEquals("PUT" to "/api/manage/providers/openrouter/key", p1[0].method to p1[0].path)
-        val p2 = LinuxLink.plan("compatible", "m", "https://llm.example.com/v1", state)
+        val p2 = LinuxLink.plan("my-server", "openai", "m", "https://llm.example.com/v1", state)
         assertEquals("https://llm.example.com/v1", p2[0].body!!.getJSONObject("custom").getString("baseUrl"))
-        assertEquals(LinuxLink.CUSTOM, p2[2].body!!.getString("name"))
+        assertEquals("my-server", p2[2].body!!.getString("name"))
         assertTrue(p2[1].optional)
     }
 

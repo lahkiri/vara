@@ -63,7 +63,7 @@ vara schedule logs morning-review
 **Safety, by construction:**
 
 - **Off by default** (`schedule.enabled`). Nothing runs while it is off, even if jobs exist.
-- **Owner-only.** Jobs live in `~/.vara/schedules.json` (written with mode 0600 where the OS supports it) and are managed by the local `vara schedule` command or, from your paired phone, the app's Scheduling screen (Settings → Your computer and phone Linux → Scheduling; the same screen for phone Linux). There is no browser page and no agent tool to add, change or run a job, so a guest, a shared session or the agent itself cannot create one. An operator can turn the phone route off with `VARA_DISABLE=schedule`.
+- **Owner-only.** Jobs live in `~/.vara/schedules.json` (written with mode 0600 where the OS supports it) and are managed by the local `vara schedule` command or in Settings → Schedule in the browser, or, from your paired phone, Settings → your computer (or phone Linux) → Schedule. There is no agent tool to add, change or run a job, so a guest, a shared session or the agent itself cannot create one. An operator can turn the pages off with `VARA_DISABLE=schedule`.
 - **Read-only unless you say otherwise.** A job runs in plan mode (it can read, search and answer, not change anything) unless you add `--build`. Even then it can never publish (`allowPublish` is forced off) and anything that needs an approval is **refused**, because nobody is there to approve.
 - **Bounded.** One job at a time, a run is stopped after `schedule.maxRunMinutes` (default 20), at most `schedule.maxJobs` (10) jobs; missed runs are not replayed (a job that was due several times runs once); a job that is still marked running is not started again. A running host and `vara schedule daemon` can both be up: each job is claimed under a lock, so only one of them runs it.
 - **Cost-aware.** Runs use your configured model, routing and limit meter like any session; the prompt is yours, nothing is added. Memory notes and skill proposals are not part of a scheduled run.
@@ -77,4 +77,3 @@ vara schedule logs morning-review
 - Whether real models save *useful* notes and propose *good* skills (rather than too many or too few) is unmeasured; the prompts and limits are conservative guesses.
 - The token budget uses a 4-characters-per-token estimate, not a real tokenizer; for Arabic text the estimate is optimistic.
 - Memory files in a project are plain files: if the project is shared in git, so are its notes (secrets are refused, but personal facts are not).
-- The browser pages (Settings → Memory, proposals) were type-checked and their routes tested; they were **not** looked at in a real browser in this change.

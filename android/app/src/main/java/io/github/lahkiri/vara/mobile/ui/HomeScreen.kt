@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
@@ -51,6 +54,8 @@ data class HomeState(
     val waiting: Int = 0,
     /** The time to count "2m ago" from (tests fix it). */
     val now: Long = System.currentTimeMillis(),
+    val phoneStart: StartSet = StartSet(),
+    val hostStart: StartSet = StartSet(),
 )
 
 class HomeActions(
@@ -64,7 +69,9 @@ class HomeActions(
     val connect: () -> Unit,
     /** Choose the model and paste its key. */
     val addKey: () -> Unit,
-    val start: (Place, String, List<PickedFile>) -> Unit,
+    val start: (Place, StartChoice, String, List<PickedFile>) -> Unit,
+    /** All the models of a place, and their keys. */
+    val models: (Place) -> Unit = {},
 )
 
 enum class HomeGroup { NEEDS, TODAY, EARLIER }
@@ -146,36 +153,73 @@ private fun Greeting(s: HomeState, a: HomeActions) {
 }
 
 /**
- * Type and go: the message starts a session where the place under it says (this phone or the computer), in build
- * mode. Tapping the place changes it; the form with the mode and the workspace is one more tap away.
+ * Type and go. Under the words: where it runs, in which folder, with which model, and whether it only plans. Each is
+ * already set to what you used last, so nothing has to be chosen.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StartBar(s: HomeState, a: HomeActions) {
     var draft by rememberSaveable { mutableStateOf("") }
     var picks by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     var place by rememberSaveable { mutableStateOf(s.startPlace) }
-    var menu by remember { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf("build") }
+    var model by rememberSaveable(place) { mutableStateOf<String?>(null) }
+    var folder by rememberSaveable(place) { mutableStateOf<String?>(null) }
+    val set = if (place == Place.PHONE) s.phoneStart else s.hostStart
     val ready = draft.isNotBlank() || picks.isNotEmpty()
     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
         WriteBox(
             draft, { draft = it }, stringResource(R.string.home_compose_hint), picks, { picks = it },
-            end = { SendButton(ready, onClick = { a.start(place, draft.trim(), picks); draft = ""; picks = emptyList() }) },
+            end = { SendButton(ready, onClick = { a.start(place, StartChoice(mode, model, folder), draft.trim(), picks); draft = ""; picks = emptyList() }) },
         ) {
-            Box(Modifier.weight(1f)) {
-                Row(Modifier.clip(MaterialTheme.shapes.small).clickable { menu = true }.padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(if (place == Place.PHONE) R.string.on_phone else R.string.on_computer), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(VIcons.Down, null, tint = Vara.colors.muted, modifier = Modifier.padding(start = 6.dp).size(15.dp))
+            FlowRow(Modifier.weight(1f)) {
+                Pick(stringResource(if (place == Place.PHONE) R.string.on_phone else R.string.on_computer)) { close ->
+                    Choice(stringResource(R.string.on_phone), null, place == Place.PHONE) { place = Place.PHONE; close() }
+                    if (s.host != null) Choice(s.host.name, null, place == Place.COMPUTER) { place = Place.COMPUTER; close() }
+                    else Choice(stringResource(R.string.welcome_computer), null, false) { close(); a.connect() }
+                    Choice(stringResource(R.string.home_options), null, false) { close(); a.options() }
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.on_phone)) }, leadingIcon = { Icon(VIcons.Phone, null, Modifier.size(19.dp)) }, onClick = { place = Place.PHONE; menu = false })
-                    if (s.host != null) DropdownMenuItem(text = { Text(s.host.name) }, leadingIcon = { Icon(VIcons.Computer, null, Modifier.size(19.dp)) }, onClick = { place = Place.COMPUTER; menu = false })
-                    else DropdownMenuItem(text = { Text(stringResource(R.string.welcome_computer)) }, leadingIcon = { Icon(VIcons.Computer, null, Modifier.size(19.dp)) }, onClick = { menu = false; a.connect() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.home_options)) }, leadingIcon = { Icon(VIcons.Tune, null, Modifier.size(19.dp)) }, onClick = { menu = false; a.options() })
+                if (set.folders.isNotEmpty()) Pick(Steps.name(folder ?: set.folders.first())) { close ->
+                    for (f in set.folders) Choice(Steps.name(f), f, f == (folder ?: set.folders.first())) { folder = f; close() }
+                }
+                val current = model ?: set.model
+                if (current != null) Pick(set.models.firstOrNull { it.id == current }?.label ?: shortModel(current.substringAfterLast('\n'))) { close ->
+                    // A provider can have hundreds: the first ones here, all of them in the models screen.
+                    for (m in set.models.sortedByDescending { it.id == current }.take(24)) Choice(m.label, m.hint, m.id == current) { model = m.id; close() }
+                    Choice(stringResource(R.string.models_more), null, false) { close(); a.models(place) }
+                }
+                Pick(modeName(mode)) { close ->
+                    for (m in set.modes) Choice(modeName(m), when (m) { "plan" -> stringResource(R.string.mode_plan_help); "build" -> stringResource(R.string.mode_build_help); else -> null }, m == mode) { mode = m; close() }
                 }
             }
         }
     }
 }
+
+/** A quiet word with a menu behind it. */
+@Composable
+private fun Pick(label: String, menu: @Composable (close: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.clip(MaterialTheme.shapes.small).clickable { open = true }.padding(horizontal = 7.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
+            Icon(VIcons.Down, null, tint = Vara.colors.muted, modifier = Modifier.padding(start = 4.dp).size(13.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { menu { open = false } }
+    }
+}
+
+@Composable
+private fun Choice(label: String, hint: String?, on: Boolean, go: () -> Unit) = DropdownMenuItem(
+    text = {
+        Column(Modifier.widthIn(max = 260.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    },
+    trailingIcon = if (on) ({ Icon(VIcons.Check, null, Modifier.size(17.dp)) }) else null,
+    onClick = go,
+)
 
 /** One session: how it stands as a mark, what it is about, what it asks or how it ended, and when it was last touched. */
 @Composable

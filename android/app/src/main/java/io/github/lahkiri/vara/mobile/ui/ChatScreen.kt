@@ -1,11 +1,17 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
+import io.github.lahkiri.vara.mobile.Problem
+import io.github.lahkiri.vara.mobile.Problems
 import io.github.lahkiri.vara.mobile.SkillHint
 import io.github.lahkiri.vara.mobile.Slash
 import io.github.lahkiri.vara.mobile.AgentHint
@@ -80,8 +86,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.lahkiri.vara.mobile.PickedFile
 import io.github.lahkiri.vara.mobile.R
+import kotlinx.coroutines.launch
 
-class ChatActions(
+data class ChatActions(
     val back: () -> Unit,
     val send: (String, List<PickedFile>) -> Unit,
     val decide: (approvalId: String, approve: Boolean, decision: ApprovalDecision) -> Unit,
@@ -96,20 +103,38 @@ class ChatActions(
     val retry: () -> Unit = {},
     /** Change this session's spending limit (phone sessions). */
     val setLimit: (() -> Unit)? = null,
-    /** Change the model (opens the model and key screen). */
+    /** Choose the model of this session. */
     val pickModel: (() -> Unit)? = null,
+    /** How hard that model thinks, when it lets you choose. */
+    val setThinking: (() -> Unit)? = null,
+    /** Plan, build, or a mode of your own. */
+    val setMode: (() -> Unit)? = null,
     /** Change what the agent may do without asking (owner only; null when not allowed). */
     val setPermissions: (() -> Unit)? = null,
     /** Trust the chat's folder as it is now (owner only; null where the host cannot). */
     val trustFolder: (() -> Unit)? = null,
-    /** Every change this session made (null: the engine keeps no list). */
-    val changes: (() -> Unit)? = null,
     val undoAll: (() -> Unit)? = null,
+    /** Put back the last change only. */
+    val undoLast: (() -> Unit)? = null,
+    /** Put old output away so the conversation takes less room. */
+    val shorten: (() -> Unit)? = null,
+    val export: (() -> Unit)? = null,
+    /** Put the outside-text note away for this session, or bring it back. */
+    val hideOutside: ((Boolean) -> Unit)? = null,
+    /** Go on after the work stopped by itself. */
+    val goOn: (() -> Unit)? = null,
+    /** Where this session's models and keys are kept. */
+    val models: (() -> Unit)? = null,
+    /** The tabs beside the conversation; null for the light sessions of this phone, which have nothing to put there. */
+    val work: WorkActions? = null,
 )
 
 @Composable
-fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
+fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), initialDraft: String = "") {
     var menu by remember { mutableStateOf(false) }
+    var draft by rememberSaveable { mutableStateOf(initialDraft) }
+    val context = LocalContext.current
+    val noteShown = s.outside != null && !(s.outsideHidden && a.hideOutside != null)
     Scaffold(
         topBar = {
             VaraTopBar(
@@ -126,16 +151,21 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                     }
                 },
                 actions = {
+                    // The note was put away; its rule was not. The shield says so and brings the note back.
+                    if (s.outside != null && !noteShown) IconButton(onClick = { a.hideOutside?.invoke(false) }) { Icon(VIcons.Shield, stringResource(R.string.chat_outside_show), tint = Vara.colors.waiting, modifier = Modifier.size(18.dp)) }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(VIcons.More, stringResource(R.string.more)) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (s.running) DropdownMenuItem(text = { Text(stringResource(R.string.pause)) }, leadingIcon = { Icon(VIcons.Pause, null) }, onClick = { menu = false; a.pause() })
-                            a.changes?.let { c -> DropdownMenuItem(text = { Text(stringResource(R.string.ch_title)) }, leadingIcon = { Icon(VIcons.Pencil, null) }, onClick = { menu = false; c() }) }
-                            a.files?.let { f -> DropdownMenuItem(text = { Text(stringResource(R.string.files)) }, leadingIcon = { Icon(VIcons.Folder, null) }, onClick = { menu = false; f() }) }
-                            if (s.canContinueOnLinux) DropdownMenuItem(text = { Text(stringResource(R.string.continue_on_linux)) }, leadingIcon = { Icon(VIcons.Server, null) }, onClick = { menu = false; a.continueOnLinux() })
-                            if (s.canMoveToComputer) DropdownMenuItem(text = { Text(stringResource(R.string.move_to_computer)) }, leadingIcon = { Icon(VIcons.Move, null) }, onClick = { menu = false; a.moveToComputer() })
-                            if (s.canContinueHere) DropdownMenuItem(text = { Text(stringResource(R.string.continue_here)) }, leadingIcon = { Icon(VIcons.Phone, null) }, onClick = { menu = false; a.continueHere() })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.end_session)) }, leadingIcon = { Icon(VIcons.Close, null) }, onClick = { menu = false; a.stop() })
+                            @Composable fun entry(label: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, go: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, leadingIcon = { Icon(icon, null, Modifier.size(20.dp)) }, onClick = { menu = false; go() })
+                            if (s.running) entry(R.string.pause, VIcons.Pause, a.pause)
+                            a.files?.let { entry(R.string.files, VIcons.Folder, it) }
+                            if (!s.running) a.undoLast?.let { entry(R.string.undo_last, VIcons.History, it) }
+                            if (!s.running) a.shorten?.let { entry(R.string.compact, VIcons.Collapse, it) }
+                            a.export?.let { entry(R.string.export, VIcons.Share, it) }
+                            if (s.canContinueOnLinux) entry(R.string.continue_on_linux, VIcons.Server, a.continueOnLinux)
+                            if (s.canMoveToComputer) entry(R.string.move_to_computer, VIcons.Move, a.moveToComputer)
+                            if (s.canContinueHere) entry(R.string.continue_here, VIcons.Phone, a.continueHere)
+                            entry(R.string.end_session, VIcons.Close, a.stop)
                         }
                     }
                 },
@@ -144,6 +174,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
         containerColor = MaterialTheme.colorScheme.background,
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
+            a.work?.let { WorkTabRow(s, work, it.tab) }
             when {
                 s.movedTo != null -> Banner(stringResource(R.string.chat_moved, placeName(s.movedTo)), "info", VIcons.Move) {
                     Text(stringResource(R.string.open), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = a.openMoved).padding(6.dp))
@@ -154,47 +185,114 @@ fun ChatScreen(s: ChatState, a: ChatActions, initialDraft: String = "") {
                 ) { Text(stringResource(R.string.retry), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = a.retry).padding(6.dp)) }
                 s.conn == Conn.CONNECTING -> Banner(stringResource(R.string.chat_connecting), "info", VIcons.Refresh)
             }
-            // After a web page, an MCP reply or a guest's message, the host makes changes to VARA and sending out ask —
-            // except in the owner's bypass mode, where nothing waits (the banner says so).
-            if (s.projectOff.isNotEmpty()) {
-                Banner(stringResource(R.string.chat_project_off, s.projectOff.size, s.projectOff.take(3).joinToString(", ")), "warn", VIcons.Shield) {
+            if (work.tab != WorkTab.TALK && a.work != null) {
+                WorkPane(s, work, a.work, onAsk = { f -> draft = context.getString(R.string.ch_ask_draft, f.path) + " "; a.work.tab(WorkTab.TALK) }, modifier = Modifier.weight(1f))
+                // An approval holds the work up: it is answered from wherever you are.
+                s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
+                return@Column
+            }
+            // The folder's own files are not used until the owner has read them. The note goes when they are trusted, or with the cross.
+            var projectNote by rememberSaveable(s.projectOff) { mutableStateOf(true) }
+            if (s.projectOff.isNotEmpty() && projectNote) {
+                Banner(stringResource(R.string.chat_project_off, s.projectOff.size, s.projectOff.take(3).joinToString(", ")), "warn", VIcons.Shield, onClose = { projectNote = false }) {
                     a.trustFolder?.let { trust -> TextButton(onClick = trust) { Text(stringResource(R.string.chat_trust_folder)) } }
                 }
             }
-            s.outside?.let { Banner(stringResource(if (s.permissions == "bypass") R.string.chat_outside_bypass else R.string.chat_outside, outsideName(it)), "warn", VIcons.Shield) }
-            val list = rememberLazyListState()
-            val count = s.items.size
-            LaunchedEffect(count, s.items.lastOrNull()?.let { (it as? ChatItem.Assistant)?.text?.length }) { if (count > 0) list.scrollToItem(count - 1) }
-            val thinking = s.running && s.approvals.isEmpty() && (s.items.lastOrNull() as? ChatItem.Assistant)?.streaming != true
-            LaunchedEffect(thinking) { if (thinking && count > 0) list.scrollToItem(count) }
-            if (s.items.isEmpty() && !s.running) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    EmptyState(placeIcon(s.place), stringResource(R.string.chat_empty_title), stringResource(R.string.chat_empty_body))
-                }
-            } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
-                val thread = Steps.build(s.items)
-                itemsIndexed(thread, key = { _, it -> it.key }) { i, shown ->
-                    // The line runs from one step to the next one, and stops where something else begins.
-                    val joined = thread.getOrNull(i + 1).let { it is Steps.Shown.Row || it is Steps.Shown.Folded }
-                    when (shown) {
-                        is Steps.Shown.Row -> StepRow(shown.step, joined)
-                        is Steps.Shown.Folded -> FoldedSteps(shown, joined)
-                        is Steps.Shown.One -> when (val item = shown.item) {
-                            is ChatItem.User -> UserMessage(item, s.agents)
-                            is ChatItem.Assistant -> AssistantText(item)
-                            is ChatItem.Tool -> Unit // always a step (Steps.build)
-                            is ChatItem.Notice -> NoticeLine(item)
-                            is ChatItem.Proof -> if (item.view != null) Box(Modifier.padding(vertical = 12.dp)) { ProofCard(item.view, a.changes, a.undoAll.takeIf { item === s.items.lastOrNull { x -> x is ChatItem.Proof && x.view != null } }) } else DecisionLine(item)
-                        }
+            // After a web page, an MCP reply or a guest's message, the host makes changes to VARA and sending out ask,
+            // except in the owner's bypass mode, where nothing waits (the banner says so).
+            if (noteShown) s.outside?.let { o ->
+                Banner(stringResource(if (s.permissions == "bypass") R.string.chat_outside_bypass else R.string.chat_outside, outsideName(o)), "warn", VIcons.Shield, onClose = a.hideOutside?.let { hide -> { hide(true) } })
+            }
+            Conversation(s, a, Modifier.weight(1f))
+            // One at a time, the oldest first: a decision is made on what is in front of you.
+            s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
+            s.question?.let { QuestionCard(it, if (s.conn == Conn.OFFLINE) null else ({ t -> a.send(t, emptyList()) })) }
+            if (s.movedTo == null) Composer(s, a, draft) { draft = it }
+        }
+    }
+}
+
+/**
+ * The thread. It follows what is written only while you are at its end: scroll up to read, and it stays where you
+ * put it, with a button that leads back to the newest line.
+ */
+@Composable
+private fun Conversation(s: ChatState, a: ChatActions, modifier: Modifier) {
+    val thinking = s.running && s.approvals.isEmpty() && (s.items.lastOrNull() as? ChatItem.Assistant)?.streaming != true
+    if (s.items.isEmpty() && !s.running) {
+        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            EmptyState(placeIcon(s.place), stringResource(R.string.chat_empty_title), stringResource(R.string.chat_empty_body))
+        }
+        return
+    }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val thread = Steps.build(s.items)
+    var follow by remember { mutableStateOf(true) }
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    // Only the person's own scrolling decides: text that arrives by itself never stops the following.
+    var moved by remember { mutableStateOf(false) }
+    LaunchedEffect(dragged, list.isScrollInProgress) {
+        if (dragged) { follow = false; moved = true } else if (moved && !list.isScrollInProgress) { follow = !list.canScrollForward; moved = false }
+    }
+    // The last item is an empty one: going to it always shows the end, however long the last message is.
+    val end = thread.size + (if (s.problem != null && a.goOn != null) 1 else 0) + if (thinking) 1 else 0
+    val written = (s.items.lastOrNull() as? ChatItem.Assistant)?.text?.length ?: 0
+    LaunchedEffect(end, written) { if (follow) list.scrollToItem(end) }
+    // Your own message always comes into view.
+    LaunchedEffect(s.items.count { it is ChatItem.User }) { list.scrollToItem(end); follow = true }
+    Box(modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+            itemsIndexed(thread, key = { _, it -> it.key }) { i, shown ->
+                // The line runs from one step to the next one, and stops where something else begins.
+                val joined = thread.getOrNull(i + 1).let { it is Steps.Shown.Row || it is Steps.Shown.Folded }
+                when (shown) {
+                    is Steps.Shown.Row -> StepRow(shown.step, joined)
+                    is Steps.Shown.Folded -> FoldedSteps(shown, joined)
+                    is Steps.Shown.One -> when (val item = shown.item) {
+                        is ChatItem.User -> UserMessage(item, s.agents)
+                        is ChatItem.Assistant -> AssistantText(item)
+                        is ChatItem.Tool -> Unit // always a step (Steps.build)
+                        is ChatItem.Notice -> NoticeLine(item)
+                        is ChatItem.Proof -> if (item.view != null) Box(Modifier.padding(vertical = 12.dp)) {
+                            ProofCard(item.view, a.work?.let { w -> { w.tab(WorkTab.CHANGES) } }, a.undoAll.takeIf { item === s.items.lastOrNull { x -> x is ChatItem.Proof && x.view != null } })
+                        } else DecisionLine(item)
                     }
                 }
-                if (thinking) item(key = "thinking") { ThinkingDots(stringResource(R.string.thinking)) }
             }
-            // One at a time, the oldest first: a decision is made on what is in front of you.
-            s.approvals.firstOrNull()?.let { ap -> androidx.compose.runtime.key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
-            s.question?.let { QuestionCard(it, if (s.conn == Conn.OFFLINE) null else ({ t -> a.send(t, emptyList()) })) }
-            if (s.movedTo == null) Composer(s, a, initialDraft)
+            if (s.problem != null && a.goOn != null) item(key = "problem") { ProblemCard(s, s.problem, a) }
+            if (thinking) item(key = "thinking") { ThinkingDots(stringResource(R.string.thinking)) }
+            item(key = "end") { Spacer(Modifier.height(1.dp)) }
         }
+        if (!follow && list.canScrollForward) Row(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .clickable { follow = true; scope.launch { list.scrollToItem(end) } }.padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(VIcons.Down, null, tint = Vara.colors.soft, modifier = Modifier.size(15.dp))
+            Text(stringResource(R.string.chat_newest), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 7.dp))
+        }
+    }
+}
+
+/** The work stopped before it was done: what happened, that nothing is lost, and the way on. */
+@Composable
+private fun ProblemCard(s: ChatState, p: Problem, a: ChatActions) {
+    var open by rememberSaveable(p.code, p.detail) { mutableStateOf(false) }
+    val said = Problems.say(LocalContext.current, p, s.provider)
+    val own = p.code == "you_paused" || p.code == "limit" || p.code == "budget"
+    val provider = p.code == "no_credit" || p.code == "key_refused" || p.code == "model_gone" || p.code == "provider_busy"
+    val tone = if (s.state == "paused") Vara.colors.waiting else Vara.colors.failed
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, tone.copy(alpha = 0.45f), MaterialTheme.shapes.medium).padding(16.dp)) {
+        Text(said.title, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content))
+        if (said.help != null && !own) Text(said.help, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, modifier = Modifier.padding(top = 4.dp))
+        Text(stringResource(R.string.er_safe), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
+        if (open && said.detail != null) Text(said.detail, style = MaterialTheme.typography.bodySmall.copy(fontFamily = VaraMono, textDirection = TextDirection.Ltr), color = Vara.colors.soft, modifier = Modifier.padding(top = 10.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { a.goOn?.invoke() }, modifier = Modifier.weight(1f)) { Text(stringResource(if (provider) R.string.er_again else if (p.code == "limit" || p.code == "budget") R.string.er_anyway else R.string.er_continue)) }
+            if (provider) (a.pickModel ?: a.models)?.let { go -> OutlinedButton(onClick = go, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.er_other_model)) } }
+        }
+        if (said.detail != null && p.code != "you_paused") Text(stringResource(if (open) R.string.er_hide else R.string.er_details), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.clickable { open = !open }.padding(top = 10.dp))
     }
 }
 
@@ -534,34 +632,34 @@ internal fun splitQuestion(text: String): Pair<String, List<String>> {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Composer(s: ChatState, a: ChatActions, initial: String) {
-    var draft by rememberSaveable { mutableStateOf(initial) }
+private fun Composer(s: ChatState, a: ChatActions, draft: String, onDraft: (String) -> Unit) {
     var picks by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     val hints = Slash.suggestions(draft, s.skills)
     val called = Mentions.suggestions(draft, s.agents)
     val ready = draft.isNotBlank() || picks.isNotEmpty()
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp)) {
         // "/" lists the skills; a tap puts "/name " in the box, and sending asks the agent to use it.
-        if (hints.isNotEmpty()) SkillHints(hints) { draft = "/${it.name} " }
+        if (hints.isNotEmpty()) SkillHints(hints) { onDraft("/${it.name} ") }
         // "@" lists your agents; a tap puts "@Name " in the box (the host hands the request to that agent).
-        if (called.isNotEmpty()) AgentHints(called) { draft = Mentions.pick(draft, it) }
+        if (called.isNotEmpty()) AgentHints(called) { onDraft(Mentions.pick(draft, it)) }
         WriteBox(
-            draft, { draft = it },
+            draft, onDraft,
             stringResource(if (s.question != null) R.string.answer_hint else if (s.conn == Conn.OFFLINE) R.string.message_later else R.string.message_hint),
             picks, { picks = it },
             end = {
                 // A message typed while the agent works still goes (it is queued); an empty box means "stop".
                 if (s.running && !ready) SendButton(true, onClick = a.pause, stop = true)
-                else SendButton(ready, onClick = { a.send(if (draft.isBlank()) "" else Slash.expand(draft.trim(), s.skills), picks); draft = ""; picks = emptyList() })
+                else SendButton(ready, onClick = { a.send(if (draft.isBlank()) "" else Slash.expand(draft.trim(), s.skills), picks); onDraft(""); picks = emptyList() })
             },
         ) {
             // Wraps onto a second line rather than cutting the model to one letter ("d…").
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (s.mode != null) InfoChip(modeName(s.mode), null)
+                if (s.mode != null) InfoChip(modeName(s.mode), a.setMode)
                 if (s.permissions != null) InfoChip(permName(s.permissions), a.setPermissions)
                 if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.widthIn(max = 200.dp))
+                if (s.thinking != null) InfoChip(stringResource(R.string.thinking_chip, thinkingName(s.thinking)), a.setThinking)
                 val limit = limitLabel(s.budgetUsd)
-                InfoChip("\u2068" + costShort(s.costUsd, s.costPartial, s.tokens) + "\u2069" + (limit?.let { " / \u2068$it\u2069" } ?: ""), a.setLimit)
+                InfoChip(apart(costShort(s.costUsd, s.costPartial, s.tokens)) + (limit?.let { " / " + apart(it) } ?: ""), a.setLimit ?: a.work?.let { w -> { w.tab(WorkTab.COST) } })
             }
         }
     }

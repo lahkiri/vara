@@ -138,7 +138,43 @@ data class ChatState(
     val outside: io.github.lahkiri.vara.mobile.Outside? = null,
     /** The computer runs this chat without the folder's own instructions, skills and memory (not trusted as they are now). */
     val projectOff: List<String> = emptyList(),
+    /** The person put the outside-text note away for this session: a small shield stays, because the rule does too. */
+    val outsideHidden: Boolean = false,
+    /** Why the work stopped before it was done, in the host's own kinds (core/problem.ts). */
+    val problem: io.github.lahkiri.vara.mobile.Problem? = null,
+    /** The model's provider, by name: a failure about it says who. */
+    val provider: String? = null,
+    /** How hard the model thinks, when it lets you choose ("medium"). */
+    val thinking: String? = null,
+    /** Every run of sub-agents, oldest first. */
+    val agentRuns: List<AgentRun> = emptyList(),
+    /** The agent's own plan: each point and whether it is pending, in_progress or done. */
+    val plan: List<PlanPoint> = emptyList(),
 )
+
+data class PlanPoint(val text: String, val status: String)
+
+/** One sub-agent of a run: what it was asked, how it stands, and what it reported. */
+data class AgentRow(
+    val id: String,
+    val title: String,
+    val role: String? = null,
+    /** waiting | running | done | failed | skipped. */
+    val status: String = "waiting",
+    /** What it is doing now, or why it was skipped. */
+    val detail: String? = null,
+    val steps: Int = 0,
+    val calls: Int? = null,
+    /** Null while unknown; [costReported] tells "the provider gave no price" from "the host has not said yet". */
+    val costUsd: Double? = null,
+    val costReported: Boolean = false,
+    val report: String? = null,
+    val cancelled: Boolean = false,
+    val startedAt: Long? = null,
+    val endedAt: Long? = null,
+)
+
+data class AgentRun(val key: String, val live: Boolean, val agents: List<AgentRow>, val rejected: String? = null, val calls: Int? = null, val costUsd: Double? = null)
 
 /** One thing waiting for the user, from any session on any engine. */
 data class InboxItem(
@@ -163,14 +199,25 @@ data class HostInfo(
 
 data class DeviceItem(val id: String, val name: String, val kind: String, val current: Boolean)
 
-/** The model this phone uses for its own sessions. The key itself never reaches the UI: only whether one is set. */
-data class ProviderInfo(
-    val provider: String,
-    val model: String,
-    val baseUrl: String?,
-    val hasKey: Boolean,
-    val keyHint: String? = null,
+/** The model this phone uses for its own new sessions, by name. */
+data class ProviderInfo(val provider: String, val model: String)
+
+/**
+ * What a new session at one place can start with, for the box on the home screen. [models] are the names to send
+ * ("provider\nmodel" on this phone, whose sessions can use any of its providers).
+ */
+data class StartSet(
+    val models: List<StartOption> = emptyList(),
+    val model: String? = null,
+    val modes: List<String> = listOf("plan", "build"),
+    /** The folder new sessions work in there, then the ones used lately; empty where there is only one. */
+    val folders: List<String> = emptyList(),
 )
+
+data class StartOption(val id: String, val label: String, val hint: String? = null)
+
+/** What was chosen in the box: null leaves the place's own default. */
+data class StartChoice(val mode: String = "build", val model: String? = null, val folder: String? = null)
 
 data class CostRow(val label: String, val place: Place?, val costUsd: Double?, val partial: Boolean, val sessions: Int)
 

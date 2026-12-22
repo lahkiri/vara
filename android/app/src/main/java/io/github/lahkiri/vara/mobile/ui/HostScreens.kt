@@ -51,24 +51,31 @@ import io.github.lahkiri.vara.mobile.HostPreset
 import io.github.lahkiri.vara.mobile.HostProvider
 import io.github.lahkiri.vara.mobile.HostProviders
 import io.github.lahkiri.vara.mobile.HostTarget
+import io.github.lahkiri.vara.mobile.Problem
+import io.github.lahkiri.vara.mobile.Problems
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 
-/** Which VARA a settings screen changes, and what to call it ("Wissem-PC", or the phone's Linux). */
+/** Which VARA a settings screen changes, and what to call it ("Studio-PC", or the phone's Linux). */
 data class HostView(val target: HostTarget, val name: String)
 
 @Composable
-fun hostName(h: HostView): String = if (h.target == HostTarget.LINUX) stringResource(R.string.hs_linux_name) else h.name
+fun hostName(h: HostView): String = when (h.target) { HostTarget.LINUX -> stringResource(R.string.hs_linux_name); HostTarget.PHONE -> stringResource(R.string.place_phone); HostTarget.COMPUTER -> h.name }
+
+/** Why a tool server or connector does not work, in the person's words. A host that names no kind still sends its message. */
+@Composable
+internal fun toolSaid(problem: String?, error: String): Said = Problems.say(androidx.compose.ui.platform.LocalContext.current, Problem(problem ?: "tool_down", error))
 
 /** Busy line under the bar and the host's refusal, said plainly. Shared by every settings screen of a host. */
 @Composable
-internal fun HostStatus(busy: Boolean, error: String?, retry: (() -> Unit)?) {
+internal fun HostStatus(busy: Boolean, error: Said?, retry: (() -> Unit)?) {
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (error != null) Banner(error, "bad", VIcons.Warning, action = retry?.let { r -> { TextButton(onClick = r) { Text(stringResource(R.string.retry)) } } })
+    if (error != null) ErrorNote(error, retry = retry)
 }
 
 /* ---------------- the hub ---------------- */
 
-data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: String? = null, val proposals: Int = 0)
+data class HostHubState(val host: HostView, val defaultModel: String?, val busy: Boolean = false, val error: Said? = null, val proposals: Int = 0)
 
 class HostHubActions(
     val back: () -> Unit,
@@ -85,6 +92,10 @@ class HostHubActions(
     val gateways: () -> Unit = {},
     val trust: () -> Unit = {},
     val permissions: () -> Unit = {},
+    val agents: () -> Unit = {},
+    val modes: () -> Unit = {},
+    val limits: () -> Unit = {},
+    val about: () -> Unit = {},
 )
 
 /**
@@ -102,6 +113,8 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
                     ListRow(stringResource(R.string.hs_models), subtitle = s.defaultModel?.let { stringResource(R.string.hs_models_sub, "\u2068$it\u2069") }, onClick = a.models)
                     ListRow(stringResource(R.string.hs_permissions), subtitle = stringResource(R.string.hs_permissions_sub), onClick = a.permissions)
                     ListRow(stringResource(R.string.hs_agent_settings), subtitle = stringResource(R.string.hs_agent_sub), onClick = a.agent)
+                    ListRow(stringResource(R.string.hs_agents), subtitle = stringResource(R.string.hs_agents_sub), onClick = a.agents)
+                    ListRow(stringResource(R.string.hs_modes), subtitle = stringResource(R.string.hs_modes_sub), onClick = a.modes)
                     ListRow(stringResource(R.string.hs_memory), subtitle = stringResource(R.string.hs_memory_sub), onClick = a.memory)
                     ListRow(
                         stringResource(R.string.hs_skills),
@@ -123,8 +136,10 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
             item { SectionLabel(stringResource(R.string.hs_usage)) }
             item {
                 Group {
+                    ListRow(stringResource(R.string.hs_limits), subtitle = stringResource(R.string.hs_limits_sub), onClick = a.limits)
                     ListRow(stringResource(R.string.hs_schedule), subtitle = stringResource(R.string.hs_schedule_sub), onClick = a.schedule)
                     ListRow(stringResource(R.string.hs_trust), subtitle = stringResource(R.string.hs_trust_sub), onClick = a.trust)
+                    ListRow(stringResource(R.string.hs_about), subtitle = stringResource(R.string.hs_about_sub), onClick = a.about)
                 }
             }
         }
@@ -138,7 +153,7 @@ val PERMISSION_KINDS = listOf("files", "commands", "risky", "install", "send", "
 
 data class HostPermissions(val rules: Map<String, String>, val preset: String)
 
-data class HostPermissionsState(val host: HostView, val data: HostPermissions?, val busy: Boolean = false, val error: String? = null)
+data class HostPermissionsState(val host: HostView, val data: HostPermissions?, val busy: Boolean = false, val error: Said? = null)
 
 class HostPermissionsActions(val back: () -> Unit, val preset: (String) -> Unit, val rule: (kind: String, rule: String) -> Unit, val retry: () -> Unit)
 
@@ -210,7 +225,7 @@ private fun PresetCard(name: String, body: String, chosen: Boolean, enabled: Boo
 
 /* ---------------- providers ---------------- */
 
-data class HostProvidersState(val host: HostView, val data: HostProviders?, val cheap: String, val busy: Boolean = false, val error: String? = null)
+data class HostProvidersState(val host: HostView, val data: HostProviders?, val cheap: String, val busy: Boolean = false, val error: Said? = null)
 
 class HostProvidersActions(val back: () -> Unit, val open: (String) -> Unit, val add: () -> Unit, val retry: () -> Unit)
 
@@ -231,13 +246,14 @@ fun HostProvidersScreen(s: HostProvidersState, a: HostProvidersActions) {
             item { HostStatus(s.busy, s.error, a.retry) }
             val d = s.data
             if (d != null) {
-                item { Text(stringResource(R.string.pr_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
+                item { Text(stringResource(if (s.host.target == HostTarget.PHONE) R.string.pr_intro_phone else R.string.pr_intro), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
                 item {
                     Group {
-                        ListRow(stringResource(R.string.pr_main), subtitle = "\u2068${d.activeModel.ifBlank { "—" }}\u2069, ${d.providers.firstOrNull { it.active }?.label ?: d.activeName}", icon = VIcons.Chat)
-                        ListRow(stringResource(R.string.pr_cheap), subtitle = if (s.cheap.isBlank()) stringResource(R.string.pr_cheap_none) else "\u2068${s.cheap}\u2069", icon = VIcons.Coin)
+                        ListRow(stringResource(R.string.pr_main), subtitle = "\u2068${d.activeModel.ifBlank { "—" }}\u2069, \u2068${d.providers.firstOrNull { it.active }?.label ?: d.activeName}\u2069", icon = VIcons.Chat)
+                        if (s.host.target != HostTarget.PHONE) ListRow(stringResource(R.string.pr_cheap), subtitle = if (s.cheap.isBlank()) stringResource(R.string.pr_cheap_none) else "\u2068${s.cheap}\u2069", icon = VIcons.Coin)
                     }
                 }
+                if (d.activeModel.isBlank() && d.providers.any { it.key != "none" || it.keyless }) item { Banner(stringResource(R.string.pr_pick_first), "warn", VIcons.Warning) }
                 item { SectionLabel(stringResource(R.string.pr_list)) }
                 item {
                     Group {
@@ -308,7 +324,7 @@ private fun ModelLine(m: HostModel, cheap: Boolean, onClick: () -> Unit) {
             }
             m.thinking?.let { Text(stringResource(R.string.pr_think, thinkingName(it)), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted) }
         }
-        if (m.status == "failed" && m.statusDetail != null) Text(m.statusDetail, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, maxLines = 3, modifier = Modifier.padding(start = 18.dp, top = 2.dp))
+        if (m.status == "failed" && m.statusDetail != null) Text(Problems.say(androidx.compose.ui.platform.LocalContext.current, Problem(m.problem ?: "unknown", m.statusDetail)).let { it.help?.takeIf { _ -> m.problem == null } ?: it.title }, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, modifier = Modifier.padding(start = 18.dp, top = 2.dp))
     }
 }
 
@@ -444,7 +460,7 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
 
 /* ---------------- agent settings (B2) ---------------- */
 
-data class HostAgentState(val host: HostView, val data: HostAgentSettings?, val busy: Boolean = false, val error: String? = null)
+data class HostAgentState(val host: HostView, val data: HostAgentSettings?, val busy: Boolean = false, val error: Said? = null)
 
 class HostAgentActions(val back: () -> Unit, val patch: (org.json.JSONObject) -> Unit, val retry: () -> Unit)
 
@@ -577,10 +593,10 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
             item { SectionLabel(stringResource(R.string.ag_swarm)) }
             item {
                 Group {
-                    CommitRow(stringResource(R.string.ag_swarm_tasks), stringResource(R.string.ag_swarm_tasks_help), d.swarmTasks.toString(), "1-4", true, en) { v ->
+                    CommitRow(stringResource(R.string.ag_swarm_tasks), stringResource(R.string.ag_swarm_tasks_help, d.swarmMostTasks), d.swarmTasks.toString(), "1-${d.swarmMostTasks}", true, en) { v ->
                         v.toIntOrNull()?.let { a.patch(org.json.JSONObject().put("swarm", org.json.JSONObject().put("maxTasks", it))) }
                     }
-                    CommitRow(stringResource(R.string.ag_swarm_parallel), stringResource(R.string.ag_swarm_parallel_help), d.swarmParallel.toString(), "1-3", true, en) { v ->
+                    CommitRow(stringResource(R.string.ag_swarm_parallel), stringResource(R.string.ag_swarm_parallel_help, d.swarmMostParallel), d.swarmParallel.toString(), "1-${d.swarmMostParallel}", true, en) { v ->
                         v.toIntOrNull()?.let { a.patch(org.json.JSONObject().put("swarm", org.json.JSONObject().put("maxParallel", it))) }
                     }
                     CommitRow(stringResource(R.string.ag_swarm_calls), stringResource(R.string.ag_swarm_calls_help), d.swarmCalls.toString(), "", true, en) { v ->
@@ -639,13 +655,13 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
 /* ---------------- connectors ---------------- */
 
 /** A browser sign-in waiting on this screen: where to approve, and where the browser lands afterwards. */
-data class HostLoginUi(val connectorId: String, val authUrl: String, val redirectUri: String, val error: String? = null)
+data class HostLoginUi(val connectorId: String, val authUrl: String, val redirectUri: String, val error: Said? = null)
 
 data class HostConnectorsState(
     val host: HostView,
     val data: List<HostConnector>?,
     val busy: Boolean = false,
-    val error: String? = null,
+    val error: Said? = null,
     val login: HostLoginUi? = null,
 )
 
@@ -751,7 +767,7 @@ fun HostConnectorsScreen(s: HostConnectorsState, a: HostConnectorsActions) {
                                 }
                                 Text(c.description, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
                                 if (c.added && c.status == "error" && c.error.isNotBlank()) {
-                                    Text(c.error, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, maxLines = 3, modifier = Modifier.padding(top = 2.dp))
+                                    Text(toolSaid(c.problem, c.error).title, style = MaterialTheme.typography.bodySmall, color = Vara.colors.failed, modifier = Modifier.padding(top = 2.dp))
                                 }
                             }
                         }
@@ -784,11 +800,12 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
                             !c.enabled -> stringResource(R.string.cn_off)
                             c.status == "ready" -> stringResource(R.string.cn_ready, c.tools)
                             c.status == "connecting" -> stringResource(R.string.cn_connecting)
-                            c.status == "error" -> c.error.ifBlank { stringResource(R.string.cn_failed) }
+                            c.status == "error" -> stringResource(R.string.cn_failed)
                             else -> stringResource(R.string.cn_added)
                         }
                         Text(line, style = MaterialTheme.typography.bodyMedium, color = if (c.status == "error" && c.enabled) Vara.colors.failed else Vara.colors.done, modifier = Modifier.padding(top = 6.dp))
                     }
+                    if (c.added && c.enabled && c.status == "error" && c.error.isNotBlank()) ErrorNote(toolSaid(c.problem, c.error), Modifier.padding(top = 6.dp))
                     if (c.checked.isNotBlank()) {
                         Text(c.checked, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
                     }
@@ -821,7 +838,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
                                 )
                                 Text(stringResource(R.string.cn_signin_paste_help, login.redirectUri), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(vertical = 6.dp))
                                 if (login.error != null) {
-                                    Text(login.error, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.failed, modifier = Modifier.padding(bottom = 6.dp))
+                                    ErrorNote(login.error)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(enabled = pasted.isNotBlank() && !s.busy, onClick = { a.submitPasted(pasted); pasted = "" }) { Text(stringResource(R.string.cn_signin_submit)) }
@@ -878,7 +895,7 @@ fun HostConnectorScreen(s: HostConnectorsState, id: String, a: HostConnectorActi
 
 /* ---------------- messaging gateways ---------------- */
 
-data class HostGatewaysState(val host: HostView, val data: HostGateways?, val busy: Boolean = false, val error: String? = null)
+data class HostGatewaysState(val host: HostView, val data: HostGateways?, val busy: Boolean = false, val error: Said? = null)
 
 class HostGatewaysActions(
     val back: () -> Unit,
@@ -998,7 +1015,7 @@ fun HostGatewaysScreen(s: HostGatewaysState, a: HostGatewaysActions) {
 
 /* ---------------- memory ---------------- */
 
-data class HostMemoryState(val host: HostView, val data: HostMemory?, val busy: Boolean = false, val error: String? = null)
+data class HostMemoryState(val host: HostView, val data: HostMemory?, val busy: Boolean = false, val error: Said? = null)
 
 class HostMemoryActions(
     val back: () -> Unit,

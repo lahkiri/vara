@@ -20,6 +20,8 @@ let serverJs: string
 const SERVER = `
 const http = require('node:http')
 const s = http.createServer((req, res) => {
+  if (req.url.startsWith('/echo')) return res.end(JSON.stringify({ url: req.url, headers: req.headers }))
+  if (req.url === '/moved') { res.writeHead(302, { location: 'http://localhost:' + process.env.PORT + '/new?a=1' }); return res.end() }
   if (req.url === '/host') return res.end(req.headers.host + '|' + (req.headers.origin ?? ''))
   res.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'self'; frame-ancestors 'none'" })
   res.end('<h1>hello preview</h1>')
@@ -197,7 +199,23 @@ describe('preview over the host API', () => {
       expect((await call(`/api/sessions/${sid}/preview`, join.accessToken)).status).toBe(404)
       expect((await call(`/api/sessions/${sid}/preview`, join.accessToken, 'POST', { command: 'node server.js' })).status).toBe(404)
 
+      // The owner's phone reads the same page through the host: sandboxed, without VARA's token, never for a guest.
+      const page2 = (path: string, token: string, headers: Record<string, string> = {}) => fetch(`${base}/api/sessions/${sid}/preview/page${path}`, { headers: { authorization: `Bearer ${token}`, ...headers }, redirect: 'manual' })
+      const seen = await page2('/', ownerToken)
+      expect(await seen.text()).toContain('hello preview')
+      expect(seen.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'")
+      expect(seen.headers.get('x-content-type-options')).toBe('nosniff')
+      const got = JSON.parse(await (await page2('/echo?x=1', ownerToken, { 'x-page-cookie': 'theme=dark', 'x-vara-client': 'android-app' })).text()) as { url: string; headers: Record<string, string> }
+      expect(got.url).toBe('/echo?x=1')
+      expect(got.headers['cookie']).toBe('theme=dark')
+      expect(got.headers['authorization']).toBeUndefined()
+      expect(got.headers['x-vara-client']).toBeUndefined()
+      expect(got.headers['host']).toBe(`127.0.0.1:${started.body.preview.port}`)
+      expect((await page2('/moved', ownerToken)).headers.get('location')).toBe('/new?a=1')
+      expect((await page2('/', join.accessToken)).status).toBe(404)
+
       expect((await call(`/api/sessions/${sid}/preview`, ownerToken, 'DELETE')).status).toBe(200)
+      expect((await page2('/', ownerToken)).status).toBe(409)
       expect((await call(`/api/sessions/${sid}/preview`, ownerToken)).body.preview).toBeNull()
       expect((await call(`/api/sessions/${sid}/preview`, ownerToken, 'POST', { command: '  ' })).status).toBe(400)
     } finally {

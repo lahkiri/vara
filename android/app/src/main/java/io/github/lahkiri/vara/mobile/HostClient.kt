@@ -6,7 +6,8 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 
-class HttpError(val status: Int, message: String) : IOException(message)
+/** The host refused: its status, its message and, on newer hosts, the kind of failure ([Problems]). */
+class HttpError(val status: Int, message: String, val code: String? = null) : IOException(message)
 
 /**
  * Who is asking, sent to every VARA this app talks to (the computer and the phone's own Linux) as `x-vara-client`.
@@ -81,8 +82,8 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
     }
 
     private fun errorOf(status: Int, text: String): HttpError {
-        val msg = try { JSONObject(text).optString("error", "HTTP $status") } catch (e: Exception) { "HTTP $status" }
-        return HttpError(status, msg)
+        val (message, code) = Problems.read(status, text)
+        return HttpError(status, message, code)
     }
 
     @Synchronized
@@ -179,6 +180,33 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
         c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
         c.setRequestProperty("authorization", "Bearer $bearer")
         return c
+    }
+
+    /** One request of a previewed page ([PreviewRelay]), signed in; redirects go back to the page as they are. */
+    fun page(method: String, path: String, headers: Map<String, String>, body: ByteArray): HttpURLConnection {
+        val b = base ?: bases().firstOrNull() ?: throw IOException("no address for the host")
+        fun once(bearer: String): HttpURLConnection {
+            val c = URL(b + path).openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false
+            c.connectTimeout = 4000
+            c.readTimeout = 60_000
+            if (method == "PATCH") {
+                c.requestMethod = "POST"
+                c.setRequestProperty("x-http-method-override", "PATCH")
+            } else c.requestMethod = method
+            for ((k, v) in headers) c.setRequestProperty(k, v)
+            c.setRequestProperty("authorization", "Bearer $bearer")
+            if (body.isNotEmpty()) {
+                c.doOutput = true
+                c.outputStream.use { it.write(body) }
+            }
+            return c
+        }
+        val c = once(token ?: signIn(b))
+        if (c.responseCode != 401) return c
+        c.disconnect()
+        token = null
+        return once(signIn(b))
     }
 
     /** Open an SSE stream, signing in first. The caller reads and closes it. */

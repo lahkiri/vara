@@ -32,7 +32,7 @@ class Shell(private val env: LinuxEnv, private val distro: Distro) {
         proc = p
         input = OutputStreamWriter(p.outputStream, Charsets.UTF_8)
         Thread({
-            p.inputStream.bufferedReader().forEachLine { add(it) }
+            readLines(p.inputStream) { add(it) }
             add("[shell ended: exit ${runCatching { p.waitFor() }.getOrNull()}]")
         }, "vara-shell").start()
     }
@@ -42,7 +42,8 @@ class Shell(private val env: LinuxEnv, private val distro: Distro) {
     fun send(line: String) {
         if (!alive) open()
         add("$ $line")
-        input?.apply { write(line.replace("\r", "") + "\n"); flush() }
+        // The shell can end between the check above and this write.
+        try { input?.apply { write(line.replace("\r", "") + "\n"); flush() } } catch (_: java.io.IOException) { add("[the shell ended: send it again]") }
     }
 
     /** Stop what runs now: the shell is ended and a fresh one starts with the next line (no Ctrl+C without a terminal). */

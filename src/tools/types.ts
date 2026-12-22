@@ -40,6 +40,8 @@ export interface ToolContext {
   outputs?: { get(id: string): Promise<string | null> }
   /** Skills available to this session (for the `skill` tool). */
   skills?: Array<{ name: string; description: string; body: string }>
+  /** Tools this turn may use that were not sent with the request (tools/shelf.ts). */
+  shelf?: Tool<never>[]
   /** Run sub-agents in parallel (absent inside a sub-agent: no recursion). */
   spawn?: (tasks: Array<{ id?: string; title: string; prompt: string; kind?: 'explore' | 'work'; role?: string; dependsOn?: string[] }>) => Promise<string>
 }
@@ -85,10 +87,11 @@ export function rawToolDefinition(tool: { name: string; description: string; jso
   return { type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.jsonSchema } }
 }
 
-export function zodToJsonSchema(schema: z.ZodType, name: string): Json {
+/** `description` is what the model reads to choose the tool: always the tool's own. */
+export function zodToJsonSchema(schema: z.ZodType, name: string, description?: string): Json {
   const properties: Record<string, Json> = {}
   const required: string[] = []
-  const desc = schema.description
+  const desc = description ?? schema.description
   const inner = unwrap(schema)
   if (inner instanceof z.ZodObject) {
     for (const [key, value] of Object.entries(inner.shape)) {
@@ -144,6 +147,7 @@ function fieldToSchema(schema: z.ZodType): Json {
     }
     return { type: 'object', properties: props, required: req }
   }
+  if (s instanceof z.ZodRecord) return { type: 'object' }
   if (s instanceof z.ZodOptional) return fieldToSchema(s.unwrap())
   if (s instanceof z.ZodDefault) return fieldToSchema(s.removeDefault())
   return {}

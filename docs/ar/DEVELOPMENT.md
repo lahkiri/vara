@@ -48,13 +48,14 @@ src/
     store.ts       لقطة الحالة + سجل الأحداث على القرص
     runner.ts      إقلاع المحرك مع إيقاف نظيف
     runner-factory.ts  المكان الوحيد الذي يربط الجلسة بالمزوّد والمهارات والميزانيات وMCP
-    skills.ts  builtin-skills.ts   اكتشاف SKILL.md والخمس المدمجة
+    skills.ts  builtin-skills.ts   اكتشاف SKILL.md والمهارات التسع عشرة المدمجة
     context.ts     تقدير الرموز ونافذة السياق
   tools/
     types.ts       عقد الأداة (Tool<T>) وتحويل zod → JSON Schema
     registry.ts    كل الأدوات + `toolsForMode(plan|build)`
     permissions.ts authorize() — الممر الوحيد لكل تنفيذ
-    fs-tools.ts  shell-tool.ts  git-tools.ts  control-tools.ts  search.ts
+    shelf.ts       أدوات تنتظر حتى تُطلب (`find_tool` و`use_tool`)
+    fs-tools.ts  shell-tool.ts  git-tools.ts  control-tools.ts  search.ts  …
   llm/
     provider.ts    عقد المزوّد + createProvider + عقد أحداث البث
     openai.ts  anthropic.ts  retry.ts  sse.ts
@@ -68,15 +69,20 @@ src/
   server/          access.ts، host.ts، http.ts، manage.ts، commands.ts، ui-assets.ts (مُولَّد)
   tui/             App.tsx + keymap.ts (السياسة الوحيدة للمفاتيح) + مكوّنات العرض
 ui/                واجهة المتصفح (React): src/components وi18n.ts وcommands.ts وmd.ts وtranscript.ts والأنماط
-tests/             نحو 35 ملفاً — انظر §4
+android/           تطبيق أندرويد (Kotlin وCompose)؛ انظر docs/ar/MOBILE.md §8
+design/tokens.mjs  كل لون ومقاس، مرة واحدة
+tests/             انظر §4
 scripts/
   build-ui.mjs          يجمّع ui/ في src/server/ui-assets.ts
   dev-host.ts           مضيف التطوير بالنموذج المُمثَّل
   package-release.mjs   حزم الإصدار المستقلة (حزمة esbuild + Node مرفق)
   live-flow-check.ts    تدفق حيّ حقيقي ضد مزوّد (انظر §4)
   live-usage-check.ts   استدعاء حيّ واحد لفحص تطبيع الاستهلاك والتسعير
+  demo-host.ts          المتجر التجريبي الذي تُلتقط عليه كل صورة (وأجزاؤه demo-*.ts)
+  capture-*.ts  compose-pictures.ts   صور الوثائق (بالأسفل)
+  size.mjs              عدد الملفات والأسطر لكل مجلد، لأجل ARCHITECTURE §1.1
 install.ps1  install.sh      المثبّتات بأمر واحد
-.github/workflows/  ci.yml (3 أنظمة × Node 20/22)، release.yml (عند وسم `v*`)
+.github/workflows/  ci.yml (3 أنظمة × Node 20/22، والتطبيق)، beta.yml (كل تغيير شيفرة على `dev`)، release.yml (كل وسم)
 ```
 
 **قواعد كتابة الكود** (ملزمة):
@@ -98,7 +104,8 @@ install.ps1  install.sh      المثبّتات بأمر واحد
 2. سجّلها في `tools/registry.ts` وأضفها إلى `toolsForMode` بالوضع الصحيح.
 3. **إن كانت قادرة على الكتابة فلا تجعلها `readonly` أبداً** — هذا العلم هو الذي يفرض plan-mode على الأداة.
 4. اختبار في `tests/`: نجاح في build، ورفض في plan، وفحص guard إن وُجد.
-5. حدّث جدول الأدوات في ARCHITECTURE (باللغتين).
+5. يُرسل الوصف إلى النموذج مع كل طلب: قل متى تُستعمل الأداة بأقل كلمات تؤدي الغرض.
+6. حدّث جدول الأدوات في ARCHITECTURE والقائمة في REFERENCE (باللغتين؛ ويسمّي `tests/reference-doc.test.ts` ما ينقص).
 
 ### أمر TUI جديد
 
@@ -120,6 +127,18 @@ install.ps1  install.sh      المثبّتات بأمر واحد
 ### الألوان وألوان التمييز والكثافة (رموز التصميم)
 
 ألوان واجهة المتصفح مصدرها واحد: `design/tokens.mjs`. الأسماء تقول **لماذا** يُستعمل اللون (`--c-text` و`--c-line` و`--c-bg-card`)، ويجب أن يجيب الفاتح والداكن عن كل منها. بعد التعديل شغّل `node scripts/build-tokens.mjs` فيكتب `ui/src/tokens.css`؛ ويفشل `tests/design-tokens.test.ts` إذا انحرف الملف، أو اختلف الفاتح والداكن في مفتاح، أو نزل تباين نص أي لون تمييز عن 4.5:1. ويربط `ui/src/bridge.css` أسماء متغيرات التطبيق (`--bg` و`--surface` و`--brand`…) بالرموز للثيمات الثلاثة التي يشحنها VARA (`system` و`vara` و`light`)، أما اللوحات المجتمعية في `ui/src/theme.ts` فتضبط ألوانها بنفسها. ولون التمييز (`data-accent`) والكثافة (`data-density`) سمتان على `<html>` تُختاران من الإعدادات ← المظهر وتُحفظان في `localStorage`. لا تكتب لوناً ثابتاً في ورقة أنماط: أضف رمزاً أو أعد استعمال موجود.
+
+### صور جديدة
+
+كل صورة في الوثائق هي الواجهة الحقيقية على متجر تجريبي؛ والمكتوب مسبقًا هو كلام النموذج فقط. لا شيء مرسوم باليد، ولا يظهر في أي صورة اسم أو مسار أو هاتف حقيقي.
+
+```bash
+npx tsx scripts/capture-screens.ts      # docs/img/web-*.png وdemo.gif
+npx tsx scripts/capture-terminal.ts     # docs/img/term-*.png وtui.gif
+SCREENS=<folder> npx tsx scripts/compose-pictures.ts   # التطبيق وبانرات README
+```
+
+`SCREENS` هو مرفق CI المفكوك `vara-mobile-screens` (شاشات التطبيق كما ترسمها اختباراته). و`VARA_BROWSER` يسمّي المتصفح حين لا يُعثر على واحد. و`scripts/capture-video-kit.ts <folder>` يلتقط الواجهة نفسها بدقة 4K، كاملة وطبقات، لأجل فيلم.
 
 ### نموذج جديد في السجل
 
@@ -200,11 +219,11 @@ npx tsx scripts/desktop-smoke.ts --move   # شاشة حقيقية: لقطة، ع
 
 ---
 
-## 6. تدفق العمل مع الشريك
+## 6. إرسال تغيير
 
 انظر [CONTRIBUTING.ar.md](../../CONTRIBUTING.ar.md) — قواعد الفروع والـ commits والمراجعة قبل الدفع.
 
-باختصار: فرع لكل تغيير → `npm run check` → commit بـ Conventional Commits → push → مراجعة الشريك على diff.
+باختصار: فرع من `dev` لكل تغيير، ثم `npm run check`، ثم commit بـ Conventional Commits، ثم طلب دمج إلى `dev`.
 
 ---
 
@@ -224,7 +243,8 @@ npx tsx scripts/desktop-smoke.ts --move   # شاشة حقيقية: لقطة، ع
 ## 7.1 كيف تُصدر إصداراً
 
 ```bash
-# 1) ارفع الإصدار في package.json وسجّل التغيير في CHANGELOG.md (وCHANGELOG.ar.md)، وادفع إلى main (CI أخضر).
+# البيتا تُنشر وحدها من dev. أما الإصدار الرسمي (انظر RELEASES.md):
+# 1) ارفع الإصدار في package.json وسجّل التغيير في CHANGELOG.md (وCHANGELOG.ar.md)، وادمج dev في main (CI أخضر).
 # 2) وسم ودفع الوسم — هذا كل شيء:
 git tag v0.4.0 && git push origin v0.4.0
 ```

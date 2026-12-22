@@ -100,11 +100,3 @@ fun DevicesScreen(s: DevicesState, a: DevicesActions) {
         }
     }
 }
-
-@Composable
-fun providerName(id: String): String = when (id) {
-    "anthropic" -> "Anthropic"
-    "openai" -> "OpenAI"
-    "openrouter" -> "OpenRouter"
-    else -> stringResource(R.string.pv_compatible)
-}

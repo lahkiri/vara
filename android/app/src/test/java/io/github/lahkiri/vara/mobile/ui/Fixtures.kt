@@ -10,7 +10,7 @@ object Fixtures {
         SessionItem("h:5", Place.SERVER, if (ar) "راقب سجلات الخادم بحثًا عن أخطاء 500" else "Watch the server logs for 500 errors", "failed", 0.0021, false, "2026-12-17T09:40:00Z"),
     )
 
-    val host = HostInfo("wissem-pc", "0.7.0", "Qm3x9LfP2aZk7TbE", "http://192.168.1.20:7777", "https://calm-river.trycloudflare.com", Conn.LIVE, "same network")
+    val host = HostInfo("studio-pc", "0.7.0", "Qm3x9LfP2aZk7TbE", "http://192.168.1.20:7777", "https://calm-river.trycloudflare.com", Conn.LIVE, "same network")
 
     fun chat(ar: Boolean) = ChatState(
         title = if (ar) "أصلح اختبار تسجيل الدخول الفاشل" else "Fix the failing login test",
@@ -36,7 +36,7 @@ object Fixtures {
         approvals = listOf(Approval(
             id = "ap1", title = if (ar) "تشغيل أمر shell" else "Run a shell command",
             detail = "npm test -- --run tests/auth.test.ts", expiresAt = "2026-12-19T14:20:00Z", tool = "shell",
-            at = "2026-12-19T14:05:00Z", folder = "/home/wissem/vara", editable = true, editLabel = "Command",
+            at = "2026-12-19T14:05:00Z", folder = "/home/dev/vara", editable = true, editLabel = "Command",
             editValue = "npm test -- --run tests/auth.test.ts", ruleKind = "exact", rulePattern = "npm test -- --run tests/auth.test.ts",
             facts = listOf(
                 ApprovalFact("why", if (ar) "للتأكد من أن الإصلاح يعمل قبل أن أكمل." else "To see that the fix works before going on."),
@@ -99,16 +99,9 @@ object Fixtures {
         InboxItem("h:7", Place.COMPUTER, if (ar) "ترحيل قاعدة البيانات" else "Database migration", question = Question("q1", if (ar) "هل أحذف العمود القديم الآن أم بعد الإصدار؟" else "Drop the old column now, or after the release?")),
     )
 
-    val provider = ProviderInfo("anthropic", "claude-haiku-5-5", null, true, "x9Qa")
+    val provider = ProviderInfo("Anthropic", "claude-haiku-5-5")
 
-    val choices = listOf(
-        ProviderChoice("anthropic", "https://api.anthropic.com", listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")),
-        ProviderChoice("openai", "https://api.openai.com/v1", listOf()),
-        ProviderChoice("openrouter", "https://openrouter.ai/api/v1", listOf()),
-        ProviderChoice("compatible", null, listOf()),
-    )
-
-    val devices = listOf(DeviceItem("d1", "Xiaomi 25028RN03A", "paired", true), DeviceItem("d2", "Firefox on Windows", "browser", false))
+    val devices = listOf(DeviceItem("d1", "Pixel 9", "paired", true), DeviceItem("d2", "Firefox on Windows", "browser", false))
 
     val cost = CostSummary(0.1086, false, 2.47, true, listOf(
         CostRow("Fix the failing login test", Place.COMPUTER, 0.0842, false, 1),

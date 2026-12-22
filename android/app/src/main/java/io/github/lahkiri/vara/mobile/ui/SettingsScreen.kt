@@ -66,13 +66,13 @@ fun SettingsScreen(s: SettingsState, a: SettingsActions) {
                 Group {
                     ListRow(
                         stringResource(R.string.set_model_key),
-                        subtitle = s.provider?.takeIf { it.hasKey }?.let { "\u2068${it.model}\u2069" } ?: stringResource(R.string.d_phone_no_key),
-                        subtitleColor = if (s.provider?.hasKey == true) null else Vara.colors.waiting, onClick = a.provider,
+                        subtitle = s.provider?.let { "\u2068${shortModel(it.model)}\u2069, ${it.provider}" } ?: stringResource(R.string.d_phone_no_key),
+                        subtitleColor = if (s.provider != null) null else Vara.colors.waiting, onClick = a.provider,
                     )
                     ListRow(stringResource(R.string.rr_title), subtitle = stringResource(R.string.rr_row_body), onClick = a.rules)
                     ListRow(stringResource(R.string.lx_title), subtitle = s.linux, onClick = a.linux)
                     a.linuxSettings?.let { ListRow(stringResource(R.string.hs_title, stringResource(R.string.hs_linux_name)), subtitle = stringResource(R.string.hs_row_body), onClick = it) }
-                    ListRow(stringResource(R.string.set_budget), value = if (s.budgetUsd < 0) stringResource(R.string.set_none) else "\u2068$" + money(s.budgetUsd) + "\u2069", onClick = a.budget)
+                    ListRow(stringResource(R.string.set_budget), value = if (s.budgetUsd < 0) stringResource(R.string.set_none) else apart("$" + money(s.budgetUsd)), onClick = a.budget)
                 }
             }
             item { SectionLabel(stringResource(R.string.set_computers)) }

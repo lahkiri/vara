@@ -41,7 +41,8 @@ const hostOfUrl = (u: string): string => {
     return u.slice(0, 60)
   }
 }
-import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
+import { findTool, offerTools, toolsFor } from '../tools/registry.js'
+import { FIND_TOOL, openShelf, USE_TOOL } from '../tools/shelf.js'
 import type { CompletionClaim, Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
 import { clampLimits, planSwarm, runSwarm, type SwarmLimits, type SwarmTask, type SwarmTaskInput, type TaskStatus as SwarmStatus } from './swarm.js'
@@ -63,10 +64,12 @@ import { compressToolOutput, contentHash, OutputStore, shrinkForCompaction } fro
 import { planSummary, renderForSummary, SUMMARY_SYSTEM, summaryMessage } from './summarize.js'
 import { naiveInputTokens, recordFromCall, type LimitsConfig, type UsageMeter, DEFAULT_LIMITS, windowStart } from './usage-meter.js'
 import { invalidateRepoMap } from './repomap.js'
+import { wrapFollowUp } from './follow-up.js'
 import { sessionDir } from '../config/paths.js'
 import { join as joinPath } from 'node:path'
 
 const MAX_TOOL_OUTPUT_CHARS = 12_000
+const WHOLE_OUTPUT: ReadonlySet<string> = new Set(['delegate', 'skill'])
 /** Identical consecutive calls tolerated before the run is paused (the 3rd already warns the model). */
 const LOOP_HARD_STOP = 5
 /** Control tools that cannot change files, so they do not invalidate a verification result. */
@@ -851,6 +854,11 @@ export class Engine {
     if (saved > 0) this.savings().compactedChars += saved
   }
 
+  /** A reply cut short (paused, or the connection dropped) stays in the conversation: the person has already read it. */
+  private keepUnfinished(text: string): void {
+    if (text.trim()) this.addMessage({ role: 'assistant', content: text })
+  }
+
   private addMessage(message: Omit<TranscriptMessage, 'at'>): void {
     // "@skill", "@server", "@agents", "@web" in the user's words become an explicit instruction to the model.
     if (message.role === 'user' && message.content.includes('@')) {
@@ -892,11 +900,7 @@ export class Engine {
       this.session.activeRequirements.push(`[follow-up ${f.id.slice(0, 4)}] ${f.text}`)
       this.addMessage({
         role: 'user',
-        content:
-          `[FOLLOW-UP INSTRUCTION — applies from now on; it is now an ACTIVE REQUIREMENT ` +
-          `numbered ${this.session.activeRequirements.length}]\n${f.text}\n\n` +
-          `Re-evaluate the current plan. State in one line what changes, then continue. ` +
-          `When you later claim completion you must list this requirement's number in verifiedRequirements.`,
+        content: wrapFollowUp(f.text, this.session.activeRequirements.length),
       })
       this.emit({ type: 'followup_applied', id: f.id, turn })
     }
@@ -1170,6 +1174,11 @@ export class Engine {
     const policy = this.options.modePolicy?.()
     const toolSet = { hasSkills, extra, canDelegate: this.depth === 0 && !disabledFeatures().has('subagents'), canManage: !!this.options.admin && this.depth === 0, ...(policy ? { policy } : {}) }
     const allowed = new Set(toolsFor(this.intent, this.session.config.mode, toolSet).map((t) => t.name))
+    const { definitions: toolDefs, shelf } = offerTools(this.session.config.mode, this.intent, toolSet)
+    if (shelf.length) {
+      ctx.shelf = shelf
+      for (const n of [FIND_TOOL, USE_TOOL]) allowed.add(n)
+    }
 
     // Cost routing (core/router.ts): the model for THIS turn, with a visible reason.
     const sessionModel = this.model ?? this.session.config.model ?? ''
@@ -1202,13 +1211,12 @@ export class Engine {
       ...(memoryText ? { memory: memoryText } : {}),
       ...(extra.some((t) => t.name === 'web_search' || t.name === 'web_fetch') && this.intent !== 'chat' ? { web: true } : {}),
       subagent: this.depth > 0,
-      ...(disabledFeatures().has('subagents') ? { noDelegate: true } : {}),
+      ...(disabledFeatures().has('subagents') ? { noDelegate: true } : { team: clampLimits(this.options.swarm?.()) }),
       ...(ctx.rules?.publish === 'ask' && ctx.approveCommand ? { publishAsks: true } : {}),
       ...(this.options.admin?.system && this.depth === 0 ? { selfManage: true } : {}),
       ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { agents: agentsBlock(this.agents()) || undefined } : {}),
       ...(policy ? { modeNote: describePolicy(policy) } : {}),
     })
-    const toolDefs = toolDefinitions(this.session.config.mode, this.intent, toolSet)
     this.lastOverheadChars = systemPrompt.length + JSON.stringify(toolDefs).length
 
     try {
@@ -1234,6 +1242,7 @@ export class Engine {
             // The request was in flight: tokens may have been consumed but
             // none were reported — record the attempt with UNKNOWN usage.
             this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
+            this.keepUnfinished(assistantText)
             this.setState('paused', 'Paused by you. State saved; send a message to resume.')
             await this.save()
             return 'stop'
@@ -1252,12 +1261,14 @@ export class Engine {
     } catch (err) {
       if (this.abort.signal.aborted) {
         this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
+        this.keepUnfinished(assistantText)
         this.setState('paused', 'Paused by you. State saved; send a message to resume.')
         await this.save()
         return 'stop'
       }
       const message = (err as Error).message
       this.recordModelCall(undefined, `Request failed: ${message}`)
+      this.keepUnfinished(assistantText)
       this.setState('paused', `Run interrupted: ${message}`)
       await this.save()
       return 'stop'
@@ -1316,11 +1327,12 @@ export class Engine {
     // R4: read-only calls of one turn run side by side. Only calls that passed
     // the SAME checks as below (allowed set, valid JSON, authorize) are started
     // early; results are still appended in call order.
-    const prefetched = this.options.costSettings ? await this.prefetchReads(turn.toolCalls, extra, allowed, ctx) : new Map<string, Promise<ToolResult>>()
+    const prefetched = this.options.costSettings ? await this.prefetchReads(turn.toolCalls.map(openShelf), extra, allowed, ctx) : new Map<string, Promise<ToolResult>>()
 
     for (const rawCall of turn.toolCalls) {
+      // A tool from the shelf is the tool itself from here on: its own rules, approvals and records.
       const call = {
-        ...rawCall,
+        ...openShelf(rawCall),
         id: rawCall.id || `call_${randomUUID().slice(0, 8)}`,
       }
       // Paused or stopped: the remaining steps of this turn do not run (each still gets a result, as the model API requires).
@@ -1634,7 +1646,7 @@ export class Engine {
         child.config.disabledSkills = this.session.config.disabledSkills
         child.config.disabledMcp = this.session.config.disabledMcp
         // The sub-agent sees the shared plan and what the tasks it waits for found.
-        const deps = Object.entries(ctx.deps).map(([id, r]) => `## Report of ${id}\n${r.slice(0, 3000)}`).join('\n\n')
+        const deps = Object.entries(ctx.deps).map(([id, r]) => `## Report of ${id}\n${r.slice(0, Math.max(600, Math.min(3000, Math.floor(24_000 / Object.keys(ctx.deps).length))))}`).join('\n\n')
         child.config.objective = [task.roleNote, `Team plan (you are ${task.id}):\n${ctx.peers}`, deps, `Your task: ${task.prompt}`].filter(Boolean).join('\n\n')
         child.config.budget = { maxTurns: task.kind === 'work' ? 25 : 12, maxDurationMs: 10 * 60_000, maxModelCalls: Math.min(60, ctx.callsLeft) }
         // The child routes itself (depth 1: research stays cheap, editing sub-agents follow the floor).
@@ -1794,6 +1806,9 @@ export class Engine {
    * repeating it. Without cost settings (older callers) the v0.4.0 cut applies.
    */
   private shapeOutput(callId: string, name: string, output: string): { text: string; fullLength: number } {
+    // Texts that are already cut to size where they are made, and useless with a hole in the middle: every agent's
+    // report, and the steps of a skill.
+    if (WHOLE_OUTPUT.has(name)) return { text: output, fullLength: output.length }
     const fullLength = Math.min(output.length, MAX_TOOL_OUTPUT_CHARS)
     const cs = this.options.costSettings?.()
     if (!cs || cs.compress === false || name === 'read_file') {

@@ -149,24 +149,21 @@ jobs:
           cat SHA256SUMS.txt
       - name: Update manifest (what the phone app reads to update itself and its VARA)
         run: |
-          NOTES="$(awk '/^## /{n++} n==1' CHANGELOG.md | head -30)" node scripts/release-meta.mjs manifest "$TAG" dist-release
+          NOTES="$(node scripts/release-notes.mjs short "$TAG")" node scripts/release-meta.mjs manifest "$TAG" dist-release
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The newest changelog section ("## <date> · vX.Y.Z — ..."); the old pattern only matched "## [" and gave empty notes.
-          NOTES="$(awk '/^## /{n++} n==1' CHANGELOG.md | head -60)"
-          # A tag with a hyphen (v0.6.0-beta.3) is a development build: a pre-release, which the stable channel and the
-          # installers never pick. Anything else is a stable release and becomes "latest". See docs/RELEASES.md.
-          case "$TAG" in
-            *-*) KIND="--prerelease"; NOTES="**Beta (development build).** Installs on the beta channel get it; stable installs do not."$'\n\n'"$NOTES" ;;
-            *) KIND="--latest" ;;
-          esac
+          # The page is made from the changelog (scripts/release-notes.mjs). A tag with a hyphen (v0.6.0-beta.3) is a
+          # test build: a pre-release, which the stable channel and the installers never pick. Anything else is a stable
+          # release and becomes "latest". See docs/RELEASES.md.
+          case "$TAG" in *-*) KIND="--prerelease" ;; *) KIND="--latest" ;; esac
+          node scripts/release-notes.mjs notes "$TAG" dist-release > "$RUNNER_TEMP/notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-release/* install.sh install.ps1 --clobber
           else
             gh release create "$TAG" dist-release/* install.sh install.ps1 $KIND \
-              --title "VARA $TAG" --notes "$NOTES"$'\n\n'"**Phone (Android 8+)** - download \`vara-mobile-*.apk\` below and open it; guide: docs/MOBILE.md."$'\n\n'"**Install** - Windows: \`irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex\` - macOS/Linux: \`curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh\` - or download the archive for your system below."
+              --title "$(node scripts/release-notes.mjs title "$TAG")" --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
   verify-install:

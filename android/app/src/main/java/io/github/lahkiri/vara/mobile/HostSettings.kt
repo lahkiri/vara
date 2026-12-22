@@ -22,6 +22,11 @@ import io.github.lahkiri.vara.mobile.ui.HostMemoryActions
 import io.github.lahkiri.vara.mobile.ui.HostMemoryState
 import io.github.lahkiri.vara.mobile.ui.HostHubActions
 import io.github.lahkiri.vara.mobile.ui.HostHubState
+import io.github.lahkiri.vara.mobile.ui.HostAgentEditActions
+import io.github.lahkiri.vara.mobile.ui.HostLimitsActions
+import io.github.lahkiri.vara.mobile.ui.HostListActions
+import io.github.lahkiri.vara.mobile.ui.HostModeEditActions
+import io.github.lahkiri.vara.mobile.ui.HostOwnState
 import io.github.lahkiri.vara.mobile.ui.HostPermissions
 import io.github.lahkiri.vara.mobile.ui.HostPermissionsActions
 import io.github.lahkiri.vara.mobile.ui.HostPermissionsState
@@ -89,12 +94,18 @@ sealed interface HostPage {
     data object Gateways : HostPage
     data object Trust : HostPage
     data object Permissions : HostPage
+    data object Agents : HostPage
+    data class AgentEdit(val name: String?) : HostPage
+    data object Modes : HostPage
+    data class ModeEdit(val name: String?) : HostPage
+    data object Limits : HostPage
+    data object About : HostPage
 }
 
 /**
  * The native settings of one VARA host (the computer or the phone's Linux). Holds what the screens show and makes
  * every change through [ManageApi]; the host checks each one. Errors are said in the person's language
- * ([problemText]) and never lose the last good data.
+ * ([problemOf]) and never lose the last good data.
  */
 class HostSettings(private val act: MainActivity, val target: HostTarget, private val api: ManageApi, private val name: () -> String) {
     var providers by mutableStateOf<HostProviders?>(null)
@@ -144,22 +155,26 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         private set
     var busy by mutableStateOf(false)
         private set
-    var error by mutableStateOf<String?>(null)
+    var error by mutableStateOf<Said?>(null)
         private set
 
     val view: HostView get() = HostView(target, name())
-    private val shownName: String get() = if (target == HostTarget.LINUX) act.getString(R.string.hs_linux_name) else name()
+    private val shownName: String get() = when (target) { HostTarget.LINUX -> act.getString(R.string.hs_linux_name); HostTarget.PHONE -> act.getString(R.string.place_phone); HostTarget.COMPUTER -> name() }
 
-    fun problemText(e: Throwable): String {
+    fun problemOf(e: Throwable): Said {
         val f = manageFailure(e)
         return when (f.problem) {
-            ManageProblem.OFF -> act.getString(R.string.mg_off, shownName)
-            ManageProblem.OLD_HOST -> act.getString(R.string.mg_old, shownName)
-            ManageProblem.DENIED -> act.getString(R.string.mg_denied)
-            ManageProblem.UNREACHABLE -> act.getString(if (target == HostTarget.LINUX) R.string.mg_linux_down else R.string.err_unreachable)
-            ManageProblem.REFUSED -> f.message ?: act.getString(R.string.err_generic)
+            ManageProblem.OFF -> Said(act.getString(R.string.mg_off, shownName))
+            ManageProblem.OLD_HOST -> Said(act.getString(R.string.mg_old, shownName))
+            ManageProblem.DENIED -> Said(act.getString(R.string.mg_denied))
+            ManageProblem.UNREACHABLE -> Said(act.getString(if (target == HostTarget.LINUX) R.string.mg_linux_down else R.string.err_unreachable))
+            ManageProblem.REFUSED -> Problems.of(act, e)
         }
     }
+
+    /** Why a browser sign-in did not finish. */
+    private fun signInProblem(st: HostLoginStatus, otherwise: Int): Said =
+        if (st.error.isBlank()) Said(act.getString(otherwise)) else Problems.say(act, Problem(st.code ?: "signin_again", st.error))
 
     /** One call to the host: busy while it runs, the error shown on the screen, [done] with the answer. */
     private fun <T> run(job: () -> T, done: (T) -> Unit = {}) {
@@ -169,7 +184,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
             val r = runCatching(job)
             App.main.post {
                 busy = false
-                r.fold(done) { e -> error = problemText(e) }
+                r.fold({ done(it); if (target == HostTarget.PHONE) act.phoneModelsChanged() }) { e -> error = problemOf(e) }
             }
         }
     }
@@ -180,6 +195,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     }
 
     fun load() {
+        if (target == HostTarget.PHONE) return run({ api.providers() }) { providers = it }
         run({ Triple(api.providers(), runCatching { api.agentSettings() }.getOrNull(), runCatching { api.cheapModel() }.getOrDefault("")) }) { (p, a, c) ->
             providers = p
             if (a != null) agent = a
@@ -223,7 +239,34 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         gateways = { loadGateways(); nav(HostPage.Gateways) },
         trust = { loadTrust(); nav(HostPage.Trust) },
         permissions = { loadPermissions(); nav(HostPage.Permissions) },
+        agents = { loadAgents(); nav(HostPage.Agents) },
+        modes = { loadModes(); nav(HostPage.Modes) },
+        limits = { loadLimits(); nav(HostPage.Limits) },
+        about = { loadHealth(); nav(HostPage.About) },
     )
+
+    // ---- your agents, your modes, the limit, the computer ----
+
+    private var own by mutableStateOf(HostOwnState(view))
+    fun ownState(): HostOwnState = own.copy(host = view, busy = busy, error = error)
+
+    private fun loadAgents() = run({ api.agents() }) { own = own.copy(agents = it) }
+    private fun loadModes() = run({ api.modes() }) { own = own.copy(modes = it) }
+    private fun loadLimits() = run({ api.limits() }) { own = own.copy(limits = it) }
+    private fun loadHealth() = run({ api.version() to api.health() }) { (v, h) -> own = own.copy(version = v, health = h) }
+
+    fun agentsActions(nav: (HostPage?) -> Unit) = HostListActions({ nav(null) }, { error = null; nav(HostPage.AgentEdit(it)) }, ::loadAgents)
+    fun agentEditActions(nav: (HostPage?) -> Unit) = HostAgentEditActions(
+        { nav(null) }, { x -> run({ api.saveAgent(x) }) { own = own.copy(agents = it); act.toast(act.getString(R.string.saved)); nav(null) } },
+        { n -> act.showDialog(DialogSpec.Confirm(act.getString(R.string.oa_delete_q, n), act.getString(R.string.oa_delete), true) { run({ api.deleteAgent(n) }) { own = own.copy(agents = it); nav(null) } }) },
+    )
+    fun modesActions(nav: (HostPage?) -> Unit) = HostListActions({ nav(null) }, { error = null; nav(HostPage.ModeEdit(it)) }, ::loadModes)
+    fun modeEditActions(nav: (HostPage?) -> Unit) = HostModeEditActions(
+        { nav(null) }, { m -> run({ api.saveMode(m) }) { own = own.copy(modes = it); act.toast(act.getString(R.string.saved)); nav(null) } },
+        { n -> act.showDialog(DialogSpec.Confirm(act.getString(R.string.om_delete_q, n), act.getString(R.string.om_delete), true) { run({ api.deleteMode(n) }) { own = own.copy(modes = it); nav(null) } }) },
+    )
+    fun limitsActions(nav: (HostPage?) -> Unit) = HostLimitsActions({ nav(null) }, { b -> run({ api.patchCost(b) }) { own = own.copy(limits = it) } }, ::loadLimits)
+    fun aboutActions(nav: (HostPage?) -> Unit) = HostListActions({ nav(null) }, {}, ::loadHealth)
 
     private fun loadPermissions() = run({ api.permissions() }) { permissions = it }
 
@@ -281,7 +324,8 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         val isCheap = cheap.isNotBlank() && cheap == m.id
         val acts = mutableListOf<Pair<String, () -> Unit>>()
         if (!m.active) acts += act.getString(R.string.pr_use_main) to { applying({ api.activate(provider, m.id) }) { act.getString(R.string.pr_now_default, m.id) } }
-        acts += if (isCheap) act.getString(R.string.pr_cheap_clear) to { chooseCheap("") } else act.getString(R.string.pr_use_cheap) to { chooseCheap(m.id) }
+        // The phone's light engine has one model per session; the cheaper one is for the full VARA.
+        if (target != HostTarget.PHONE) acts += if (isCheap) act.getString(R.string.pr_cheap_clear) to { chooseCheap("") } else act.getString(R.string.pr_use_cheap) to { chooseCheap(m.id) }
         acts += act.getString(R.string.pr_test) to { applying({ api.test(provider, m.id) }) { p -> p.providers.firstOrNull { it.name == provider }?.models?.firstOrNull { it.id == m.id }?.let { act.getString(if (it.status == "ok") R.string.pr_test_ok else R.string.pr_test_failed, m.id) } } }
         if (m.thinkingLevels.isNotEmpty()) acts += act.getString(R.string.pr_set_thinking) to { pickThinking(provider, m) }
         acts += act.getString(R.string.pr_set_context) to { editContext(provider, m) }
@@ -297,20 +341,10 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     }
 
     private fun pickThinking(provider: String, m: HostModel) {
-        val names = m.thinkingLevels.map { thinkingLabel(it) }
+        val names = m.thinkingLevels.map { thinkingWord(act, it) }
         act.showDialog(DialogSpec.Choice(act.getString(R.string.pr_set_thinking), names, m.thinkingLevels.indexOf(m.thinking ?: ""), { i ->
             applying({ api.thinking(provider, m.id, m.thinkingLevels[i]) }) { act.getString(R.string.saved) }
         }))
-    }
-
-    private fun thinkingLabel(level: String): String = when (level) {
-        "off" -> act.getString(R.string.think_off)
-        "low" -> act.getString(R.string.think_low)
-        "medium" -> act.getString(R.string.think_medium)
-        "high" -> act.getString(R.string.think_high)
-        "xhigh" -> act.getString(R.string.think_xhigh)
-        "max" -> act.getString(R.string.think_max)
-        else -> level
     }
 
     private fun editContext(provider: String, m: HostModel) {
@@ -680,7 +714,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
                             "done" -> finishLogin(name, nav)
                             "error" -> {
                                 loginState = "error"
-                                error = st.error.ifBlank { act.getString(R.string.err_generic) }
+                                error = signInProblem(st, R.string.err_generic)
                             }
                             else -> {
                                 loginPoll = this
@@ -787,7 +821,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
                     val st = r.getOrNull()
                     when (st?.state) {
                         "done" -> finishLogin()
-                        "error" -> login = login?.copy(error = st.error.ifBlank { act.getString(R.string.cn_signin_failed) })
+                        "error" -> login = login?.copy(error = signInProblem(st, R.string.cn_signin_failed))
                         "none" -> login = null
                         else -> pollLogin(id, gen)
                     }
@@ -804,7 +838,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
 
     private fun submitLoginCode(id: String, pasted: String) = run({ api.loginCode(id, pasted) }) { st ->
         // "pending": the host is still finishing; the poll above notices "done".
-        if (st.state == "error") login = login?.copy(error = st.error.ifBlank { act.getString(R.string.cn_signin_failed) })
+        if (st.state == "error") login = login?.copy(error = signInProblem(st, R.string.cn_signin_failed))
         else if (st.state == "done") finishLogin()
     }
 

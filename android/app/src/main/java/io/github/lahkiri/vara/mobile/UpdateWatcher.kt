@@ -97,6 +97,7 @@ object UpdateWatcher {
             return false
         }
         prefs.updateCheckedAt = System.currentTimeMillis()
+        prefs.newestTag = m.tag
         if (Updates.verdict(m, installedCode) != Updates.Verdict.NEWER) {
             // Nothing newer on this channel: a downloaded APK from before is stale (installed, or the channel moved).
             if (prefs.updateReadyTag != null) {

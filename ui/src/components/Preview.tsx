@@ -1,3 +1,4 @@
+import { ErrorNote } from './ErrorNote'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useT, type Key } from '../i18n'
@@ -23,12 +24,17 @@ interface PreviewState {
  * port (a separate origin), and framed with a sandbox: scripts, forms and popups work, but it cannot
  * navigate this page away, and it never sees VARA's token. Owner only; guests never get a preview.
  */
+
+/** The running page answers only on the computer that runs VARA: a browser elsewhere would show an empty frame. */
+export const onThisMachine = (host: string): boolean => /^(localhost|127(\.\d+){3}|\[?::1\]?)$/.test(host)
+
 export function Preview({ sessionId }: { sessionId: string }) {
   const t = useT()
   const [state, setState] = useState<PreviewState>({ preview: null, logs: '' })
   const [command, setCommand] = useState('npm run dev')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [anyway, setAnyway] = useState(false)
   const [showLogs, setShowLogs] = useState(false)
   const [nonce, setNonce] = useState(0)
   const [size, setSize] = useState<keyof typeof WIDTHS>('computer')
@@ -55,7 +61,7 @@ export function Preview({ sessionId }: { sessionId: string }) {
     try {
       setState(await api<PreviewState>('POST', `/api/sessions/${encodeURIComponent(sessionId)}/preview`, { command }))
     } catch (e) {
-      setError((e as Error).message)
+      setError(e)
     } finally {
       setBusy(false)
     }
@@ -73,6 +79,7 @@ export function Preview({ sessionId }: { sessionId: string }) {
   const p = state.preview
   const running = p?.state === 'running' && p.url
   const page = WIDTHS[size]
+  const here = anyway || onThisMachine(window.location.hostname)
   return (
     <section className="preview">
       {running ? (
@@ -81,24 +88,30 @@ export function Preview({ sessionId }: { sessionId: string }) {
             <div className="brw-bar">
               <button className="icon-btn" onClick={() => setNonce((n) => n + 1)} aria-label={t('pv_reload')} title={t('pv_reload')}><Icon name="reload" /></button>
               <span className="find"><bdi dir="ltr" className="m clip">{p.url!.replace(/^https?:\/\//, '')}</bdi></span>
-              <Seg value={size} options={(['computer', 'tablet', 'phone'] as const).map((x) => ({ value: x, label: t(`pv_${x}` as Key) }))} onChange={setSize} label={t('pv_size')} />
+              {here ? <Seg value={size} options={(['computer', 'tablet', 'phone'] as const).map((x) => ({ value: x, label: t(`pv_${x}` as Key) }))} onChange={setSize} label={t('pv_size')} /> : null}
             </div>
             <div className="brw-page">
-              <iframe
+              {here ? <iframe
                 key={nonce}
                 src={p.url}
                 title={t('pv_title')}
                 style={page ? { width: page } : undefined}
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
                 referrerPolicy="no-referrer"
-              />
+              /> : (
+                <div className="preview-start">
+                  <h1>{t('pv_elsewhere')}</h1>
+                  <p className="t2">{t('pv_elsewhereHelp')}</p>
+                  <Button onClick={() => setAnyway(true)}>{t('pv_anyway')}</Button>
+                </div>
+              )}
             </div>
           </div>
           <div className="preview-foot">
             <span className="state st-run"><i className="dot" /><bdi dir="ltr" className="m clip t2">{p.command}</bdi></span>
             <span className="sp" />
             <button className="link" onClick={() => setShowLogs((v) => !v)}>{showLogs ? t('pv_hideLogs') : t('pv_logs')}</button>
-            <a className="btn btn-ghost" href={p.url} target="_blank" rel="noreferrer noopener">{t('pv_open')}</a>
+            {here ? <a className="btn btn-ghost" href={p.url} target="_blank" rel="noreferrer noopener">{t('pv_open')}</a> : null}
             <Button disabled={busy} onClick={() => void stop()}>{t('pv_stop')}</Button>
           </div>
         </>
@@ -114,7 +127,7 @@ export function Preview({ sessionId }: { sessionId: string }) {
           {p ? <button className="link" onClick={() => setShowLogs((v) => !v)}>{showLogs ? t('pv_hideLogs') : t('pv_logs')}</button> : null}
         </div>
       )}
-      {error ? <p className="bad">{error}</p> : null}
+      <ErrorNote error={error} />
       {p && showLogs ? <pre className="preview-logs" dir="ltr">{state.logs || '…'}</pre> : null}
     </section>
   )

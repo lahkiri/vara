@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { describedIn } from '../core/builtin-skills.js'
 import { parseClientHeader } from '../core/surfaces.js'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
@@ -8,6 +9,7 @@ import qrcode from 'qrcode-generator'
 import { PRESETS, presetGrant, type GrantPatch, type GrantPreset, type Principal } from './access.js'
 import { brandPage, featureMap, hostLang, hostedHints } from './features.js'
 import { taskCaps } from '../config/hosted.js'
+import { problemCode } from '../core/problem.js'
 import type { DeviceStore } from './devices.js'
 import { pairingLink, type PairedDevices, type PairedDevice } from './paired.js'
 import type { StampedEvent, VaraHost } from './host.js'
@@ -47,7 +49,7 @@ export interface ServerOptions {
   ownerToken?: string
   /** SHA-256 of the owner's token (a headless host keeps only this, never the token). Takes precedence over `ownerToken`. */
   ownerTokenDigest?: Buffer
-  /** Remembered devices (hosted plans): device tokens that act as the owner. See devices.ts. */
+  /** Remembered browsers: device tokens that act as the owner. See devices.ts. */
   devices?: DeviceStore
   /** Paired devices (the phone app): keys of their own, QR pairing, revocable. See paired.ts. */
   paired?: PairedDevices
@@ -178,7 +180,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const OFF_MESSAGE = 'That feature is turned off on this host.'
 
   const json = (res: ServerResponse, status: number, body: unknown): void => {
-    const text = JSON.stringify(body)
+    // Every refusal says its kind (core/problem.ts), so each interface can put it in the person's words.
+    const said = status >= 400 && body !== null && typeof body === 'object' ? (body as { error?: unknown; code?: unknown }) : null
+    const text = JSON.stringify(said && typeof said.error === 'string' && said.code === undefined ? { ...said, code: problemCode(said.error, status) } : body)
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text) })
     res.end(text)
   }
@@ -311,7 +315,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
     /* ---- the page ---- */
     if (method === 'GET' && (url.pathname === '/' || url.pathname.startsWith('/join/'))) {
-      const page = brandPage(opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE, hostedHints())
+      const page = brandPage(opts.page ?? uiAssets.html ?? PLACEHOLDER_PAGE, { ...hostedHints(), ...(opts.devices ? { remember: opts.devices.days, renew: opts.ownerTokenDigest ? 'vara serve --rotate-token' : 'vara ui' } : {}) })
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
       return void res.end(page)
     }
@@ -498,6 +502,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (!Number.isInteger(since) || since < 0 || !Number.isInteger(limit) || limit < 1) return json(res, 400, { error: 'since must be a whole number ≥ 0 and limit ≥ 1' })
         return reply(await host.logPage(p, b, since, Math.min(limit, 1000)))
       }
+      // The running page itself, for the owner's phone: any method, any path, one request at a time (preview/manager.ts).
+      if (b && c === 'preview' && parts[4] === 'page') {
+        if (!(await host.previewReadable(p, b))) return json(res, 404, { error: 'no such session' })
+        const at = url.pathname.indexOf('/preview/page') + '/preview/page'.length
+        const sent = method === 'GET' || method === 'HEAD' ? Buffer.alloc(0) : await readRaw(req, MAX_UPLOAD_BYTES)
+        return previews.relay(b, { method, path: (url.pathname.slice(at) || '/') + url.search, headers: req.headers, body: sent }, res)
+      }
       if (b && c === 'preview') {
         if (method === 'GET') return reply(await host.previewState(p, b))
         if (method === 'POST') return reply(await host.previewStart(p, b, str((await readBody(req))['command'], 500)))
@@ -617,7 +628,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (!opts.manager) return json(res, 404, { error: 'not found' })
       const body = method === 'GET' || method === 'DELETE' ? {} : await readBody(req)
       const r = await opts.manager.route(method, parts.slice(2), body)
-      return r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error })
+      const value = r.ok && parts[2] === 'skills' && Array.isArray(r.value) ? describedIn(clientOf(req).client?.lang, r.value as Array<{ name: string; description: string; source: string }>) : r.ok ? r.value : undefined
+      return r.ok ? json(res, 200, value) : json(res, r.status, { error: r.error })
     }
 
     /* ---- owner administration ---- */

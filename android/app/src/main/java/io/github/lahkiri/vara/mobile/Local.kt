@@ -34,25 +34,33 @@ import java.util.concurrent.atomic.AtomicBoolean
  * This phone's sessions: the engine, the approvals waiting for an answer, and who is listening. A turn runs on a
  * thread owned by [AgentService] (a foreground service, so the system does not stop it when the screen is off).
  */
-class LocalRuntime(private val ctx: Context, private val prefs: Prefs) {
+class LocalRuntime(private val ctx: Context, private val prefs: Prefs, private val models: PhoneModels) {
     val store = LocalStore(File(ctx.filesDir, "phone"))
     private val answers = ConcurrentHashMap<String, LinkedBlockingQueue<LocalApprovalAnswer>>()
     private val running = ConcurrentHashMap<String, AtomicBoolean>()
     private val listeners = CopyOnWriteArrayList<(String, JSONObject) -> Unit>()
 
-    /** The key, read only when a model call is made; it is never kept in a field. */
-    private fun key(): String = prefs.sealedKey?.let { SecretBox.open(it) } ?: throw IllegalStateException("no model key on this phone: add one in Settings")
-
     /**
-     * Each turn uses the provider chosen now in Settings. The key goes only to the provider and address it was
-     * saved for: if either changed without a new key, the call is refused here, before anything is sent.
+     * The model of one session: the one chosen for it, or the phone's default when its provider was removed. The key
+     * is read only when a call is made, and goes only to the address it was saved for ([PhoneModels]).
      */
-    private fun clientFor(m: Meta): ModelClient {
-        val provider = prefs.provider
-        val base = prefs.baseUrl?.trimEnd('/') ?: Validate.defaultBase(provider) ?: throw IllegalStateException("set the address of your OpenAI-compatible service")
-        if (!base.startsWith("https://")) throw IllegalStateException("the model address must use https://")
-        val forThis = { if (!Validate.keyMatches(prefs.keyFor, provider, base)) throw IllegalStateException("the saved key was for another provider or address: add the key again in Settings"); key() }
-        return if (provider == "anthropic") AnthropicClient(m.model, forThis, base) else OpenAiClient(m.model, forThis, base, provider)
+    private fun clientFor(m: Meta): ModelClient =
+        models.client(models.find(m.provider, m.model) ?: models.active() ?: throw IllegalStateException("no model key on this phone: add one in Settings"))
+
+    /** Choose the model one session goes on with. */
+    fun setModel(id: String, c: PhoneModels.Choice) {
+        val m = store.meta(id) ?: return
+        m.provider = c.provider
+        m.model = c.model
+        store.save(m)
+    }
+
+    fun providerLabel(name: String): String? = models.find(name, "")?.label
+
+    fun setMode(id: String, mode: String) {
+        val m = store.meta(id) ?: return
+        m.mode = mode
+        store.save(m)
     }
 
     private val approver = object : Approver {
@@ -71,7 +79,7 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs) {
         }
     }
 
-    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { listOfNotNull(try { prefs.sealedKey?.let { SecretBox.open(it) } } catch (_: Exception) { null }) }, linuxAvailable = { linuxRunning() }, listener = { id, e ->
+    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { models.secrets() }, linuxAvailable = { linuxRunning() }, listener = { id, e ->
         for (l in listeners) l(id, e)
         if (e.optString("type") == "approval_request") Notify.message(ctx, "la:" + e.optString("id"), ctx.getString(R.string.n_approval), (store.meta(id)?.title ?: "").take(60) + " — " + e.optString("title"), "p:$id")
         if (e.optString("type") == "approval_resolved") Notify.cancel(ctx, "la:" + e.optString("id"))
@@ -132,14 +140,8 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs) {
         val stop = AtomicBoolean(false)
         if (running.putIfAbsent(id, stop) != null) return
         try {
-            // Each turn uses the model chosen now in Settings (the meta records it, so the chat shows it).
-            store.meta(id)?.let { m ->
-                if (m.provider != prefs.provider || m.model != prefs.model) {
-                    m.provider = prefs.provider
-                    m.model = prefs.model
-                    store.save(m)
-                }
-            }
+            // Its provider may be gone since the last turn: the session goes on with the default, and says so by showing it.
+            store.meta(id)?.let { m -> if (models.find(m.provider, m.model) == null) models.active()?.let { setModel(id, it) } }
             val images = try {
                 val a = org.json.JSONArray(imagesJson ?: "[]")
                 (0 until a.length()).map { val o = a.getJSONObject(it); io.github.lahkiri.vara.mobile.engine.ImageRef(o.optString("path"), o.optString("mime"), o.optString("name")) }
@@ -167,7 +169,10 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs) {
         )
     }
 
-    fun create(title: String, mode: String): Meta = engine.create(title, mode, prefs.provider, prefs.model, prefs.budgetUsd)
+    fun create(title: String, mode: String, chosen: PhoneModels.Choice? = null): Meta {
+        val c = chosen ?: models.active()
+        return engine.create(title, mode, c?.provider ?: "", c?.model ?: "", prefs.budgetUsd)
+    }
 
     /** A session brought from the computer: its words become this session's history, then it goes on here. */
     fun createFrom(title: String, history: List<Pair<String, String>>): Meta {
@@ -285,11 +290,12 @@ object LocalViews {
         val running = rt.isRunning(id)
         return ChatState(
             title = m.title, place = Place.PHONE, state = if (m.movedTo != null) "moved" else m.state, stateReason = m.stateReason,
-            mode = m.mode, model = m.model, costUsd = m.costUsd, costPartial = m.costPartial, budgetUsd = m.budgetUsd,
+            mode = m.mode, model = m.model, provider = rt.providerLabel(m.provider), costUsd = m.costUsd, costPartial = m.costPartial, budgetUsd = m.budgetUsd,
             items = items,
             // An approval is open only while its turn is alive; after a restart it was recorded as expired.
             approvals = if (running) requested.values.toList() else emptyList(),
             question = m.pendingQuestion?.let { Question("q", it) },
+            problem = if (running || m.state != "failed" && m.state != "interrupted") null else Problem(m.problem ?: if (m.state == "interrupted") "provider_down" else "unknown", m.stateReason),
             canMoveToComputer = m.movedTo == null && !running,
             canContinueOnLinux = m.movedTo == null && !running && linuxRunning,
             movedTo = if (m.movedTo != null) Place.COMPUTER else null,

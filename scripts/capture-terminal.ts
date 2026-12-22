@@ -3,6 +3,7 @@
  * as HTML in IBM Plex Mono and photographed.
  *
  *   npx tsx scripts/capture-terminal.ts         → docs/img/term-*.png      (needs tmux)
+ *   OUT=<folder> SCALE=4 npx tsx scripts/capture-terminal.ts   → the same, larger, for a video
  *   npx tsx scripts/capture-terminal.ts --gif   → docs/img/tui.gif         (needs tmux and ffmpeg)
  */
 import { execFileSync } from 'node:child_process'
@@ -16,6 +17,7 @@ import { TAX } from './demo-story.js'
 const FG = '#ECEDEE'
 const BG = '#0E0F10'
 const gif = process.argv.includes('--gif')
+const out = process.env['OUT'] ?? join('docs', 'img')
 const dir = mkdtempSync(join(tmpdir(), 'vara-term-'))
 const tmux = (...args: string[]): string => execFileSync('tmux', ['-L', 'vara-shots', ...args], { encoding: 'utf8' })
 const screen = (): string => tmux('capture-pane', '-e', '-p', '-N', '-t', 'v').replace(/\n$/, '')
@@ -65,8 +67,8 @@ export function toHtml(ansi: string): string {
 
 const font = (w: number): string => pathToFileURL(resolve(`ui/fonts/plex-mono-${w}.woff2`)).href
 const page = join(dir, 'term.html')
-const COLS = 112
-const ROWS = gif ? 34 : 36
+const COLS = Number(process.env['COLS'] ?? 112)
+const ROWS = Number(process.env['ROWS'] ?? (gif ? 34 : 36))
 const width = COLS * 8.4 + 28
 writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>@font-face{font-family:M;src:url(${font(400)});font-weight:400}@font-face{font-family:M;src:url(${font(500)});font-weight:500}
 html,body{margin:0;background:${BG};overflow:hidden}#t{padding:14px}#t div{font:14px/20px M;white-space:pre;height:20px}#t span{display:inline-block;height:20px;vertical-align:top}</style><div id="t"></div>`)
@@ -86,12 +88,12 @@ try {
   tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'v', '-x', String(COLS), '-y', String(ROWS), `${env} npx tsx scripts/demo-tui.tsx 2>${join(dir, 'err.txt')}`)
   tmux('set', '-g', 'status', 'off')
   tmux('set', '-ga', 'terminal-overrides', ',*:Tc')
-  await b.viewport(Math.ceil(width), ROWS * 20 + 28, gif ? 1 : 2)
+  await b.viewport(Math.ceil(width), ROWS * 20 + 28, gif ? 1 : Number(process.env['SCALE'] ?? 2))
   await b.go(pathToFileURL(page).href, 600)
   const shot = async (name: string): Promise<void> => {
     await sleep(700)
     await draw(screen())
-    await b.save(join('docs', 'img', name))
+    await b.save(join(out, name))
   }
   await until('? for the keys')
   if (gif) {

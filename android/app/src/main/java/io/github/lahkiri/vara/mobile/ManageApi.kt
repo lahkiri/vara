@@ -7,8 +7,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 
-/** Which VARA the settings screens change: the paired computer, or the VARA inside this phone's Linux. */
-enum class HostTarget { COMPUTER, LINUX }
+/** What the settings screens change: the paired computer, the VARA inside this phone's Linux, or this phone's own sessions (models only). */
+enum class HostTarget { COMPUTER, LINUX, PHONE }
 
 /**
  * Why a settings call failed, in a form each screen can say plainly. Both hosts answer the same `/api/manage/…`
@@ -59,6 +59,8 @@ data class HostModel(
     val maxOutputTokens: Long?,
     val thinkingLevels: List<String>,
     val thinking: String?,
+    /** The kind of [statusDetail] when the check failed (core/problem.ts). */
+    val problem: String? = null,
 )
 
 data class HostProvider(
@@ -86,6 +88,8 @@ data class HostAgentSettings(
     val updatesCheck: Boolean, val updatesChannel: String, val updatesIntervalMinutes: Int,
     val task: HostBudget, val goal: HostBudget,
     val contextWindow: Long?, val contextReserve: Long,
+    /** The largest team this host carries (4 and 3 on hosts that do not say). */
+    val swarmMostTasks: Int = 4, val swarmMostParallel: Int = 3,
 )
 
 data class HostPreset(val name: String, val label: String, val type: String, val baseUrl: String, val keyless: Boolean, val note: String, val added: Boolean)
@@ -147,6 +151,8 @@ data class HostMcpServer(
     val toolList: List<HostMcpTool>,
     /** Added by a connector: changed under Connectors, not here. */
     val connector: Boolean,
+    /** The kind of [error] (core/problem.ts), on hosts that name it. */
+    val problem: String? = null,
 )
 
 data class HostMcpPreset(val name: String, val label: String, val note: String, val added: Boolean)
@@ -157,7 +163,7 @@ data class HostMcp(val servers: List<HostMcpServer>, val presets: List<HostMcpPr
 data class HostLoginStart(val authUrl: String, val redirectUri: String)
 
 /** none | pending | done | error. */
-data class HostLoginStatus(val state: String, val error: String, val redirectUri: String?)
+data class HostLoginStatus(val state: String, val error: String, val redirectUri: String?, val code: String? = null)
 /* ---------------- connectors ---------------- */
 
 /** One secret a connector needs. [stored] says the vault already has it; the value itself never comes back. */
@@ -191,6 +197,8 @@ data class HostConnector(
     val tools: Int,
     val error: String,
     val oauth: HostConnectorOAuth?,
+    /** The kind of [error] (core/problem.ts), on hosts that name it. */
+    val problem: String? = null,
 )
 
 
@@ -347,6 +355,23 @@ data class HostTrustedFolder(val path: String, val files: List<String>, val at: 
 /** A remembered approval choice: [effect] allow|deny, [scope] folder|all, [kind] exact|prefix|action. */
 data class RememberedRule(val id: String, val action: String, val effect: String, val scope: String, val duration: String, val kind: String, val pattern: String, val folder: String?, val expiresAt: String?)
 
+/* ---------------- your agents and modes, the limit, the computer ---------------- */
+
+/** An agent of the owner's, called with @Name. [work] = it may change files. */
+data class HostOwnAgent(val name: String, val work: Boolean, val instructions: String, val color: String, val description: String)
+
+/** A named restriction of plan or build. */
+data class HostMode(val name: String, val description: String, val base: String, val allowTools: List<String>, val denyTools: List<String>, val allowCommands: List<String>, val denyCommands: List<String>)
+
+/** The owner's limit over every session (GET /api/manage/cost), and the month so far. */
+data class HostLimits(
+    val unit: String, val amount: Double, val window: String, val hours: Int, val stop: Boolean, val autoEco: Boolean, val ecoAt: Int,
+    val smartRead: Boolean, val summarize: Boolean, val spent: Double, val forecast: Double?,
+)
+
+/** One thing VARA leans on there: node | git | rg | keys | browser. */
+data class HostHealth(val key: String, val ok: Boolean, val value: String)
+
 /** Pure JSON → data, tested on the computer against the host's real answers. */
 object ManageParse {
     /** Settings → Permissions: allow, ask or never for each kind of action, and the preset the rules match. */
@@ -354,6 +379,25 @@ object ManageParse {
         val r = o.optJSONObject("rules") ?: JSONObject()
         return HostPermissions(r.keys().asSequence().associateWith { r.optString(it) }, o.optString("preset").ifEmpty { "custom" })
     }
+
+    fun agents(a: JSONArray): List<HostOwnAgent> = a.objects().map { HostOwnAgent(it.str("name"), it.str("kind") == "work", it.str("instructions"), it.str("color"), it.str("description")) }
+
+    fun modes(a: JSONArray): List<HostMode> = a.objects().map {
+        HostMode(it.str("name"), it.str("description"), it.str("base").ifBlank { "build" }, it.optJSONArray("allowTools").strings(), it.optJSONArray("denyTools").strings(), it.optJSONArray("allowCommands").strings(), it.optJSONArray("denyCommands").strings())
+    }
+
+    fun limits(o: JSONObject): HostLimits {
+        val l = o.optJSONObject("limits") ?: JSONObject()
+        val c = o.optJSONObject("context") ?: JSONObject()
+        val m = o.optJSONObject("month") ?: JSONObject()
+        val w = l.optJSONObject("window") ?: JSONObject()
+        return HostLimits(
+            l.str("unit").ifBlank { "none" }, l.optDouble("amount", 0.0), w.str("kind").ifBlank { "month" }, w.optInt("hours"), l.optBoolean("stop"), l.optBoolean("autoEco"), l.optInt("ecoAt"),
+            c.optBoolean("smartRead"), c.optBoolean("summarize"), m.optDouble("spent", 0.0), if (m.isNull("forecast") || !m.has("forecast")) null else m.optDouble("forecast"),
+        )
+    }
+
+    fun health(a: JSONArray): List<HostHealth> = a.objects().map { HostHealth(it.str("key"), it.optBoolean("ok"), it.str("value")) }
 
     fun trustedFolders(o: JSONObject): List<HostTrustedFolder> = o.optJSONArray("folders").objects().map {
         HostTrustedFolder(it.str("path"), it.optJSONArray("files").strings(), it.str("at"), it.optBoolean("current", true))
@@ -386,7 +430,8 @@ object ManageParse {
                         val t = m.optJSONObject("thinking")
                         HostModel(
                             id = m.str("id"),
-                            status = m.str("status").ifBlank { "unknown" },
+                            // The host says "fail"; the screens say what they always did.
+                            status = when (val v = m.str("status")) { "fail" -> "failed"; "" -> "unknown"; else -> v },
                             statusDetail = m.strOrNull("statusDetail"),
                             active = m.optBoolean("active"),
                             contextTokens = m.longOrNull("contextTokens"),
@@ -394,6 +439,7 @@ object ManageParse {
                             maxOutputTokens = m.longOrNull("maxOutputTokens"),
                             thinkingLevels = t?.optJSONArray("levels").strings(),
                             thinking = t?.strOrNull("level"),
+                            problem = m.strOrNull("problem"),
                         )
                     },
                 )
@@ -433,6 +479,8 @@ object ManageParse {
             allowPublish = o.optBoolean("allowPublish"),
             swarmTasks = sw.optInt("maxTasks", 1),
             swarmParallel = sw.optInt("maxParallel", 1),
+            swarmMostTasks = sw.optJSONObject("most")?.optInt("tasks", 4) ?: 4,
+            swarmMostParallel = sw.optJSONObject("most")?.optInt("parallel", 3) ?: 3,
             swarmCalls = sw.optInt("maxModelCalls"),
             swarmCostUsd = if (sw.has("maxCostUsd") && !sw.isNull("maxCostUsd")) sw.optDouble("maxCostUsd").takeIf { it > 0 } else null,
             updatesCheck = up.optBoolean("check"),
@@ -567,6 +615,7 @@ object ManageParse {
                 target = s.str("target"),
                 toolList = s.optJSONArray("toolList").objects().map { HostMcpTool(it.str("name"), it.str("description"), it.optBoolean("readOnly")) },
                 connector = s.optBoolean("connector"),
+                problem = s.strOrNull("problem"),
             )
         },
         presets = o.optJSONArray("presets").objects().map { HostMcpPreset(it.str("name"), it.str("label").ifBlank { it.str("name") }, it.str("note"), it.optBoolean("added")) },
@@ -574,7 +623,7 @@ object ManageParse {
 
     fun loginStart(o: JSONObject): HostLoginStart = HostLoginStart(o.str("authUrl"), o.str("redirectUri"))
 
-    fun loginStatus(o: JSONObject): HostLoginStatus = HostLoginStatus(o.str("state").ifBlank { "none" }, o.str("error"), o.strOrNull("redirectUri"))
+    fun loginStatus(o: JSONObject): HostLoginStatus = HostLoginStatus(o.str("state").ifBlank { "none" }, o.str("error"), o.strOrNull("redirectUri"), o.strOrNull("code"))
     /** Settings -> Connectors (GET /api/manage/connectors answers a bare array). */
     fun connectors(a: JSONArray): List<HostConnector> = a.objects().map { c ->
         val o = c.optJSONObject("oauth")
@@ -603,6 +652,7 @@ object ManageParse {
                     loginError = login?.str("error").orEmpty(),
                 )
             },
+            problem = c.strOrNull("problem"),
         )
     }
 
@@ -686,6 +736,21 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
     fun patchAgentSettings(body: JSONObject): HostAgentSettings = ManageParse.agentSettings(obj("PATCH", "/settings", body))
 
     fun cheapModel(): String = ManageParse.cheapModel(obj("GET", "/settings"))
+
+    fun agents(): List<HostOwnAgent> = ManageParse.agents(arr("GET", "/agents"))
+    fun saveAgent(a: HostOwnAgent): List<HostOwnAgent> =
+        ManageParse.agents(arr("PUT", "/agents/${enc(a.name)}", JSONObject().put("kind", if (a.work) "work" else "explore").put("instructions", a.instructions).put("color", a.color).put("description", a.description)))
+    fun deleteAgent(name: String): List<HostOwnAgent> = ManageParse.agents(arr("DELETE", "/agents/${enc(name)}"))
+
+    fun modes(): List<HostMode> = ManageParse.modes(arr("GET", "/modes"))
+    fun saveMode(m: HostMode): List<HostMode> = ManageParse.modes(arr("PUT", "/modes/${enc(m.name)}", JSONObject().put("description", m.description).put("base", m.base)
+        .put("allowTools", JSONArray(m.allowTools)).put("denyTools", JSONArray(m.denyTools)).put("allowCommands", JSONArray(m.allowCommands)).put("denyCommands", JSONArray(m.denyCommands))))
+    fun deleteMode(name: String): List<HostMode> = ManageParse.modes(arr("DELETE", "/modes/${enc(name)}"))
+
+    fun limits(): HostLimits = ManageParse.limits(obj("GET", "/cost"))
+    fun patchCost(body: JSONObject): HostLimits = ManageParse.limits(obj("PATCH", "/cost", body))
+    fun health(): List<HostHealth> = ManageParse.health(arr("GET", "/health"))
+    fun version(): String? = JSONObject(call("GET", "/api/host", null)).optString("version").ifBlank { null }
     /** The model sub-tasks and summaries use ("" = the main model). */
     fun setCheapModel(id: String): String = ManageParse.cheapModel(obj("PATCH", "/settings", JSONObject().put("agent", JSONObject().put("cheapModel", id))))
 

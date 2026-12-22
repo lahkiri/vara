@@ -81,9 +81,10 @@ class Engine(
         return e
     }
 
-    private fun setState(m: Meta, state: String, reason: String? = null) {
+    private fun setState(m: Meta, state: String, reason: String? = null, problem: String? = null) {
         m.state = state
         m.stateReason = reason
+        m.problem = problem
         store.save(m)
         emit(m.id, "state", Json.obj("state" to state, "reason" to reason))
     }
@@ -105,8 +106,7 @@ class Engine(
 
     private fun loop(m: Meta, cancelled: () -> Boolean): String {
         val client = try { clientFor(m) } catch (e: Exception) {
-            emit(m.id, "error", Json.obj("message" to (e.message ?: "no model configured")))
-            setState(m, "failed", e.message)
+            setState(m, "failed", e.message ?: "no model configured", "key_refused")
             return m.state
         }
         val approvedHosts = HashSet<String>()
@@ -129,17 +129,14 @@ class Engine(
             val turn = try {
                 client.turn(systemPrompt(m), withImageData(m), tools.map { it.spec() }, { d -> listener(m.id, Json.obj("type" to "text", "delta" to d)) }, cancelled)
             } catch (e: ModelError) {
-                emit(m.id, "error", Json.obj("message" to scrub.clean(e.message ?: "model error")))
-                setState(m, "failed", scrub.clean(e.message ?: "model error"))
+                setState(m, "failed", scrub.clean(e.message ?: "model error"), io.github.lahkiri.vara.mobile.PhoneModels.codeOf(e))
                 return m.state
             } catch (e: IOException) {
-                emit(m.id, "error", Json.obj("message" to "No connection to the model provider: ${scrub.clean(e.message ?: e.javaClass.simpleName)}"))
-                setState(m, "interrupted", "network")
+                setState(m, "interrupted", scrub.clean(e.message ?: e.javaClass.simpleName), "provider_down")
                 return m.state
             } catch (e: IllegalStateException) {
                 // A refusal before anything was sent (no key, or a key saved for another provider or address).
-                emit(m.id, "error", Json.obj("message" to scrub.clean(e.message ?: "not configured")))
-                setState(m, "failed", scrub.clean(e.message ?: "not configured"))
+                setState(m, "failed", scrub.clean(e.message ?: "not configured"), "key_refused")
                 return m.state
             }
             if (cancelled()) { setState(m, "paused", "stopped by you"); return m.state }

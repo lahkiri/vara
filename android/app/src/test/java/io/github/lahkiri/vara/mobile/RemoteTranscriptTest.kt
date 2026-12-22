@@ -164,26 +164,6 @@ class RemoteTranscriptTest {
         assertEquals(0L, m.bytes())
     }
 
-    @Test fun modelSettingsAreChecked() {
-        assertEquals(R.string.pv_need_key, Validate.provider("anthropic", "claude-opus-5-5", null, hasKey = false))
-        assertEquals(R.string.pv_need_model, Validate.provider("anthropic", " ", null, true))
-        assertEquals("the key is never sent over plain http", R.string.pv_https, Validate.provider("compatible", "m", "http://192.168.1.5:8000/v1", true))
-        assertEquals(R.string.pv_need_base, Validate.provider("compatible", "m", null, true))
-        assertEquals(R.string.err_generic, Validate.provider("evil", "m", "https://x.example", true))
-        assertNull(Validate.provider("openrouter", "some/model", "https://openrouter.ai/api/v1", true))
-    }
-
-    @Test fun aSavedKeyGoesOnlyWhereItWasSavedFor() {
-        val saved = Validate.target("anthropic", "https://api.anthropic.com/")
-        assertTrue(Validate.keyMatches(saved, "anthropic", null))
-        assertTrue(Validate.keyMatches(saved, "anthropic", "https://api.anthropic.com"))
-        // Switching provider or address without typing a new key must not carry the old key along.
-        assertFalse("provider changed", Validate.keyMatches(saved, "compatible", "https://api.anthropic.com"))
-        assertFalse("address changed", Validate.keyMatches(saved, "anthropic", "https://proxy.example.com"))
-        assertFalse("to an attacker's compatible host", Validate.keyMatches(saved, "compatible", "https://anything.example"))
-        assertFalse("nothing saved", Validate.keyMatches(null, "anthropic", null))
-        assertFalse("a compatible key does not move to another compatible host", Validate.keyMatches(Validate.target("compatible", "https://a.example/v1"), "compatible", "https://b.example/v1"))
-    }
 
     @Test fun linuxSessionIsANativePhoneChatWithShellNpmAndGitSteps() {
         val r = RemoteTranscript({ ok, by -> (if (ok) "approved by " else "declined by ") + by }, "s1", Place.PHONE)
@@ -280,5 +260,40 @@ class RemoteTranscriptTest {
         val after = r.state(emptyList())
         assertTrue(after.approvals.isEmpty())
         assertTrue(after.items.filterIsInstance<ChatItem.Proof>().any { it.lines.any { l -> l.contains("waited 0:05") } })
+    }
+
+    /** The view holds the message being written and its event number: the live stream goes on from there, without a gap or a repeat. */
+    @Test fun aMessageBeingWrittenGoesOnWhereTheViewStopped() {
+        val r = t()
+        r.load(JSONObject().put("objective", "x").put("state", "running").put("seq", 41).put("draft", "The tax is ")
+            .put("transcript", JSONArray("""[{"role":"user","content":"why?"},{"role":"user","content":"and the coupon?","queued":true}]""")))
+        assertEquals(41L, r.seq)
+        r.event(ev("type" to "text", "delta" to "added twice."))
+        val s = r.state(emptyList())
+        assertTrue((s.items[1] as ChatItem.User).queued)
+        assertEquals("The tax is added twice.", (s.items.last() as ChatItem.Assistant).text)
+        assertEquals(3, s.items.size)
+    }
+
+    @Test fun whyItStoppedStaysUntilItWorksAgain() {
+        val r = t()
+        r.load(JSONObject().put("objective", "x").put("state", "failed").put("problem", JSONObject().put("code", "no_credit").put("detail", "HTTP 402")))
+        assertEquals(Problem("no_credit", "HTTP 402"), r.state(emptyList()).problem)
+        r.event(ev("type" to "state", "state" to "running"))
+        assertNull(r.state(emptyList()).problem)
+    }
+
+    @Test fun agentsAtWorkAreFoundAgainAfterOpening() {
+        val r = t()
+        r.load(JSONObject().put("objective", "x").put("state", "running").put("seq", 9).put("transcript", JSONArray("""[
+            {"role":"assistant","content":"","toolCalls":[{"id":"d1","name":"delegate","arguments":"{\"tasks\":[{\"id\":\"a\",\"title\":\"Read\"}]}"}]}]""")))
+        assertEquals("waiting", r.state(emptyList()).agentRuns.single().agents.single().status)
+        // An agent of an earlier run, then this run from its start: only this one counts.
+        r.past(ev("type" to "subagent", "id" to "a", "status" to "failed"))
+        r.past(ev("type" to "tool_start", "id" to "d1", "name" to "delegate"))
+        r.past(ev("type" to "subagent", "id" to "a", "status" to "running", "steps" to 3))
+        assertEquals("running", r.state(emptyList()).agentRuns.single().agents.single().status)
+        r.event(ev("type" to "tool_end", "id" to "d1", "name" to "delegate", "ok" to true, "output" to "## Swarm result: 1 done, 0 failed, 0 skipped · 2 model calls · cost unknown\n### a · Read — DONE\nfine"))
+        assertEquals("done", r.state(emptyList()).agentRuns.single().agents.single().status)
     }
 }

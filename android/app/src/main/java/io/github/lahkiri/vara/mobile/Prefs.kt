@@ -42,32 +42,25 @@ class Prefs(context: Context) : HostConfig {
         get() = p.getBoolean("onboarded", false)
         set(v) = p.edit().putBoolean("onboarded", v).apply()
 
-    // The model for phone sessions. The key itself is stored only sealed by SecretBox, never in plain text.
-    var provider: String
-        get() = p.getString("provider", "anthropic") ?: "anthropic"
-        set(v) = p.edit().putString("provider", v).apply()
-    var model: String
-        get() = p.getString("model", "claude-opus-5-5") ?: "claude-opus-5-5"
-        set(v) = p.edit().putString("model", v).apply()
-    var baseUrl: String?
-        get() = p.getString("baseUrl", null)
-        set(v) = p.edit().putString("baseUrl", v).apply()
-    var sealedKey: String?
-        get() = p.getString("sealedKey", null)
-        set(v) = p.edit().putString("sealedKey", v).apply()
-    /** Where the sealed key may be sent: "provider|base URL" at the time it was typed (see Validate.target). */
-    var keyFor: String?
-        get() = p.getString("keyFor", null)
-        set(v) = p.edit().putString("keyFor", v).apply()
-    /** The last four characters, to tell keys apart. Not enough to use the key. */
-    var keyHint: String?
-        get() = p.getString("keyHint", null)
-        set(v) = p.edit().putString("keyHint", v).apply()
+    // The one provider of the phone's sessions up to 0.8.2, read once to bring it into the list (PhoneModels.adopt).
+    val provider: String get() = p.getString("provider", null) ?: "anthropic"
+    val model: String get() = p.getString("model", null) ?: "claude-opus-5-5"
+    val baseUrl: String? get() = p.getString("baseUrl", null)
+    val sealedKey: String? get() = p.getString("sealedKey", null)
+    val keyFor: String? get() = p.getString("keyFor", null)
+    val keyHint: String? get() = p.getString("keyHint", null)
+    fun dropOldProvider() = p.edit().remove("provider").remove("model").remove("baseUrl").remove("sealedKey").remove("keyFor").remove("keyHint").apply()
     var budgetUsd: Double
         get() = p.getFloat("budgetUsd", 0.5f).toDouble()
         set(v) = p.edit().putFloat("budgetUsd", v.toFloat()).apply()
 
-    val hasKey: Boolean get() = sealedKey != null
+    /** Sessions whose outside-text note the person put away (the rule itself stays; a shield says so). */
+    fun noteHidden(session: String): Boolean = session in (p.getStringSet("notesHidden", null) ?: emptySet())
+    fun hideNote(session: String, hidden: Boolean) {
+        val now = LinkedHashSet(p.getStringSet("notesHidden", null) ?: emptySet())
+        if (hidden) now += session else now -= session
+        p.edit().putStringSet("notesHidden", now.toList().takeLast(200).toSet()).apply()
+    }
 
     /** The phone's Linux VARA: its owner token, sealed (SecretBox.LINUX); never shown, never sent off the phone. */
     var linuxToken: String?
@@ -84,6 +77,16 @@ class Prefs(context: Context) : HostConfig {
     var autoDownloadUpdates: Boolean
         get() = p.getBoolean("autoDownloadUpdates", true)
         set(v) = p.edit().putBoolean("autoDownloadUpdates", v).apply()
+
+    /** Keep the VARA in the phone's Linux on the newest release of the channel, without asking (Settings → Updates). */
+    var autoUpdateCore: Boolean
+        get() = p.getBoolean("autoUpdateCore", true)
+        set(v) = p.edit().putBoolean("autoUpdateCore", v).apply()
+
+    /** The newest release the last check saw, so starting Linux knows whether to update first without waiting for the network. */
+    var newestTag: String?
+        get() = p.getString("newestTag", null)
+        set(v) = p.edit().putString("newestTag", v).apply()
     /** The newer release already downloaded and verified, waiting for the person to install it. */
     var updateReadyTag: String?
         get() = p.getString("updateReadyTag", null)

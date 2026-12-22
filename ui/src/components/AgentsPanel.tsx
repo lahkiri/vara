@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useT, type Key } from '../i18n'
 import { countStatus, elapsedMs, formatDuration, runStatus, runTotals, traceLayout, type AgentRow, type AgentStatus, type SwarmRunModel } from '../swarm-model'
+import { UNDER_A_CENT } from '../transcript'
 import { Markdown } from './Markdown'
 import { Button, CopyButton } from './ui'
 import { Picker } from './Picker'
@@ -28,7 +29,7 @@ export function useNow(active: boolean): number {
   return now
 }
 
-const money = (n: number): string => (n > 0 && n < 0.01 ? '<$0.01' : `$${n.toFixed(2)}`)
+const money = (n: number): string => (n > 0 && n < 0.01 ? UNDER_A_CENT : `$${n.toFixed(2)}`)
 
 function costText(run: SwarmRunModel, unknown: string): string | null {
   if (run.costUsd === undefined && run.costAtLeast === undefined) return null

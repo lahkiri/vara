@@ -10,9 +10,9 @@ describe('web layout on a narrow screen', () => {
     expect(phone).toMatch(/--fs-l: 16px/)
     expect(phone).toMatch(/--row: 44px; --ctl: 40px/)
   })
-  it('settings sections become one strip that scrolls, wide tables scroll inside their own box', () => {
+  it('the pages of Settings become a menu, wide tables scroll inside their own box', () => {
     const narrow = css.slice(css.indexOf('@container settings (max-width: 760px)'))
-    expect(narrow).toMatch(/\.sn \{ display: flex;[^}]*overflow-x: auto/)
+    expect(narrow).toMatch(/\.sn, [^{]*\{ display: none; \} \.set-pick-wrap \{ display: inline-flex; \}/)
     expect(css).toMatch(/\.table-wrap \{ overflow-x: auto; \}/)
   })
   it('nothing moves for people who asked for no motion', () => {
