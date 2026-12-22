@@ -44,6 +44,8 @@ sh('sh', ['-c', 'git reset -q --hard && git clean -fdq'], { cwd: dir })
 if (before.pass || !fixed.pass) { console.error('the judge does not hold here', before, fixed); process.exit(1) }
 
 const env = { ...process.env, HOME: home, VARA_HOME: join(home, '.vara'), VARA_NO_UPDATE_CHECK: '1', METER_KEY: 'not-a-key', OPENCODE_DISABLE_AUTOUPDATE: '1' }
+// A clean home for both: GitHub's machines point these at another folder, and an agent would read its settings there.
+for (const [k, d] of [['XDG_CONFIG_HOME', '.config'], ['XDG_DATA_HOME', '.local/share'], ['XDG_STATE_HOME', '.local/state'], ['XDG_CACHE_HOME', '.cache']]) env[k] = join(home, d)
 delete env.DEMO_API_KEY; delete env.GH_TOKEN; delete env.GITHUB_TOKEN
 const prompt = t.issue + FOOTER
 const url = 'http://127.0.0.1:18991/v1'
@@ -74,6 +76,8 @@ if (agent === 'vara') {
   said = { state: r.status === 0 ? 'finished' : 'stopped' }
 }
 const ms = Date.now() - began
+// An agent that never reached the model did not fail the task: the setup is broken, and the run counts for nobody.
+if (!existsSync(LEDGER) || !readFileSync(LEDGER, 'utf8').trim()) { console.error('no request reached the model:', (r.stdout + r.stderr).slice(-1500)); process.exit(1) }
 const name = `${agent}-${id}-r${rep}`
 sh('sh', ['-c', 'git add -A && git diff --cached HEAD > ../patch.diff'], { cwd: dir })
 writeFileSync(join(OUT, `${name}.patch`), readFileSync(join(base, 'patch.diff')))
