@@ -169,7 +169,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     void hub.sync(next.mcp.servers as never)
     return next
   }
-  // The update watcher: one quiet request per interval (Settings → Agent → Check interval), in the
+  // The update watcher: one quiet request per interval (Settings → About and updates), in the
   // background — the host never waits for it, and each new release is announced once, not every check.
   let updateNotice: UpdateNotice | null = null
   const pollUpdates = (): void => {

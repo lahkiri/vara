@@ -3,7 +3,7 @@
  *
  * The same engine serves the browser, the terminal, the Android app (as a computer the app is paired with, or as
  * the VARA inside the phone's own Linux), headless runs and chat gateways. Each one shows different screens. An
- * agent that names a screen the person does not have ("Settings → Agent → Other chats" inside the phone app,
+ * agent that names a screen the person does not have ("Settings → How it works" inside the phone app,
  * where there is no such page) sends them looking for something that is not there. So every session carries the
  * client that started it (or the last one that wrote to it), and the agent is told what that client really has,
  * in the person's language, and what to say when something is missing.

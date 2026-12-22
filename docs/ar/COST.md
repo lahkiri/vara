@@ -177,7 +177,7 @@
 }
 ```
 
-الطرفية: `/limit` و`/savings` و`/route` و`/cost`. الويب (المالك): `GET/PATCH /api/manage/cost`؛ والصفحة `ui/src/components/CostPage.tsx`.tsx`).
+الطرفية: `/limit` و`/savings` و`/route` و`/cost`. الويب (المالك): `GET/PATCH /api/manage/cost`؛ والصفحة `ui/src/components/CostPage.tsx`.
 
 ## 10. تشغيل الاختبار المرجعي
 

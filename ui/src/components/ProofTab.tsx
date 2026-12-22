@@ -69,7 +69,7 @@ export function ProofTab({ view, sessionId, onSend, onChanges, onForgetRule, can
                       <span className={x.proven ? 'ok' : x.check?.state === 'failed' ? 'bad' : 't3'}><Icon name={x.proven ? 'check' : x.check?.state === 'failed' ? 'x' : 'more'} /></span>
                       <div>
                         {x.check?.command ? <bdi dir="ltr" className="m">{x.check.command}</bdi> : null}
-                        <div className="t3">{x.check ? t(`ck_${x.check.failedBefore ? 'failedBefore' : x.check.state}` as Key) : t(done ? 'ck_none' : 'ck_later')}{x.check?.at ? <>{t('comma')}{relativeTime(x.check.at)}</> : null}</div>
+                        <div className="t3">{x.check ? t(`ck_${x.check.failedBefore ? 'failedBefore' : x.check.state}` as Key) : t(done ? 'ck_none' : 'ck_later')}{x.check?.at && Date.now() - Date.parse(x.check.at) > 60_000 ? <>{t('comma')}{relativeTime(x.check.at)}</> : null}</div>
                       </div>
                     </div>
                   </td>

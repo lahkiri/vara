@@ -7,7 +7,7 @@ import type { ApprovalAnswer, ApprovalAsk } from '../core/types.js'
  *  - `block`: never listed, searched, read or changed.
  *  - `ask` (the default): never listed or searched; opening or changing one by its exact path needs a fresh yes
  *    from the person — also in auto mode, and never from a headless run or a sub-agent.
- *  - `open`: the agent treats them like any file (the owner's explicit choice, Settings → Agent → Private files).
+ *  - `open`: the agent treats them like any file (the owner's explicit choice, Settings → Permissions → Open private files).
  *
  * The owner's bypass mode is `open` for that session whatever this setting says: bypass is the highest
  * permission and nothing in it waits (the engine sets it; the warning where the mode is chosen says so).
@@ -54,7 +54,7 @@ export async function privateGate(rel: string, ctx: PrivacyContext, verb: 'read'
   const policy = privacyOf(ctx)
   if (policy === 'open') return null
   if (ctx.guest) return `${rel} is one of the owner's private files (dot-files, .env, keys, credentials): a guest's agent cannot open, list or search it.`
-  if (policy === 'block') return `${rel} is a private file (dot-folders, .env, keys, credentials). The owner keeps these out of the agent's reach (Settings → Agent → Private files). Do not try another way to read it.`
+  if (policy === 'block') return `${rel} is a private file (dot-folders, .env, keys, credentials). The owner keeps these out of the agent's reach (Settings → Permissions → Open private files). Do not try another way to read it.`
   if (!ctx.approvePrivate) return `${rel} is a private file, and nobody is here to allow opening it. Do not try another way to read it; ask the user.`
   const what = verb === 'read' ? 'read' : verb === 'change' ? 'change' : 'delete'
   const answer = await ctx.approvePrivate({ action: 'private_file', kind: 'private', title: `Let the agent ${what} a private file: ${rel}`, detail: `${rel} looks private (a dot-folder, .env, key or credentials file). Allow only if you asked for this.`, rulePattern: rel })

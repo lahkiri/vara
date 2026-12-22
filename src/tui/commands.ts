@@ -42,7 +42,7 @@ export const COMMANDS: CommandDef[] = [
   { name: '/agents', group: 'agent', args: '[cancel <id|all> | report | list]', description: 'Sub-agents of this session: roles, status, cost, reports; cancel one or all' },
   { name: '/connectors', group: 'extend', args: '[add <id>]', description: 'Ready-made connectors (GitHub, Notion, Sentry…); add one with its token' },
   { name: '/think', group: 'agent', args: '[off|low|medium|high]', description: 'Reasoning level for the current model (if it supports it)' },
-  { name: '/gateway', group: 'extend', args: '[telegram|discord|slack] [pair|unpair]', description: 'Messaging gateways: status, make a pairing code, or disconnect a chat (full setup: vara gateway <name> setup, or Settings → Gateways in the browser)' },
+  { name: '/gateway', group: 'extend', args: '[telegram|discord|slack] [pair|unpair]', description: 'Messaging gateways: status, make a pairing code, or disconnect a chat (full setup: vara gateway <name> setup, or Settings → Messaging apps in the browser)' },
   { name: '/undo', group: 'files', args: '[n]', description: 'Put back the last n file changes the agent made (default 1); /checkpoints lists them' },
   { name: '/diff', group: 'files', description: 'Every change this session made to the files, line by line' },
   { name: '/checkpoints', group: 'files', description: 'The file changes the agent made in this session that /undo can put back' },

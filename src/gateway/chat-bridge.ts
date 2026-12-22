@@ -192,7 +192,7 @@ export class ChatBridge {
       case 'unpair':
         this.close()
         await unpair(this.file)
-        return this.out.send(chat, 'Disconnected. Pair again from VARA (Settings → Gateways, or vara gateway <platform> pair).')
+        return this.out.send(chat, 'Disconnected. Pair again from VARA (Settings → Messaging apps, or vara gateway <platform> pair).')
       default:
         return this.relay(state, chat, text)
     }

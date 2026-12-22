@@ -93,7 +93,7 @@ export async function shellReachGate(
   if (ctx.guest) return { refusal: `Refused: this command ${why}. A guest's agent works only inside the chat's folder.`, command }
   if (policy === 'block')
     return {
-      refusal: `Refused: this command ${why}. The owner keeps the agent inside the chat's folder and away from private files (Settings → Agent → Private files). Do not try another way.`,
+      refusal: `Refused: this command ${why}. The owner keeps the agent inside the chat's folder and away from private files (Settings → Permissions → Open private files). Do not try another way.`,
       command,
     }
   if (opts.alreadyApproved) return { refusal: null, command }

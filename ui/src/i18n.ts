@@ -104,7 +104,7 @@ const en = {
   state_completed: 'done',
   state_completed_unchecked: 'done · not checked',
   verify_checked: 'Checked by',
-  verify_unchecked: 'Done on the agent’s own report: no check command is set for this chat, so nothing ran to prove it. Set one in Settings → Agent (e.g. npm test).',
+  verify_unchecked: 'Done on the agent’s own report: no check command is set for this chat, so nothing ran to prove it. Set one in Settings → How it works (e.g. npm test).',
   state_failed: 'failed',
   state_stopped: 'stopped',
   intent_chat: 'chat',
@@ -570,9 +570,9 @@ const en = {
   sv_sub: 'Sub-agents with their own small context',
   sv_none: 'Nothing saved yet. Savings appear as the session grows.',
   costUnknownHelp: 'This provider did not report usage, so the price cannot be worked out.',
-  tokensIn: 'tokens in',
-  tokensCached: 'from cache',
-  tokensOut: 'tokens out',
+  tokensIn: 'Tokens in',
+  tokensCached: 'From the cache',
+  tokensOut: 'Tokens out',
   contextTitle: 'Context',
   ctx_window: 'window ~{n} tokens',
   ctx_src_configured: 'set by you',
@@ -1504,6 +1504,8 @@ const en = {
   cmd_scheduleHelp: 'Work that starts on its own',
   cmd_diff: 'Changes',
   cmd_diffHelp: 'Every change this session made to the files, line by line',
+  co_toolCalls: 'Tool calls',
+  co_modelCalls: 'Model calls',
 } as const
 
 export type Key = keyof typeof en
@@ -1610,7 +1612,7 @@ const ar: Record<Key, string> = {
   state_completed: 'مكتمل',
   state_completed_unchecked: 'مكتمل · بلا فحص',
   verify_checked: 'فحصه الأمر',
-  verify_unchecked: 'اكتمل بحسب تقرير الوكيل نفسه: لا يوجد أمر فحص لهذه المحادثة، فلم يُشغَّل شيء يثبت ذلك. اضبط أمرًا في الإعدادات ← الوكيل (مثل npm test).',
+  verify_unchecked: 'اكتمل بحسب تقرير الوكيل نفسه: لا يوجد أمر فحص لهذه المحادثة، فلم يُشغَّل شيء يثبت ذلك. اضبط أمرًا في الإعدادات ← طريقة العمل (مثل npm test).',
   state_failed: 'فشل',
   state_stopped: 'متوقف',
   intent_chat: 'دردشة',
@@ -3005,6 +3007,8 @@ const ar: Record<Key, string> = {
   cmd_scheduleHelp: 'عمل يبدأ من تلقاء نفسه',
   cmd_diff: 'التغييرات',
   cmd_diffHelp: 'كل ما غيّرته هذه الجلسة في الملفات، سطرًا سطرًا',
+  co_toolCalls: 'استدعاءات الأدوات',
+  co_modelCalls: 'استدعاءات النموذج',
 }
 
 const dictionaries: Record<Lang, Record<Key, string>> = { en, ar }

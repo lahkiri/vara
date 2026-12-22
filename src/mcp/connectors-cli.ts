@@ -70,7 +70,7 @@ export function askHidden(question: string): Promise<string> {
   })
 }
 
-/** `vara connectors [list | add <id> | remove <id>]` — the same catalogue as the web Settings → Connectors tab. */
+/** `vara connectors [list | add <id> | remove <id>]` — the same catalogue as the web Settings → Tools tab. */
 export async function connectorsCommand(args: string[]): Promise<void> {
   const sub = args[0] ?? 'list'
   const config = await loadConfig()

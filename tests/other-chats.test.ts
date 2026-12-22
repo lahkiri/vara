@@ -86,7 +86,7 @@ describe('reading another chat', () => {
     const ctx = ctxFor(me, () => withChats('off'))
     const t = await varaSystemTool.execute({ topic: 'session', id: other.id, section: 'transcript' }, ctx)
     expect(t.ok).toBe(false)
-    expect(t.output).toMatch(/Other chats/)
+    expect(t.output).toMatch(/Read your other sessions/)
     expect((await varaSystemTool.execute({ topic: 'session', id: other.id, section: 'evidence' }, ctx)).ok).toBe(false)
     expect((await varaSystemTool.execute({ topic: 'session', id: other.id }, ctx)).ok).toBe(true)
     const mine = await varaSystemTool.execute({ topic: 'session', id: me.id, section: 'transcript' }, ctx)
@@ -102,7 +102,7 @@ describe('reading another chat', () => {
     const ctx = ctxFor(me, () => withChats(setting))
     const off = await chatReadTool.execute({ action: 'list' }, ctx)
     expect(off.ok).toBe(false)
-    expect(off.output).toMatch(/Other chats/)
+    expect(off.output).toMatch(/Read your other sessions/)
 
     setting = 'all'
     const list = await chatReadTool.execute({ action: 'list' }, ctx)

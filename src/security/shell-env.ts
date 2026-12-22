@@ -46,7 +46,7 @@ export function internalSecretNames(config: VaraConfig, env: NodeJS.ProcessEnv =
   for (const s of Object.values(config.mcp?.servers ?? {})) {
     for (const n of s.secretEnv ?? []) add(n)
     add(s.bearerSecret)
-    // A key sent in another header is referenced as ${NAME} (Settings → MCP → Key, e.g. X-API-Key).
+    // A key sent in another header is referenced as ${NAME} (Settings → Tools, its key, e.g. X-API-Key).
     for (const v of Object.values(s.headers ?? {})) for (const m of String(v).matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) add(m[1])
   }
   for (const n of Object.values(config.agent?.webSearch?.keyNames ?? {})) add(n)

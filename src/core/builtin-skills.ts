@@ -68,7 +68,7 @@ export const BUILTIN_SKILLS: Skill[] = [
     description: 'Install or connect an MCP server / connector ("install an MCP server for Y", "connect GitHub")',
     body: `# Setting up an MCP server
 1. Look first: \`vara_system\` topics "connectors" (ready-made, checked entries) and "mcp" (what is already connected and whether it is working).
-2. If a connector matches, prefer it: \`connector_manage\` add. If it needs a token that is not stored yet (the topic shows \`stored: false\`), STOP and tell the user to run \`vara connectors add <id>\` (or Settings → Connectors) and then ask again. You cannot be given the token and must not ask for it in the chat.
+2. If a connector matches, prefer it: \`connector_manage\` add. If it needs a token that is not stored yet (the topic shows \`stored: false\`), STOP and tell the user to run \`vara connectors add <id>\` (or Settings → Tools) and then ask again. You cannot be given the token and must not ask for it in the chat.
 3. Otherwise find the server's real command or URL (the project's README, or ask the user; do not invent package names). Typical forms: \`npx -y @scope/server-name\`, \`uvx package\`, or an https URL.
 4. Call \`mcp_manage\` action "add" with a short name and the exact command. Adding RUNS a program on this machine: the user sees the full command line and approves. Never put a secret in the command line; if the server needs one, say its environment variable name and tell the user to store it in the vault (\`vara secret set NAME\`) and reference it from the MCP screen.
 5. After it is added, check with \`vara_system\` topic "mcp": status "ready" and a tool count means it works; an error means read it (it is scrubbed), fix the command, and try again — or report plainly that it failed.

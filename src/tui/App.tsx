@@ -1026,7 +1026,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
             const c = findConnector(rest[1] ?? '')
             if (!c) return push({ kind: 'note', text: `unknown connector "${rest[1] ?? ''}" — /connectors lists them`, color: 'red' })
             if (servers[c.id]) return push({ kind: 'note', text: `${c.name} is already connected`, color: 'gray' })
-            if (c.oauth) return push({ kind: 'note', text: `${c.name} signs in with your browser. Run: vara connectors login ${c.id}  (or press Connect in the web UI: Settings → Connectors)`, color: 'yellow' })
+            if (c.oauth) return push({ kind: 'note', text: `${c.name} signs in with your browser. Run: vara connectors login ${c.id}  (or press Connect in the web UI: Settings → Tools)`, color: 'yellow' })
             const missing = c.secrets.filter((s) => !have.has(s.name))
             if (missing.length) {
               return push({ kind: 'note', text: `${c.name} needs ${missing.map((s) => s.name).join(', ')} in the vault. Run: vara connectors add ${c.id}  (it asks for the value without showing it)`, color: 'yellow' })
@@ -1150,7 +1150,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
             const ps = await pairingStatus(gatewayFile(g.id))
             lines.push(g.id.padEnd(9) + (g.secrets.every((s) => have[s.name]) ? 'token set ' : 'no token  ') + (cfg[g.id]?.enabled ? 'on  ' : 'off ') + (ps.paired ? 'paired' : ps.code ? 'waiting for "pair ' + ps.code + '"' : 'not paired'))
           }
-          push({ kind: 'note', text: ['Gateways (talk to VARA from a messaging app):', ...lines, '', 'Set one up: vara gateway <telegram|discord|slack> setup, or Settings → Gateways in the browser. /gateway <id> pair makes a code.'].join(String.fromCharCode(10)), color: 'gray' })
+          push({ kind: 'note', text: ['Gateways (talk to VARA from a messaging app):', ...lines, '', 'Set one up: vara gateway <telegram|discord|slack> setup, or Settings → Messaging apps in the browser. /gateway <id> pair makes a code.'].join(String.fromCharCode(10)), color: 'gray' })
         })()
         return
       }

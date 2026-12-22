@@ -124,7 +124,7 @@ export function makeGatewayControl(d: GatewayDeps): GatewayControl {
         } else if (want && !running.has(p.id)) {
           const secrets = Object.fromEntries(p.secrets.map((s) => [s.name, have[s.name]!]))
           running.set(p.id, p.start({ secrets, agent: d.agent(), file: fileFor(p.id), log: (l) => d.log(l), ...(d.fetchImpl ? { fetchImpl: d.fetchImpl } : {}) }))
-          d.log(`${p.name} gateway on: pair it with a code (Settings → Gateways, or vara gateway ${p.id} pair)`)
+          d.log(`${p.name} gateway on: pair it with a code (Settings → Messaging apps, or vara gateway ${p.id} pair)`)
         }
       }
     },

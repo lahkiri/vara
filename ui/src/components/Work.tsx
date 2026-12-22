@@ -51,13 +51,13 @@ function CostTab({ view, insights }: { view: SessionView; insights: Insights | n
       <h1 className="num">{cost ?? t('co_unknown')}</h1>
       <p className="t2">{cost === null && u.modelCalls > 0 ? t('costUnknownHelp') : t('co_sub', { n: u.modelCalls })}</p>
       <Part title={t('co_tokens')}>
-        {kv([[t('tokensIn'), formatTokens(u.inputTokens)], ...(c?.cachedTokens ? [[t('tokensCached'), formatTokens(c.cachedTokens)] as [string, ReactNode]] : []), [t('tokensOut'), formatTokens(u.outputTokens)], [t('tools'), u.toolCalls]])}
+        {kv([[t('tokensIn'), formatTokens(u.inputTokens)], ...(c?.cachedTokens ? [[t('tokensCached'), formatTokens(c.cachedTokens)] as [string, ReactNode]] : []), [t('tokensOut'), formatTokens(u.outputTokens)], [t('co_toolCalls'), u.toolCalls]])}
       </Part>
       {insights ? (
         <Part title={t('co_room')} about={`${t('ctx_window', { n: formatTokens(insights.context.windowTokens) })}${t('comma')}${t(`ctx_src_${insights.context.source}` as Key)}`}>
           <Meter value={insights.context.usedTokens} max={insights.context.requestBudgetTokens} label={t('contextTitle')} />
           {b ? <Meter value={b.turns} max={b.maxTurns} label={t('a_turns')} /> : null}
-          {b ? <Meter value={b.modelCalls} max={b.maxModelCalls} label={t('calls')} /> : null}
+          {b ? <Meter value={b.modelCalls} max={b.maxModelCalls} label={t('co_modelCalls')} /> : null}
         </Part>
       ) : null}
       <Part title={t('sv_title')}>{saved.length ? kv(saved) : <p className="t3">{t('sv_none')}</p>}</Part>

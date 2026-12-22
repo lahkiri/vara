@@ -212,7 +212,7 @@ class HttpTransport implements Transport {
     const auth: Record<string, string> = {}
     if (this.tokens) {
       const t = await this.tokens(force)
-      if (!t) throw new McpAuthError(0, 'not signed in: press Sign in under Settings → MCP (or Connectors)')
+      if (!t) throw new McpAuthError(0, 'not signed in: press Sign in under Settings → Tools')
       auth['authorization'] = `Bearer ${t}`
     }
     return fetch(this.url, {
