@@ -12,6 +12,7 @@ import io.github.lahkiri.vara.mobile.ui.SpendState
 import io.github.lahkiri.vara.mobile.ui.WorkActions
 import io.github.lahkiri.vara.mobile.ui.WorkState
 import io.github.lahkiri.vara.mobile.ui.WorkTab
+import io.github.lahkiri.vara.mobile.linux.LinuxEnv
 import io.github.lahkiri.vara.mobile.ui.apart
 import io.github.lahkiri.vara.mobile.ui.shortModel
 import org.json.JSONArray
@@ -68,7 +69,20 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
 
     protected fun s(path: String = "") = "/api/sessions/$id$path"
 
-    override fun start() = load()
+    override fun start() {
+        // What was kept is there to read at once; the host's own answer replaces it.
+        App.io.execute {
+            val copy = kept()
+            App.main.post {
+                if (closed || state != null || copy == null) return@post
+                rc.load(copy.first)
+                rc.copyFrom = copy.second
+                rc.conn = Conn.CONNECTING
+                publish()
+            }
+        }
+        load()
+    }
 
     override fun close() {
         closed = true
@@ -81,9 +95,12 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
     private fun active(): HostProvider? = providers?.let { p -> p.providers.firstOrNull { it.active } ?: p.providers.firstOrNull { it.name == p.activeName } }
     private fun modelRow(): HostModel? = active()?.models?.firstOrNull { it.id == rc.model }
 
+    protected open val starting: Boolean get() = false
+
     protected fun publish() {
         state = rc.state(outbox?.forSession(id) ?: emptyList()).copy(
             outsideHidden = app.prefs.noteHidden(key),
+            linuxStarting = starting,
             provider = active()?.label,
             thinking = modelRow()?.takeIf { it.thinkingLevels.isNotEmpty() }?.let { it.thinking ?: it.thinkingLevels.first() },
         )
@@ -202,6 +219,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         setThinking = if (modelRow()?.thinkingLevels?.isNotEmpty() == true) ::pickThinking else null,
         // The host refuses anyone but the owner; the banner shows only to the owner (the view says so only to them).
         trustFolder = { post("/trust-folder", reload = true) { act.toast(act.getString(R.string.chat_trusted)) } },
+        pickFolder = if (rc.folder != null) ::pickFolder else null,
         undoAll = { act.confirmUndoAll { undo(JSONObject().put("all", true)) } },
         undoLast = { undo(JSONObject().put("count", 1)) },
         shorten = ::shorten,
@@ -260,6 +278,17 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
                 next
             }, { next -> if (next != null) providers = next; rc.model = m.id; rc.problem = null; publish() })
         }, if (many) act.getString(R.string.models_switch) else null))
+    }
+
+    /** Another folder for this session. One that was refused goes on there by itself: that is what the person came for. */
+    private fun pickFolder() = act.pickFolder(::call, rc.folder.takeIf { !rc.folderRefused }) { path ->
+        val refused = rc.folderRefused
+        post("/folder", JSONObject().put("path", path)) {
+            rc.folder = path
+            rc.folderRefused = false
+            publish()
+            if (refused) send(act.getString(R.string.chat_folder_say, path)) else act.toast(act.getString(R.string.chat_folder_done))
+        }
     }
 
     private fun undo(body: JSONObject) = post("/undo", body) { answer ->
@@ -402,6 +431,16 @@ class RemoteChat(act: MainActivity, model: AppModel, id: String) : HostChat(act,
 
     /** Spec §4.3, computer → phone: a new phone session from the words so far. The phone's limits apply from here. */
     private fun continueHere(nav: Nav) {
+        if (app.linux.installed() != null) {
+            val words = JSONArray().apply { for ((role, text) in rc.history()) put(JSONObject().put("role", role).put("content", text)) }
+            val bundle = JSONObject().put("uid", java.util.UUID.randomUUID().toString()).put("title", rc.title).put("mode", "build").put("history", words)
+            act.work({
+                app.needLinux()
+                if (!app.linuxLink.hasModel() && !app.shareModelWithLinux()) throw java.io.IOException(act.getString(R.string.lx_need_model))
+                JSONObject(app.linuxLink.call("POST", "/api/sessions/import", bundle)).getString("id")
+            }, { nav.openChat("l:$it") })
+            return
+        }
         if (app.models.active() == null) {
             act.toast(act.getString(R.string.need_key))
             nav.openProvider()
@@ -416,8 +455,14 @@ class RemoteChat(act: MainActivity, model: AppModel, id: String) : HostChat(act,
 /** A session in the VARA inside this phone's Linux, over 127.0.0.1 with its owner token. Keyed "l:<id>". */
 class LinuxChat(act: MainActivity, model: AppModel, id: String) : HostChat(act, model, id, "l", HostTarget.LINUX) {
     override val source: StreamSource get() = app.linuxLink
-    override fun call(method: String, path: String, body: JSONObject?): String = app.linuxLink.call(method, path, body)
-    override fun upload(name: String, bytes: ByteArray): String = app.linuxLink.upload(name, bytes)
+    /** Linux is started when it is off: the person opened a session, not a machine. */
+    override fun call(method: String, path: String, body: JSONObject?): String { app.needLinux(); return app.linuxLink.call(method, path, body) }
+    override fun upload(name: String, bytes: ByteArray): String { app.needLinux(); return app.linuxLink.upload(name, bytes) }
+    override fun keep(view: JSONObject) { app.linuxMirror.saveSession(id, view) }
+    override fun kept(): Pair<JSONObject, String>? = app.linuxMirror.session(id)
+    override val starting: Boolean get() = !app.linux.running && app.linux.status.phase != LinuxEnv.Phase.FAILED
+    /** Linux came up or went away: read the session again, or say that it is starting. */
+    fun linuxChanged() { if (closed) return; if (app.linux.running && rc.conn != Conn.LIVE) load() else if (state != null) publish() }
     /** The preview runs on this phone: its own address opens as it is. */
     override fun relayed(url: String): PreviewRelay? = null
 }

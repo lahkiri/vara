@@ -95,8 +95,8 @@ data class ChatActions(
     val pause: () -> Unit,
     val stop: () -> Unit,
     val moveToComputer: () -> Unit = {},
-    /** Phone session (light engine) → the Linux VARA on this phone, one tap. */
-    val continueOnLinux: () -> Unit = {},
+    /** Put the full agent on this phone: a light session goes on in it. */
+    val installLinux: (() -> Unit)? = null,
     val continueHere: () -> Unit = {},
     val files: (() -> Unit)? = null,
     val openMoved: () -> Unit = {},
@@ -111,6 +111,8 @@ data class ChatActions(
     val setMode: (() -> Unit)? = null,
     /** Change what the agent may do without asking (owner only; null when not allowed). */
     val setPermissions: (() -> Unit)? = null,
+    /** Go on in another folder (owner only). */
+    val pickFolder: (() -> Unit)? = null,
     /** Trust the chat's folder as it is now (owner only; null where the host cannot). */
     val trustFolder: (() -> Unit)? = null,
     val undoAll: (() -> Unit)? = null,
@@ -162,7 +164,6 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
                             if (!s.running) a.undoLast?.let { entry(R.string.undo_last, VIcons.History, it) }
                             if (!s.running) a.shorten?.let { entry(R.string.compact, VIcons.Collapse, it) }
                             a.export?.let { entry(R.string.export, VIcons.Share, it) }
-                            if (s.canContinueOnLinux) entry(R.string.continue_on_linux, VIcons.Server, a.continueOnLinux)
                             if (s.canMoveToComputer) entry(R.string.move_to_computer, VIcons.Move, a.moveToComputer)
                             if (s.canContinueHere) entry(R.string.continue_here, VIcons.Phone, a.continueHere)
                             entry(R.string.end_session, VIcons.Close, a.stop)
@@ -179,6 +180,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
                 s.movedTo != null -> Banner(stringResource(R.string.chat_moved, placeName(s.movedTo)), "info", VIcons.Move) {
                     Text(stringResource(R.string.open), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = a.openMoved).padding(6.dp))
                 }
+                s.linuxStarting -> Banner(stringResource(R.string.chat_linux_starting), "info", VIcons.Refresh)
                 s.conn == Conn.OFFLINE -> Banner(
                     if (s.copyFrom != null) stringResource(R.string.chat_offline_copy, shortTime(s.copyFrom)) else stringResource(R.string.chat_offline),
                     "warn", VIcons.Offline,
@@ -190,6 +192,13 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
                 // An approval holds the work up: it is answered from wherever you are.
                 s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
                 return@Column
+            }
+            // A chat on a home or system folder can do nothing there: the way on is a project folder.
+            if (s.folderRefused) Banner(stringResource(R.string.chat_folder_refused), "warn", VIcons.Folder) {
+                a.pickFolder?.let { pick -> TextButton(onClick = pick) { Text(stringResource(R.string.chat_folder_choose)) } }
+            }
+            if (s.light) a.installLinux?.let { go ->
+                Banner(stringResource(R.string.chat_light), "info", VIcons.Phone) { TextButton(onClick = go) { Text(stringResource(R.string.rs_full_install)) } }
             }
             // The folder's own files are not used until the owner has read them. The note goes when they are trusted, or with the cross.
             var projectNote by rememberSaveable(s.projectOff) { mutableStateOf(true) }
@@ -627,13 +636,13 @@ internal fun splitQuestion(text: String): Pair<String, List<String>> {
 }
 
 /**
- * What the session runs with (mode, model, cost and limit, each tappable when it can be changed), then the box.
+ * The box, with one button for what the session runs with (model, mode, permissions, folder, cost and limit).
  * While the agent works the send button becomes a stop button, so stopping is where the eye already is.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Composer(s: ChatState, a: ChatActions, draft: String, onDraft: (String) -> Unit) {
     var picks by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
+    var sheet by rememberSaveable { mutableStateOf(false) }
     val hints = Slash.suggestions(draft, s.skills)
     val called = Mentions.suggestions(draft, s.agents)
     val ready = draft.isNotBlank() || picks.isNotEmpty()
@@ -652,28 +661,24 @@ private fun Composer(s: ChatState, a: ChatActions, draft: String, onDraft: (Stri
                 else SendButton(ready, onClick = { a.send(if (draft.isBlank()) "" else Slash.expand(draft.trim(), s.skills), picks); onDraft(""); picks = emptyList() })
             },
         ) {
-            // Wraps onto a second line rather than cutting the model to one letter ("d…").
-            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (s.mode != null) InfoChip(modeName(s.mode), a.setMode)
-                if (s.permissions != null) InfoChip(permName(s.permissions), a.setPermissions)
-                if (s.model != null) InfoChip(shortModel(s.model), a.pickModel, Modifier.widthIn(max = 200.dp))
-                if (s.thinking != null) InfoChip(stringResource(R.string.thinking_chip, thinkingName(s.thinking)), a.setThinking)
-                val limit = limitLabel(s.budgetUsd)
-                InfoChip(apart(costShort(s.costUsd, s.costPartial, s.tokens)) + (limit?.let { " / " + apart(it) } ?: ""), a.setLimit ?: a.work?.let { w -> { w.tab(WorkTab.COST) } })
-            }
+            // Nothing asks in bypass: that is said here, in the colour of what needs watching.
+            val free = s.permissions == "bypass"
+            RunButton(runWith(s.mode, s.model), if (free) VIcons.Shield else VIcons.Tune, if (free) Vara.colors.waiting else Vara.colors.muted) { sheet = true }
         }
     }
+    if (sheet) VaraSheet({ sheet = false }) { ChatSheet(s, a) { sheet = false } }
 }
 
 /** The send button, or the stop button while the agent works and nothing is typed: stopping is where the eye already is. */
 @Composable
-fun SendButton(enabled: Boolean, onClick: () -> Unit, stop: Boolean = false) {
+fun SendButton(enabled: Boolean, onClick: () -> Unit, stop: Boolean = false, busy: Boolean = false) {
     val fill = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
     Box(
         Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(fill).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (stop) Box(Modifier.size(13.dp).background(MaterialTheme.colorScheme.onPrimary, RoundedCornerShape(2.dp)).semantics { contentDescription = "stop" })
+        if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = Vara.colors.soft, strokeWidth = 2.dp)
+        else if (stop) Box(Modifier.size(13.dp).background(MaterialTheme.colorScheme.onPrimary, RoundedCornerShape(2.dp)).semantics { contentDescription = "stop" })
         else Icon(VIcons.Up, stringResource(R.string.send), tint = if (enabled) MaterialTheme.colorScheme.onPrimary else Vara.colors.muted, modifier = Modifier.size(20.dp))
     }
 }
@@ -769,20 +774,6 @@ private fun SkillHints(hints: List<SkillHint>, pick: (SkillHint) -> Unit) {
             }
         }
     }
-}
-
-/** A quiet label under the message: what it runs with. Brighter, and tappable, when it can be changed. */
-@Composable
-private fun InfoChip(text: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
-    val m = if (onClick != null) modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClick = onClick) else modifier
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-        color = if (onClick != null) Vara.colors.soft else Vara.colors.muted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = m.padding(horizontal = 6.dp, vertical = 5.dp),
-    )
 }
 
 @Composable

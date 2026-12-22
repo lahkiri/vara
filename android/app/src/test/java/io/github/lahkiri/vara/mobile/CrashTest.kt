@@ -57,4 +57,13 @@ class CrashTest {
         assertNull(Crash.write(RuntimeException("too early")))
         assertNull(Crash.summary())
     }
+
+    @Test fun `a report from before an update says which version it came from`() {
+        val d = dir()
+        java.io.File(d.apply { mkdirs() }, "crash-1.txt").writeText("at: 2026-12-22T14:47:04Z\nthread: vara-linux-log\nbuild: VARA 0.8.2-beta.54 (8020054) \u00b7 Android 15\njava.io.InterruptedIOException: read interrupted\n")
+        Crash.useDir(d)
+        assertEquals("0.8.2-beta.54", Crash.older("0.8.2-beta.55"))
+        assertNull(Crash.older("0.8.2-beta.54"))
+        assertTrue(Crash.summary()!!.startsWith("java.io.InterruptedIOException"))
+    }
 }

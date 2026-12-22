@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.lahkiri.vara.mobile.PickedFile
 import io.github.lahkiri.vara.mobile.R
+import io.github.lahkiri.vara.mobile.Said
 
 data class HomeState(
     val sessions: List<SessionItem>,
@@ -56,12 +57,16 @@ data class HomeState(
     val now: Long = System.currentTimeMillis(),
     val phoneStart: StartSet = StartSet(),
     val hostStart: StartSet = StartSet(),
+    val linux: PhoneLinux = PhoneLinux(),
+    val workspaces: List<Workspace> = emptyList(),
+    val browse: FolderBrowse = FolderBrowse(),
+    /** A new session is being started, or could not be. */
+    val starting: Boolean = false,
+    val startError: Said? = null,
 )
 
 class HomeActions(
     val open: (SessionItem) -> Unit,
-    /** The full form: mode, workspace. */
-    val options: () -> Unit,
     val refresh: () -> Unit,
     val settings: () -> Unit,
     /** Everything that waits, answered from one place. */
@@ -72,6 +77,11 @@ class HomeActions(
     val start: (Place, StartChoice, String, List<PickedFile>) -> Unit,
     /** All the models of a place, and their keys. */
     val models: (Place) -> Unit = {},
+    val installLinux: () -> Unit = {},
+    val browse: (Place, String) -> Unit = { _, _ -> },
+    /** The sheet with what a session runs with was opened. */
+    val choosing: () -> Unit = {},
+    val dismissError: () -> Unit = {},
 )
 
 enum class HomeGroup { NEEDS, TODAY, EARLIER }
@@ -153,10 +163,9 @@ private fun Greeting(s: HomeState, a: HomeActions) {
 }
 
 /**
- * Type and go. Under the words: where it runs, in which folder, with which model, and whether it only plans. Each is
- * already set to what you used last, so nothing has to be chosen.
+ * Type and go. Under the words: the clip, one button that says what it runs with, and send. What was used last is
+ * already set, so nothing has to be chosen; everything that can be is in one sheet behind that button.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StartBar(s: HomeState, a: HomeActions) {
     var draft by rememberSaveable { mutableStateOf("") }
@@ -165,61 +174,31 @@ private fun StartBar(s: HomeState, a: HomeActions) {
     var mode by rememberSaveable { mutableStateOf("build") }
     var model by rememberSaveable(place) { mutableStateOf<String?>(null) }
     var folder by rememberSaveable(place) { mutableStateOf<String?>(null) }
+    var workspace by rememberSaveable(place) { mutableStateOf<String?>(null) }
+    var sheet by rememberSaveable { mutableStateOf(false) }
     val set = if (place == Place.PHONE) s.phoneStart else s.hostStart
-    val ready = draft.isNotBlank() || picks.isNotEmpty()
+    val choice = StartChoice(mode, model, folder, workspace)
+    val ready = (draft.isNotBlank() || picks.isNotEmpty()) && !s.starting
     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
-        WriteBox(
-            draft, { draft = it }, stringResource(R.string.home_compose_hint), picks, { picks = it },
-            end = { SendButton(ready, onClick = { a.start(place, StartChoice(mode, model, folder), draft.trim(), picks); draft = ""; picks = emptyList() }) },
-        ) {
-            FlowRow(Modifier.weight(1f)) {
-                Pick(stringResource(if (place == Place.PHONE) R.string.on_phone else R.string.on_computer)) { close ->
-                    Choice(stringResource(R.string.on_phone), null, place == Place.PHONE) { place = Place.PHONE; close() }
-                    if (s.host != null) Choice(s.host.name, null, place == Place.COMPUTER) { place = Place.COMPUTER; close() }
-                    else Choice(stringResource(R.string.welcome_computer), null, false) { close(); a.connect() }
-                    Choice(stringResource(R.string.home_options), null, false) { close(); a.options() }
-                }
-                if (set.folders.isNotEmpty()) Pick(Steps.name(folder ?: set.folders.first())) { close ->
-                    for (f in set.folders) Choice(Steps.name(f), f, f == (folder ?: set.folders.first())) { folder = f; close() }
-                }
-                val current = model ?: set.model
-                if (current != null) Pick(set.models.firstOrNull { it.id == current }?.label ?: shortModel(current.substringAfterLast('\n'))) { close ->
-                    // A provider can have hundreds: the first ones here, all of them in the models screen.
-                    for (m in set.models.sortedByDescending { it.id == current }.take(24)) Choice(m.label, m.hint, m.id == current) { model = m.id; close() }
-                    Choice(stringResource(R.string.models_more), null, false) { close(); a.models(place) }
-                }
-                Pick(modeName(mode)) { close ->
-                    for (m in set.modes) Choice(modeName(m), when (m) { "plan" -> stringResource(R.string.mode_plan_help); "build" -> stringResource(R.string.mode_build_help); else -> null }, m == mode) { mode = m; close() }
-                }
+        Column {
+            if (s.startError != null) ErrorNote(s.startError, Modifier.padding(bottom = 4.dp), onClose = a.dismissError)
+            // The words stay in the box until the session is there: a failed start loses nothing.
+            WriteBox(draft, { draft = it }, stringResource(R.string.home_compose_hint), picks, { picks = it }, end = { SendButton(ready, onClick = { a.start(place, choice, draft.trim(), picks) }, busy = s.starting) }) {
+                RunButton(runWith(mode, model ?: set.model), if (place == Place.PHONE) VIcons.Phone else VIcons.Computer) { a.choosing(); sheet = true }
             }
         }
     }
-}
-
-/** A quiet word with a menu behind it. */
-@Composable
-private fun Pick(label: String, menu: @Composable (close: () -> Unit) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.clip(MaterialTheme.shapes.small).clickable { open = true }.padding(horizontal = 7.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
-            Icon(VIcons.Down, null, tint = Vara.colors.muted, modifier = Modifier.padding(start = 4.dp).size(13.dp))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { menu { open = false } }
+    if (sheet) VaraSheet({ sheet = false }) {
+        StartSheet(
+            StartSheetState(place, s.host?.name, set, choice, s.linux, s.workspaces, s.browse),
+            StartSheetActions(
+                place = { place = it }, connect = { sheet = false; a.connect() },
+                choose = { mode = it.mode; model = it.model; folder = it.folder; workspace = it.workspace },
+                models = { sheet = false; a.models(place) }, browse = { a.browse(place, it) }, installLinux = a.installLinux,
+            ),
+        )
     }
 }
-
-@Composable
-private fun Choice(label: String, hint: String?, on: Boolean, go: () -> Unit) = DropdownMenuItem(
-    text = {
-        Column(Modifier.widthIn(max = 260.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    },
-    trailingIcon = if (on) ({ Icon(VIcons.Check, null, Modifier.size(17.dp)) }) else null,
-    onClick = go,
-)
 
 /** One session: how it stands as a mark, what it is about, what it asks or how it ended, and when it was last touched. */
 @Composable

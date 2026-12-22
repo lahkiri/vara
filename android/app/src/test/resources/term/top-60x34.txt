@@ -1,0 +1,33 @@
+top - 16:44:41 up 39 days, 20:06,  7 users,  load average: 3
+Tasks:   1 total,   1 running,   0 sleeping,   0 stopped,
+%Cpu0  :  5.8 us,  9.6 sy,  0.0 ni, 84.6 id,  0.0 wa,  0.0 h
+%Cpu1  :  5.8 us,  5.8 sy,  0.0 ni, 86.5 id,  0.0 wa,  0.0 h
+%Cpu2  :  3.8 us,  3.8 sy,  0.0 ni, 88.5 id,  1.9 wa,  0.0 h
+%Cpu3  :  7.5 us,  1.9 sy,  0.0 ni, 90.6 id,  0.0 wa,  0.0 h
+MiB Mem :   7941.2 total,   1719.5 free,   4207.3 used,   24
+MiB Swap:   6144.0 total,   2164.9 free,   3979.1 used.   37
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU
+      1 root      20   0   12356   5888   3684 R   0.0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

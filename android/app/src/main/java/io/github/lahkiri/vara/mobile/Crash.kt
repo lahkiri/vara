@@ -64,6 +64,12 @@ object Crash {
         return files.mapNotNull { f -> runCatching { f.name.removePrefix("crash-").removeSuffix(".txt") to f.readText() }.getOrNull() }
     }
 
+    /** The version of the app a report came from: "0.8.2-beta.54". */
+    fun version(text: String): String? = Regex("^build: VARA (\\S+)", RegexOption.MULTILINE).find(text)?.groupValues?.get(1)
+
+    /** Whether the newest report was written by a version of the app that is no longer installed. */
+    fun older(current: String): String? = all().firstOrNull()?.second?.let(::version)?.takeIf { it != current }
+
     /** One short line for the Settings row: what threw, and when. */
     fun summary(): String? {
         val first = all().firstOrNull() ?: return null

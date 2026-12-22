@@ -102,6 +102,16 @@ class Prefs(context: Context) : HostConfig {
     var updateNotifiedTag: String?
         get() = p.getString("updateNotifiedTag", null)
         set(v) = p.edit().putString("updateNotifiedTag", v).apply()
+    /** The person wants the phone's Linux on: it starts again by itself after an update, a restart or a kill. Off after Stop. */
+    var linuxOn: Boolean
+        get() = p.getBoolean("linuxOn", true)
+        set(v) = p.edit().putBoolean("linuxOn", v).apply()
+
+    /** The size of the letters in the terminal. */
+    var terminalSp: Float
+        get() = p.getFloat("terminalSp", 12.5f)
+        set(v) = p.edit().putFloat("terminalSp", v).apply()
+
     /** "stable" or "beta": where the app and the Linux agent look for updates. */
     var channel: String
         get() = p.getString("channel", "stable") ?: "stable"

@@ -41,4 +41,13 @@ class UpdateScheduleTest {
         assertEquals(60 * 60_000L, UpdateSchedule.backgroundPeriodMs(60))
         assertEquals(1440 * 60_000L, UpdateSchedule.backgroundPeriodMs(1440))
     }
+
+    /** After the update was installed its file was still offered as "ready to install". */
+    @Test fun anInstalledUpdateIsNoLongerOffered() {
+        assertTrue(AppUpdate.done("v0.8.2-beta.55", "0.8.2-beta.55"))
+        assertTrue(AppUpdate.done("v0.8.2-beta.54", "0.8.2-beta.55"))
+        assertTrue(AppUpdate.done("v0.8.2-beta.55", "0.8.2"))
+        assertFalse(AppUpdate.done("v0.8.2-beta.56", "0.8.2-beta.55"))
+        assertTrue("a file without a name of a release is nothing to offer", AppUpdate.done(null, "0.8.2"))
+    }
 }

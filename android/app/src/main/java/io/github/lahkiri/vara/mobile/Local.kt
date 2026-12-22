@@ -79,14 +79,14 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs, private v
         }
     }
 
-    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { models.secrets() }, linuxAvailable = { linuxRunning() }, listener = { id, e ->
+    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { models.secrets() }, fullAgentHere = ::fullAgentHere, listener = { id, e ->
         for (l in listeners) l(id, e)
         if (e.optString("type") == "approval_request") Notify.message(ctx, "la:" + e.optString("id"), ctx.getString(R.string.n_approval), (store.meta(id)?.title ?: "").take(60) + " — " + e.optString("title"), "p:$id")
         if (e.optString("type") == "approval_resolved") Notify.cancel(ctx, "la:" + e.optString("id"))
     })
 
-    /** True while the Linux VARA on this phone is running (the light agent must not deny it or say "computer"). */
-    fun linuxRunning(): Boolean = (ctx.applicationContext as? App)?.linux?.status?.phase == io.github.lahkiri.vara.mobile.linux.LinuxEnv.Phase.RUNNING
+    /** The full agent is on this phone: sessions go to it, and the light one only answers what it is still working on. */
+    fun fullAgentHere(): Boolean = (ctx.applicationContext as? App)?.linux?.installed() != null
 
     fun listen(l: (String, JSONObject) -> Unit): () -> Unit {
         listeners += l
@@ -228,7 +228,7 @@ object LocalViews {
         movedTo = if (m.movedTo != null) Place.COMPUTER else null,
     )
 
-    fun chat(rt: LocalRuntime, id: String, streaming: String?, c: Context, linuxRunning: Boolean = false): ChatState? {
+    fun chat(rt: LocalRuntime, id: String, streaming: String?, c: Context, fullAgentHere: Boolean = false): ChatState? {
         val m = rt.store.meta(id) ?: return null
         val items = ArrayList<ChatItem>()
         val tools = HashMap<String, Int>()
@@ -297,8 +297,9 @@ object LocalViews {
             question = m.pendingQuestion?.let { Question("q", it) },
             problem = if (running || m.state != "failed" && m.state != "interrupted") null else Problem(m.problem ?: if (m.state == "interrupted") "provider_down" else "unknown", m.stateReason),
             canMoveToComputer = m.movedTo == null && !running,
-            canContinueOnLinux = m.movedTo == null && !running && linuxRunning,
-            movedTo = if (m.movedTo != null) Place.COMPUTER else null,
+            light = m.movedTo == null && !fullAgentHere,
+            linuxStarting = m.movedTo == null && !running && fullAgentHere,
+            movedTo = if (m.movedTo == null) null else if (m.movedTo == "linux") Place.PHONE else Place.COMPUTER,
             running = running,
         )
     }

@@ -123,8 +123,13 @@ data class ChatState(
     val approvals: List<Approval> = emptyList(),
     val question: Question? = null,
     val canMoveToComputer: Boolean = false,
-    /** A light phone session while Linux on this phone runs: one tap hands the words to the Linux engine. */
-    val canContinueOnLinux: Boolean = false,
+    /** A session of the light agent, without the full one on this phone: no commands and no tabs until that is installed. */
+    val light: Boolean = false,
+    /** The phone's Linux, which this session needs, is starting. */
+    val linuxStarting: Boolean = false,
+    /** Where the session works, and whether VARA refuses to work there (a home or system folder). */
+    val folder: String? = null,
+    val folderRefused: Boolean = false,
     val canContinueHere: Boolean = false,
     val movedTo: Place? = null,
     val running: Boolean = false,
@@ -217,7 +222,7 @@ data class StartSet(
 data class StartOption(val id: String, val label: String, val hint: String? = null)
 
 /** What was chosen in the box: null leaves the place's own default. */
-data class StartChoice(val mode: String = "build", val model: String? = null, val folder: String? = null)
+data class StartChoice(val mode: String = "build", val model: String? = null, val folder: String? = null, val workspace: String? = null)
 
 data class CostRow(val label: String, val place: Place?, val costUsd: Double?, val partial: Boolean, val sessions: Int)
 

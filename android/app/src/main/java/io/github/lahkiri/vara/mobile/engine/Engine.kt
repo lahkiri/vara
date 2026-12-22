@@ -61,8 +61,8 @@ class Engine(
     private val listener: (sessionId: String, event: JSONObject) -> Unit = { _, _ -> },
     private val approvalTimeoutMs: Long = 15 * 60_000,
     private val maxStepsPerMessage: Int = 40,
-    /** True while the Linux VARA on this phone is running: the light agent may point to its shell, npm and git. */
-    private val linuxAvailable: () -> Boolean = { false },
+    /** The full agent is installed in this phone's Linux: work this one cannot do belongs there. */
+    private val fullAgentHere: () -> Boolean = { false },
 ) {
     fun create(title: String, mode: String, provider: String, model: String, budgetUsd: Double): Meta =
         store.create(title, if (mode == "plan") "plan" else "build", provider, model, budgetUsd)
@@ -353,15 +353,12 @@ class Engine(
         return buildString {
             append("You are VARA, a coding and writing agent running inside the VARA app on the user's Android phone. ")
             append("You work in this session's private folder only; paths are relative to it. Your tools: $tools. ")
-            if (linuxAvailable()) {
-                append("The full VARA engine is running in Linux on this same phone, with shell, npm, git and tests. ")
-                append("This light session cannot run commands itself and cannot reach the local network. ")
-                append("If a task needs a shell, git, npm, tests or the project folder, say so plainly and tell the user that Linux on this phone can run it: ")
-                append("they can tap Continue on Linux to hand this conversation to the Linux engine in one tap. ")
-                append("Do not tell them to move to a computer: the full engine is on this phone. ")
+            if (fullAgentHere()) {
+                append("The full VARA, with shell, npm, git and tests, is on this same phone, and this conversation goes on in it by itself once your turn ends. ")
+                append("If a task needs a command, say so in one sentence and stop: the full VARA does it with the user's next message. Never send them to a menu, a setting or a computer for it. ")
             } else {
                 append("You cannot run code, a shell, git, npm or tests here, and you cannot reach the local network. ")
-                append("If a task needs those, say so plainly and suggest moving the session to the user's computer (Move to my computer in the menu). ")
+                append("If a task needs those, say so plainly: the full VARA, which can do them on this same phone without a computer, installs with the button at the top of this conversation. ")
             }
             if (m.mode == "plan") append("This session is in plan mode: read and think only; you cannot change files. ")
             else append("Every file change and the first fetch from each web host waits for the user's approval; if they decline, do not retry. ")
@@ -433,7 +430,7 @@ class Engine(
         m.state = "moved"
         store.save(m)
         emit(id, "session_migrated", Json.obj("to" to to, "remoteId" to remoteId))
-        store.auditAdd("Moved “${m.title.take(80)}” to the computer", "phone session $id", "moved", m.title.take(80), Json.obj("session" to id))
+        store.auditAdd("Moved “${m.title.take(80)}” to the $to", "phone session $id", "moved", m.title.take(80), Json.obj("session" to id))
     }
 }
 

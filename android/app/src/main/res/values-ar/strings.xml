@@ -21,7 +21,6 @@
     <string name="pair_bad_signature">توقف: الإجابة غير موقّعة لمفتاح هذا الهاتف. قد يكون أحد على الشبكة في المنتصف. اربط على شبكة تثق بها.</string>
     <string name="pair_rejected">رفض الحاسوب هذا الهاتف.</string>
     <string name="pair_timeout">لم يقبل أحد في الوقت. اعرض رمزًا جديدًا على الحاسوب وحاول مجددًا.</string>
-    <string name="new_task_hint">مهمة جديدة للوكيل…</string>
     <string name="needs_you">يحتاجك</string>
     <string name="needs_nothing">لا شيء ينتظرك.</string>
     <string name="via_local">الشبكة نفسها</string>
@@ -117,8 +116,7 @@
     <string name="ap_edit_help">النص المعدَّل هو ما سيُنفَّذ، ويُفحص من جديد كإجراء جديد.</string>
     <string name="ap_edited">عدّلته أنت</string>
     <string name="ap_by_rule">بقاعدتك المحفوظة</string>
-    <string name="pf_evidence">نجح %1$d/%2$d من سجلات الأدلة</string>
-    <string name="pf_latest">أحدث دليل: %1$s</string>
+    <string name="pf_evidence">نجح %1$d من %2$d من الفحوص</string>
     <string name="pf_decision">%1$s، انتظر %2$s، %3$s، %4$s، %5$s</string>
     <string name="pf_waiting_now">%1$d موافقة بانتظارك الآن</string>
     <string name="edit_command">الأمر</string>
@@ -167,26 +165,11 @@
     <string name="move_to_computer">انقلها إلى حاسوبي</string>
     <string name="moved_to">نُقلت إلى %1$s</string>
     <string name="needs_nothing_body">حين تطلب جلسة موافقة أو تسأل سؤالًا يظهر هنا.</string>
-    <string name="new_session">جلسة جديدة</string>
-    <string name="ns_where">أين تعمل</string>
-    <string name="ns_phone_body">%1$s بمفتاحك. ملفات في مجلد التطبيق، بلا shell.</string>
-    <string name="ns_phone_linux_body">VARA كامل: shell وnpm وgit — النواة تعمل في لينكس على هذا الهاتف.</string>
-    <string name="ns_phone_linux_needs_model">لينكس يعمل لكن بلا نموذج. أضف مفتاح الهاتف ليُشاركه، أو اضبط النموذج داخل لينكس.</string>
-    <string name="ns_phone_linux_stopped">لينكس مثبّت لكنه متوقف. شغّله للحصول على shell وnpm وgit.</string>
-    <string name="ns_linux_title">لينكس على هذا الهاتف</string>
-    <string name="ns_linux_install_body">ثبّت Alpine داخل VARA (نحو 150 ميغابايت مع Node.js وgit) لتشغيل shell وnpm وgit هنا.</string>
-    <string name="ns_linux_install">ثبّت لينكس (Alpine)</string>
-    <string name="ns_linux_start">شغّل لينكس</string>
     <string name="ns_linux_installing">جارٍ تثبيت لينكس: %1$s</string>
     <string name="ns_linux_failed">فشلت آخر خطوة في لينكس: %1$s</string>
-    <string name="ns_start_linux">ابدأ في VARA كامل</string>
-    <string name="ns_phone_needs_key">تحتاج مفتاح نموذج أولًا.</string>
-    <string name="ns_computer_body">مشاريعك، مع الأوامر وgit والاختبارات</string>
-    <string name="ns_computer_needs_pair">اقرن حاسوبك أولًا.</string>
     <string name="ns_mode">الوضع</string>
     <string name="ns_workspace">مساحة العمل</string>
     <string name="ns_no_workspace">المجلد الافتراضي</string>
-    <string name="ns_start_phone">ابدأ على هذا الهاتف</string>
     <string name="open">فتح</string>
     <string name="pair_by_hand">أو اكتب القيم بيدك</string>
     <string name="pair_step1">افتح الإعدادات ثم الأجهزة (أو شغّل “vara devices pair”)</string>
@@ -221,8 +204,6 @@
     <string name="welcome_skip">أتجول أولًا</string>
     <string name="need_key">أضف مفتاح نموذج أولًا: جلسات الهاتف تكلّم النموذج بمفتاحك أنت.</string>
     <string name="still_working">الوكيل ما زال يعمل على الرسالة السابقة. انتظر أو أوقفه.</string>
-    <string name="continue_on_linux">أكمل في لينكس (shell وnpm وgit)</string>
-    <string name="lx_start_first">شغّل لينكس على هذا الهاتف أولًا (الإعدادات → لينكس على هذا الهاتف).</string>
     <string name="move_need_pair">اربط حاسوبًا أولًا لتنقل هذه الجلسة إليه.</string>
     <string name="moved_done">نُقلت. تكمل الآن على حاسوبك.</string>
     <string name="move_failed">لم تُنقل؛ بقيت على هذا الهاتف. %1$s</string>
@@ -265,7 +246,6 @@
     <string name="home_greeting">على ماذا نشتغل اليوم؟</string>
     <string name="home_greeting_body">اكتب في الأسفل وأرسل. والمكان المكتوب تحته يقول أين يعمل.</string>
     <string name="home_compose_hint">ابدأ شيئًا</string>
-    <string name="home_options">الوضع ومساحة العمل</string>
     <string name="lang_switch">English</string>
 
     <!-- لينكس على هذا الهاتف -->
@@ -291,9 +271,7 @@
     <string name="lx_stop">أوقف</string>
     <string name="lx_manage">الإدارة</string>
     <string name="lx_terminal">الطرفية</string>
-    <string name="lx_terminal_body">نفّذ أوامر: apk وapt وnpm وgit وnode… (بلا برامج ملء الشاشة)</string>
-    <string name="lx_terminal_title">الطرفية، %1$s</string>
-    <string name="lx_terminal_hint">صدفة في ‎/root/work، مجلد الوكيل. اكتب أمرًا وأرسله. البرامج التي ترسم الشاشة كاملة (vim وhtop) أو تطلب كلمة مرور لا تعمل هنا؛ «أوقف» ينهي الصدفة.</string>
+    <string name="lx_terminal_body">طرفية حقيقية: bash والألوان وvim وhtop وapt وnpm وgit</string>
     <string name="lx_remove">احذف لينكس</string>
     <string name="lx_remove_body">يحرر نحو %1$d م.ب. يُحذف كل ما ثُبّت بداخله.</string>
     <string name="lx_remove_confirm">أتحذف نظام لينكس وكل ما بداخله (الجلسات والحزم والملفات في ‎/root)؟</string>
@@ -956,16 +934,11 @@
     <string name="home_find">ابحث عن جلسة</string>
     <string name="home_not_found">لا جلسة بهذا الاسم</string>
     <string name="home_not_found_body">جرّب كلمة أخرى مما طلبته.</string>
-    <string name="on_phone">على هذا الهاتف</string>
-    <string name="on_computer">على حاسوبي</string>
     <string name="message_later">اكتب الآن، ويُرسل لاحقًا</string>
     <string name="hs_permissions">الصلاحيات</string>
     <string name="hs_permissions_sub">ما يفعله دون أن يسأل</string>
     <string name="hs_connections">الاتصالات</string>
     <string name="hs_usage">الاستخدام</string>
-    <string name="ns_chosen">المختار</string>
-    <string name="ns_how">الكيفية</string>
-    <string name="ns_start_on">ابدأ على %1$s</string>
     <string name="pair_on_computer">على الحاسوب</string>
     <string name="pk_files">تغيير ملفات المشروع</string>
     <string name="pk_commands">تشغيل الأوامر العادية</string>
@@ -1161,7 +1134,6 @@
     <string name="undo_last">تراجع عن آخر تغيير</string>
     <string name="ch_undo_none">لا شيء للتراجع عنه</string>
     <string name="export">شارك المحادثة</string>
-    <string name="thinking_chip">التفكير: %1$s</string>
     <string name="models_more">النماذج والمفاتيح</string>
     <string name="models_switch">النموذج من مزوّد آخر يصبح أيضًا نموذج الجلسات الجديدة.</string>
     <string name="chat_newest">الأحدث</string>
@@ -1259,4 +1231,35 @@
     <string name="oh_browser">المتصفح</string>
     <string name="oh_browser_yes">يستطيع VARA استعماله حين تسمح</string>
     <string name="oh_browser_no">غير موجود: لا يستطيع VARA فتح صفحات في متصفح</string>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="rs_connect">اربط حاسوبًا</string>
+    <string name="rs_no_model">اختر نموذجًا</string>
+    <string name="rs_folder">المجلد</string>
+    <string name="rs_find">ابحث</string>
+    <string name="rs_recent">استُعملت مؤخرًا</string>
+    <string name="rs_browse">أي مجلد آخر</string>
+    <string name="rs_use">استعمل هذا</string>
+    <string name="rs_limit">يتوقف عند %1$s</string>
+    <string name="rs_full_title">الوكيل الكامل ليس على هذا الهاتف بعد</string>
+    <string name="rs_full_body">يشغّل الأوامر، ويبني المشاريع ويختبرها، ويعرضها وهي تعمل، بلا حاسوب. نحو 150 م.ب، وتبقى داخل VARA.</string>
+    <string name="rs_full_install">ثبّته</string>
+    <string name="chat_light">هذا الوكيل الخفيف: يقرأ الملفات ويكتبها، ولا يشغّل الأوامر.</string>
+    <string name="chat_linux_starting">وكيل الهاتف يبدأ العمل. ما تراه نسخة محفوظة.</string>
+    <string name="chat_folder_refused">هذه الجلسة على مجلد شخصي أو مجلد نظام كامل، وVARA لا يعمل هناك. اختر المشروع لتكمل فيه.</string>
+    <string name="chat_folder_choose">اختر المجلد</string>
+    <string name="chat_folder_say">هذه الجلسة تعمل الآن في %1$s. أكمل من حيث توقفت.</string>
+    <string name="chat_folder_done">الجلسة تعمل في المجلد الجديد الآن</string>
+    <string name="crash_older">من نسخة سابقة (%1$s)</string>
+    <string name="tm_bigger">نص أكبر</string>
+    <string name="tm_smaller">نص أصغر</string>
+    <string name="tm_end">أنهِ هذه الطرفية</string>
+    <string name="tm_ended">انتهت بالرمز %1$d؛ اضغط مفتاحًا لتبدأ أخرى</string>
+    <string name="tm_up">أعلى</string>
+    <string name="tm_down">أسفل</string>
+    <string name="tm_left">يسار</string>
+    <string name="tm_right">يمين</string>
+    <string name="copy">انسخ</string>
+    <string name="paste">الصق</string>
+    <string name="copied">نُسخ</string>
 </resources>

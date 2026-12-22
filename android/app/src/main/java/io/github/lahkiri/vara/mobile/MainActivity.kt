@@ -48,10 +48,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import io.github.lahkiri.vara.mobile.ui.HomeScreen
 import io.github.lahkiri.vara.mobile.ui.HomeState
 import io.github.lahkiri.vara.mobile.ui.InboxScreen
-import io.github.lahkiri.vara.mobile.ui.NewSessionActions
-import io.github.lahkiri.vara.mobile.ui.NewSessionLinux
-import io.github.lahkiri.vara.mobile.ui.NewSessionScreen
-import io.github.lahkiri.vara.mobile.ui.NewSessionState
+import io.github.lahkiri.vara.mobile.ui.FolderBrowse
+import io.github.lahkiri.vara.mobile.ui.FolderPick
+import io.github.lahkiri.vara.mobile.ui.PhoneLinux
+import io.github.lahkiri.vara.mobile.ui.VaraSheet
 import io.github.lahkiri.vara.mobile.ui.PairActions
 import io.github.lahkiri.vara.mobile.ui.PairForm
 import io.github.lahkiri.vara.mobile.ui.PairScreen
@@ -112,7 +112,7 @@ import io.github.lahkiri.vara.mobile.ui.UpdatesScreen
 import io.github.lahkiri.vara.mobile.ui.UpdatesState
 import io.github.lahkiri.vara.mobile.linux.Distro
 import io.github.lahkiri.vara.mobile.linux.LinuxEnv
-import io.github.lahkiri.vara.mobile.linux.Shell
+import io.github.lahkiri.vara.mobile.term.TermSession
 import io.github.lahkiri.vara.mobile.linux.Updates
 import org.json.JSONArray
 import org.json.JSONObject
@@ -122,7 +122,6 @@ import java.time.LocalDate
 sealed interface Screen {
     data class Tabs(val tab: Tab) : Screen
     data class Chat(val key: String) : Screen
-    data object NewSession : Screen
     data object Pair : Screen
     data object Cost : Screen
     data object Audit : Screen
@@ -169,7 +168,9 @@ class MainActivity : ComponentActivity(), Nav {
     @Volatile private var polling = false
     private var linuxState by mutableStateOf(LinuxState(LinuxEnv.Phase.NONE, null))
     private var linuxSize = 0L
-    private var shellLines by mutableStateOf<List<String>>(emptyList())
+    /** Choosing a folder for an open session: what is shown of it, and what to do with the choice. */
+    private var folders by mutableStateOf<FolderAsk?>(null)
+    private var startFolders by mutableStateOf(FolderBrowse())
     private var updates by mutableStateOf(UpdatesState(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), "stable"))
     private var offer: Updates.Manifest? = null
     private var apkFile: java.io.File? = null
@@ -180,10 +181,13 @@ class MainActivity : ComponentActivity(), Nav {
         App.main.post {
             val was = linuxState.phase
             linuxState = linuxView()
-            if (was != st.phase && (st.phase == LinuxEnv.Phase.RUNNING || was == LinuxEnv.Phase.RUNNING)) model.refreshLinux()
+            if (was != st.phase) {
+                if (st.phase == LinuxEnv.Phase.RUNNING) model.startsChanged()
+                if (st.phase == LinuxEnv.Phase.RUNNING || was == LinuxEnv.Phase.RUNNING) model.refresh()
+                (chat as? LinuxChat)?.linuxChanged()
+            }
         }
     }
-    private val onShell: () -> Unit = { App.main.post { shellLines = app.shell?.lines() ?: emptyList() } }
     private val refresher = Runnable { model.refresh(); schedule() }
     /** The foreground half of the update watcher: while the app is open, check at the chosen interval. */
     private val updateTicker = Runnable {
@@ -205,6 +209,7 @@ class MainActivity : ComponentActivity(), Nav {
         // An update downloaded in the background before this process started is ready to install.
         app.prefs.updateReadyFile?.let { name ->
             val f = java.io.File(AppUpdate.dir(this), name)
+            // One that is already installed was forgotten when the app started (AppUpdate.settle).
             if (f.isFile) { apkFile = f; updates = updates.copy(ready = true) }
         }
         app.linux.listen(onLinux)
@@ -227,8 +232,9 @@ class MainActivity : ComponentActivity(), Nav {
 
     override fun onResume() {
         super.onResume()
-        lastCrash = Crash.summary()
+        lastCrash = crashLine()
         InboxService.start(this)
+        app.keepLinux()
         model.refresh()
         // The update watcher, foreground half: quietly, at the interval chosen in Settings → Updates (the
         // background half is UpdateWatchService). A newer build is downloaded at once when auto-download is on.
@@ -247,7 +253,6 @@ class MainActivity : ComponentActivity(), Nav {
     override fun onDestroy() {
         polling = false
         app.linux.unlisten(onLinux)
-        app.shell?.unlisten(onShell)
         chat?.close()
         super.onDestroy()
     }
@@ -279,7 +284,7 @@ class MainActivity : ComponentActivity(), Nav {
         i.getStringExtra(EXTRA_OPEN)?.let { key ->
             i.removeExtra(EXTRA_OPEN)
             onboard()
-            openChat(if (key.startsWith("p:") || key.startsWith("h:")) key else "h:$key")
+            openChat(if (key.getOrNull(1) == ':') key else "h:$key")
         }
     }
 
@@ -309,7 +314,7 @@ class MainActivity : ComponentActivity(), Nav {
     override fun openChat(key: String) {
         // One chat at a time: opening another replaces the open one in the stack. Linux sessions ("l:") are
         // native chats like phone and computer sessions; the web interface is never a session screen.
-        while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files || top == Screen.NewSession)) stack.removeAt(stack.lastIndex)
+        while (stack.size > 1 && (top is Screen.Chat || top is Screen.Files)) stack.removeAt(stack.lastIndex)
         closeChat()
         push(Screen.Chat(key))
         startChat(key)
@@ -372,14 +377,6 @@ class MainActivity : ComponentActivity(), Nav {
             when (val s = top) {
                 is Screen.Tabs -> Tabs(s.tab)
                 is Screen.Chat -> chat?.let { c -> c.state?.let { st -> ChatScreen(st, c.actions(this), c.work) } }
-                Screen.NewSession -> {
-                    val linux = linuxCard()
-                    val phoneReady = model.phoneReady || (linux.running && linux.hasModel)
-                    NewSessionScreen(
-                        NewSessionState(phoneReady, model.provider?.model, model.host, model.workspaces, if (phoneReady || !app.prefs.paired) Place.PHONE else Place.COMPUTER, newBusy, newError, linux),
-                        NewSessionActions(::back, ::startSession, ::openProvider, { push(Screen.Pair) }, installLinux = { installLinux(Distro.ALPINE) }, startLinux = { LinuxService.start(this) }, openLinux = ::openLinux),
-                    )
-                }
                 Screen.Pair -> PairScreen(pair, PairActions(if (stack.size > 1) ::back else null, { pair = pair.copy(form = it) }, ::pastePair, ::doPair))
                 Screen.Cost -> CostScreen(model.costSummary(), ::back)
                 Screen.Audit -> AuditScreen(model.audit(), ::back)
@@ -392,10 +389,12 @@ class MainActivity : ComponentActivity(), Nav {
                     linux = linuxCard(),
                 )
                 Screen.Linux -> LinuxScreen(linuxState, LinuxActions(::back, ::installLinux, { app.linux.cancelInstall() }, { LinuxService.start(this) }, { LinuxService.stop(this) }, ::openTerminal, ::openUpdates, ::removeLinux))
-                Screen.Terminal -> TerminalScreen(
-                    getString(R.string.lx_terminal_title, app.linux.status.distro?.label ?: "Linux"), shellLines,
-                    TerminalActions(::back, { l -> val sh = app.shell; Thread({ sh?.send(l) }, "vara-shell-send").start() }, { app.shell?.interrupt() }, { app.shell?.clear() }),
-                )
+                Screen.Terminal -> app.terminal?.let { t ->
+                    TerminalScreen(app.linux.installed()?.first?.label ?: "Linux", t, app.prefs.terminalSp, TerminalActions(
+                        back = ::back, copy = ::copyPlain, clipboard = ::clipboard, textSize = { app.prefs.terminalSp = it },
+                        end = { t.close(); app.terminal = null; back() },
+                    ))
+                }
                 Screen.Rules -> PhoneRulesScreen(phoneRules, ::back) { r -> if (app.local.store.forgetApprovalRule(r.id)) toast(getString(R.string.rr_forgotten)); phoneRules = readPhoneRules() }
                 Screen.Updates -> UpdatesScreen(
                     updates.copy(channel = app.prefs.channel, intervalMinutes = app.prefs.updateIntervalMinutes, autoDownload = app.prefs.autoDownloadUpdates,
@@ -445,6 +444,7 @@ class MainActivity : ComponentActivity(), Nav {
                 }
             }
             dialog?.let { d -> VaraDialog(d) { dialog = null } }
+            folders?.let { f -> VaraSheet({ folders = null }) { FolderPick(f.browse, f.recent, { browse(it) }) { path -> folders = null; f.choose(path) } } }
         }
     }
 
@@ -461,11 +461,13 @@ class MainActivity : ComponentActivity(), Nav {
                     HomeState(
                         model.sessions, model.host, model.phoneReady || (app.linux.running && model.linuxHasModel), LocalDate.now().toString(), model.loading,
                         startPlace = if (model.host == null) Place.PHONE else Place.COMPUTER, waiting = model.inbox.size,
-                        phoneStart = model.phoneStart, hostStart = model.hostStart,
+                        phoneStart = model.phoneStart, hostStart = model.hostStart, linux = linuxCard(), workspaces = model.workspaces, browse = startFolders, starting = newBusy, startError = newError,
                     ),
                     HomeActions(
-                        open = { openChat(it.key) }, options = ::newSession, refresh = { model.refresh() }, settings = { open(Tab.SETTINGS) }, inbox = { open(Tab.INBOX) },
-                        connect = { push(Screen.Pair) }, addKey = ::openProvider, start = { place, c, text, picks -> startSession(place, c.mode, text, null, picks, c) }, models = { openModels(if (it == Place.COMPUTER) "h:" else if (app.linux.running) "l:" else "p:") },
+                        open = { openChat(it.key) }, refresh = { model.refresh() }, settings = { open(Tab.SETTINGS) }, inbox = { open(Tab.INBOX) },
+                        connect = { push(Screen.Pair) }, addKey = ::openProvider, start = { place, c, text, picks -> startSession(place, c.mode, text, c.workspace, picks, c) }, models = { openModels(if (it == Place.COMPUTER) "h:" else if (app.linux.running) "l:" else "p:") },
+                        installLinux = { installLinux(Distro.ALPINE) }, choosing = { model.loadWorkspaces() }, dismissError = { newError = null },
+                        browse = { place, path -> readFolder(if (place == Place.COMPUTER) app.client::call else { m, p, b -> app.needLinux(); app.linuxLink.call(m, p, b) }, path) { startFolders = it } },
                     ),
                 )
                 Tab.INBOX -> InboxScreen(model.inbox, { openChat(it.sessionKey) }, model::decide, ::back)
@@ -502,26 +504,49 @@ class MainActivity : ComponentActivity(), Nav {
     private fun showCrash() {
         val text = Crash.all().firstOrNull()?.second ?: return
         showDialog(DialogSpec.Choice(
-            getString(R.string.set_last_crash), listOf(getString(R.string.crash_share), getString(R.string.crash_delete)), -1,
+            getString(R.string.set_last_crash) + (Crash.older(BuildConfig.VERSION_NAME)?.let { getString(R.string.comma) + getString(R.string.crash_older, apart(it)) } ?: ""), listOf(getString(R.string.crash_share), getString(R.string.crash_delete)), -1,
             { i -> if (i == 0) shareText(text) else { Crash.clear(); lastCrash = null } },
-            getString(R.string.crash_body) + "\n\n" + apart(text.take(1500)),
+            getString(R.string.crash_body), text.take(1500),
         ))
     }
 
-    // ---- new session ----
+    /** A report from before an update says so: it is not about the app that is installed now. */
+    private fun crashLine(): String? = Crash.summary()?.let { line -> Crash.older(BuildConfig.VERSION_NAME)?.let { getString(R.string.crash_older, it) + getString(R.string.comma) + line } ?: line }
 
-    private fun newSession() {
-        newError = null
-        newBusy = false
-        model.loadWorkspaces()
-        push(Screen.NewSession)
+    // ---- folders ----
+
+    private class FolderAsk(val browse: FolderBrowse, val recent: List<String>, val call: (String, String, JSONObject?) -> String, val choose: (String) -> Unit)
+
+    /** Choose a folder of the machine behind [call], starting at [from]. */
+    fun pickFolder(call: (String, String, JSONObject?) -> String, from: String?, choose: (String) -> Unit) {
+        folders = FolderAsk(FolderBrowse(loading = true), emptyList(), call, choose)
+        work({
+            val f = JSONObject(call("GET", "/api/folder", null))
+            listOfNotNull(f.optString("current").ifBlank { null }) + (f.optJSONArray("recent")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList())
+        }, { recent -> folders = folders?.let { FolderAsk(it.browse, recent, call, choose) } }, {})
+        browse(from ?: "")
     }
+
+    private fun browse(path: String) {
+        val f = folders ?: return
+        readFolder(f.call, path) { b -> folders = folders?.let { FolderAsk(b, it.recent, it.call, it.choose) } }
+    }
+
+    private fun readFolder(call: (String, String, JSONObject?) -> String, path: String, show: (FolderBrowse) -> Unit) {
+        show(FolderBrowse(path, loading = true))
+        work({ JSONObject(call("GET", "/api/folder/browse?path=" + java.net.URLEncoder.encode(path, "UTF-8"), null)) }, { o ->
+            show(FolderBrowse(o.optString("path"), if (o.isNull("parent")) null else o.optString("parent"), o.optJSONArray("dirs")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()))
+        }, { show(FolderBrowse(path, error = it)) })
+    }
+
+    // ---- new session ----
 
     private fun startSession(place: Place, mode: String, text: String, workspaceId: String?, picks: List<PickedFile> = emptyList(), choice: StartChoice = StartChoice()) {
         if (text.isBlank() && picks.isEmpty()) return
         newError = null
         val message = text.ifBlank { "(see the attached files)" }
-        if (place == Place.PHONE && app.linux.running) return startOnLinux(mode, message, picks, choice)
+        // The full agent is on this phone: it takes every session, started first when it is off.
+        if (place == Place.PHONE && app.linux.installed() != null) return startOnLinux(mode, message, picks, choice)
         if (place == Place.PHONE) {
             if (app.models.active() == null) {
                 toast(getString(R.string.need_key))
@@ -553,8 +578,7 @@ class MainActivity : ComponentActivity(), Nav {
             openChat("h:" + it.getString("id"))
         }, {
             newBusy = false
-            // From the new-session form the error shows there; from the home screen's box, as a toast.
-            if (top == Screen.NewSession) newError = it else toast(it.line)
+            newError = it
         })
     }
 
@@ -716,7 +740,7 @@ class MainActivity : ComponentActivity(), Nav {
         hostSettings(t).load()
     }
 
-    private fun linuxCard(): NewSessionLinux = NewSessionLinux(
+    private fun linuxCard(): PhoneLinux = PhoneLinux(
         phase = when (linuxState.phase) { LinuxEnv.Phase.NONE -> "none"; LinuxEnv.Phase.INSTALLING -> "installing"; LinuxEnv.Phase.READY -> "ready"; LinuxEnv.Phase.STARTING -> "starting"; LinuxEnv.Phase.RUNNING -> "running"; LinuxEnv.Phase.FAILED -> "failed" },
         installed = app.linux.installed() != null,
         running = linuxState.phase == LinuxEnv.Phase.RUNNING,
@@ -739,6 +763,11 @@ class MainActivity : ComponentActivity(), Nav {
     private fun openLinux() {
         push(Screen.Linux)
         Thread({ linuxSize = app.linux.bytes(); App.main.post { linuxState = linuxView() } }, "vara-linux-size").start()
+    }
+
+    override fun installLinux() {
+        if (app.linux.status.phase != LinuxEnv.Phase.INSTALLING) installLinux(Distro.ALPINE)
+        openLinux()
     }
 
     private fun installLinux(d: Distro) {
@@ -776,26 +805,28 @@ class MainActivity : ComponentActivity(), Nav {
     ))
 
     private fun removeLinux() = showDialog(DialogSpec.Confirm(getString(R.string.lx_remove_confirm), getString(R.string.lx_remove), true) {
-        app.shell?.close(); app.shell = null
+        app.terminal?.close(); app.terminal = null
+        app.linuxMirror.clear()
         Thread({ app.linux.remove(); linuxSize = 0; App.main.post { linuxState = linuxView() } }, "vara-linux-remove").start()
     })
 
     private fun openTerminal() {
         val d = app.linux.installed()?.first ?: return
-        val sh = app.shell ?: Shell(app.linux, d).also { app.shell = it }
-        sh.unlisten(onShell); sh.listen(onShell)
-        shellLines = sh.lines()
+        val t = app.terminal ?: TermSession({ app.linux.terminal(d) }) { code -> "\r\n[" + getString(R.string.tm_ended, code) + "]\r\n" }.also { app.terminal = it }
         push(Screen.Terminal)
+        Thread({ t.open() }, "vara-term-open").start()
     }
 
     /** A session in the phone's Linux VARA (the full agent), then its page. The owner token goes to 127.0.0.1 only. */
     private fun startOnLinux(mode: String, text: String, picks: List<PickedFile> = emptyList(), choice: StartChoice = StartChoice()) {
         newBusy = true
         val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
-        // A name with a line break is one of this phone's own models, chosen before Linux started.
         choice.model?.takeIf { '\n' !in it }?.let { body.put("model", it) }
         work({
+            app.needLinux()
             val link = app.linuxLink
+            // A name with a line break is one of this phone's own models, chosen before Linux started: it is given that model first.
+            choice.model?.split('\n')?.takeIf { it.size == 2 }?.let { (p, id) -> app.models.find(p, id) }?.let { c -> app.models.key(c.provider)?.let { key -> link.useThisPhonesModel(c, key); body.put("model", c.model) } }
             choice.folder?.let { link.call("POST", "/api/folder", JSONObject().put("path", it)) }
             // No model in the Linux VARA yet: give it this phone's, or send the person to its model settings.
             if (!link.hasModel() && !app.shareModelWithLinux()) null
@@ -810,13 +841,12 @@ class MainActivity : ComponentActivity(), Nav {
         }, { id ->
             newBusy = false
             if (id == null) {
-                // Never a silent web page: the form says what is missing, and the Linux screen is one tap away.
-                val msg = getString(R.string.lx_need_model)
-                if (top == Screen.NewSession) newError = Said(msg) else toast(msg)
+                newError = Said(getString(R.string.lx_need_model))
+                openProvider()
             } else openChat("l:$id")
         }, {
             newBusy = false
-            if (top == Screen.NewSession) newError = it else toast(it.line)
+            newError = it
         })
     }
 
@@ -1101,6 +1131,14 @@ class MainActivity : ComponentActivity(), Nav {
         val i = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try { startActivity(Intent.createChooser(i, name)) } catch (_: Exception) { toast(getString(R.string.files_no_app)) }
     })
+
+    private fun copyPlain(text: String) {
+        if (text.isEmpty()) return
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("VARA", text))
+        if (Build.VERSION.SDK_INT < 33) toast(getString(R.string.copied)) // newer phones say it themselves
+    }
+
+    private fun clipboard(): String? = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.takeIf { it.isNotEmpty() }
 
     fun shareText(text: String) {
         val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

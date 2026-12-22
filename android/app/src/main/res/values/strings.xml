@@ -22,7 +22,6 @@
     <string name="pair_bad_signature">Stopped: the answer was not signed for this phone\'s key. Someone on the network may be in between. Pair on a network you trust.</string>
     <string name="pair_rejected">The computer rejected this phone.</string>
     <string name="pair_timeout">Nobody accepted in time. Show a new code on the computer and try again.</string>
-    <string name="new_task_hint">A new task for the agent…</string>
     <string name="needs_you">Needs you</string>
     <string name="needs_nothing">Nothing is waiting for you.</string>
     <string name="via_local">same network</string>
@@ -120,8 +119,7 @@
     <string name="ap_edit_help">The edited text is what runs. It is checked again like a new action.</string>
     <string name="ap_edited">edited by you</string>
     <string name="ap_by_rule">by your remembered rule</string>
-    <string name="pf_evidence">%1$d/%2$d evidence records passed</string>
-    <string name="pf_latest">Latest evidence: %1$s</string>
+    <string name="pf_evidence">%1$d of %2$d checks passed</string>
     <string name="pf_decision">%1$s, waited %2$s, %3$s, %4$s, %5$s</string>
     <string name="pf_waiting_now">%1$d approval(s) waiting now</string>
     <string name="edit_command">Command</string>
@@ -170,26 +168,11 @@
     <string name="move_to_computer">Move to my computer</string>
     <string name="moved_to">Moved to %1$s</string>
     <string name="needs_nothing_body">When a session asks for approval or has a question, it appears here.</string>
-    <string name="new_session">New session</string>
-    <string name="ns_where">Where it runs</string>
-    <string name="ns_phone_body">%1$s with your key. Files in the app\'s folder, no shell.</string>
-    <string name="ns_phone_needs_key">Needs a model key first.</string>
-    <string name="ns_phone_linux_body">Full VARA: shell, npm and git — the engine runs in Linux on this phone.</string>
-    <string name="ns_phone_linux_needs_model">Linux is running, but it has no model yet. Add a phone key to share it, or set the model inside Linux.</string>
-    <string name="ns_phone_linux_stopped">Linux is installed but stopped. Start it for shell, npm and git.</string>
-    <string name="ns_linux_title">Linux on this phone</string>
-    <string name="ns_linux_install_body">Install Alpine inside VARA (about 150 MB with Node.js and git) to run shell, npm and git here.</string>
-    <string name="ns_linux_install">Install Linux (Alpine)</string>
-    <string name="ns_linux_start">Start Linux</string>
     <string name="ns_linux_installing">Installing Linux: %1$s</string>
     <string name="ns_linux_failed">The last Linux step failed: %1$s</string>
-    <string name="ns_start_linux">Start in full VARA</string>
-    <string name="ns_computer_body">Your projects, with shell, git and tests</string>
-    <string name="ns_computer_needs_pair">Pair your computer first.</string>
     <string name="ns_mode">Mode</string>
     <string name="ns_workspace">Workspace</string>
     <string name="ns_no_workspace">Default folder</string>
-    <string name="ns_start_phone">Start on this phone</string>
     <string name="open">Open</string>
     <string name="pair_by_hand">Or type the values</string>
     <string name="pair_step1">Open Settings, then Devices (or run “vara devices pair”)</string>
@@ -224,8 +207,6 @@
     <string name="welcome_skip">Look around first</string>
     <string name="need_key">Add a model key first: phone sessions call the model with your own key.</string>
     <string name="still_working">The agent is still working on the last message. Wait, or stop it.</string>
-    <string name="continue_on_linux">Continue on Linux (shell, npm, git)</string>
-    <string name="lx_start_first">Start Linux on this phone first (Settings → Linux on this phone).</string>
     <string name="move_need_pair">Pair a computer first to move this session there.</string>
     <string name="moved_done">Moved. It continues on your computer.</string>
     <string name="move_failed">Not moved; it stays on this phone. %1$s</string>
@@ -268,7 +249,6 @@
     <string name="home_greeting">What shall we work on?</string>
     <string name="home_greeting_body">Write below and send. The place under it says where it runs.</string>
     <string name="home_compose_hint">Start something</string>
-    <string name="home_options">Mode and workspace</string>
     <string name="lang_switch">العربية</string>
 
     <!-- Linux on this phone -->
@@ -294,9 +274,7 @@
     <string name="lx_stop">Stop</string>
     <string name="lx_manage">Manage</string>
     <string name="lx_terminal">Terminal</string>
-    <string name="lx_terminal_body">Run commands: apk, apt, npm, git, node… (no full-screen programs)</string>
-    <string name="lx_terminal_title">Terminal, %1$s</string>
-    <string name="lx_terminal_hint">A shell in /root/work, the agent\'s folder. Type a command and send. Programs that draw the whole screen (vim, htop) or ask for a password do not work here; Stop ends the shell.</string>
+    <string name="lx_terminal_body">A real terminal: bash, colours, vim, htop, apt, npm, git</string>
     <string name="lx_remove">Remove Linux</string>
     <string name="lx_remove_body">Frees about %1$d MB. Everything installed inside is deleted.</string>
     <string name="lx_remove_confirm">Remove the Linux system and everything inside it (sessions, packages, files in /root)?</string>
@@ -959,16 +937,11 @@
     <string name="home_find">Find a session</string>
     <string name="home_not_found">No session has that name</string>
     <string name="home_not_found_body">Try another word from what you asked.</string>
-    <string name="on_phone">On this phone</string>
-    <string name="on_computer">On my computer</string>
     <string name="message_later">Write now, it is sent later</string>
     <string name="hs_permissions">Permissions</string>
     <string name="hs_permissions_sub">What it may do without asking</string>
     <string name="hs_connections">Connections</string>
     <string name="hs_usage">Usage</string>
-    <string name="ns_chosen">Chosen</string>
-    <string name="ns_how">How</string>
-    <string name="ns_start_on">Start on %1$s</string>
     <string name="pair_on_computer">On the computer</string>
     <string name="pk_files">Change files in the project</string>
     <string name="pk_commands">Run ordinary commands</string>
@@ -1152,7 +1125,6 @@
     <string name="undo_last">Undo the last change</string>
     <string name="ch_undo_none">There is nothing to undo</string>
     <string name="export">Share the conversation</string>
-    <string name="thinking_chip">Thinking: %1$s</string>
     <string name="models_more">Models and keys</string>
     <string name="models_switch">A model from another provider also becomes the one new sessions use.</string>
     <string name="chat_newest">Newest</string>
@@ -1242,4 +1214,35 @@
     <string name="oh_browser">Browser</string>
     <string name="oh_browser_yes">VARA can use one when you allow it</string>
     <string name="oh_browser_no">Not found: VARA cannot open pages in a browser</string>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="rs_connect">Connect a computer</string>
+    <string name="rs_no_model">Choose a model</string>
+    <string name="rs_folder">Folder</string>
+    <string name="rs_find">Find</string>
+    <string name="rs_recent">Used lately</string>
+    <string name="rs_browse">Any other folder</string>
+    <string name="rs_use">Use this one</string>
+    <string name="rs_limit">Stops at %1$s</string>
+    <string name="rs_full_title">The full agent is not on this phone yet</string>
+    <string name="rs_full_body">It runs commands, builds and tests projects, and shows them running, without a computer. About 150 MB; it stays inside VARA.</string>
+    <string name="rs_full_install">Install it</string>
+    <string name="chat_light">This is the light agent: it reads and writes files, and runs no commands.</string>
+    <string name="chat_linux_starting">The phone\'s agent is starting. What you see is the saved copy.</string>
+    <string name="chat_folder_refused">This session is on a whole home or system folder, and VARA does not work there. Choose the project to go on in.</string>
+    <string name="chat_folder_choose">Choose the folder</string>
+    <string name="chat_folder_say">This session works in %1$s now. Go on from where you stopped.</string>
+    <string name="chat_folder_done">The session works in the new folder now</string>
+    <string name="crash_older">from an earlier version (%1$s)</string>
+    <string name="tm_bigger">Larger text</string>
+    <string name="tm_smaller">Smaller text</string>
+    <string name="tm_end">End this terminal</string>
+    <string name="tm_ended">ended with code %1$d; press a key for a new one</string>
+    <string name="tm_up">Up</string>
+    <string name="tm_down">Down</string>
+    <string name="tm_left">Left</string>
+    <string name="tm_right">Right</string>
+    <string name="copy">Copy</string>
+    <string name="paste">Paste</string>
+    <string name="copied">Copied</string>
 </resources>

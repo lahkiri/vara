@@ -1,0 +1,34 @@
+129 yew willow walnut teak sycamore spruce rowan
+130 alder
+131 ash beech birch cedar cherry cypress elm fir
+132 beech cedar
+133 birch cypress hazel lime olive poplar sycamore willow as
+h
+134 cedar fir lime
+135 cherry holly olive spruce yew cedar hazel oak rowan will
+ow
+136 cypress lime poplar willow
+137 elm oak sycamore beech hazel pine walnut cedar larch pop
+lar yew
+138 fir pine willow cypress oak
+139 hazel poplar ash holly rowan beech larch spruce birch li
+me sycamore cedar
+bash-5.2#
+──────────────────────────────┬─────────────────────────────
+root@localhost.:~# echo hi    │36
+hi                            │37
+root@localhost.:~#            │38
+                              │39
+                              │40
+                              │41
+                              │42
+                              │43
+                              │44
+                              │45
+                              │46
+                              │47
+                              │48
+                              │49
+                              │50
+                              │root@localhost.:~#
+[2] 0:bash*                     "localhost." 16:44 22-Dec-26

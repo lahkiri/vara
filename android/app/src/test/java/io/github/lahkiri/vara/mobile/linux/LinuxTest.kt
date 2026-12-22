@@ -229,4 +229,17 @@ class UpdatesTest {
         assertEquals("https://github.com/lahkiri/vara/releases/download/v0.7.1-beta.10/update.json", Updates.pickBeta(rel))
         assertTrue(Updates.compare(Updates.order("v0.7.1")!!, Updates.order("v0.7.1-beta.99")!!) > 0)
     }
+
+    /** A VARA that outlived the app keeps the port: it is found by what it runs, and nothing else of the app is. */
+    @Test fun findsAServerNobodyHolds() {
+        val proc = java.nio.file.Files.createTempDirectory("proc").toFile()
+        fun p(pid: String, line: String) = java.io.File(proc, pid).apply { mkdirs() }.let { java.io.File(it, "cmdline").writeText(line) }
+        p("100", "node\u0000/opt/vara/vara.mjs\u0000serve\u0000--local")
+        p("101", "io.github.lahkiri.vara.mobile")
+        p("102", "node\u0000/opt/vara/vara.mjs\u0000--version")
+        p("self", "node /opt/vara/vara.mjs serve")
+        java.io.File(proc, "103").mkdirs() // ended while we were looking
+        val env = LinuxEnv(java.io.File("lib"), java.nio.file.Files.createTempDirectory("lx").toFile(), listOf("arm64-v8a"), object : LinuxEnv.TokenStore { override fun get() = "t"; override fun put(token: String) = Unit })
+        assertEquals(listOf(100), env.strays(proc))
+    }
 }

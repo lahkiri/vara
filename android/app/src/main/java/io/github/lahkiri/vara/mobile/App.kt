@@ -9,7 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import io.github.lahkiri.vara.mobile.linux.LinuxEnv
 import io.github.lahkiri.vara.mobile.linux.LinuxLink
-import io.github.lahkiri.vara.mobile.linux.Shell
+import io.github.lahkiri.vara.mobile.term.TermSession
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -34,18 +34,23 @@ class App : Application() {
     /** Requests to the Linux VARA: 127.0.0.1 only, with its owner token. */
     lateinit var linuxLink: LinuxLink
         private set
-    /** The terminal's shell, kept while the app lives so leaving the screen does not end a running command. */
-    var shell: Shell? = null
+    /** The open terminal, kept while the app lives so leaving the screen does not end a running command. */
+    var terminal: TermSession? = null
+    /** Copies of the Linux sessions, so they are there to read while Linux starts. */
+    lateinit var linuxMirror: Mirror
+        private set
 
     override fun onCreate() {
         super.onCreate()
         // First: whatever fails after this line leaves a file that says why (Settings → Last crash).
         Crash.install(File(filesDir, "crashes"), "VARA ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
         prefs = Prefs(this)
+        AppUpdate.settle(this, prefs)
         ClientIdentity.configure(BuildConfig.VERSION_NAME) { prefs.language.ifEmpty { Locale.getDefault().language } }
         client = HostClient(prefs)
         outbox = Outbox(prefs.textStore)
         mirror = Mirror(filesDir)
+        linuxMirror = Mirror(File(filesDir, "linux-copies"))
         models = PhoneModels(prefs.textStore, { SecretBox.seal(it) }, { SecretBox.open(it) })
         // Up to 0.8.2 the phone kept one provider: it becomes the first of the list, with its key.
         models.adopt(prefs.provider, prefs.model, prefs.baseUrl, prefs.sealedKey, prefs.keyHint, prefs.keyFor)
@@ -54,7 +59,7 @@ class App : Application() {
         linux = LinuxEnv(File(applicationInfo.nativeLibraryDir), File(filesDir, "linux"), Build.SUPPORTED_ABIS.toList(), object : LinuxEnv.TokenStore {
             override fun get(): String? = try { prefs.linuxToken?.let { SecretBox.open(it, SecretBox.LINUX) } } catch (_: Exception) { null }
             override fun put(token: String) { prefs.linuxToken = SecretBox.seal(token, SecretBox.LINUX) }
-        })
+        }) { pid, gently -> runCatching { android.system.Os.kill(pid, if (gently) android.system.OsConstants.SIGTERM else android.system.OsConstants.SIGKILL) } }
         linuxLink = LinuxLink(LinuxEnv.PORT, { linux.token() }) { m, url, body, bearer -> client.raw(m, url, body, bearer, 15_000) }
         var wasRunning = false
         linux.listen { st ->
@@ -62,7 +67,7 @@ class App : Application() {
             if (now && !wasRunning) App.io.execute { shareModelWithLinux() }
             wasRunning = now
         }
-        App.io.execute { linux.refresh() }
+        App.io.execute { linux.find() }
         // A turn cut short by a killed process is reported as interrupted, and its open approvals as expired.
         if (local.runningCount() == 0) App.io.execute { local.engine.recover() }
         Notify.channels(this)
@@ -72,6 +77,30 @@ class App : Application() {
         // The notification service is started from the screens (and after a reboot), never from here: this runs
         // in the background too, when the system restarts the process, and Android refuses a foreground service
         // started from the background, which would crash the app.
+    }
+
+    /** Start the phone's Linux when it is installed, wanted and not running. Never throws: Android may refuse a start from the background, and the next look tries again. */
+    fun keepLinux() {
+        if (!prefs.linuxOn || linux.running || linux.installed() == null) return
+        if (linux.status.phase == LinuxEnv.Phase.INSTALLING || linux.status.phase == LinuxEnv.Phase.STARTING) return
+        try { LinuxService.start(this) } catch (_: IllegalStateException) { } catch (_: SecurityException) { }
+    }
+
+    /**
+     * The phone's Linux, running: a session on this phone was opened or written to, so it is started when it is not.
+     * Blocking, for worker threads. Throws when it cannot run.
+     */
+    fun needLinux() {
+        if (linux.running) return
+        if (linux.installed() == null) throw java.io.IOException(getString(R.string.lx_none))
+        main.post { prefs.linuxOn = true; keepLinux() }
+        val end = System.currentTimeMillis() + 100_000
+        while (System.currentTimeMillis() < end) {
+            if (linux.running && linux.status.phase == LinuxEnv.Phase.RUNNING) return
+            if (linux.status.phase == LinuxEnv.Phase.FAILED) break
+            Thread.sleep(250)
+        }
+        throw java.io.IOException(linux.status.error ?: getString(R.string.lx_failed))
     }
 
     /**
@@ -86,6 +115,26 @@ class App : Application() {
     } catch (e: Exception) {
         android.util.Log.w("vara", "sharing the model with Linux failed: ${e.javaClass.simpleName}")
         false
+    }
+
+    /**
+     * A session of the light agent goes on in the full one on this phone: its words, and its files in a folder of their
+     * own under /root/work. Nothing changes here until the full agent has taken it. Blocking. Returns its new id.
+     */
+    fun toFullAgent(id: String): String {
+        needLinux()
+        if (!linuxLink.hasModel() && !shareModelWithLinux()) throw java.io.IOException(getString(R.string.lx_need_model))
+        val bundle = local.engine.exportBundle(id)
+        val from = local.store.workspace(id).root
+        val distro = linux.installed()?.first
+        if (distro != null && from.walkTopDown().any { it.isFile }) {
+            val name = Regex("[^\\p{L}\\p{N}]+").replace(local.store.meta(id)?.title.orEmpty(), "-").trim('-').take(32).ifEmpty { "phone" } + "-" + id.take(4)
+            from.copyRecursively(File(linux.rootfs(distro), "root/work/$name"), overwrite = true)
+            bundle.put("folder", "/root/work/$name")
+        }
+        val there = org.json.JSONObject(linuxLink.call("POST", "/api/sessions/import", bundle)).getString("id")
+        local.engine.markMoved(id, "linux", there)
+        return there
     }
 
     /** Send what was written offline, in order (background thread). Returns the host's refusals to show. */

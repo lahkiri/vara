@@ -114,7 +114,7 @@ fun AuditScreen(entries: List<AuditEntry>, back: () -> Unit) {
  * projects are. Either can be added later from Settings.
  */
 @Composable
-fun WelcomeScreen(onPhone: () -> Unit, onComputer: () -> Unit, onSkip: () -> Unit, onLanguage: (() -> Unit)? = null, linux: NewSessionLinux = NewSessionLinux()) {
+fun WelcomeScreen(onPhone: () -> Unit, onComputer: () -> Unit, onSkip: () -> Unit, onLanguage: (() -> Unit)? = null, linux: PhoneLinux = PhoneLinux()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
         // The first screen follows the phone's language; one tap switches to the other one.
         if (onLanguage != null) androidx.compose.material3.TextButton(onClick = onLanguage, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.lang_switch), color = Vara.colors.soft) }
