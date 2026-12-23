@@ -98,7 +98,10 @@ if [ "$1" = systemd ]; then
   sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=vara.example.com -keyout /etc/letsencrypt/live/vara.example.com/privkey.pem -out /etc/letsencrypt/live/vara.example.com/fullchain.pem 2>/dev/null
   sudo rm -f /etc/nginx/sites-enabled/default
   sudo cp deploy/nginx.conf /etc/nginx/conf.d/vara.conf
-  sudo nginx -t && sudo systemctl restart nginx
+  # The package has just started nginx with its own page: let that one go before ours takes the ports.
+  sudo systemctl stop nginx; sleep 3
+  sudo nginx -t
+  sudo systemctl start nginx || { sudo journalctl -u nginx -n 20 --no-pager; sudo ss -ltnp | grep -E ':(80|443) '; exit 1; }
   behind nginx
   sudo systemctl stop nginx
 
