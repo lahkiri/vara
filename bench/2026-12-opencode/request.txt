@@ -1,3 +1,4 @@
-7: vara opencode
-faea25f5fdd7015a21824cb586d0fa5ee5e568d9
-the whole comparison, with the code of 0.9.1
+8: opencode
+be7d09e6ee788c83f820a4b45ce2e9a76a8ef857
+tasks: gemini-tool-calls stop-restart
+OpenCode again on the two tasks where the limit of 8,192 tokens an answer, set by this harness, had ended runs

@@ -71,11 +71,14 @@ if (agent === 'vara') {
   const cfg = join(home, '.config', 'opencode'); mkdirSync(cfg, { recursive: true })
   writeFileSync(join(cfg, 'opencode.json'), JSON.stringify({
     $schema: 'https://opencode.ai/config.json', autoupdate: false, share: 'disabled', model: `meter/${MODEL}`, small_model: `meter/${MODEL}`,
-    provider: { meter: { npm: '@ai-sdk/openai-compatible', name: 'meter', options: { baseURL: url, apiKey: 'not-a-key' }, models: { [MODEL]: { name: MODEL, tool_call: true, reasoning: true, limit: { context: 128_000, output: 8_192 } } } } },
+    provider: { meter: { npm: '@ai-sdk/openai-compatible', name: 'meter', options: { baseURL: url, apiKey: 'not-a-key' }, models: { [MODEL]: { name: MODEL, tool_call: true, reasoning: true, limit: { context: 128_000, output: 32_768 } } } } },
     permission: { webfetch: 'deny', websearch: 'deny' },
   }))
   r = sh('opencode', ['run', '--auto', '--format', 'json', '-m', `meter/${MODEL}`, '--dir', dir, prompt], { cwd: dir, timeout: LIMIT, env, input: '' })
-  said = { state: r.status === 0 ? 'finished' : 'stopped' }
+  // How it ended: with a word to the person, in silence, or cut at the length limit.
+  const events = r.stdout.split('\n').flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
+  const end = events.filter((e) => e.type === 'step_finish').at(-1)?.part?.reason ?? null
+  said = { state: r.status === 0 ? 'finished' : 'stopped', end, saidDone: r.status === 0 && end === 'stop' && events.some((e) => e.type === 'text' && e.part?.text?.trim()) }
 }
 const ms = Date.now() - began
 // An agent that never reached the model did not fail the task: the setup is broken, and the run counts for nobody.
