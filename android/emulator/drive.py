@@ -216,8 +216,8 @@ def new_invite(where):
     tap('^Create invite$'); scroll_to(where); tap(where); shot('invite')
     for _ in range(4): adb('shell', 'input', 'swipe', '500', '1700', '500', '500', '200')
     time.sleep(1)
-    # The title says the same words: the button is the last of them.
-    adb('shell', 'input', 'tap', *middle([n for n in screen() if n.get('text') == 'Create invite'][-1])); time.sleep(1.2)
+    # The title says the same words: the button is the lowest of them.
+    adb('shell', 'input', 'tap', *max((middle(n) for n in screen() if n.get('text') == 'Create invite'), key=lambda at: int(at[1]))); time.sleep(1.2)
 
 
 def invites():
