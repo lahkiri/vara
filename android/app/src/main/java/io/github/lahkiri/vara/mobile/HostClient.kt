@@ -257,14 +257,14 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
      * reference from the message. Same sign-in and address rules as [call]; a host that
      * answered with an error is never retried at the other address.
      */
-    fun upload(name: String, bytes: ByteArray): String {
+    fun upload(up: Upload): String {
         var last: IOException = IOException("no address for the host")
         for (b in bases()) {
             try {
-                var c = uploadAt(b, name, bytes, token ?: signIn(b))
+                var c = uploadAt(b, up, token ?: signIn(b))
                 if (c.first == 401) {
                     token = null
-                    c = uploadAt(b, name, bytes, signIn(b))
+                    c = uploadAt(b, up, signIn(b))
                 }
                 base = b
                 if (c.first >= 400) throw errorOf(c.first, c.second)
@@ -279,18 +279,18 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
         throw last
     }
 
-    private fun uploadAt(b: String, name: String, bytes: ByteArray, bearer: String): Pair<Int, String> {
+    private fun uploadAt(b: String, up: Upload, bearer: String): Pair<Int, String> {
         val c = URL("$b/api/uploads").openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 4000
-            c.readTimeout = 60_000
+            c.readTimeout = 180_000
             c.doOutput = true
             c.setRequestProperty("content-type", "application/octet-stream")
-            c.setRequestProperty("x-file-name", java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20"))
+            c.setRequestProperty("x-file-name", java.net.URLEncoder.encode(up.name, "UTF-8").replace("+", "%20"))
             c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
             c.setRequestProperty("authorization", "Bearer $bearer")
-            c.outputStream.use { it.write(bytes) }
+            up.sendTo(c)
             val status = c.responseCode
             val stream = if (status >= 400) c.errorStream else c.inputStream
             return status to (stream?.use { InputStreamReader(it, Charsets.UTF_8).readText() } ?: "")

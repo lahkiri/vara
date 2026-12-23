@@ -17,7 +17,8 @@ class AttachmentsTest {
 
     @Test fun limitsAreHonestAndEnforced() {
         assertEquals(null, Attachments.refusal(listOf(pick("a.zip", 1024))))
-        assertEquals("too_many", Attachments.refusal((1..7).map { pick("f$it", 10) }))
+        assertEquals(null, Attachments.refusal((1..Attachments.MAX_COUNT).map { pick("f$it", Attachments.MAX_BYTES) }))
+        assertEquals("too_many", Attachments.refusal((0..Attachments.MAX_COUNT).map { pick("f$it", 10) }))
         assertEquals("too_big", Attachments.refusal(listOf(pick("big.mp4", Attachments.MAX_BYTES + 1))))
         assertEquals("empty", Attachments.refusal(listOf(pick("empty", 0))))
     }

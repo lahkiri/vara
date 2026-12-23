@@ -90,7 +90,7 @@ Changing files, risky commands, installing packages, publishing, opening private
 
 - **It watches your bill.** The cost of every session, a limit for the month, and an engine that avoids sending the same thing twice.
 - **A team when the work is big.** Up to 32 agents side by side, with one report at the end; and agents of your own, called by name with `@`.
-- **It learns your ways.** 19 built-in skills, from reviewing to releasing, and your own in plain text files.
+- **It learns your ways.** 20 built-in skills, from proving a fix to releasing, and your own in plain text files.
 - **It connects.** GitHub, Notion, Sentry, Supabase and any MCP server; Telegram, Discord and Slack.
 - **Others can join.** Invite someone to watch or to work, with exactly the powers you give them.
 - **English and Arabic,** on every screen.
@@ -102,7 +102,7 @@ Honest limits, so you can decide:
 - The quality of the work depends mostly on the model you choose. VARA checks the work; it does not make a weak model strong.
 - It was compared with Claude Code in 13 paired runs on real bug fixes. Both solved all of them, and VARA cost 12% less at list prices ([method and every number](docs/BENCHMARK.md)). That is one small comparison, not a verdict.
 - The macOS package is for Apple silicon and the Linux package for x64. Other machines can run it [from source](docs/DEVELOPMENT.md).
-- It is version 0.9: daily use is what it is made for, and things still change. New versions reach the [beta channel](docs/RELEASES.md) first.
+- It has not reached 1.0: daily use is what it is made for, and things still change. New versions reach the [beta channel](docs/RELEASES.md) first.
 
 ## Documentation
 

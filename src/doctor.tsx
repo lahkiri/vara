@@ -43,7 +43,7 @@ async function uiRenders(): Promise<{ ok: boolean; detail: string }> {
  *  expired or out of credit, and only the provider can say so: a refusal is a failure, a busy provider is not. */
 export function providerVerdict(label: string, r: CheckResult): { ok: boolean; optional?: boolean; detail: string } {
   if (r.status === 'ok') return { ok: true, detail: `${label}, answered in ${r.latencyMs}ms` }
-  if (r.status === 'unknown') return { ok: false, optional: true, detail: `${label}, busy right now (${r.detail}); try again in a minute` }
+  if (r.status === 'unknown') return { ok: false, optional: true, detail: `${label}, not sure (${r.detail}); try again in a minute` }
   return { ok: false, detail: `${label}: ${r.detail}. Check the key or pick another model: vara setup` }
 }
 

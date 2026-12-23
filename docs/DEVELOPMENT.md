@@ -48,7 +48,7 @@ src/
     store.ts       state snapshot + event log on disk
     runner.ts      engine lifecycle with a clean stop
     runner-factory.ts  the ONE place wiring a session to provider, skills, budgets, MCP
-    skills.ts  builtin-skills.ts   SKILL.md discovery and the nineteen built-in skills
+    skills.ts  builtin-skills.ts   SKILL.md discovery and the built-in skills
     context.ts     token estimates and the context window
   tools/
     types.ts       the tool contract (Tool<T>) and zod → JSON Schema
@@ -245,7 +245,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) — branch, commit and review rules be
 # 1) Bump the version in package.json, record the change in CHANGELOG.md (and CHANGELOG.ar.md),
 #    and merge dev into main (CI green).
 # 2) Tag and push the tag — that is all:
-git tag v0.4.0 && git push origin v0.4.0
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 The workflow (`.github/workflows/release.yml`) runs the full gate, builds a self-contained package per OS (it carries its own Node.js), smoke-tests each unpacked package in a clean folder, publishes with `SHA256SUMS.txt`, and then installs for real with the actual install scripts on clean runners. **Never move a tag after it is published**; if something fails, fix it and release a new number. Local trial of a package: `node scripts/package-release.mjs`, unpack `release/out/*` into a clean folder and run `vara doctor`.

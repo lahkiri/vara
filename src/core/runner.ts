@@ -59,6 +59,11 @@ export class SessionRunner {
     return this.engine?.resolveApproval(id, approved, note, by, decision) ?? false
   }
 
+  /** False for a request that nobody waits for any more: its time ran out, or the run that asked is gone. */
+  waitsFor(id: string): boolean {
+    return this.engine?.waitsFor(id) ?? false
+  }
+
   /** Cancel one running sub-agent (by its task id) or, with no id, the whole swarm. False when none is running. */
   cancelAgents(id?: string): boolean {
     return this.engine?.cancelSubagents(id) ?? false

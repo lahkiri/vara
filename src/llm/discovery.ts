@@ -23,7 +23,8 @@ export interface CheckResult {
 }
 
 const LIST_TIMEOUT_MS = 15_000
-const CHECK_TIMEOUT_MS = 25_000
+/** Some gateways think for half a minute before the first word. */
+const CHECK_TIMEOUT_MS = 45_000
 
 function headers(ep: Endpoint): Record<string, string> {
   if (ep.type === 'anthropic') {
@@ -154,8 +155,8 @@ async function enrichOllama(ep: Endpoint, models: FoundModel[], fetchFn: FetchFn
 
 /**
  * Prove a model works with one tiny real completion. Green only when the
- * provider actually answered; a rate limit is "unknown", not a failure — the
- * key and model were accepted, the quota is the problem.
+ * provider actually answered; a rate limit or silence is "unknown", not a failure:
+ * nobody refused the key or the model.
  */
 export async function checkModel(ep: Endpoint, model: string, fetchFn: FetchFn = fetch): Promise<CheckResult> {
   const started = Date.now()
@@ -180,7 +181,9 @@ export async function checkModel(ep: Endpoint, model: string, fetchFn: FetchFn =
     if (res.status === 429) return { status: 'unknown', detail: explain(res.status, text), latencyMs }
     return { status: 'fail', detail: explain(res.status, text), latencyMs }
   } catch (err) {
-    const msg = (err as Error).name === 'TimeoutError' ? 'timed out' : scrubAll((err as Error).message)
+    // Silence is not a refusal: a slow provider works, and saying "check the key" would send people the wrong way.
+    if ((err as Error).name === 'TimeoutError') return { status: 'unknown', detail: `no answer within ${CHECK_TIMEOUT_MS / 1000} seconds: it may only be slow`, latencyMs: Date.now() - started }
+    const msg = scrubAll((err as Error).message)
     return { status: 'fail', detail: msg, latencyMs: Date.now() - started }
   }
 }

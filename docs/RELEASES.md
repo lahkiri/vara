@@ -7,7 +7,7 @@ VARA has two release channels, so the people who use it are not asked to update 
 | | Stable (default) | Beta (opt-in) |
 |---|---|---|
 | Branch | `main` | `dev` |
-| Tag | `v0.5.9` | `v0.5.9-beta.1`, `v0.5.9-beta.2`, … (made by itself for every push to `dev`) |
+| Tag | `vX.Y.Z` | `vX.Y.Z-beta.1`, `vX.Y.Z-beta.2`, … (made by itself for every push to `dev`) |
 | On GitHub | the "latest" release | a pre-release |
 | Who gets it | every install, the installers, `vara update` | installs set to Beta (Settings → About and updates), or one run of `vara update --beta` |
 | How often | when a beta has proven itself | every change that lands on `dev` (code, not documentation) |
@@ -26,8 +26,8 @@ A beta needs nothing: merge into `dev`. An official release:
 
 ```bash
 # dev into main through a pull request, then on main
-npm version 0.5.9 --no-git-tag-version          # bump, name the CHANGELOG section after it, commit
-git tag v0.5.9 && git push origin v0.5.9
+npm version X.Y.Z --no-git-tag-version          # bump, name the CHANGELOG section after it, commit
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 The `Release` workflow sees the hyphen in a beta tag and publishes it as a pre-release; any other tag becomes the latest stable release. Both are built, smoke-tested and installed with the real install scripts the same way.
@@ -40,7 +40,7 @@ Its title and text are made from the newest section of `CHANGELOG.md` (`scripts/
 
 ## Automatic betas and the phone app
 
-Every push to `dev` that changes code runs the **Beta** workflow: it tags the commit `v<next patch>-beta.<run>` (for example `v0.8.1-beta.57` while `dev` says 0.8.0) and builds it with the Release workflow, so a beta is the same signed APK, the same packages and the same checks as a stable release. The beta channel therefore follows the project as it is developed; nobody has to remember to tag one.
+Every push to `dev` that changes code runs the **Beta** workflow: it tags the commit `v<next patch>-beta.<run>` (for example `v1.2.4-beta.57` while `dev` says 1.2.3) and builds it with the Release workflow, so a beta is the same signed APK, the same packages and the same checks as a stable release. The beta channel therefore follows the project as it is developed; nobody has to remember to tag one.
 
 Each release, stable or beta, carries:
 

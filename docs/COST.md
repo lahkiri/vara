@@ -75,7 +75,7 @@ Tiers are configurable models, optionally on another configured provider (`{ "mo
 
 - **Stable prefix.** System prompt and tool list are identical between turns; the volatile state rides in a final message. Compaction and summaries happen in one batch, so the prefix is stable again right after.
 - **Four Anthropic breakpoints**: last tool, system, last message, and the previous user message (where the last request ended). Honest note: by Anthropic's documented rule an ordinary tool turn adds ~3 positions, so the 4th breakpoint changes *nothing* there (benchmark §6); it protects turns that add 20+ positions (many images/attachments).
-- **Output compression** (`context.toolOutputChars`, default 6000): a long command output keeps its head, its tail and every line that looks like an error/verdict, collapses repeated lines, strips colour codes, and ends with a note naming the id to ask for more. The full text is stored (memory + the session folder) and the model gets `tool_output {id, grep | head | tail | from/to}` — cheaper than re-running the command. In the benchmark the script of that arm **includes the extra retrieval turn**.
+- **Output compression** (`context.toolOutputChars`, default 16000): a long command output keeps its head, its tail and every line that looks like an error/verdict, collapses repeated lines, strips colour codes, and ends with a note naming the id to ask for more. The full text is stored (memory + the session folder) and the model gets `tool_output {id, grep | head | tail | from/to}` — cheaper than re-running the command. In the benchmark the script of that arm **includes the extra retrieval turn**.
 - **Identical results** (≥ 400 chars, same tool, same text, earlier result still in context) become a one-line pointer.
 - **Repo map**: `repo_map {query, path, budgetTokens}` returns a ranked outline (files → functions/classes/types with line ranges) within a token budget; `read_symbol {name}` returns only that symbol's lines; a file over 1000 lines read without a range returns an outline + its first 60 lines (`context.smartRead`; `limit=2000` forces the whole file). Regex extractors for TS/JS, Python, Go, Rust, Java/Kotlin/C#-style; ranking = how many other files mention each symbol (a cheap stand-in for Aider's graph ranking); it can miss exotic syntax and says it is an index.
 - **Summaries**: when the not-yet-folded old part of the conversation exceeds ~12–30k tokens (15% of the request budget) **and** a cheaper model exists, one call to the cheap tier writes a ≤350-word brief (goal, done, decisions, open problems, facts). Old messages are *marked* `summarized`, never deleted: the interfaces keep the full history, the audit log is untouched, and the tool-call/tool-result pairing is never split. Without a cheaper model nothing changes (compaction remains).
@@ -175,7 +175,7 @@ How to read it honestly:
     }
   },
   "limits": { "unit": "tokens", "amount": 5000000, "window": { "kind": "rolling", "hours": 5 }, "autoEco": false, "ecoAt": 85, "cachedWeight": 0.1 },
-  "context": { "summarize": true, "toolOutputChars": 6000, "smartRead": true }
+  "context": { "summarize": true, "toolOutputChars": 16000, "smartRead": true }
 }
 ```
 

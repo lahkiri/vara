@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { MAX_ATTACHMENTS, prepareAttachment, stage, type Staged } from '../core/attachments.js'
+import { MAX_ATTACHMENTS, prepareAttachment, stage, stageFile, type Staged } from '../core/attachments.js'
 
 /**
  * Files a client uploaded and has not yet sent with a message. Each upload is
@@ -18,7 +18,7 @@ export interface UploadInfo {
 }
 
 const TTL_MS = 60 * 60_000
-const MAX_PENDING_PER_PRINCIPAL = 12
+const MAX_PENDING_PER_PRINCIPAL = 40
 
 interface Entry {
   who: string
@@ -32,11 +32,11 @@ export class Uploads {
   constructor(private readonly dir?: string) {}
 
   /** Check, classify and keep an uploaded file. Throws a user-readable Error when it is refused. */
-  async add(who: string, name: string, bytes: Buffer, now = Date.now()): Promise<UploadInfo> {
+  async add(who: string, name: string, file: Buffer | { path: string }, now = Date.now()): Promise<UploadInfo> {
     this.sweep(now)
     const mine = [...this.items.values()].filter((e) => e.who === who).length
     if (mine >= MAX_PENDING_PER_PRINCIPAL) throw new Error('too many files waiting — send your message first')
-    const staged = await stage(prepareAttachment(name, bytes), this.dir)
+    const staged = Buffer.isBuffer(file) ? await stage(prepareAttachment(name, file), this.dir) : await stageFile(name, file.path, this.dir ? { dir: this.dir } : {})
     const id = `u_${randomBytes(9).toString('base64url')}`
     this.items.set(id, { who, staged, at: now })
     return { id, name: staged.name, kind: staged.kind, size: staged.size, ...(staged.mime ? { mime: staged.mime } : {}), ...(staged.note ? { note: staged.note } : {}) }

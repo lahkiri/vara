@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactNode } from 'react'
+import { useContext, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { LangContext, useT, type Key } from '../i18n'
 import { usePrefs } from '../prefs'
 import { buildThread, readNames, shortMs, type Block, type Step, type StepKind } from '../steps'
@@ -6,10 +6,12 @@ import { countStatus, type SwarmRunModel } from '../swarm-model'
 import { buildItems, toolSummary } from '../transcript'
 import type { SessionView } from '../types'
 import { AttachedImage } from './Attached'
+import { dirOf } from '../md'
 import { Markdown } from './Markdown'
 import { withAgentTags } from './MyAgents'
 import { QUIET_TOOLS, simpleFlag, toolWord } from './Simple'
-import { CopyButton, Icon } from './ui'
+import { useToast } from './toast'
+import { Button, CopyButton, Icon } from './ui'
 
 const ICON: Record<StepKind, string> = { read: 'eye', find: 'search', change: 'edit', add: 'edit', delete: 'trash', run: 'terminal', web: 'globe', agents: 'branch', plan: 'list', ask: 'help', done: 'check', tool: 'link' }
 
@@ -105,6 +107,52 @@ export interface ThreadActions {
   onAgents: () => void
 }
 
+/** Copy and share, small and quiet under a message. Sharing shows only where the system can do it. */
+function MessageTools({ text }: { text: string }) {
+  const t = useT()
+  const can = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+  return (
+    <div className="say-tools">
+      <CopyButton text={text} />
+      {can ? <Button small kind="ghost" icon="share" title={t('shareText')} onClick={() => void navigator.share({ text }).catch(() => {})}>{t('shareText')}</Button> : null}
+    </div>
+  )
+}
+
+const HOLD_MS = 550
+/** Holding a message copies it. Moving, selecting words or pressing something inside it is not holding. */
+function useHoldToCopy(text: string): { onPointerDown: (e: PointerEvent) => void; onPointerMove: (e: PointerEvent) => void; onPointerUp: () => void; onPointerCancel: () => void; onPointerLeave: () => void } {
+  const t = useT()
+  const toast = useToast()
+  const held = useRef<{ id: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null)
+  const drop = (): void => {
+    if (held.current) clearTimeout(held.current.id)
+    held.current = null
+  }
+  return {
+    onPointerDown: (e) => {
+      drop()
+      if (e.button !== 0 || (e.target as Element).closest('a, button, input, summary, pre')) return
+      const id = setTimeout(() => {
+        held.current = null
+        if (String(window.getSelection() ?? '')) return
+        void navigator.clipboard?.writeText(text).then(() => toast(t('copied'))).catch(() => {})
+      }, HOLD_MS)
+      held.current = { id, x: e.clientX, y: e.clientY }
+    },
+    onPointerMove: (e) => {
+      if (held.current && Math.hypot(e.clientX - held.current.x, e.clientY - held.current.y) > 6) drop()
+    },
+    onPointerUp: drop,
+    onPointerCancel: drop,
+    onPointerLeave: drop,
+  }
+}
+
+function Held({ text, className, dir, children }: { text: string; className?: string; dir?: string; children: ReactNode }) {
+  return <div className={className} dir={dir} {...useHoldToCopy(text)}>{children}</div>
+}
+
 export function Thread({ view, stream, thinking, activeTool, swarm, actions, isOwner, tail }: {
   view: SessionView
   stream: string
@@ -134,20 +182,21 @@ export function Thread({ view, stream, thinking, activeTool, swarm, actions, isO
       return (
         <div className="you" key={key}>
           {b.item.author ? <div className="t3 small">{b.item.author}</div> : null}
-          <div dir="auto" className="you-text">{withAgentTags(b.item.text, view.agents)}</div>
+          <Held text={b.item.text} dir={dirOf(b.item.text)} className="you-text">{withAgentTags(b.item.text, view.agents)}</Held>
           {b.item.images?.length || b.item.files?.length ? (
             <div className="attached">
               {b.item.images?.map((im) => <AttachedImage key={im.id} sessionId={view.id} file={im.id} name={im.name} />)}
               {b.item.files?.map((f) => <span className="chip" key={f}><Icon name="file" size={12} /> {f}</span>)}
             </div>
           ) : null}
+          <MessageTools text={b.item.text} />
         </div>
       )
     if (b.kind === 'say')
       return (
         <Node key={key} className="say" end={last} {...(last && done && view.proof && view.proof.total > 0 && view.proof.proven === view.proof.total ? { icon: 'check', tone: 'ok' as const } : {})}>
-          <Markdown text={b.item.text} />
-          {last && !running ? <div className="say-tools"><CopyButton text={b.item.text} /></div> : null}
+          <Held text={b.item.text}><Markdown text={b.item.text} /></Held>
+          <MessageTools text={b.item.text} />
         </Node>
       )
     if (b.kind === 'folded') {

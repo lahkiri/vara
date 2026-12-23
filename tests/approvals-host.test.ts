@@ -5,6 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { AssistantTurn, Provider, ProviderEvent } from '../src/llm/provider.js'
 import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
 import { McpHub } from '../src/mcp/hub.js'
+import { createSession, CreateSessionInput } from '../src/core/session.js'
+import { saveSession } from '../src/core/store.js'
 import { AccessStore, PRESETS, type Principal } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 
@@ -90,6 +92,26 @@ describe('approval cards in the host', () => {
       })
       expect(config.mcp.servers['docs']).toBeUndefined()
       expect((await host.resolveApproval(joined.guest, made.value.id, 'x', true)).ok).toBe(false)
+    } finally {
+      await host.closeAll()
+    }
+  })
+
+  it('after a restart nobody waits for an old request: no card, a late answer is told so, and the work can go on', async () => {
+    config = { ...DEFAULT_CONFIG, mcp: { servers: {} } }
+    const s = createSession(CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'clean the build folder', cwd: dir }), DEFAULT_CONFIG)
+    s.state = 'waiting_user'
+    s.pendingApprovals = [{ id: 'ap-old', at: new Date(Date.now() - 3_600_000).toISOString(), expiresAt: new Date(Date.now() - 60_000).toISOString(), action: 'shell', title: 'Run a command', detail: 'rm -rf build' } as never]
+    await saveSession(s)
+    const host = mkHost(new AccessStore(join(dir, 'restart')))
+    try {
+      const list = await host.list(owner)
+      expect(list.ok && list.value.find((x) => x.id === s.id)?.asks).toBeUndefined()
+      const v = await host.get(owner, s.id)
+      expect(v.ok && v.value.pendingApprovals).toEqual([])
+      expect(v.ok && v.value.state).toBe('interrupted')
+      const late = await host.resolveApproval(owner, s.id, 'ap-old', true)
+      expect(late).toMatchObject({ ok: false, status: 410, error: expect.stringContaining('Nothing was run') })
     } finally {
       await host.closeAll()
     }

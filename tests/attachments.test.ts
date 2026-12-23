@@ -1,4 +1,5 @@
-import { mkdtemp, mkdir, readdir, writeFile, utimes } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdtemp, mkdir, readdir, stat, writeFile, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
@@ -7,6 +8,7 @@ import {
   MAX_IMAGE_BYTES,
   MAX_TEXT_CHARS,
   adoptStaged,
+  attachmentRefs,
   attachmentsDir,
   extractPdfText,
   imageMarker,
@@ -17,6 +19,7 @@ import {
   resolveImages,
   sniffImage,
   stage,
+  stageFile,
   sweepStaging,
 } from '../src/core/attachments.js'
 import { visionSupport } from '../src/llm/capabilities.js'
@@ -47,7 +50,7 @@ describe('image detection', () => {
 })
 
 describe('prepareAttachment', () => {
-  it('accepts images, text, PDFs and stored binary files, and refuses only empty/oversized', () => {
+  it('accepts images, text, PDFs and stored binary files, and refuses only empty ones', () => {
     expect(prepareAttachment('shot.png', PNG)).toMatchObject({ kind: 'image', mime: 'image/png' })
     // an executable renamed to .png is not an image: it is stored as a binary file, never shown as one
     expect(prepareAttachment('x.png', Buffer.from('MZ\u0000\u0000binary'))).toMatchObject({ kind: 'binary', mime: 'application/octet-stream' })
@@ -57,8 +60,7 @@ describe('prepareAttachment', () => {
     const mp4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.alloc(40, 3)])
     expect(prepareAttachment('clip.mp4', mp4)).toMatchObject({ kind: 'binary', mime: 'video/mp4' })
     expect(prepareAttachment('empty.txt', Buffer.alloc(0))).toMatchObject({ kind: 'rejected' })
-    expect(prepareAttachment('big.png', Buffer.concat([PNG, Buffer.alloc(MAX_IMAGE_BYTES)]))).toMatchObject({ kind: 'rejected', reason: expect.stringContaining('image larger') })
-    expect(prepareAttachment('huge.bin', Buffer.alloc(9 * 1024 * 1024, 65))).toMatchObject({ kind: 'rejected' })
+    expect(prepareAttachment('big.png', Buffer.concat([PNG, Buffer.alloc(MAX_IMAGE_BYTES)]))).toMatchObject({ kind: 'binary', mime: 'image/png', note: expect.stringContaining('kept as a file') })
   })
 
   it('reads text and clips it with an honest note', () => {
@@ -187,8 +189,32 @@ describe('uploads registry', () => {
 
   it('limits what waits per person', async () => {
     const up = new Uploads(await mkdtemp(join(tmpdir(), 'vara-up2-')))
-    for (let i = 0; i < 12; i++) await up.add('guest:9', `n${i}.txt`, Buffer.from('x'))
+    for (let i = 0; i < 40; i++) await up.add('guest:9', `n${i}.txt`, Buffer.from('x'))
     await expect(up.add('guest:9', 'one-more.txt', Buffer.from('x'))).rejects.toThrow(/too many/)
+  })
+})
+
+describe('large files', () => {
+  it('go to disk as they arrive, are never read whole, and keep their bytes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'vara-big-'))
+    const from = join(dir, 'film.part')
+    const size = 24 * 1024 * 1024
+    await writeFile(from, Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.alloc(size - 12, 3)]))
+    const up = new Uploads(join(dir, 'staging'))
+    const info = await up.add('owner', 'film.mp4', { path: from })
+    expect(info).toMatchObject({ kind: 'binary', mime: 'video/mp4', size, name: 'film.mp4' })
+    expect(existsSync(from)).toBe(false)
+    const [block] = up.claim('owner', [info.id])
+    const [ref] = attachmentRefs(block!)
+    expect((await stat(join(dir, 'staging', ref!.id))).size).toBe(size)
+  })
+
+  it('a small file on disk is judged like any other, and a limit is a limit', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'vara-big2-'))
+    await writeFile(join(dir, 'a.part'), 'hello')
+    expect(await stageFile('notes.txt', join(dir, 'a.part'), { dir })).toMatchObject({ kind: 'text', block: expect.stringContaining('hello') })
+    await writeFile(join(dir, 'b.part'), Buffer.alloc(3 * 1024 * 1024, 1))
+    await expect(stageFile('b.bin', join(dir, 'b.part'), { dir, max: 2 * 1024 * 1024 })).rejects.toThrow('larger than 2 MB')
   })
 })
 

@@ -124,8 +124,9 @@ describe('web attachments', () => {
     expect(t.provider.requests[0]!.messages.map((m) => m.content).join('\n')).toContain('line two')
     const again = await t.call(`/api/sessions/${created.body.id}/messages`, t.ownerToken, { json: { text: 'again', attachments: [txt.body.id] } })
     expect(again.status).toBe(400)
-    const huge = await t.call('/api/uploads', t.ownerToken, { raw: Buffer.alloc(9 * 1024 * 1024, 1), name: 'huge.bin' })
-    expect([400, 413]).toContain(huge.status)
+    // Over 8 MB was refused before; now it goes to disk without being held in memory, and reads back whole.
+    const big = await t.call('/api/uploads', t.ownerToken, { raw: Buffer.alloc(9 * 1024 * 1024, 1), name: 'big.bin' })
+    expect(big.body).toMatchObject({ kind: 'binary', size: 9 * 1024 * 1024 })
   })
 
   it('zip and video uploads are stored in the session and the model gets the tool path, not media', async () => {

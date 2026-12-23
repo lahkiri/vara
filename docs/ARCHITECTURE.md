@@ -53,31 +53,31 @@ Design rule: **the interfaces hold no business logic**, and the engine knows not
 
 ### 1.1 What is actually in the tree
 
-The table above is the shape; this is the weight. Counts are a snapshot of v0.9.0 on 2026-12-22 (`node scripts/size.mjs` prints them), and they are here so a reader can size the project instead of guessing from the README's feature list:
+The table above is the shape; this is the weight. Counts are a snapshot of v0.9.1 on 2026-12-23 (`node scripts/size.mjs` prints them), and they are here so a reader can size the project instead of guessing from the README's feature list:
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
-| `src/core/` | 43 | 9,710 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
-| `src/tools/` | 27 | 3,886 | 34 built-in tools, `authorize()`, the file guard and checkpoints |
-| `src/tui/` | 30 | 6,601 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
-| `src/server/` | 19 | 6,946 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
-| `src/llm/` | 12 | 1,864 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
-| `src/mcp/` | 6 | 1,502 | MCP client (stdio + HTTP), hub, connectors, OAuth |
+| `src/core/` | 43 | 10,230 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
+| `src/tools/` | 27 | 3,899 | 34 built-in tools, `authorize()`, the file guard and checkpoints |
+| `src/tui/` | 30 | 6,606 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
+| `src/server/` | 19 | 7,005 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/llm/` | 12 | 1,946 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
+| `src/mcp/` | 6 | 1,503 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
 | `src/eval/` | 6 | 1,054 | the measuring harness: 19 tasks, scripted and real providers, report |
 | `src/web/` | 4 | 593 | web search chain, page extraction, provider keys |
 | `src/browser/` | 4 | 486 | DevTools-protocol driver, launch, policy per site |
 | `src/schedule/` | 4 | 510 | cron/interval spec, job store, headless runs |
-| `src/config/` | 5 | 861 | config shape, paths, provider presets, secret refs |
+| `src/config/` | 5 | 878 | config shape, paths, provider presets, secret refs |
 | `src/update/` | 2 | 412 | release fetch, SHA-256, atomic swap, rollback |
 | `src/preview/` | 1 | 365 | the reverse proxy that fronts your dev server |
 | `src/security/` | 11 | 1,123 | the vault (AES-256-GCM) and the scrubber |
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
-| **`src/` total** | **191** | **38,479** | |
-| `ui/src/` | 84 | 15,712 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 82 Kotlin files | 19,578 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,270 lines |
-| `tests/` | 162 test files | 22,957 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| **`src/` total** | **191** | **39,176** | |
+| `ui/src/` | 84 | 15,818 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `android/app/` | 82 Kotlin files | 19,771 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,313 lines |
+| `tests/` | 167 test files | 23,659 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 
@@ -203,8 +203,10 @@ Interfaces show `unknown` honestly (with a `+` when part of the cost is unpriced
 - **Retry** (`retry.ts`): only transient errors (429/500/502/503/529), exponential backoff with jitter and a cap. 4xx errors are never retried — a client error is not transient.
 - **Provider construction:** `provider.ts` builds the provider from config; `runtime.ts` resolves the key (vault first, environment variable as fallback) and refuses to build the provider if `apiKeySecret`/`apiKeyEnv` hold a key instead of a name (`config/refs.ts`).
 - **Providers and discovery** (`config/providers.ts`, `llm/presets.ts`, `llm/discovery.ts`): `providers` in the config holds each provider (protocol, URL, secret name, models); `provider` stays the active one, so the rest of the code is unchanged. Models are listed from the provider's own `/models`, and a model is proven with a tiny real request (green = answered, red = failed with the reason, 429 = unknown). Nothing is tested automatically (it costs money).
-- **Model registry** (`registry.ts`): context window and pricing per known model. An unregistered model means unknown pricing, hence cost `null` — correct, not a guess.
-- **Context per model:** manual → reported by the API → built-in registry → marked "assumed"; the output reserve is capped at a quarter of the window.
+- **Model registry** (`registry.ts`): context window and pricing per known model. An unregistered model means unknown pricing, hence cost `null` — correct, not a guess. Its window is taken as 128K until it is known.
+- **A model's thinking goes back to it** (`openThinking` in `provider.ts`, `openai.ts`): OpenAI-compatible servers that show it (`reasoning_content`, OpenRouter's `reasoning`) get it back in the same field, never another model's. Without it such a model starts over at every step, and DeepSeek refuses the request. A server that knows no such field gets the request again without it. It counts in the context, and old thinking is shortened together with old tool output.
+- **Context per model:** manual → reported by the API → built-in registry → marked "assumed"; the output reserve is capped at a quarter of the window. A provider that refuses a request as too long teaches the session its real limit: the conversation is shortened and sent again.
+- **A lost connection does not end the work** (`runTurn` in the engine): a request that broke off, or met a busy provider, is sent again up to three times, after 2, 8 and 20 seconds.
 - **Usage normalisation** (`usage.ts`): unifies the providers' formats and honestly distinguishes "the provider reported" from "we estimated".
 
 ## 7.1 Thinking (`llm/capabilities.ts`)
@@ -229,7 +231,7 @@ For Claude, `claudeThinkStyle()` reads the generation from the id and `anthropic
 | --- | --- |
 | **Stable prefix** | The system message does not change between turns; what does change (turn number, latest evidence) goes in a final `[STATE]` message. This is what makes providers' caches work. |
 | **Anthropic `cache_control`** | On the system message, the tool list and the last message. |
-| **Compaction** (`compactIfNeeded`) | Past a soft limit, old tool output is shortened **in one batch** (the last 8 messages stay intact). The full text remains in the audit log. |
+| **Compaction** (`compactIfNeeded`) | Nothing is shortened until the conversation fills 60% of what a request may hold (100K tokens at most). Then old tool output goes down to half of that **in one batch**, oldest first; the last 16 messages stay intact, and the full text stays in the audit log. A little on every turn would break the provider's cache each time and make the agent read again what was taken from it. |
 | **Token-budget trimming** | `toModelMessages` honours the real `requestBudgetTokens`: newest to oldest, dropping the oldest tool outputs first; a message that carries `toolCalls` is never dropped. |
 | **No repeated reads** | A full `read_file` of a file whose mtime is unchanged and whose content is still in the conversation is answered instantly without sending it again. |
 | **Model routing** | `agent.cheapModel` for chat, questions and sub-agents. |
@@ -284,7 +286,7 @@ Every tool definition is paid for on every request. The tools that change VARA i
 
 `discoverSkills(cwd)`: built-in → `~/.vara/skills` → `<project>/.vara/skills` (the later one wins a name clash). The index (name + description) goes in the system message; the body is loaded through the `skill` tool only when needed. Skills named in `skills.disabled` are hidden from the agent.
 
-Nineteen skills are built in (`core/builtin-skills.ts`; the list is in [REFERENCE](REFERENCE.md)). A description is at most 60 characters, so all nineteen cost under 300 tokens in a request; the steps themselves cost nothing until one is opened. `tests/builtin-skills.test.ts` keeps both limits and checks that a skill names only tools that exist.
+The built-in skills are in `core/builtin-skills.ts` (`/skills` lists them). A description is at most 60 characters, so all of them together cost under 300 tokens in a request; the steps themselves cost nothing until one is opened. `tests/builtin-skills.test.ts` keeps both limits and checks that a skill names only tools that exist.
 
 ---
 
@@ -371,7 +373,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 
 | Piece | Where | The rule that matters |
 | --- | --- | --- |
-| **Attachments** | `core/attachments.ts`, `server/uploads.ts`, `tui/mentions.ts` | A file is judged by its **bytes**: PNG/JPEG/GIF/WebP images (≤5 MB) go to vision models, text and text-PDFs are inlined (≤120 KB of text), and anything else — video, zip, binary, scanned PDF, SVG — is stored as a `binary` attachment (≤8 MB, ≤6 per message), never rendered or inlined. It waits in staging (`~/.vara/uploads`, bound to who uploaded it, expires in 1 h), is moved into `sessions/<id>/attachments/` when its message is sent, and the transcript holds only `<image id="…"/>` / `<attachment id="…"/>`. The model is given the stored file's exact path with an honest note that it was not sent as media; the file tools may read **only that session's attachments folder** by exact attachment id, and the shell-reach gate exempts exactly that path, so the agent can unzip/probe it. Ids must match a fixed pattern and resolve **inside that session's folder only**; typed text is `neutralize()`d so nobody can forge a marker. Downloads serve only real images inline; everything else is `application/octet-stream` as a download. |
+| **Attachments** | `core/attachments.ts`, `server/uploads.ts`, `tui/mentions.ts` | A file is judged by its **bytes**: PNG/JPEG/GIF/WebP images (≤5 MB) go to vision models, a larger one is kept as a file, text and text-PDFs are inlined (≤120 KB of text), and anything else — video, zip, binary, scanned PDF, SVG — is stored as a `binary` attachment, never rendered or inlined. A file may have 500 MB (50 MB from a guest), a message 20 of them; uploads and downloads go through the disk, not through memory. It waits in staging (`~/.vara/uploads`, bound to who uploaded it, expires in 1 h), is moved into `sessions/<id>/attachments/` when its message is sent, and the transcript holds only `<image id="…"/>` / `<attachment id="…"/>`. The model is given the stored file's exact path with an honest note that it was not sent as media; the file tools may read **only that session's attachments folder** by exact attachment id, and the shell-reach gate exempts exactly that path, so the agent can unzip/probe it. Ids must match a fixed pattern and resolve **inside that session's folder only**; typed text is `neutralize()`d so nobody can forge a marker. Downloads serve only real images inline; everything else is `application/octet-stream` as a download. |
 | **Vision** | `llm/capabilities.ts` (`visionSupport`), engine `toModelMessages` | Detected from the model id or the provider's list (`models[].vision` overrides). With vision the marker becomes an image block (OpenAI `image_url` data URL / Anthropic `image` base64); without, a one-line honest note. Each image counts ~1,600 tokens against the context budget. |
 | **Live preview** | `preview/manager.ts`, `tools/preview-tool.ts` | The dev server runs with `PORT` set; VARA fronts it with a reverse proxy on **127.0.0.1 and its own port** (own origin, websockets relayed, `Host` checked, framing limited to the host page). The web UI frames it with `sandbox`. The tool is build-mode only and obeys the same command policy as `shell`. API `/api/sessions/:id/preview` is **owner-only** (404 for guests). **From a phone:** the owner's app reads the page through `/api/sessions/:id/preview/page/…`: the host fetches it from its own 127.0.0.1 and answers with a sandboxing policy and no VARA token in reach of the page, so no port is opened to the network. Websockets do not pass this way. |
 | **Public link** | `server/tunnel.ts`, `server/share.ts` | A tunnel *provider* is a recipe (binary, arguments, how to spot the public URL): cloudflared quick tunnel, or an ssh reverse tunnel. On a request whose `Host` is the tunnel's: the **owner token is refused**, rate limits use the forwarded client address in their own namespace (so strangers cannot lock the owner out), `/api/me` tells the owner the link is live. If the tunnel process dies (network change, relay restart), it is reopened with the same tool up to 3 times (2 s, 5 s, 15 s apart; the allowance comes back after a minute up), keeping the expiry. A quick tunnel comes back under a new address: the old host name leaves the allow-list at once and the owner is told the new link. The ssh tunnel sends keep-alives every 15 s and gives up after 45 s of silence, so a dead relay is noticed. Torn down on expiry, on the last failed reopen, or on host close. **Browser side** (`ui/src/api.ts` `streamEvents`): a live stream with no byte for 40 s (the host pings every 15 s) is dropped and reopened, the retry skips its backoff when the network comes back or the tab is shown again, and every reconnect reloads the session, because events may have been missed. Lists and the Team page stop polling while the tab is hidden (`usePolling`). |
@@ -445,7 +447,7 @@ React 18 bundled by esbuild into the host (see `ui-assets.ts`). Key points:
   - *Resizing is pure math* (`layout.ts`, unit-tested). Drag a handle, or focus it and press ← →; Shift takes 64 px instead of 16, Home / End go to the limits, Enter or a double click resets it. Handles are real ARIA separators. The work keeps at least 380 px: the conversation gives way first, then the sidebar, and the saved sizes are left alone.
   - *Below 960 px* there is one column: Session, Proof, Changes and More are tabs over it, and the sidebar is a drawer. From 1100 px two sessions fit side by side (`Ctrl \`).
   - *Remembered per browser* (`localStorage`: `vara.layout.v2`, `vara.prefs`, open tabs, folder scope) and never sent to the host. Open sessions as tabs is a switch in Appearance.
-- **Proof, point by point** (`src/core/proof.ts`): before it changes anything the agent states what must be true at the end (`todo` with `mustBeTrue`); those points replace the single "the objective is met" requirement, and can be joined by others but never dropped. At the end it names the command that checks each point. Whether that command ran, passed, and ran on the final files is VARA's own record; a point is *proven* only by that record, and the page says which points are not.
+- **Proof, point by point** (`src/core/proof.ts`): before it changes anything the agent states what must be true at the end (`todo` with `mustBeTrue`); those points replace the single "the objective is met" requirement, and can be joined by others but never dropped. At the end it names the command that checks each point. Whether that command ran, passed, and ran on the final files is VARA's own record; a point is *proven* only by that record, and the page says which points are not. `doubtsOf` then looks for what makes a green result weaker than it seems: tests changed in the same session, tests switched off, a run in which no test ran. When files changed and a point has no check that could have failed, the engine asks for one, once, before it accepts (`askForProof`).
 - **Changes** (`src/core/session-changes.ts`): a real line diff of every file the session touched against its first saved copy, with undo per file. Files changed by a command (an install) are not in it, and the page says so.
 - **Settings**: thirteen pages in four groups, the same names in the terminal and the app: Agent (Models, Permissions, How it works, Memory, Skills), Connections (Tools, Messaging apps, Devices, Team), Usage (Cost and limits, Schedule), This computer (Appearance, About and updates). Every page is made of the same few parts (`rows.tsx`).
 - **Sub-agents are first-class** (`swarm-model.ts`, `AgentsPanel.tsx`, tested): every `delegate` call is a *run*, rebuilt from the saved conversation and the live `subagent` / `swarm_report` events. The Agents tab shows one lane per agent on a shared clock, its time and cost, and what it found. A run read back from the saved conversation has no timestamps, so its lanes are placed by dependency and the page says so. **Cost is never invented:** an unknown cost shows as *unknown*, never `$0`. **Cancel:** `POST /api/sessions/:id/agents/cancel` with `{ "id": "<task>" }` cancels one running agent, with no id all of them; the session itself carries on.

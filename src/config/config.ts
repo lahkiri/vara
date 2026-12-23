@@ -265,7 +265,7 @@ const ConfigSchema = z.object({
       autoCompact: z.boolean().default(true),
       autoCompactAt: z.number().min(0.4).max(0.95).default(0.8),
       /** Characters of one command's output kept in the conversation; the rest stays retrievable with tool_output. */
-      toolOutputChars: z.number().int().min(1000).max(12000).default(6000),
+      toolOutputChars: z.number().int().min(1000).max(60_000).default(16_000),
       /** Long files read without a range come back as an outline + first lines. */
       smartRead: z.boolean().default(true),
     })
@@ -276,7 +276,7 @@ const ConfigSchema = z.object({
       goal: z.object({ maxTurns: z.number(), maxDurationMs: z.number(), maxModelCalls: z.number() }),
     })
     .default({
-      task: { maxTurns: 60, maxDurationMs: 60 * 60_000, maxModelCalls: 300 },
+      task: { maxTurns: 200, maxDurationMs: 2 * 60 * 60_000, maxModelCalls: 600 },
       goal: { maxTurns: 400, maxDurationMs: 4 * 60 * 60_000, maxModelCalls: 1500 },
     }),
   defaultVerifyCommand: z.string().default(''),
@@ -360,7 +360,24 @@ export async function loadConfig(): Promise<VaraConfig> {
   if (!parsed.success) {
     throw new Error(`Invalid config at ${configFile}: ${parsed.error.issues.map((i) => i.message).join('; ')}`)
   }
-  return ensureProviders(parsed.data)
+  return ensureProviders(withoutOldDefaults(parsed.data))
+}
+
+/**
+ * Every setting is written to the file, defaults too, so a better default never reached anyone who had VARA already. A
+ * value that is exactly an old default was not a choice: it moves to the new one. (0.9.1: the old numbers made the agent
+ * forget what it had read and stop in the middle of long work.)
+ */
+export function withoutOldDefaults(c: VaraConfig): VaraConfig {
+  const t = c.budgets.task
+  const oldTask = t.maxTurns === 60 && t.maxDurationMs === 60 * 60_000 && t.maxModelCalls === 300
+  const oldOutput = c.context.toolOutputChars === 6000
+  if (!oldTask && !oldOutput) return c
+  return {
+    ...c,
+    ...(oldTask ? { budgets: { ...c.budgets, task: { ...DEFAULT_CONFIG.budgets.task } } } : {}),
+    ...(oldOutput ? { context: { ...c.context, toolOutputChars: DEFAULT_CONFIG.context.toolOutputChars } } : {}),
+  }
 }
 
 export async function saveConfig(config: VaraConfig): Promise<void> {

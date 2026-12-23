@@ -1,3 +1,4 @@
+import { REPO_URL } from '../version.js'
 import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from './swarm.js'
 import { rm } from 'node:fs/promises'
 import { agentProblem, type AgentDef } from './agents.js'
@@ -37,9 +38,9 @@ import { addSharedNote, sharedNotesBlock, takeSharedNotes, type SharedNote } fro
  *     other folders are readable by the owner's agent only.
  */
 
-export type SystemTopic = 'overview' | 'features' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host' | 'changes'
+export type SystemTopic = 'overview' | 'about' | 'features' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host' | 'changes'
 
-export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'features', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host', 'changes']
+export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'about', 'features', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host', 'changes']
 
 export interface SystemQuery {
   topic: SystemTopic
@@ -500,6 +501,13 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
         const rows = await folderSessions(q)
         return json({ folder: q.all ? 'all folders' : q.folder?.trim() || session.config.cwd, totals: totals(rows), thisSession: { costUsd: session.usage.costUsd, formatted: formatUsd(session.usage.costUsd), modelCalls: session.usage.modelCalls, unpricedCalls: session.usage.unpricedCalls }, mostExpensive: rows.filter((r) => r.costUsd !== null).sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0)).slice(0, 5).map((r) => ({ id: r.id, objective: scrubSystem(clip(r.objective, 80)), costUsd: r.costUsd })) })
       }
+      case 'about':
+        return json({
+          name: 'VARA', version: deps.version, what: 'an open-source agent that works in a project and proves its work, in the terminal, the browser and on Android', licence: 'MIT', madeBy: 'lahkiri', source: REPO_URL,
+          documentation: `${REPO_URL}/tree/main/docs`, whatChanged: `${REPO_URL}/blob/main/CHANGELOG.md`, versions: `${REPO_URL}/releases`, problemsAndIdeas: `${REPO_URL}/issues`, security: `${REPO_URL}/blob/main/SECURITY.md`,
+          engineAndModel: `VARA is the engine: tools, permissions, sessions, proof. The words come from a language model of another company, chosen by the user: ${cfg.provider.model} through ${cfg.provider.name ?? cfg.provider.id}.`,
+          here: 'The code that runs here is an installed copy. The project in the working folder is the user\'s own unless its files say it is VARA.',
+        })
       case 'update': {
         const upd = deps.update?.()
         return json({ current: deps.version, checkEnabled: cfg.updates.check, newer: upd ? { latest: upd.latest, url: upd.url } : null, how: 'The user updates with `vara update` (packaged installs only). You cannot update VARA yourself.' })

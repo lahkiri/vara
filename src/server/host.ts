@@ -69,7 +69,7 @@ export interface StampedEvent {
   event: HostEvent
 }
 
-export type Result<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409; error: string }
+export type Result<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409 | 410; error: string }
 
 /**
  * What the owner's phone is told about across every session (`GET /api/inbox/events`): the agent needs an answer,
@@ -93,7 +93,7 @@ const INBOX_STATES = new Set(['waiting_user', 'completed', 'failed', 'paused', '
 /** A client's own id for a request, so a retry after a lost answer does not do it twice. */
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/
 const ONCE_TTL = 10 * 60_000
-const fail = (status: 400 | 403 | 404 | 409, error: string): { ok: false; status: 400 | 403 | 404 | 409; error: string } => ({ ok: false, status, error })
+const fail = (status: 400 | 403 | 404 | 409 | 410, error: string): { ok: false; status: 400 | 403 | 404 | 409 | 410; error: string } => ({ ok: false, status, error })
 
 interface Live {
   session: Session
@@ -511,6 +511,15 @@ export class VaraHost {
   }
 
   private adopt(session: Session): Live {
+    // Asked by a run that is gone (VARA was restarted, the phone stopped it): nobody waits for the answer, so there is
+    // no card to show. Only here, in memory: another VARA may still be at work on the same file.
+    if (session.pendingApprovals?.length) {
+      session.pendingApprovals = undefined
+      if (session.state === 'waiting_user') {
+        session.state = 'interrupted'
+        session.stateReason = 'VARA was restarted while it waited for your answer. Nothing was run. Continue, and it asks again.'
+      }
+    }
     const live: Live = { session, runner: null as never, unlog: () => {}, listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
     live.runner = this.newRunner(live)
     live.unlog = sessionLog(session.id).subscribe((r) => {
@@ -591,12 +600,18 @@ export class VaraHost {
     return { ok: true, value: this.pendingAll() }
   }
 
+  /** The requests a run here is really waiting on. */
+  private asked(s: Session): ApprovalRequest[] {
+    const live = this.live.get(s.id)
+    return (s.pendingApprovals ?? []).filter((r) => live?.runner.waitsFor(r.id))
+  }
+
   private pendingAll(): InboxItem[] {
     const out: InboxItem[] = []
     for (const live of this.live.values()) {
       const s = live.session
       const title = cleanTitle(scrubAll(s.config.objective))
-      for (const r of s.pendingApprovals ?? []) out.push({ sessionId: s.id, title, at: r.at, event: { type: 'approval_request', request: approvalView(r) } })
+      for (const r of this.asked(s)) out.push({ sessionId: s.id, title, at: r.at, event: { type: 'approval_request', request: approvalView(r) } })
       if (s.pendingQuestion) out.push({ sessionId: s.id, title, at: s.pendingQuestion.at, event: { type: 'question', question: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } })
     }
     return out.sort((a, b) => a.at.localeCompare(b.at))
@@ -756,7 +771,7 @@ export class VaraHost {
       disabledMcp: s.config.disabledMcp ?? [],
       // The same rule as the engine's: a guest's own session gets no kept agents.
       agents: agentChips(allAgents(s.participant ? {} : this.opts.config().swarm.roles, s.config.agents)),
-      pendingApprovals: p.kind === 'owner' ? (s.pendingApprovals ?? []).map(approvalView) : [],
+      pendingApprovals: p.kind === 'owner' ? this.asked(s).map(approvalView) : [],
       ...(p.kind === 'owner'
         ? {
             approvalRules: [
@@ -831,7 +846,7 @@ export class VaraHost {
             }
           : {}),
       },
-      waiting: (s.pendingApprovals ?? []).length,
+      waiting: this.asked(s).length,
       decisions:
         p.kind === 'owner'
           ? (s.approvalDecisions ?? []).slice(-10).map((d) => ({
@@ -993,10 +1008,10 @@ export class VaraHost {
   }
 
   /** Keep an uploaded file until its message is sent. Anyone who can write a message may attach to it. */
-  async upload(p: Principal, name: string, bytes: Buffer): Promise<Result<UploadInfo>> {
+  async upload(p: Principal, name: string, file: Buffer | { path: string }): Promise<Result<UploadInfo>> {
     if (p.kind === 'guest' && !p.grant.sendShared && !p.grant.ownSession) return fail(403, 'your invite does not let you send messages')
     try {
-      return { ok: true, value: await this.uploads.add(this.whoKey(p), name, bytes) }
+      return { ok: true, value: await this.uploads.add(this.whoKey(p), name, file) }
     } catch (err) {
       return fail(400, (err as Error).message)
     }
@@ -1041,7 +1056,7 @@ export class VaraHost {
   }
 
   /** A file attached to a session, for the people who can read that session. Only images serve inline. */
-  async attachment(p: Principal, id: string, file: string): Promise<Result<{ mime: string; bytes: Buffer; inline: boolean }>> {
+  async attachment(p: Principal, id: string, file: string): Promise<Result<{ mime: string; bytes: Buffer; inline: boolean; path?: string; size: number }>> {
     const live = await this.load(id)
     if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
     const a = await readAttachment(live.session.id, file)
@@ -1543,7 +1558,11 @@ export class VaraHost {
       // The same answer from the same device again (a retry after a lost reply) is not a conflict.
       if (done && done.event.approved === approved && !done.event.expired && (done.event.by ?? 'owner') === (by ?? (p.kind === 'owner' ? 'owner' : p.name))) return { ok: true, value: true }
       if (done) return fail(409, `already ${done.event.approved ? 'approved' : 'declined'}${done.event.by ? ` by ${String(done.event.by)}` : ''}`)
-      return fail(404, 'no such request')
+      // Nobody waits for it: say so to every screen that still shows the card, and close it there.
+      const asked = sessionLog(live.session.id).recent().some((r) => r.event.type === 'approval_request' && (r.event['request'] as { id?: string } | undefined)?.id === approvalId)
+      live.session.pendingApprovals = (live.session.pendingApprovals ?? []).filter((r) => r.id !== approvalId)
+      if (asked) sessionLog(live.session.id).append({ type: 'approval_resolved', id: approvalId, approved: false, expired: true, by: 'timeout' })
+      return fail(410, 'This request has ended: its time ran out, or VARA was restarted. Nothing was run.')
     }
     return { ok: true, value: true }
   }

@@ -1,3 +1,4 @@
+import { VERSION } from '../version.js'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 
 /**
@@ -331,7 +332,7 @@ export class McpClient {
       this.transport = this.makeTransport()
       const init = (await this.transport.request(
         'initialize',
-        { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'vara', version: '0.1.0' } },
+        { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'vara', version: VERSION } },
         INIT_TIMEOUT_MS,
       )) as { serverInfo?: { name?: string } }
       this.serverName = init?.serverInfo?.name ?? ''

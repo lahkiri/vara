@@ -11,7 +11,7 @@ import { useAct } from './toast'
 
 type Kind = 'task' | 'goal'
 type Field = 'maxTurns' | 'maxMinutes' | 'maxModelCalls'
-const FALLBACK: Record<Kind, Record<Field, number>> = { task: { maxTurns: 60, maxMinutes: 60, maxModelCalls: 300 }, goal: { maxTurns: 400, maxMinutes: 240, maxModelCalls: 1500 } }
+const FALLBACK: Record<Kind, Record<Field, number>> = { task: { maxTurns: 200, maxMinutes: 120, maxModelCalls: 600 }, goal: { maxTurns: 400, maxMinutes: 240, maxModelCalls: 1500 } }
 
 /** Settings → How it works: what VARA does with a message, what it can reach, and when it stops. */
 export function AgentPage() {

@@ -129,6 +129,34 @@ class WireTest {
         }
     }
 
+    @Test fun `the thinking of an openai-compatible model goes back to that model, in the field it came in`() {
+        val stream = listOf(
+            """{"choices":[{"delta":{"reasoning_content":"look "}}]}""",
+            """{"choices":[{"delta":{"reasoning_content":"first"}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"read_file","arguments":"{}"}}]}}]}""",
+            """{"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":7,"prompt_cache_hit_tokens":40}}""",
+        ).joinToString("") { "data: $it\n\n" }
+        FakeProvider(200, "text/event-stream", stream).use { p ->
+            val c = OpenAiClient("think-1", { "sk-test-FAKE" }, p.url + "/v1", "compatible")
+            val t = c.turn("sys", listOf(Msg.User("q")), emptyList(), {}, { false })
+            assertEquals(40L, t.usage!!.cacheRead)
+            val history = listOf(Msg.User("q"), Msg.Assistant("", t.calls, t.raw, "compatible"), Msg.Results(listOf(ToolOutcome("call_1", "read_file", "a", false))))
+            fun sent(client: OpenAiClient) = client.requestBody("sys", history, emptyList()).getJSONArray("messages").getJSONObject(2)
+            assertEquals("look first", sent(c).getString("reasoning_content"))
+            assertFalse(sent(OpenAiClient("other", { "k" }, p.url, "compatible")).has("reasoning_content"))
+            assertFalse(sent(OpenAiClient("think-1", { "k" }, p.url, "another")).has("reasoning_content"))
+        }
+        // A service that does not know the field, and one that insists on it: said once, then remembered.
+        for ((text, has) in listOf("property reasoning_content is unsupported" to false, "The reasoning_content must be passed back" to true)) {
+            FakeProvider(400, "application/json", """{"error":{"message":"$text"}}""").use { p ->
+                val c = OpenAiClient("think-1", { "k" }, p.url + "/v1", "compatible")
+                val history = listOf(Msg.User("q"), Msg.Assistant("", listOf(ToolCall("call_1", "read_file", JSONObject()))), Msg.Results(listOf(ToolOutcome("call_1", "read_file", "a", false))))
+                try { c.turn("sys", history, emptyList(), {}, { false }) } catch (_: ModelError) {}
+                assertEquals(has, JSONObject(p.lastBody).getJSONArray("messages").getJSONObject(2).has("reasoning_content"))
+            }
+        }
+    }
+
     @Test fun `prices are known for listed models only`() {
         assertEquals(4.0 + 20.0, Pricing.cost("claude-opus-5-5", Usage(1_000_000, 1_000_000))!!, 1e-9)
         assertEquals(50_000 * 0.10 * 0.1 / 1e6, Pricing.cost("claude-haiku-5-5", Usage(0, 0, cacheRead = 50_000))!!, 1e-12)

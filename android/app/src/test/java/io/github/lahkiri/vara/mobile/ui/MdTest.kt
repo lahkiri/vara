@@ -61,4 +61,18 @@ class BidiTest {
         assertEquals("${L}\$0.02$P", Md.inline("\$0.02", androidx.compose.ui.graphics.Color.Black, rtlLayout = true).text)
         assertEquals("\$0.02", Md.inline("\$0.02", androidx.compose.ui.graphics.Color.Black).text)
     }
+
+    @Test fun `a paragraph starts from the side of its language, not of its first letter`() {
+        val rtl = androidx.compose.ui.text.style.TextDirection.Rtl
+        val ltr = androidx.compose.ui.text.style.TextDirection.Ltr
+        assertEquals(rtl, Md.direction("`README.md:1` \u2014 \u00abVARA \u2014 \u0641\u064a\u062f\u064a\u0648 \u062a\u0639\u0631\u064a\u0641\u064a 5 \u062b\u0648\u0627\u0646\u064d\u00bb"))
+        assertEquals(rtl, Md.direction("package.json:13 \u0647\u0648 \u0627\u0644\u0627\u0639\u062a\u0645\u0627\u062f \u0627\u0644\u0648\u062d\u064a\u062f"))
+        assertEquals(ltr, Md.direction("The word \u0633\u0644\u0627\u0645 means peace in Arabic"))
+        assertEquals(ltr, Md.direction("Run `npm test` again"))
+    }
+
+    @Test fun `bold holds code`() {
+        val t = Md.inline("**the folder `/root/work`** is new", androidx.compose.ui.graphics.Color.Gray)
+        assertEquals("the folder /root/work is new", t.text)
+    }
 }

@@ -335,6 +335,7 @@ class Engine(
         for (i in 0 until raw.length()) {
             val b = JSONObject(raw.getJSONObject(i).toString())
             if (b.optString("type") == "text") b.put("text", scrub.clean(b.optString("text")))
+            if (b.optString("type") == "open_thinking") b.put("value", scrub.clean(b.optString("value")))
             if (b.optString("type") == "tool_use") b.optJSONObject("input")?.let { b.put("input", scrubJson(it)) }
             out.put(b)
         }

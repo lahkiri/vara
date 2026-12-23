@@ -19,11 +19,11 @@ import { skillIndex, type Skill } from './skills.js'
 import { describePolicy, type ModePolicy } from './modes.js'
 import { resolveImages } from './attachments.js'
 import type { AdminPort } from './selfmanage.js'
-import type { ModelMessage, Provider } from '../llm/provider.js'
+import { openThinking, type ModelMessage, type OpenThinking, type Provider } from '../llm/provider.js'
 import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
-import { staleChecks, wholeObjective, withPoints } from './proof.js'
+import { proofOf, staleChecks, weakPoints, wholeObjective, withPoints } from './proof.js'
 import { FILE_TOOLS } from './proof-tools.js'
 import type { SessionRules } from '../security/kinds.js'
 import type { ApprovalAnswer, ApprovalAsk, ApprovalDecision, ApprovalDecisionRecord, ApprovalFact, ApprovalRequest, ModelCallRecord, PermissionMode } from './types.js'
@@ -57,12 +57,13 @@ import { registerSecret, scrubAll, scrubDeep } from '../security/redact.js'
 import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
 import { saveSession } from './store.js'
 import { sessionLog, type LogEvent } from './event-log.js'
-import { contextStatus, estimateTokens, type ContextSettings } from './context.js'
+import { contextStatus, estimateTokens, messageTokens, type ContextSettings } from './context.js'
 import { DEFAULT_CONFIG } from '../config/config.js'
 import { decideRoute, DEFAULT_ROUTER, tierRank, type RouteDecision, type RouterSettings, type Tier } from './router.js'
 import { compressToolOutput, contentHash, OutputStore, shrinkForCompaction } from './outputs.js'
 import { planSummary, renderForSummary, SUMMARY_SYSTEM, summaryMessage } from './summarize.js'
 import { naiveInputTokens, recordFromCall, type LimitsConfig, type UsageMeter, DEFAULT_LIMITS, windowStart } from './usage-meter.js'
+import { sleep } from '../llm/retry.js'
 import { invalidateRepoMap } from './repomap.js'
 import { wrapFollowUp } from './follow-up.js'
 import { sessionDir } from '../config/paths.js'
@@ -167,7 +168,14 @@ const STALL_LIMIT = 5
 /** The engine refuses a completion claim at most this many times before pausing for the user. */
 const MAX_FAILED_CLAIMS = 3
 /** Messages at the end of the conversation that are never compacted. */
-const KEEP_RECENT_MESSAGES = 8
+const KEEP_RECENT_MESSAGES = 16
+/** The connection, not the request, failed: undici and Node's own words, and what gateways answer. */
+const LOST = /\bterminated\b|fetch failed|socket hang up|other side closed|premature close|ECONN(?:RESET|REFUSED|ABORTED)|EPIPE|ETIMEDOUT|EAI_AGAIN|network error|connection (?:lost|reset|closed|error)|stream (?:ended|closed)|UND_ERR|\boverloaded\b|temporarily unavailable|bad gateway|gateway time-?out|\b(?:HTTP|status|error)(?: code)?:? ?5(?:0[0234]|2\d)\b/i
+const TOO_LONG = /context[_ ](?:length|window|size)|maximum context|prompt is too long|input is too long|too many (?:input )?tokens|reduce the length|exceeds? (?:the )?(?:model'?s? )?(?:maximum|max|limit).{0,40}tokens?|n_ctx/i
+/** Waits before a request that the connection dropped is sent again. */
+const RECONNECT_MS = [2_000, 8_000, 20_000]
+/** What stays of the model's old thinking when the conversation is shortened. */
+const OLD_THOUGHT_CHARS = 600
 /** Tool outputs shorter than this are not worth compacting. */
 const COMPACT_THRESHOLD_CHARS = 1_200
 /** Rough context cost of one attached image (providers charge ~1-2k tokens). */
@@ -179,6 +187,8 @@ export interface EngineOptions {
   model?: string
   /** Live context settings for the model in use (re-read every turn). */
   contextSettings?: () => ContextSettings
+  /** Tests: the wait before a dropped request goes out again. */
+  reconnectMs?: number
   /** Skills the agent may load (resolved once per run). */
   loadSkills?: () => Promise<Skill[]>
   /** Budget for a kind, from the user's config (defaults otherwise). */
@@ -523,6 +533,11 @@ export class Engine {
     return true
   }
 
+  /** Whether a run here is really waiting for the answer to this request. */
+  waitsFor(id: string): boolean {
+    return this.approvals.has(id)
+  }
+
   /** Follow-ups that arrived but were never shown to the model (the run ended first): handed back so they are not lost. */
   takeUninjected(): Array<{ text: string; guest?: FollowUp['guest'] }> {
     const left = this.followUpsToInject
@@ -751,6 +766,14 @@ export class Engine {
     return true
   }
 
+  /** What a provider's refusal taught about the real size of its window, in estimated tokens. */
+  private learnedCap: number | undefined
+
+  private contextLimits(): ContextSettings {
+    const cs = this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens }
+    return this.learnedCap ? { ...cs, promptCapTokens: Math.min(cs.promptCapTokens ?? Number.POSITIVE_INFINITY, this.learnedCap) } : cs
+  }
+
   private toModelMessages(model: string): ModelMessage[] {
     const msgs = this.session.transcript
     // Enforce the REAL token budget computed by context.ts (window minus reserved
@@ -761,7 +784,7 @@ export class Engine {
     // is the single source of truth for output reservation.
     const budget = contextStatus(
       this.session,
-      this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens },
+      this.contextLimits(),
     ).requestBudgetTokens
 
     // The volatile situation (turn counter, recent evidence) is sent right after the newest
@@ -795,7 +818,7 @@ export class Engine {
       // silently dropped — dropping it would orphan its assistant tool_call.
       // Likewise an assistant message carrying toolCalls must never be dropped:
       // its tool results would then be orphaned. Only plain text is droppable.
-      const cost = estimateTokens(msg.content) + (msg.images?.length ?? 0) * IMAGE_TOKENS
+      const cost = messageTokens(msg) + (msg.images?.length ?? 0) * IMAGE_TOKENS
       if (used + cost > budget && kept.length > 0) {
         if (m.role === 'tool') {
           kept.push({ ...msg, content: '[earlier tool output trimmed to save context]' })
@@ -832,26 +855,61 @@ export class Engine {
     const msgs = this.session.transcript
     const budget = contextStatus(
       this.session,
-      this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens },
+      this.contextLimits(),
     ).requestBudgetTokens
     // Eco mode (opt-in, near the user's limit) compacts earlier.
-    const soft = Math.floor(Math.min(Math.max(Math.floor(budget * 0.25), 8_000), 30_000) * (this.ecoActive ? 0.6 : 1))
+    const high = Math.floor(Math.min(Math.max(Math.floor(budget * 0.6), 8_000), 100_000) * (this.ecoActive ? 0.6 : 1))
     let total = 0
-    for (const m of msgs) if (!m.summarized) total += estimateTokens(m.content)
-    if (total < soft) return
+    for (const m of msgs) if (!m.summarized) total += messageTokens(m)
+    if (total < high) return
+    // Down to half, oldest first, in one go: the next batch is then a long way off. Shrinking a little on every turn
+    // was the most expensive thing VARA did. It broke the provider's cache each time (a cached token costs a tenth to a
+    // fiftieth of a new one), and the agent read again what had been taken from it.
+    const low = high / 2
     const keepFrom = Math.max(0, msgs.length - KEEP_RECENT_MESSAGES)
-    let saved = 0
-    for (let i = 0; i < keepFrom; i++) {
+    const batch: Array<{ m: TranscriptMessage; next: string }> = []
+    const thoughts: Array<{ t: OpenThinking; next: string }> = []
+    let left = total
+    for (let i = 0; i < keepFrom && left > low; i++) {
       const m = msgs[i]!
+      // Old thinking keeps its end, where the conclusion is. Never none at all: some providers refuse that.
+      const t = m.summarized ? undefined : openThinking(m.reasoning)
+      if (t && !t.details?.length && t.text.length > OLD_THOUGHT_CHARS * 2) {
+        const next = `… ${t.text.slice(-OLD_THOUGHT_CHARS)}`
+        thoughts.push({ t, next })
+        left -= Math.ceil((t.text.length - next.length) / 4)
+      }
       if (m.role !== 'tool' || m.compacted || m.summarized || m.content.length <= COMPACT_THRESHOLD_CHARS) continue
       const next = shrinkForCompaction(m.content, m.content.length)
       if (next.length >= m.content.length) continue
-      saved += m.content.length - next.length
+      batch.push({ m, next })
+      left -= estimateTokens(m.content) - estimateTokens(next)
+    }
+    // Not worth a broken cache, unless the window itself is near.
+    if (total - left < (high - low) / 3 && total < budget * 0.8) return
+    for (const { t, next } of thoughts) t.text = next
+    for (const { m, next } of batch) {
+      this.savings().compactedChars += m.content.length - next.length
       m.fullLength = m.fullLength ?? m.content.length
       m.content = next
       m.compacted = true
     }
-    if (saved > 0) this.savings().compactedChars += saved
+  }
+
+  /** Worth sending the same request again: the connection broke, the provider is busy, or the request was too long. */
+  private canSendAgain(message: string, attempt: number, shrunk: number): boolean {
+    if (TOO_LONG.test(message)) return shrunk < 2
+    return attempt - shrunk < RECONNECT_MS.length && LOST.test(message)
+  }
+
+  /** The provider refused a request as too long: from now on this session stays under what it takes. */
+  private learnWindow(message: string): void {
+    const sent = this.session.transcript.reduce((n, m) => (m.summarized ? n : n + messageTokens(m)), 0) + Math.ceil(this.lastOverheadChars / 4)
+    // "maximum context length is 32768 tokens": the largest round number it names is the window.
+    const named = [...message.matchAll(/(\d[\d,_]{3,8})\s*(?:tokens?\b|\))/gi)].map((m) => Number(m[1]!.replace(/[,_]/g, ''))).filter((n) => n >= 2_000)
+    const window = named.length ? Math.min(...named) : sent
+    // VARA counts about four characters a token; code has more. What the instructions and tools take is not history.
+    this.learnedCap = Math.max(4_000, Math.floor(Math.min(window, sent) * 0.7) - Math.ceil(this.lastOverheadChars / 4))
   }
 
   /** A reply cut short (paused, or the connection dropped) stays in the conversation: the person has already read it. */
@@ -1219,59 +1277,92 @@ export class Engine {
     })
     this.lastOverheadChars = systemPrompt.length + JSON.stringify(toolDefs).length
 
-    try {
-      for await (const event of provider.chat({
-        system: systemPrompt,
-        messages: this.toModelMessages(model),
-        tools: toolDefs,
-        model,
-        cacheKey: this.session.id,
-        ...(thinking !== undefined ? { thinking } : {}),
-        signal: this.abort.signal,
-      })) {
-        if (event.type === 'text') {
-          assistantText += event.delta
-          this.emit({ type: 'text', delta: scrubAll(event.delta) })
-        } else if (event.type === 'thinking') {
-          // Reasoning stream: display-only, scrubbed like any model output,
-          // and never persisted to the audit log (see this.emit).
-          this.emit({ type: 'thinking', text: scrubAll(event.text) })
-        } else if (event.type === 'error') {
-          // An intentional abort (Esc / pause) is not a model failure.
-          if (this.abort.signal.aborted) {
-            // The request was in flight: tokens may have been consumed but
-            // none were reported — record the attempt with UNKNOWN usage.
-            this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
-            this.keepUnfinished(assistantText)
-            this.setState('paused', 'Paused by you. State saved; send a message to resume.')
+    // A dropped connection or a busy provider is not the end of the work: the same request goes out again. Nothing of
+    // this turn has run yet, so nothing can happen twice.
+    let shrunk = 0
+    for (let attempt = 0; ; attempt++) {
+      let trouble = ''
+      try {
+        for await (const event of provider.chat({
+          system: systemPrompt,
+          messages: this.toModelMessages(model),
+          tools: toolDefs,
+          model,
+          cacheKey: this.session.id,
+          ...(thinking !== undefined ? { thinking } : {}),
+          signal: this.abort.signal,
+        })) {
+          if (event.type === 'text') {
+            assistantText += event.delta
+            this.emit({ type: 'text', delta: scrubAll(event.delta) })
+          } else if (event.type === 'thinking') {
+            // Reasoning stream: display-only, scrubbed like any model output,
+            // and never persisted to the audit log (see this.emit).
+            this.emit({ type: 'thinking', text: scrubAll(event.text) })
+          } else if (event.type === 'error') {
+            // An intentional abort (Esc / pause) is not a model failure.
+            if (this.abort.signal.aborted) {
+              // The request was in flight: tokens may have been consumed but
+              // none were reported — record the attempt with UNKNOWN usage.
+              this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
+              this.keepUnfinished(assistantText)
+              this.setState('paused', 'Paused by you. State saved; send a message to resume.')
+              await this.save()
+              return 'stop'
+            }
+            trouble = event.message
+            if (this.canSendAgain(trouble, attempt, shrunk)) break
+            this.recordModelCall(event.usage, `Provider error: ${event.message}`)
+            this.addMessage({ role: 'assistant', content: assistantText || '(no output)' })
+            this.setState('paused', `Model error: ${event.message}`)
+            this.emit({ type: 'error', message: event.message })
             await this.save()
             return 'stop'
+          } else if (event.type === 'done') {
+            result = event.result
+            usage = event.usage
           }
-          this.recordModelCall(event.usage, `Provider error: ${event.message}`)
-          this.addMessage({ role: 'assistant', content: assistantText || '(no output)' })
-          this.setState('paused', `Model error: ${event.message}`)
-          this.emit({ type: 'error', message: event.message })
+        }
+      } catch (err) {
+        if (this.abort.signal.aborted) {
+          this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
+          this.keepUnfinished(assistantText)
+          this.setState('paused', 'Paused by you. State saved; send a message to resume.')
           await this.save()
           return 'stop'
-        } else if (event.type === 'done') {
-          result = event.result
-          usage = event.usage
+        }
+        const message = (err as Error).message
+        trouble = message
+        if (!this.canSendAgain(message, attempt, shrunk)) {
+          this.recordModelCall(undefined, `Request failed: ${message}`)
+          this.keepUnfinished(assistantText)
+          this.setState('paused', `Run interrupted: ${message}`)
+          await this.save()
+          return 'stop'
         }
       }
-    } catch (err) {
-      if (this.abort.signal.aborted) {
-        this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
-        this.keepUnfinished(assistantText)
+      if (!trouble) break
+      result = null
+      if (TOO_LONG.test(trouble)) {
+        shrunk += 1
+        this.learnWindow(trouble)
+        this.compactIfNeeded()
+      } else {
+        this.recordModelCall(undefined, `Connection lost, sent again: ${trouble}`)
+        if (assistantText.trim()) {
+          // The person has read the first half: it stays, and the model goes on from there.
+          this.keepUnfinished(assistantText)
+          this.addMessage({ role: 'user', content: '[SYSTEM] The connection was lost in the middle of your reply. What arrived is above. Go on from there; do not repeat it.' })
+          this.emit({ type: 'turn', turn: this.session.usage.turns + 1 })
+        }
+        await sleep(this.options.reconnectMs ?? RECONNECT_MS[Math.min(attempt, RECONNECT_MS.length - 1)]!, this.abort.signal).catch(() => undefined)
+      }
+      assistantText = ''
+      if (this.abort.signal.aborted || this.stopped) {
         this.setState('paused', 'Paused by you. State saved; send a message to resume.')
         await this.save()
         return 'stop'
       }
-      const message = (err as Error).message
-      this.recordModelCall(undefined, `Request failed: ${message}`)
-      this.keepUnfinished(assistantText)
-      this.setState('paused', `Run interrupted: ${message}`)
-      await this.save()
-      return 'stop'
     }
 
     this.session.usage.modelCalls += 1
@@ -1279,13 +1370,13 @@ export class Engine {
     // so retries are counted exactly once each and never silently dropped.
     this.recordModelCall(usage, undefined, { tier: decision.tier, phase: decision.phase })
     const turn = result ?? { content: assistantText, toolCalls: [] }
-    const reasoning = (result as { reasoning?: unknown[] } | null)?.reasoning
-    this.lastReasoningModel = reasoning?.length ? model : undefined
+    const { reasoning, cut } = (result ?? {}) as { reasoning?: unknown[]; cut?: true }
+    this.lastReasoningModel = reasoning?.length && !openThinking(reasoning) ? model : undefined
     this.addMessage({
       role: 'assistant',
       content: turn.content,
       ...(turn.toolCalls.length ? { toolCalls: turn.toolCalls } : {}),
-      ...(turn.toolCalls.length && reasoning?.length ? { reasoning } : {}),
+      ...(reasoning?.length && (turn.toolCalls.length || openThinking(reasoning)) ? { reasoning } : {}),
     })
 
     if (turn.toolCalls.length === 0) {
@@ -1302,8 +1393,9 @@ export class Engine {
       if (await this.noteNoProgress()) return 'stop'
       this.addMessage({
         role: 'user',
-        content:
-          this.intent === 'goal'
+        content: cut
+          ? '[ENGINE] Your answer hit the length limit before a tool call. Decide with what you know: take the next step now, and keep long text for files, written in parts.'
+          : this.intent === 'goal'
             ? '[ENGINE] No tool call this cycle. If nothing needs action right now, call ask_user to report the current state and wait; otherwise continue the goal with a tool call.'
             : '[ENGINE] Your reply had no tool call. If the work is finished and verified, call `complete`. If you need a decision or information from the user, call `ask_user`. Otherwise continue the work with the next tool call.',
       })
@@ -1436,7 +1528,7 @@ export class Engine {
           output = `Tool crashed: ${(err as Error).message}`
         }
       }
-      if (ok && !dedupe && call.name === 'read_file' && !output.includes(OUTLINE_MARK)) await this.rememberRead(parsed, call.id)
+      if (ok && !dedupe && call.name === 'read_file' && !output.includes(OUTLINE_MARK) && !output.includes('\n[stopped at line ')) await this.rememberRead(parsed, call.id)
       // Outside text entered the conversation: from now on the chat's guarded steps ask a person (security/untrusted.ts).
       if (tool.mcp || OUTSIDE_TOOLS[call.name]) {
         const detail = call.name === 'web_fetch' && typeof (parsed as { url?: unknown }).url === 'string' ? hostOfUrl((parsed as { url: string }).url) : tool.mcp ? call.name : undefined
@@ -1518,6 +1610,18 @@ export class Engine {
     if (completionClaim) {
       const verified = await this.verify(completionClaim)
       this.session.completionClaim = { ...completionClaim, at: new Date().toISOString(), checkedBy: verified.checkedBy }
+      const weak = verified.ok ? this.askForProof(completionClaim) : []
+      if (weak.length) {
+        this.addMessage({
+          role: 'user',
+          content:
+            `[SYSTEM — PROOF]\nThe work may well be done, but VARA's own record does not show it yet:\n${weak.map((w) => `- ${w}`).join('\n')}\n` +
+            'For each: what would you see if it were false? Run the smallest check that would show it, plainly, and name exactly that command in proof[].check. ' +
+            'If something cannot be checked here, put it in notChecked with the reason: that is an honest answer. Then call `complete` again. You are asked this once.',
+        })
+        await this.save()
+        return 'continue'
+      }
       if (verified.ok) {
         this.setState('completed', completionClaim.summary)
         this.emit({ type: 'completed', summary: completionClaim.summary, checkedBy: verified.checkedBy })
@@ -1769,7 +1873,7 @@ export class Engine {
   /** Tokens the model would have to read fresh: what is not folded into a summary. */
   private liveContextTokens(): number {
     let n = this.session.summary ? estimateTokens(this.session.summary.text) : 0
-    for (const m of this.session.transcript) if (!m.summarized) n += estimateTokens(m.content)
+    for (const m of this.session.transcript) if (!m.summarized) n += messageTokens(m)
     return n
   }
 
@@ -1809,9 +1913,11 @@ export class Engine {
     // Texts that are already cut to size where they are made, and useless with a hole in the middle: every agent's
     // report, and the steps of a skill.
     if (WHOLE_OUTPUT.has(name)) return { text: output, fullLength: output.length }
+    // read_file cuts itself, at a line, and says where to read on.
+    if (name === 'read_file') return { text: output, fullLength: output.length }
     const fullLength = Math.min(output.length, MAX_TOOL_OUTPUT_CHARS)
     const cs = this.options.costSettings?.()
-    if (!cs || cs.compress === false || name === 'read_file') {
+    if (!cs || cs.compress === false) {
       const text = output.length > MAX_TOOL_OUTPUT_CHARS ? output.slice(0, MAX_TOOL_OUTPUT_CHARS) + '\n…[output truncated]' : output
       return { text, fullLength }
     }
@@ -1888,12 +1994,12 @@ export class Engine {
 
   /** Auto-compact: when the history nears the window, fold it before the provider has to refuse the request. */
   private async autoCompact(): Promise<void> {
-    const cs = this.contextSettings?.()
-    if (cs?.autoCompact === false || this.depth > 0 || this.ephemeral) return
-    const budget = contextStatus(this.session, cs ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens }).requestBudgetTokens
+    const cs = this.contextLimits()
+    if (cs.autoCompact === false || this.depth > 0 || this.ephemeral) return
+    const budget = contextStatus(this.session, cs).requestBudgetTokens
     let total = 0
-    for (const m of this.session.transcript) if (!m.summarized) total += estimateTokens(m.content)
-    if (total < budget * (cs?.autoCompactAt ?? 0.8)) return
+    for (const m of this.session.transcript) if (!m.summarized) total += messageTokens(m)
+    if (total < budget * (cs.autoCompactAt ?? 0.8)) return
     const r = await this.compactNow(undefined, true)
     if (r) this.emit({ type: 'compacted', folded: r.folded, savedTokens: r.savedTokens, auto: true })
   }
@@ -1921,9 +2027,9 @@ export class Engine {
     const provider = d.provider ? this.options.providerFor?.(d.provider) : this.provider
     if (!opts.force && (!provider || (d.model === sessionModel && !d.provider))) return // no cheaper model: compaction does the job
     const useProvider = provider ?? this.provider
-    const budget = contextStatus(this.session, this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens }).requestBudgetTokens
+    const budget = contextStatus(this.session, this.contextLimits()).requestBudgetTokens
     const msgs = this.session.transcript
-    const plan = planSummary(msgs, opts.force ? { keepRecent: 6, minTokens: 1 } : { keepRecent: 10, minTokens: Math.min(Math.max(12_000, Math.floor(budget * 0.15)), 30_000) })
+    const plan = planSummary(msgs, opts.force ? { keepRecent: 6, minTokens: 1 } : { keepRecent: KEEP_RECENT_MESSAGES, minTokens: Math.min(Math.max(12_000, Math.floor(budget * 0.4)), 60_000) })
     if (!plan) return
     const previous = this.session.summary?.text
     let text = ''
@@ -1961,6 +2067,21 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
 
   private appendToolResult(callId: string, name: string, ok: boolean, output: string, fullLength?: number): void {
     this.addMessage({ role: 'tool', content: `[${ok ? 'OK' : 'FAIL'}] ${output}`, toolCallId: callId, toolName: name, ...(fullLength !== undefined ? { fullLength: fullLength + 5 } : {}) })
+  }
+
+  private proofAsked = false
+
+  /**
+   * Work that changed files and is claimed with less than the record shows: asked for once, never twice, and never when
+   * the agent offered no proof at all (a script, an older client) or there is nothing on disk to prove.
+   */
+  private askForProof(claim: CompletionClaim): string[] {
+    if (this.proofAsked || this.depth > 0 || !claim.proof?.length) return []
+    const s = this.session
+    if (!s.transcript.some((m) => m.toolCalls?.some((c) => FILE_TOOLS.has(c.name)))) return []
+    const weak = weakPoints(proofOf({ ...s, completionClaim: { ...claim, at: '', checkedBy: s.completionClaim?.checkedBy ?? null }, state: 'completed' }))
+    if (weak.length) this.proofAsked = true
+    return weak
   }
 
   /**
