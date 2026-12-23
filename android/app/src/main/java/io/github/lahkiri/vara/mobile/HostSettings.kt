@@ -440,6 +440,15 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
 
     fun loadTeam() = run({ api.team() }) { team = it }
 
+    /** The same, unseen: someone who joins appears without a tap, and a missed answer changes nothing on the screen. */
+    fun refreshTeam() {
+        if (busy) return
+        App.io.execute {
+            val t = runCatching { api.team() }.getOrNull() ?: return@execute
+            App.main.post { if (!busy) team = t }
+        }
+    }
+
     fun teamState() = HostTeamState(view, team, busy, error)
     fun teamActions(nav: (HostPage?) -> Unit) = HostTeamActions(
         back = { nav(null) },
