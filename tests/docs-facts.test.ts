@@ -9,7 +9,7 @@ import { MAX_ATTACHMENTS, MAX_GUEST_UPLOAD_BYTES, MAX_UPLOAD_BYTES } from '../sr
  * FIELD-REPORT, bench/) name the version they measured, and keep it.
  */
 const living = [
-  'README.md', 'README.ar.md', 'AGENTS.md', 'CONTRIBUTING.md', 'CONTRIBUTING.ar.md', 'SECURITY.md', 'SECURITY.ar.md', 'DESIGN.md',
+  'README.md', 'README.ar.md', 'AGENTS.md', 'CONTRIBUTING.md', 'docs/ar/CONTRIBUTING.md', 'SECURITY.md', 'docs/ar/SECURITY.md', 'DESIGN.md',
   ...['INSTALL', 'DOCKER', 'MOBILE', 'REFERENCE', 'DEVELOPMENT', 'DEPLOYMENT', 'AUTOMATION', 'GATEWAY', 'OAUTH', 'RELEASES', 'ROADMAP', 'WEB-SEARCH'].flatMap((n) => [`docs/${n}.md`, `docs/ar/${n}.md`]),
 ]
 /** Said on purpose: two releases that were taken back. History does not get old. */
@@ -67,6 +67,12 @@ describe('facts that get old', () => {
       has(f, `| $${(v.cost / v.passed).toFixed(3)} | $${(o.cost / o.passed).toFixed(3)} |`)
       has(f, `| ${v.minutes.toFixed(1)} | ${o.minutes.toFixed(1)} |`)
     }
+  })
+
+  it('GitHub shows its community pages in English', () => {
+    // It takes the first file whose name fits, and "CODE_OF_CONDUCT.ar.md" comes before "CODE_OF_CONDUCT.md".
+    const pages = /^(?:code_of_conduct|contributing|security|support|governance|license)\b.*\.ar\./i
+    for (const d of ['.', 'docs', '.github']) expect(readdirSync(d).filter((f) => pages.test(f)), d).toEqual([])
   })
 
   it('AGENTS.md points at files that exist', () => {

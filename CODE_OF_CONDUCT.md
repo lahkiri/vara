@@ -1,6 +1,6 @@
 # Code of conduct
 
-**English** · [العربية](CODE_OF_CONDUCT.ar.md)
+**English** · [العربية](docs/ar/CODE_OF_CONDUCT.md)
 
 VARA is made in the open, in more than one language, by and for people of every level. This is what we ask of each other in issues, pull requests and anywhere else the project meets.
 
