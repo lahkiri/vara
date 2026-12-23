@@ -91,6 +91,13 @@ export function ProofTab({ view, sessionId, onSend, onChanges, onForgetRule, can
         </>
       ) : null}
 
+      {p?.doubts?.length ? (
+        <div className="doubts" role="note">
+          <h2>{t('pr_look')}</h2>
+          {p.doubts.map((d) => <p key={d.kind} className="t2">{t(`pr_doubt_${d.kind}` as Key)} <bdi dir="ltr" className="m t3">{d.command ?? d.files?.join(', ')}</bdi></p>)}
+        </div>
+      ) : null}
+
       {p && (p.notChecked.length || p.outside.length) ? (
         <div className="two">
           {p.notChecked.length ? <div><h2>{t('pr_notChecked')}</h2>{p.notChecked.map((x) => <p key={x} className="t2" dir="auto">{x}</p>)}</div> : null}

@@ -58,7 +58,7 @@ export function entryRows(entry: ViewEntry, width: number): number {
       return wrappedRows(entry.text, width - 4)
     case 'summary': {
       const p = entry.proof
-      const extra = p ? (p.example ? 2 : 0) + (p.notChecked.length || p.outside.length ? 1 + (p.notChecked.length + p.outside.length) * 2 : 0) : 0
+      const extra = p ? (p.example ? 2 : 0) + (p.notChecked.length || p.outside.length || p.doubts?.length ? 1 + (p.notChecked.length + p.outside.length + (p.doubts?.length ?? 0)) * 2 : 0) : 0
       return 9 + wrappedRows(entry.text, width - 4) + (p?.points.length ?? 0) * 2 + extra
     }
   }
@@ -197,8 +197,11 @@ function Closing({ entry, width }: { entry: Extract<Entry, { kind: 'summary' }>;
           </Text>
         </Box>
       ) : null}
-      {p && (p.notChecked.length || p.outside.length) ? (
+      {p && (p.notChecked.length || p.outside.length || p.doubts?.length) ? (
         <Box flexDirection="column" marginTop={1}>
+          {(p.doubts ?? []).map((d) => (
+            <Aside key={d.kind} label="Worth a look" text={`${DOUBT[d.kind]}: ${d.command ?? d.files?.join(', ') ?? ''}`} width={width} />
+          ))}
           {p.notChecked.map((x) => (
             <Aside key={x} label="Not checked" text={x} width={width} />
           ))}
@@ -214,6 +217,8 @@ function Closing({ entry, width }: { entry: Extract<Entry, { kind: 'summary' }>;
     </Thread>
   )
 }
+
+const DOUBT = { 'tests-off': 'Tests were switched off, or a failure is ignored', 'tests-changed': 'Checks in tests that were already there were changed or removed', 'nothing-ran': 'This command ran no test at all' } as const
 
 function Aside({ label, text, width }: { label: string; text: string; width: number }): React.ReactElement {
   return (

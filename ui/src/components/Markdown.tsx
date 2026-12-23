@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react'
-import { parseBlocks, parseInline, type Block, type Inline } from '../md'
+import { dirOf, parseBlocks, parseInline, wordsOf, type Block, type Inline } from '../md'
 import { CopyButton } from './ui'
 
 function renderInline(nodes: Inline[]): ReactNode[] {
@@ -34,14 +34,14 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
     switch (b.t) {
       case 'p':
         return (
-          <p key={i} dir="auto">
+          <p key={i} dir={dirOf(wordsOf(b.c))}>
             {renderInline(b.c)}
           </p>
         )
       case 'h': {
         const H = (`h${Math.min(6, b.level + 1)}` as 'h2')
         return (
-          <H key={i} dir="auto">
+          <H key={i} dir={dirOf(wordsOf(b.c))}>
             {renderInline(b.c)}
           </H>
         )
@@ -67,18 +67,20 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
           </div>
         )
       case 'list': {
+        // One side for the whole list: its marks stand in one column.
+        const side = dirOf(b.items.map((it) => wordsOf(it.c)).join(' '))
         const items = b.items.map((it, j) => (
-          <li key={j} dir="auto">
+          <li key={j} dir={side}>
             {renderInline(it.c)}
             {it.children.length ? renderBlocks(it.children) : null}
           </li>
         ))
         return b.ordered ? (
-          <ol key={i} start={b.start} dir="auto">
+          <ol key={i} start={b.start} dir={side}>
             {items}
           </ol>
         ) : (
-          <ul key={i} dir="auto">
+          <ul key={i} dir={side}>
             {items}
           </ul>
         )
@@ -90,7 +92,7 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
               <thead>
                 <tr>
                   {b.head.map((c, j) => (
-                    <th key={j} dir="auto" style={{ textAlign: b.align[j] ?? undefined }}>
+                    <th key={j} dir={dirOf(wordsOf(c))} style={{ textAlign: b.align[j] ?? undefined }}>
                       {renderInline(c)}
                     </th>
                   ))}
@@ -100,7 +102,7 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
                 {b.rows.map((r, j) => (
                   <tr key={j}>
                     {r.map((c, k) => (
-                      <td key={k} dir="auto" style={{ textAlign: b.align[k] ?? undefined }}>
+                      <td key={k} dir={dirOf(wordsOf(c))} style={{ textAlign: b.align[k] ?? undefined }}>
                         {renderInline(c)}
                       </td>
                     ))}
@@ -117,7 +119,7 @@ function renderBlocks(blocks: Block[]): ReactNode[] {
 /** Renders model output as React elements — nothing is ever injected as HTML. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
-    <div className="md" dir="auto">
+    <div className="md" dir={dirOf(text)}>
       {renderBlocks(parseBlocks(text))}
     </div>
   )

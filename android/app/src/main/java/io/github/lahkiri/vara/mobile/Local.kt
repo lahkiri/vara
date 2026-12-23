@@ -126,8 +126,7 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs, private v
         val notes = ArrayList<String>()
         val images = ArrayList<io.github.lahkiri.vara.mobile.engine.ImageRef>()
         for (pick in picks.take(Attachments.MAX_COUNT)) {
-            val bytes = AttachmentIO.read(ctx, pick)
-            val (stored, note) = LightAttachments.store(ws, pick.name, bytes)
+            val (stored, note) = LightAttachments.store(ws, AttachmentIO.open(ctx, pick))
             notes += note
             if (stored.image) images += io.github.lahkiri.vara.mobile.engine.ImageRef(stored.relPath, stored.mime, stored.name)
         }

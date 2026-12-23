@@ -51,7 +51,7 @@ describe('cost engine — compaction', () => {
     const s = session('inspect the logs')
     const big = 'x'.repeat(12_000)
     s.transcript.push({ role: 'user', content: 'inspect the logs', at: 't' })
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 28; i++) {
       s.transcript.push({ role: 'assistant', content: '', toolCalls: [{ id: `t${i}`, name: 'read_file', arguments: '{}' }], at: 't' })
       s.transcript.push({ role: 'tool', content: `[OK] ${big}`, toolCallId: `t${i}`, toolName: 'read_file', at: 't' })
     }

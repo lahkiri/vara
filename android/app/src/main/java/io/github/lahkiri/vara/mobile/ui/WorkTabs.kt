@@ -207,6 +207,8 @@ private fun PreviewPane(p: PreviewState, a: WorkActions) {
             AndroidView(
                 factory = { c ->
                     WebView(c).apply {
+                        // Without a height of its own the page is laid out in zero: 100vh and full backgrounds vanish.
+                        layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         // The page gets the network and nothing of this phone's.

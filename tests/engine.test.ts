@@ -138,10 +138,10 @@ describe('engine', () => {
   })
 
   it('enforces the token budget when building model messages — drops oldest tool output first', () => {
-    const session = makeSession({ model: 'deepseek-ai/deepseek-v4.1-flash' })
-    // A transcript far larger than the model's request budget: 40 tool results
-    // of ~8k chars each (~2k tokens each) = ~80k tokens, against a ~58k budget.
-    for (let i = 0; i < 40; i++) {
+    const session = makeSession({ model: 'somebody/new-model-1' })
+    // A transcript far larger than the model's request budget: 80 tool results
+    // of ~9k chars each (~2.3k tokens each) = ~180k tokens, against a ~122k budget.
+    for (let i = 0; i < 80; i++) {
       session.transcript.push({
         role: 'tool',
         content: `result ${i} `.repeat(1000),

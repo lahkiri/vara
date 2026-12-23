@@ -184,7 +184,8 @@ button.top-item { flex: none; } button.top-item:hover { color: var(--text); }
 .step-more { margin-block-start: 8px; display: grid; gap: 8px; min-inline-size: 0; } .step-call { overflow-wrap: anywhere; }
 .step-more pre, .thinking p { background: var(--bg); border-radius: var(--r-sm); padding: 8px 10px; margin-block-start: 4px; max-block-size: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; }
 .thinking summary { color: var(--muted); } .thinking p { color: var(--text-2); }
-.say-tools { opacity: 0; block-size: 0; transition: opacity .12s; } .tr:hover .say-tools, .say-tools:focus-within { opacity: 1; }
+.say-tools { display: flex; gap: 2px; margin-block: 2px -6px; margin-inline-start: -8px; opacity: .55; transition: opacity .12s; } .tr:hover .say-tools, .you:hover .say-tools, .say-tools:focus-within { opacity: 1; }
+.doubts { border-inline-start: 2px solid var(--warn); padding-inline-start: 14px; margin-block: 18px; } .doubts h2 { margin-block-start: 0; }
 .working { animation: breathe 1.8s ease-in-out infinite; } @keyframes breathe { 50% { opacity: .45; } }
 .jump { position: absolute; inset-block-end: 118px; inset-inline-start: 50%; transform: translateX(-50%); background: var(--surface-3); border-radius: 14px; padding: 4px 12px; display: flex; gap: 6px; align-items: center; box-shadow: 0 4px 16px var(--shade); z-index: 4; }
 [dir="rtl"] .jump { transform: translateX(50%); }

@@ -19,9 +19,11 @@ describe('context window resolution', () => {
   })
 
   it('never invents a number for unknown models — uses the marked fallback', () => {
-    const r = resolveWindow('deepseek-ai/deepseek-v4.1-flash', { maxOutputTokens: 4096 })
+    const r = resolveWindow('somebody/new-model-1', { maxOutputTokens: 4096 })
     expect(r.source).toBe('fallback')
-    expect(r.windowTokens).toBe(64_000)
+    expect(r.windowTokens).toBe(128_000)
+    // Read as 64K before, and then the agent forgot what it had read.
+    expect(resolveWindow('deepseek/deepseek-v4.1-flash-1214-free', { maxOutputTokens: 4096 }).windowTokens).toBe(1_000_000)
   })
 
   it('reserves output and safety margin out of the request budget', () => {

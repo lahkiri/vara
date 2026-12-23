@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, rm, stat, writeFile, readdir } from 'node:fs/promises'
+import { copyFile, mkdir, open, readFile, rename, rm, stat, writeFile, readdir } from 'node:fs/promises'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { inflateSync } from 'node:zlib'
@@ -19,13 +19,18 @@ import { VARA_HOME, sessionDir } from '../config/paths.js'
  * to the model as media: resolveImages turns its marker into the real path in
  * this session's attachments folder, which the file/shell tools may read (only
  * that folder, only for this session — see tools/fs-tools.ts, security/shell-reach.ts).
- * Limits are honest and unchanged: 8 MB per upload, 5 MB per image, 6 per message.
+ * Limits: 500 MB a file (50 for a guest), 20 files a message. A file over 8 MB is never held in memory: it goes to disk
+ * as it arrives and only its first bytes are looked at. An image over 5 MB is kept as a file, not shown to the model.
  */
 
-export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+export const MAX_UPLOAD_BYTES = 500 * 1024 * 1024
+/** Guests fill somebody else's disk. */
+export const MAX_GUEST_UPLOAD_BYTES = 50 * 1024 * 1024
+/** Up to here a file is read whole, to show it to the model or to take its text. */
+export const MAX_READ_WHOLE = 8 * 1024 * 1024
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 export const MAX_TEXT_CHARS = 120_000
-export const MAX_ATTACHMENTS = 6
+export const MAX_ATTACHMENTS = 20
 
 export const stagingDir: string = join(VARA_HOME, 'uploads')
 const IMAGE_ID = /^[a-f0-9]{16}\.(png|jpg|gif|webp)$/
@@ -72,12 +77,13 @@ export function sniffBinary(b: Uint8Array): string {
   return 'application/octet-stream'
 }
 
+const BIG_IMAGE_NOTE = `an image over ${MAX_IMAGE_BYTES / 1024 / 1024} MB: kept as a file, not shown to the model; the agent tools can make it smaller and look at it`
 const BINARY_NOTE = 'stored as a file for the agent tools; it is not shown to the model as media'
 
 function binaryOf(name: string, bytes: Buffer, note = BINARY_NOTE): Prepared {
   const rawExt = extname(name).slice(1).toLowerCase()
   const ext = /^[a-z0-9]{1,10}$/.test(rawExt) ? rawExt : 'bin'
-  return { kind: 'binary', name, mime: sniffBinary(bytes), ext, bytes, note }
+  return { kind: 'binary', name, mime: sniffImage(bytes) ?? sniffBinary(bytes), ext, bytes, note }
 }
 
 /** Decide what a file is and whether it may be attached. Pure: no disk access. */
@@ -87,7 +93,7 @@ export function prepareAttachment(name: string, bytes: Buffer): Prepared {
   if (bytes.length > MAX_UPLOAD_BYTES) return { kind: 'rejected', name: clean, reason: `larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB` }
   const mime = sniffImage(bytes)
   if (mime) {
-    if (bytes.length > MAX_IMAGE_BYTES) return { kind: 'rejected', name: clean, reason: `image larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB` }
+    if (bytes.length > MAX_IMAGE_BYTES) return binaryOf(clean, bytes, BIG_IMAGE_NOTE)
     return { kind: 'image', name: clean, mime, bytes }
   }
   if (isPdf(bytes)) {
@@ -171,6 +177,38 @@ export async function stage(p: Prepared, dir: string = stagingDir): Promise<Stag
   return { block: attachmentMarker(id, p.name, p.mime, p.bytes.length), kind: 'binary', name: p.name, size: p.bytes.length, id, mime: p.mime, note: p.note }
 }
 
+/**
+ * A file that is already on disk. A small one is judged like any other; a large one stays where it is and is moved (or,
+ * with `keep`, copied) into staging, after a look at its first bytes only.
+ */
+export async function stageFile(name: string, path: string, opts: { dir?: string; keep?: boolean; max?: number } = {}): Promise<Staged> {
+  const dir = opts.dir ?? stagingDir
+  const max = opts.max ?? MAX_UPLOAD_BYTES
+  const clean = safeName(name)
+  const { size } = await stat(path)
+  if (size > max) throw new Error(`${clean}: larger than ${max / 1024 / 1024} MB`)
+  if (size <= MAX_READ_WHOLE) {
+    const staged = await stage(prepareAttachment(name, await readFile(path)), dir)
+    if (!opts.keep) await rm(path, { force: true })
+    return staged
+  }
+  const head = Buffer.alloc(64)
+  const f = await open(path, 'r')
+  try {
+    await f.read(head, 0, head.length, 0)
+  } finally {
+    await f.close()
+  }
+  const p = binaryOf(clean, head, sniffImage(head) ? BIG_IMAGE_NOTE : 'a large file: stored for the agent tools, not shown to the model')
+  if (p.kind !== 'binary') throw new Error(`${clean}: could not be stored`)
+  const mime = sniffImage(head) ?? p.mime
+  await mkdir(dir, { recursive: true })
+  const id = `${randomBytes(8).toString('hex')}.${p.ext}`
+  if (opts.keep) await copyFile(path, join(dir, id))
+  else await rename(path, join(dir, id))
+  return { block: attachmentMarker(id, clean, mime, size), kind: 'binary', name: clean, size, id, mime, note: p.note }
+}
+
 export function attachmentsDir(sessionId: string): string {
   return join(sessionDir(sessionId), 'attachments')
 }
@@ -242,15 +280,17 @@ export function loadImage(sessionId: string, id: string, name = 'image'): ImageB
   return block
 }
 
-export async function readAttachment(sessionId: string, id: string): Promise<{ mime: string; bytes: Buffer; inline: boolean } | null> {
+export async function readAttachment(sessionId: string, id: string): Promise<{ mime: string; bytes: Buffer; inline: boolean; /** Set for a large file instead of its bytes. */ path?: string; size: number } | null> {
   if (!FILE_ID.test(id)) return null
   try {
-    const bytes = await readFile(join(attachmentsDir(sessionId), id))
-    if (bytes.length > MAX_UPLOAD_BYTES) return null
+    const path = join(attachmentsDir(sessionId), id)
+    const { size } = await stat(path)
+    if (size > MAX_READ_WHOLE) return { mime: 'application/octet-stream', bytes: Buffer.alloc(0), inline: false, path, size }
+    const bytes = await readFile(path)
     const img = sniffImage(bytes)
     // Only a real image is ever served inline; everything else downloads as bytes, never rendered on this origin.
-    if (img && IMAGE_ID.test(id)) return { mime: img, bytes, inline: true }
-    return { mime: 'application/octet-stream', bytes, inline: false }
+    if (img && IMAGE_ID.test(id)) return { mime: img, bytes, inline: true, size }
+    return { mime: 'application/octet-stream', bytes, inline: false, size }
   } catch {
     return null
   }

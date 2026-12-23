@@ -73,7 +73,7 @@ export function anthropicProvider(config: ProviderConfig): Provider {
         if (m.role === 'assistant' && m.toolCalls?.length) {
           const blocks: Array<Record<string, unknown>> = []
           // Extended thinking: the signed blocks of a tool turn must be replayed first.
-          if (plan.replayReasoning && m.reasoning?.length) blocks.push(...(m.reasoning as Array<Record<string, unknown>>))
+          if (plan.replayReasoning && m.reasoning?.length) blocks.push(...(m.reasoning as Array<Record<string, unknown>>).filter((b) => b['type'] !== 'open_thinking'))
           if (m.content) blocks.push({ type: 'text', text: m.content })
           for (const call of m.toolCalls) {
             let input: unknown = {}

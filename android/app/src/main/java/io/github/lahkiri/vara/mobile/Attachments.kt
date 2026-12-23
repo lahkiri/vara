@@ -10,16 +10,18 @@ import java.util.UUID
 /**
  * Files picked in the native composer, for every kind of session: this phone
  * (light engine), the Linux VARA on this phone, and the paired computer.
- * The same honest limits everywhere, matching the server: 8 MB per file,
- * 5 MB per image, 6 per message. A stored file (video, zip, binary…) is
+ * The same limits everywhere, matching the server: 500 MB per file, 20 per message. A file travels from the picker to
+ * its place piece by piece, never whole in memory. An image over 5 MB is kept as a file. A stored file (video, zip, binary…) is
  * never sent to the model as media; the agent's tools get its path.
  */
 data class PickedFile(val uri: String, val name: String, val size: Long, val mime: String?)
 
 object Attachments {
-    const val MAX_BYTES = 8L * 1024 * 1024
+    const val MAX_BYTES = 500L * 1024 * 1024
+    /** Up to here a file is looked at whole (its text, its picture). */
+    const val READ_WHOLE = 8L * 1024 * 1024
     const val MAX_IMAGE_BYTES = 5L * 1024 * 1024
-    const val MAX_COUNT = 6
+    const val MAX_COUNT = 20
     const val MAX_TEXT_CHARS = 120_000
 
     /** Why these picks cannot go, in a code the UI turns into the user's language; null when they can. */
@@ -93,6 +95,31 @@ object Attachments {
     }
 }
 
+/** A file on its way to a host: opened again for a second try, written piece by piece. */
+class Upload(val name: String, val size: Long, val open: () -> java.io.InputStream) {
+    /** Writes it as the body of [c] and stops at the limit, even when the provider lied about the size. */
+    fun sendTo(c: java.net.HttpURLConnection) {
+        if (size > 0) c.setFixedLengthStreamingMode(size) else c.setChunkedStreamingMode(64 * 1024)
+        open().use { from -> c.outputStream.use { to -> copy(from, to, name) } }
+    }
+
+    companion object {
+        fun copy(from: java.io.InputStream, to: java.io.OutputStream, name: String): Long {
+            val buf = ByteArray(64 * 1024)
+            var n = 0L
+            while (true) {
+                val k = from.read(buf)
+                if (k < 0) break
+                n += k
+                if (n > Attachments.MAX_BYTES) throw IOException("$name: larger than ${Attachments.MAX_BYTES / 1024 / 1024} MB")
+                to.write(buf, 0, k)
+            }
+            if (n == 0L) throw IOException("$name: the file is empty")
+            return n
+        }
+    }
+}
+
 /** Reading a picked document through the content resolver. All calls belong on a background thread. */
 object AttachmentIO {
     fun describe(ctx: Context, uri: Uri): PickedFile {
@@ -109,21 +136,10 @@ object AttachmentIO {
         return PickedFile(uri.toString(), Attachments.safeName(name), size, ctx.contentResolver.getType(uri))
     }
 
-    /** The bytes, refusing anything past the limit even when the provider lied about the size. */
-    fun read(ctx: Context, pick: PickedFile): ByteArray {
-        if (pick.size > Attachments.MAX_BYTES) throw IOException("${pick.name}: larger than 8 MB")
-        val input = ctx.contentResolver.openInputStream(Uri.parse(pick.uri)) ?: throw IOException("${pick.name}: could not be opened")
-        return input.use { s ->
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-                val n = s.read(buf)
-                if (n < 0) break
-                if (out.size() + n > Attachments.MAX_BYTES) throw IOException("${pick.name}: larger than 8 MB")
-                out.write(buf, 0, n)
-            }
-            out.toByteArray().also { if (it.isEmpty()) throw IOException("${pick.name}: the file is empty") }
-        }
+    /** The picked file, opened. [Upload.size] is -1 when the provider does not say. */
+    fun open(ctx: Context, pick: PickedFile): Upload {
+        if (pick.size > Attachments.MAX_BYTES) throw IOException("${pick.name}: larger than ${Attachments.MAX_BYTES / 1024 / 1024} MB")
+        return Upload(pick.name, pick.size) { ctx.contentResolver.openInputStream(Uri.parse(pick.uri)) ?: throw IOException("${pick.name}: could not be opened") }
     }
 }
 
@@ -134,6 +150,26 @@ object AttachmentIO {
 data class StoredAttachment(val name: String, val relPath: String, val mime: String, val size: Long, val image: Boolean)
 
 object LightAttachments {
+    /** Any size: a small file is looked at, a large one goes straight to its place in the session's folder. */
+    fun store(workspaceRoot: File, up: Upload): Pair<StoredAttachment, String> {
+        val clean = Attachments.safeName(up.name)
+        val dir = File(workspaceRoot, "attachments").apply { mkdirs() }
+        val part = File(dir, "${UUID.randomUUID()}.part")
+        try {
+            val size = up.open().use { from -> part.outputStream().use { to -> Upload.copy(from, to, clean) } }
+            if (size <= Attachments.READ_WHOLE) return store(workspaceRoot, clean, part.readBytes())
+            val head = part.inputStream().use { s -> ByteArray(64).also { s.read(it) } }
+            val ext = clean.substringAfterLast('.', "").lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,10}")) } ?: "bin"
+            val file = File(dir, "${UUID.randomUUID().toString().replace("-", "").take(16)}.$ext")
+            if (!part.renameTo(file)) throw IOException("$clean: could not be stored")
+            val mime = Attachments.sniffImage(head) ?: Attachments.sniffBinary(head)
+            val rel = "attachments/${file.name}"
+            return StoredAttachment(clean, rel, mime, size, false) to "[attached file \"$clean\" ($mime, ${Attachments.sizeLabel(size)}) saved at $rel \u2014 it is too large to be shown to you. Do not claim to have seen or heard it.]"
+        } finally {
+            part.delete()
+        }
+    }
+
     /**
      * Store [bytes] in the session workspace and say, honestly, what the light agent can
      * do with it. Returns the stored record plus the note appended to the user's message.
@@ -143,13 +179,12 @@ object LightAttachments {
     fun store(workspaceRoot: File, name: String, bytes: ByteArray): Pair<StoredAttachment, String> {
         val clean = Attachments.safeName(name)
         val imageMime = Attachments.sniffImage(bytes)
-        if (imageMime != null && bytes.size > Attachments.MAX_IMAGE_BYTES) throw IOException("$clean: image larger than 5 MB")
         val dir = File(workspaceRoot, "attachments").apply { mkdirs() }
         val ext = clean.substringAfterLast('.', "").lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,10}")) } ?: "bin"
         val file = File(dir, "${UUID.randomUUID().toString().replace("-", "").take(16)}.$ext")
         file.writeBytes(bytes)
         val rel = "attachments/${file.name}"
-        if (imageMime != null) {
+        if (imageMime != null && bytes.size <= Attachments.MAX_IMAGE_BYTES) {
             return StoredAttachment(clean, rel, imageMime, bytes.size.toLong(), true) to
                 "[attached image \"$clean\" saved at $rel (${Attachments.sizeLabel(bytes.size.toLong())})]"
         }

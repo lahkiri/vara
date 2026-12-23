@@ -337,7 +337,7 @@ class AppModel(private val act: MainActivity) {
         val body = JSONObject().put("approved", approve).put("decision", decisionJson(decision))
         if (item.sessionKey.startsWith("l:")) {
             val sid = item.sessionKey.removePrefix("l:")
-            act.work({ app.linuxLink.call("POST", "/api/sessions/$sid/approvals/${ap.id}", body) }, { refresh() })
+            answer { app.linuxLink.call("POST", "/api/sessions/$sid/approvals/${ap.id}", body) }
             return
         }
         if (item.place == Place.PHONE) {
@@ -347,8 +347,13 @@ class AppModel(private val act: MainActivity) {
         }
         val sid = item.sessionKey.removePrefix("h:")
         val c = app.client
-        act.work({ c.call("POST", "/api/sessions/$sid/approvals/${ap.id}", body) }, { refresh() })
+        answer { c.call("POST", "/api/sessions/$sid/approvals/${ap.id}", body) }
     }
+
+    /** Whatever the host says, the list is read again: a request that is over leaves it. */
+    private fun answer(send: () -> Unit) = act.work({
+        try { send(); true } catch (e: HttpError) { if (e.status == 404 || e.status == 409 || e.status == 410) false else throw e }
+    }, { counted -> if (!counted) act.toast(act.getString(R.string.ap_over)); refresh() }, { act.toast(it.line); refresh() })
 
     /** Spending, from what this phone recorded per call and what the computer reports per session. */
     fun costSummary(): CostSummary {
@@ -529,6 +534,8 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
     override fun actions(nav: Nav) = ChatActions(
         back = nav::back,
         send = { text, picks -> send(text, picks, nav) },
+        copy = act::copyPlain,
+        share = act::shareText,
         decide = { aid, ok, decision -> rt.decide(aid, ok, decision) }, // the engine records the decision in the activity log
         pause = { rt.stop(id) },
         stop = { rt.stop(id) },
@@ -572,7 +579,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             act.work({
                 val there = act.app.toFullAgent(id)
                 val body = JSONObject().put("text", text).put("clientMsgId", Protocol.clientMsgId())
-                if (picks.isNotEmpty()) body.put("attachments", JSONArray().apply { for (p in picks) put(act.app.linuxLink.upload(p.name, AttachmentIO.read(act, p))) })
+                if (picks.isNotEmpty()) body.put("attachments", JSONArray().apply { for (p in picks) put(act.app.linuxLink.upload(AttachmentIO.open(act, p))) })
                 act.app.linuxLink.call("POST", "/api/sessions/$there/messages", body)
                 there
             }, { nav.openChat("l:$it") }, { pending = null; show(); act.toast(it.line) })

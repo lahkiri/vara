@@ -13,6 +13,8 @@ import { basename } from 'node:path'
 const MAX_READ_BYTES = 200_000
 /** A file longer than this, read without a range, comes back as an outline + its first lines (the model asks for slices). */
 export const OUTLINE_OVER_LINES = 1_000
+/** One read shows this much at most (about 12,000 tokens). The answer always says which lines it really holds. */
+export const MAX_READ_CHARS = 48_000
 export const OUTLINE_MARK = '[outline mode:'
 
 /**
@@ -74,10 +76,21 @@ export const readFileTool: Tool<{ path: string; offset?: number; limit?: number 
       }
       const start = (args.offset ?? 1) - 1
       const end = args.limit ? start + args.limit : lines.length
-      const slice = lines.slice(start, end)
-      const numbered = slice.map((l, i) => `${String(start + i + 1).padStart(6)}\t${l}`).join('\n')
-      const header = `[File: ${args.path} — ${lines.length} lines total${args.offset || args.limit ? `, showing lines ${start + 1}-${Math.min(end, lines.length)}` : ''}]\n`
-      return { ok: true, output: header + (numbered || '(empty file)') }
+      const shown: string[] = []
+      let size = 0
+      for (let i = start; i < Math.min(end, lines.length); i++) {
+        const l = lines[i]!
+        // Whole lines only; a single endless line (minified code) is cut where it stops being readable.
+        const line = `${String(i + 1).padStart(6)}\t${l.length > MAX_READ_CHARS / 2 ? l.slice(0, MAX_READ_CHARS / 2) + ' …[line cut]' : l}`
+        if (shown.length && size + line.length > MAX_READ_CHARS) break
+        shown.push(line)
+        size += line.length + 1
+      }
+      const last = start + shown.length
+      const wanted = Math.min(end, lines.length)
+      const header = `[File: ${args.path} — ${lines.length} lines total${args.offset || args.limit || last < wanted ? `, showing lines ${start + 1}-${last}` : ''}]\n`
+      const rest = last < wanted ? `\n[stopped at line ${last}: read on with offset=${last + 1}]` : ''
+      return { ok: true, output: header + (shown.join('\n') || '(empty file)') + rest }
     } catch (err) {
       return { ok: false, output: `read_file failed: ${(err as Error).message}` }
     }

@@ -18,6 +18,8 @@ import io.github.lahkiri.vara.mobile.AgentHint
 import io.github.lahkiri.vara.mobile.Mentions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -94,6 +96,10 @@ data class ChatActions(
     val decide: (approvalId: String, approve: Boolean, decision: ApprovalDecision) -> Unit,
     val pause: () -> Unit,
     val stop: () -> Unit,
+    val copy: (String) -> Unit = {},
+    val share: (String) -> Unit = {},
+    /** The time of a request ran out while its card was on screen. */
+    val expired: (approvalId: String) -> Unit = {},
     val moveToComputer: () -> Unit = {},
     /** Put the full agent on this phone: a light session goes on in it. */
     val installLinux: (() -> Unit)? = null,
@@ -190,7 +196,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
             if (work.tab != WorkTab.TALK && a.work != null) {
                 WorkPane(s, work, a.work, onAsk = { f -> draft = context.getString(R.string.ch_ask_draft, f.path) + " "; a.work.tab(WorkTab.TALK) }, modifier = Modifier.weight(1f))
                 // An approval holds the work up: it is answered from wherever you are.
-                s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
+                s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onExpired = { a.expired(ap.id) }, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
                 return@Column
             }
             // A chat on a home or system folder can do nothing there: the way on is a project folder.
@@ -214,7 +220,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
             }
             Conversation(s, a, Modifier.weight(1f))
             // One at a time, the oldest first: a decision is made on what is in front of you.
-            s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
+            s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onExpired = { a.expired(ap.id) }, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
             s.question?.let { QuestionCard(it, if (s.conn == Conn.OFFLINE) null else ({ t -> a.send(t, emptyList()) })) }
             if (s.movedTo == null) Composer(s, a, draft) { draft = it }
         }
@@ -250,6 +256,8 @@ private fun Conversation(s: ChatState, a: ChatActions, modifier: Modifier) {
     LaunchedEffect(end, written) { if (follow) list.scrollToItem(end) }
     // Your own message always comes into view.
     LaunchedEffect(s.items.count { it is ChatItem.User }) { list.scrollToItem(end); follow = true }
+    var picked by remember { mutableStateOf<String?>(null) }
+    picked?.let { text -> MessageSheet(text, a) { picked = null } }
     Box(modifier.fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
             itemsIndexed(thread, key = { _, it -> it.key }) { i, shown ->
@@ -259,8 +267,8 @@ private fun Conversation(s: ChatState, a: ChatActions, modifier: Modifier) {
                     is Steps.Shown.Row -> StepRow(shown.step, joined)
                     is Steps.Shown.Folded -> FoldedSteps(shown, joined)
                     is Steps.Shown.One -> when (val item = shown.item) {
-                        is ChatItem.User -> UserMessage(item, s.agents)
-                        is ChatItem.Assistant -> AssistantText(item)
+                        is ChatItem.User -> UserMessage(item, s.agents, a) { picked = item.text }
+                        is ChatItem.Assistant -> AssistantText(item, a) { picked = item.text }
                         is ChatItem.Tool -> Unit // always a step (Steps.build)
                         is ChatItem.Notice -> NoticeLine(item)
                         is ChatItem.Proof -> if (item.view != null) Box(Modifier.padding(vertical = 12.dp)) {
@@ -306,19 +314,57 @@ private fun ProblemCard(s: ChatState, p: Problem, a: ChatActions) {
 }
 
 /** What the person asked: a quiet card across the thread. */
+/** What can be done with one message, small and quiet under it. Holding the message opens the same and more. */
 @Composable
-private fun UserMessage(m: ChatItem.User, agents: List<AgentHint> = emptyList()) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium).padding(horizontal = 14.dp, vertical = 11.dp)) {
-        if (m.author != null) Text(m.author, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 2.dp))
-        SelectionContainer { Text(withAgentTags(Md.isolate(m.text), agents), style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = if (m.queued) Vara.colors.soft else MaterialTheme.colorScheme.onSurface) }
-        if (m.queued) Text(stringResource(R.string.queued), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
+private fun MessageTools(text: String, a: ChatActions, modifier: Modifier = Modifier) {
+    Row(modifier) {
+        for ((icon, label, act) in listOf(Triple(VIcons.Copy, R.string.copy, a.copy), Triple(VIcons.Share, R.string.ms_share, a.share)))
+            Box(Modifier.size(width = 40.dp, height = 34.dp).clip(MaterialTheme.shapes.small).clickable(role = androidx.compose.ui.semantics.Role.Button) { act(text) }, contentAlignment = Alignment.Center) {
+                Icon(icon, stringResource(label), tint = Vara.colors.muted, modifier = Modifier.size(16.dp))
+            }
+    }
+}
+
+/** Held: copy, share, or the words on their own to pick a part of them. */
+@Composable
+private fun MessageSheet(text: String, a: ChatActions, close: () -> Unit) {
+    var part by remember { mutableStateOf(false) }
+    VaraSheet(close) {
+        if (part) SelectionContainer(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = Md.direction(text)), modifier = Modifier.fillMaxWidth())
+        } else {
+            ListRow(stringResource(R.string.copy), icon = VIcons.Copy, onClick = { a.copy(text); close() })
+            ListRow(stringResource(R.string.ms_share), icon = VIcons.Share, onClick = { a.share(text); close() })
+            ListRow(stringResource(R.string.ms_part), icon = VIcons.Pencil, onClick = { part = true })
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.held(open: () -> Unit): Modifier = combinedClickable(
+    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+    onLongClickLabel = stringResource(R.string.ms_more), onLongClick = open, onClick = {},
+)
+
+@Composable
+private fun UserMessage(m: ChatItem.User, agents: List<AgentHint>, a: ChatActions, held: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp)) {
+        Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).held(held).padding(horizontal = 14.dp, vertical = 11.dp)) {
+            if (m.author != null) Text(m.author, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 2.dp))
+            Text(withAgentTags(Md.isolate(m.text), agents), style = MaterialTheme.typography.bodyLarge.copy(textDirection = Md.direction(m.text)), color = if (m.queued) Vara.colors.soft else MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
+            if (m.queued) Text(stringResource(R.string.queued), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
+        }
+        MessageTools(m.text, a, Modifier.padding(start = 4.dp))
     }
 }
 
 @Composable
-private fun AssistantText(m: ChatItem.Assistant) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Markdown(m.text + if (m.streaming) " ▍" else "")
+private fun AssistantText(m: ChatItem.Assistant, a: ChatActions, held: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp)) {
+        Markdown(m.text + if (m.streaming) " \u258d" else "", Modifier.fillMaxWidth().held(held), selectable = false)
+        // Lined up with the words: the first icon's own space is outside.
+        if (!m.streaming && m.text.isNotBlank()) MessageTools(m.text, a, Modifier.offset(x = (-12).dp))
     }
 }
 
@@ -436,7 +482,7 @@ private fun NoticeLine(n: ChatItem.Notice) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, modifier: Modifier = Modifier, more: Int = 0) {
+fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, ApprovalDecision) -> Unit, modifier: Modifier = Modifier, more: Int = 0) {
     var choices by rememberSaveable(ap.id) { mutableStateOf(false) }
     var scope by rememberSaveable(ap.id) { mutableStateOf("action") }
     var duration by rememberSaveable(ap.id) { mutableStateOf("once") }
@@ -446,10 +492,13 @@ fun ApprovalCard(ap: Approval, onDecide: (Boolean, ApprovalDecision) -> Unit, mo
     var editing by rememberSaveable(ap.id) { mutableStateOf(false) }
     var edited by rememberSaveable(ap.id) { mutableStateOf(ap.editValue ?: ap.detail) }
     var now by remember(ap.id) { mutableStateOf(System.currentTimeMillis()) }
+    val ends = remember(ap.id) { ap.expiresAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } }
     LaunchedEffect(ap.id) {
         while (true) {
             kotlinx.coroutines.delay(1000)
             now = System.currentTimeMillis()
+            // A little later than the host, so its own word comes first.
+            if (ends != null && now > ends + 4_000) { onExpired(); break }
         }
     }
     val decision = ApprovalDecision(

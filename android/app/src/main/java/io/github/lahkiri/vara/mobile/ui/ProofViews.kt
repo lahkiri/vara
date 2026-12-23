@@ -55,6 +55,8 @@ data class ProofView(
     val proven: Int,
     val total: Int,
     val notChecked: List<String> = emptyList(),
+    /** What VARA saw that makes a green check worth less: the kind, and the files or the command. */
+    val doubts: List<Pair<String, String>> = emptyList(),
     val outside: List<String> = emptyList(),
     val exampleTitle: String? = null,
     val before: String = "",
@@ -77,6 +79,7 @@ data class ProofView(
                 },
                 proven = o.optInt("proven"), total = o.optInt("total"),
                 notChecked = strings(o.optJSONArray("notChecked")),
+                doubts = (o.optJSONArray("doubts") ?: JSONArray()).let { d -> List(d.length()) { i -> d.getJSONObject(i).let { x -> x.optString("kind") to x.optString("command").ifEmpty { strings(x.optJSONArray("files")).joinToString(", ") } } } },
                 outside = List(outside.length()) { i -> outside.getJSONObject(i).let { x -> listOf(x.optString("what"), strings(x.optJSONArray("files")).joinToString(", ") { f -> "\u2068$f\u2069" }).filter(String::isNotBlank).joinToString(" ") } },
                 exampleTitle = example?.optString("title"), before = example?.optString("before") ?: "", after = example?.optString("after") ?: "",
             )
@@ -134,6 +137,17 @@ fun ProofCard(v: ProofView, onChanges: (() -> Unit)?, onUndoAll: (() -> Unit)?) 
                         if (p.command != null) Text(p.command, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr, fontFamily = VaraMono))
                         Text(checkWords(p), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
                     }
+                }
+            }
+        }
+        if (v.doubts.isNotEmpty()) {
+            Line()
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(stringResource(R.string.pv_look), style = MaterialTheme.typography.titleSmall, color = Vara.colors.waiting)
+                for ((kind, what) in v.doubts) {
+                    val words = when (kind) { "tests-off" -> R.string.pv_tests_off; "tests-changed" -> R.string.pv_tests_changed; "nothing-ran" -> R.string.pv_nothing_ran; else -> null } ?: continue
+                    Text(stringResource(words), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft, modifier = Modifier.padding(top = 4.dp))
+                    Text(what, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr, fontFamily = VaraMono), color = Vara.colors.muted)
                 }
             }
         }

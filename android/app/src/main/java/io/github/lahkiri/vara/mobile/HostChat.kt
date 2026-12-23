@@ -1,6 +1,7 @@
 package io.github.lahkiri.vara.mobile
 
 import android.content.Context
+import io.github.lahkiri.vara.mobile.ui.ApprovalDecision
 import io.github.lahkiri.vara.mobile.ui.ChangedFile
 import io.github.lahkiri.vara.mobile.ui.ChangesState
 import io.github.lahkiri.vara.mobile.ui.ChatActions
@@ -57,7 +58,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
 
     protected abstract val source: StreamSource
     protected abstract fun call(method: String, path: String, body: JSONObject? = null): String
-    protected abstract fun upload(name: String, bytes: ByteArray): String
+    protected abstract fun upload(up: Upload): String
     /** The page of a preview the host runs at [url], as an address this phone can open. */
     protected abstract fun relayed(url: String): PreviewRelay?
     /** Messages written while the computer is away; null where nothing is kept. */
@@ -202,13 +203,32 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
     private fun post(path: String, body: JSONObject? = null, reload: Boolean = false, done: (String) -> Unit = {}) =
         act.work({ call("POST", s(path), body) }, { done(it); if (reload && !closed) load() })
 
+    /** The answer to a card. When nobody waits for it any more (its time ran out, or the host was restarted) the card goes too. */
+    private fun decide(aid: String, ok: Boolean, decision: ApprovalDecision) {
+        val body = JSONObject().put("approved", ok).put("decision", decisionJson(decision))
+        act.work({
+            try { call("POST", s("/approvals/$aid"), body); true } catch (e: HttpError) { if (e.status == 404 || e.status == 409 || e.status == 410) false else throw e }
+        }, { counted ->
+            if (!counted && !closed) {
+                rc.drop(aid)
+                publish()
+                act.toast(act.getString(R.string.ap_over))
+                refresh()
+            }
+            model.refresh()
+        })
+    }
+
     /** What only one of the two places can do ("continue on the phone"). */
     protected open fun more(nav: Nav, base: ChatActions): ChatActions = base
 
     override fun actions(nav: Nav): ChatActions = more(nav, ChatActions(
         back = nav::back,
         send = { text, picks -> send(text, picks) },
-        decide = { aid, ok, decision -> post("/approvals/$aid", JSONObject().put("approved", ok).put("decision", decisionJson(decision))) { model.refresh() } },
+        decide = ::decide,
+        copy = act::copyPlain,
+        share = act::shareText,
+        expired = { aid -> rc.drop(aid); publish(); refresh() },
         pause = { post("/pause") { act.toast(act.getString(R.string.paused_done)) } },
         stop = { post("/stop") { act.toast(act.getString(R.string.stopped_done)) } },
         files = { nav.openFiles(key) },
@@ -384,7 +404,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
                 val body = JSONObject().put("text", msg).put("clientMsgId", clientMsgId)
                 if (picks.isNotEmpty()) {
                     val ids = JSONArray()
-                    for (pick in picks) ids.put(upload(pick.name, AttachmentIO.read(act, pick)))
+                    for (pick in picks) ids.put(upload(AttachmentIO.open(act, pick)))
                     body.put("attachments", ids)
                 }
                 call("POST", s("/messages"), body)
@@ -421,7 +441,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
 class RemoteChat(act: MainActivity, model: AppModel, id: String) : HostChat(act, model, id, "h", HostTarget.COMPUTER) {
     override val source: StreamSource get() = app.client
     override fun call(method: String, path: String, body: JSONObject?): String = app.client.call(method, path, body)
-    override fun upload(name: String, bytes: ByteArray): String = app.client.upload(name, bytes)
+    override fun upload(up: Upload): String = app.client.upload(up)
     override fun relayed(url: String): PreviewRelay = PreviewRelay { method, path, headers, body -> app.client.page(method, s("/preview/page") + path, headers, body) }.start()
     override val outbox: Outbox get() = app.outbox
     override fun keep(view: JSONObject) { app.mirror.saveSession(id, view) }
@@ -457,7 +477,7 @@ class LinuxChat(act: MainActivity, model: AppModel, id: String) : HostChat(act, 
     override val source: StreamSource get() = app.linuxLink
     /** Linux is started when it is off: the person opened a session, not a machine. */
     override fun call(method: String, path: String, body: JSONObject?): String { app.needLinux(); return app.linuxLink.call(method, path, body) }
-    override fun upload(name: String, bytes: ByteArray): String { app.needLinux(); return app.linuxLink.upload(name, bytes) }
+    override fun upload(up: Upload): String { app.needLinux(); return app.linuxLink.upload(up) }
     override fun keep(view: JSONObject) { app.linuxMirror.saveSession(id, view) }
     override fun kept(): Pair<JSONObject, String>? = app.linuxMirror.session(id)
     override val starting: Boolean get() = !app.linux.running && app.linux.status.phase != LinuxEnv.Phase.FAILED

@@ -45,6 +45,7 @@ object Md {
     private val RTL = Regex("[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]")
     private val LETTER = Regex("[A-Za-z]")
     private val CODE_SPAN = Regex("`[^`\n]*`")
+    private val LINK = Regex("https?://\\S+")
     /**
      * What only reads right as one left-to-right unit: a path, link, amount, version, time, e-mail, flag; and a name of
      * several Latin words with a number in it ("Redmi A5", "Node 22"), which isolating word by word would turn around.
@@ -54,6 +55,24 @@ object Md {
     private val LTR_RUN = Regex("$LTR_LETTERS(?: $LTR*[A-Za-z0-9]$LTR*)+|$LTR*[0-9/\\\\:$@]$LTR*")
 
     fun hasRtl(s: String): Boolean = RTL.containsMatchIn(s)
+
+    private val RTL_WORD = Regex("[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]{2,}")
+    private val LATIN_WORD = Regex("[A-Za-z]{2,}")
+
+    /**
+     * The side a paragraph starts from. Not its first letter: "`README.md:1` is the title" said in Arabic begins with a
+     * file name and is still Arabic. Code and links do not count; Arabic needs to be a real part of the words.
+     */
+    fun direction(s: String): TextDirection {
+        val words = LINK.replace(CODE_SPAN.replace(s, " "), " ")
+        val rtl = RTL_WORD.findAll(words).count()
+        val latin = LATIN_WORD.findAll(words).count()
+        return when {
+            rtl == 0 && latin == 0 -> TextDirection.Content
+            rtl > 0 && rtl * 2 >= latin -> TextDirection.Rtl
+            else -> TextDirection.Ltr
+        }
+    }
 
     /**
      * Whether `s` needs its left-to-right pieces isolated: it has Arabic (or Hebrew) in it, or it is drawn right to
@@ -176,7 +195,11 @@ object Md {
     /** **bold**, *italic*, `code`. Unclosed markers are left as typed. In right-to-left text, code, paths and amounts are isolated ([isolate]). */
     fun inline(raw: String, codeBg: androidx.compose.ui.graphics.Color, rtlLayout: Boolean = false): AnnotatedString = buildAnnotatedString {
         val iso = needsIsolation(raw, rtlLayout)
-        val s = if (iso) isolate(raw, rtlLayout) else raw
+        spans(if (iso) isolate(raw, rtlLayout) else raw, iso, codeBg)
+    }
+
+    /** Bold and italic may hold code: "**the folder `/root/work`**". */
+    private fun AnnotatedString.Builder.spans(s: String, iso: Boolean, codeBg: androidx.compose.ui.graphics.Color) {
         var i = 0
         while (i < s.length) {
             val c = s[i]
@@ -196,7 +219,7 @@ object Md {
                 val end = s.indexOf("**", i + 2)
                 if (end > i + 2) {
                     pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
-                    append(s.substring(i + 2, end))
+                    spans(s.substring(i + 2, end), iso, codeBg)
                     pop()
                     i = end + 2
                     continue
@@ -206,7 +229,7 @@ object Md {
                 val end = s.indexOf('*', i + 1)
                 if (end > i + 1) {
                     pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                    append(s.substring(i + 1, end))
+                    spans(s.substring(i + 1, end), iso, codeBg)
                     pop()
                     i = end + 1
                     continue
@@ -219,25 +242,26 @@ object Md {
 }
 
 @Composable
-fun Markdown(text: String, modifier: Modifier = Modifier) {
+fun Markdown(text: String, modifier: Modifier = Modifier, selectable: Boolean = true) {
     val blocks = remember(text) { Md.blocks(text) }
     val codeBg = Vara.colors.code
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val body = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 23.sp, textDirection = TextDirection.Content)
-    SelectionContainer {
+    val drawn: @Composable () -> Unit = {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (b in blocks) when (b) {
-                is MdBlock.Para -> Text(Md.inline(b.text, codeBg, rtl), style = body)
-                is MdBlock.Heading -> Text(Md.inline(b.text, codeBg, rtl), style = (if (b.level <= 1) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium).copy(textDirection = TextDirection.Content))
+                is MdBlock.Para -> Text(Md.inline(b.text, codeBg, rtl), style = body.copy(textDirection = Md.direction(b.text)), modifier = Modifier.fillMaxWidth())
+                is MdBlock.Heading -> Text(Md.inline(b.text, codeBg, rtl), style = (if (b.level <= 1) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium).copy(textDirection = Md.direction(b.text)), modifier = Modifier.fillMaxWidth())
                 is MdBlock.Bullet -> Row {
                     Text(b.marker, style = body, color = Vara.colors.muted, modifier = Modifier.width(if (b.marker.length > 1) 26.dp else 16.dp))
-                    Text(Md.inline(b.text, codeBg, rtl), style = body)
+                    Text(Md.inline(b.text, codeBg, rtl), style = body.copy(textDirection = Md.direction(b.text)), modifier = Modifier.weight(1f))
                 }
                 is MdBlock.Code -> CodeBlock(b.text)
                 is MdBlock.Table -> MdTable(b, body, codeBg, rtl)
             }
         }
     }
+    if (selectable) SelectionContainer { drawn() } else drawn()
 }
 
 /**

@@ -198,3 +198,22 @@ function dedent(lines: string[]): string[] {
   const cut = indents.length ? Math.min(...indents) : 0
   return lines.map((l) => l.slice(Math.min(cut, /^\s*/.exec(l)![0].length)))
 }
+
+const ARABIC = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]{2,}/g
+const LATIN = /[A-Za-z]{2,}/g
+
+/**
+ * The side a paragraph starts from. Not its first letter, as `dir="auto"` has it: an Arabic sentence that begins with
+ * `README.md:1` is still Arabic. Code and links do not count; Arabic has to be a real part of the words.
+ */
+export function dirOf(text: string): 'rtl' | 'ltr' | 'auto' {
+  const words = text.replace(/`[^`\n]*`/g, ' ').replace(/https?:\/\/\S+/g, ' ')
+  const rtl = words.match(ARABIC)?.length ?? 0
+  const latin = words.match(LATIN)?.length ?? 0
+  return !rtl && !latin ? 'auto' : rtl > 0 && rtl * 2 >= latin ? 'rtl' : 'ltr'
+}
+
+/** The words of inline nodes, code left out. */
+export function wordsOf(nodes: Inline[]): string {
+  return nodes.map((n) => (n.t === 'text' ? n.v : n.t === 'code' ? ' ' : wordsOf(n.c))).join('')
+}

@@ -32,7 +32,25 @@ export interface AssistantTurn {
   toolCalls: ToolCall[]
   /** Provider reasoning blocks that must accompany the tool calls on the next request. */
   reasoning?: unknown[]
+  /** The answer hit the length limit before it was complete. */
+  cut?: true
 }
+
+/**
+ * What an OpenAI-compatible server let us see of the model's thinking. It goes back with the conversation, in the field
+ * it came in: such a model starts thinking from nothing at every step when it does not get it (measured: ten times the
+ * output on the same task), and DeepSeek refuses the request.
+ */
+export interface OpenThinking {
+  type: 'open_thinking'
+  /** The model that thought it: another one does not get it. */
+  model: string
+  field: 'reasoning_content' | 'reasoning'
+  text: string
+  /** OpenRouter's structured form, for models whose thinking is signed or encrypted. Sent back untouched. */
+  details?: Array<Record<string, unknown>>
+}
+export const openThinking = (blocks: unknown[] | undefined): OpenThinking | undefined => blocks?.find((b): b is OpenThinking => (b as { type?: unknown } | null)?.type === 'open_thinking')
 
 export type ProviderEvent =
   | { type: 'text'; delta: string }

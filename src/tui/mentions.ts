@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises'
 import { resolve, relative, isAbsolute, basename } from 'node:path'
-import { MAX_ATTACHMENTS, MAX_UPLOAD_BYTES, prepareAttachment, stage, type Staged } from '../core/attachments.js'
+import { MAX_ATTACHMENTS, MAX_UPLOAD_BYTES, stageFile, type Staged } from '../core/attachments.js'
 
 /** Marker that separates what the user typed from the files attached to it. */
 export const ATTACH_MARK = '\n\n[attached files]'
@@ -55,7 +55,7 @@ export async function attachPath(abs: string, opts: ExpandOptions = {}): Promise
   const st = await stat(abs)
   if (!st.isFile()) throw new Error('not a file')
   if (st.size > MAX_UPLOAD_BYTES) throw new Error(`larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`)
-  return stage(prepareAttachment(basename(abs), await readFile(abs)), opts.stagingDir)
+  return stageFile(basename(abs), abs, { keep: true, ...(opts.stagingDir ? { dir: opts.stagingDir } : {}) })
 }
 
 /**
@@ -63,7 +63,7 @@ export async function attachPath(abs: string, opts: ExpandOptions = {}): Promise
  * the terminal (a pasted absolute path). `@` stays inside the working
  * directory; a dragged path is the user's own explicit act, so it may be
  * anywhere. Text up to 120 KB, images up to 5 MB (sent only to models that can
- * see), PDFs as extracted text, at most 6 per message. The typed text is kept
+ * see), PDFs as extracted text, at most 20 per message. The typed text is kept
  * intact; the bodies follow a marker.
  */
 export async function expandMentions(text: string, cwd: string, opts: ExpandOptions = {}): Promise<Expanded> {

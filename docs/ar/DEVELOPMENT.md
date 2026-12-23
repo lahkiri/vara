@@ -56,7 +56,7 @@ src/
     store.ts       لقطة الحالة + سجل الأحداث على القرص
     runner.ts      إقلاع المحرك مع إيقاف نظيف
     runner-factory.ts  المكان الوحيد الذي يربط الجلسة بالمزوّد والمهارات والميزانيات وMCP
-    skills.ts  builtin-skills.ts   اكتشاف SKILL.md والمهارات التسع عشرة المدمجة
+    skills.ts  builtin-skills.ts   اكتشاف SKILL.md والمهارات المدمجة
     context.ts     تقدير الرموز ونافذة السياق
   tools/
     types.ts       عقد الأداة (Tool<T>) وتحويل zod → JSON Schema
@@ -270,7 +270,7 @@ npx tsx scripts/desktop-smoke.ts --move   # شاشة حقيقية: لقطة، ع
 # البيتا تُنشر وحدها من dev. أما الإصدار الرسمي (انظر RELEASES.md):
 # 1) ارفع الإصدار في package.json وسجّل التغيير في CHANGELOG.md (وCHANGELOG.ar.md)، وادمج dev في main (CI أخضر).
 # 2) وسم ودفع الوسم — هذا كل شيء:
-git tag v0.4.0 && git push origin v0.4.0
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 </div>

@@ -64,7 +64,7 @@ describe('session routes the web UI depends on', () => {
       if (!approval) await new Promise((r) => setTimeout(r, 25))
     }
     expect(approval).toBeDefined()
-    expect((await call(`/api/sessions/${id}/approvals/nope`, 'POST', { approved: true })).status).toBe(404)
+    expect((await call(`/api/sessions/${id}/approvals/nope`, 'POST', { approved: true })).status).toBe(410)
     expect(config().mcp.servers['docs']).toBeUndefined()
     const ok = await call(`/api/sessions/${id}/approvals/${approval!.id}`, 'POST', { approved: true })
     expect(ok.status).toBe(200)

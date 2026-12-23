@@ -252,7 +252,7 @@ describe('cost v2 - summaries of old turns (R5)', () => {
 
   it('folds old turns into one cheap-model summary, keeps the history, and every later call is smaller', async () => {
     const s = session('refactor the parser', { auto: false })
-    s.transcript.push(...bigHistory())
+    s.transcript.push(...bigHistory(), ...bigHistory(), ...bigHistory())
     const respond = (req: ProviderRequest): AssistantTurn | undefined =>
       req.system.includes('compress the working history') ? { content: 'GOAL refactor parser. DONE: read x.ts 24 times. OPEN: nothing.', toolCalls: [] } : undefined
     const p = new Fake([ask('a')], respond, (req) => usageOf(req.system.includes('compress the working history') ? 9000 : 500, 80))
