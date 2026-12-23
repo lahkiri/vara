@@ -1,8 +1,12 @@
 # VARA as a service with Docker Compose.
 #
-#   cp deploy/vara.env.example deploy/.env      # then edit the provider key (this file is git-ignored by the name .env)
-#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
-#   docker compose -f deploy/docker-compose.yml logs vara      # the FIRST start prints a one-time owner login link
+#   cd deploy
+#   cp vara.env.example .env                    # optional: a model key, your domain (git ignores a file named .env)
+#   mkdir -p workspace && sudo chown 1000:1000 workspace
+#   docker compose up -d --build
+#   docker compose logs vara                    # the FIRST start prints a one-time owner login link
+#
+# The whole guide: docs/DOCKER.md.
 #
 # The port is published on 127.0.0.1 only: put a TLS reverse proxy (deploy/Caddyfile or deploy/nginx.conf) in front
 # of it. Publishing it as "7777:7777" would put a plain-HTTP login page on the internet.
@@ -14,23 +18,20 @@ services:
       context: ..
       dockerfile: Dockerfile
     image: vara:local
+    container_name: vara
     restart: unless-stopped
     init: false # the image already runs tini
     ports:
       - "127.0.0.1:7777:7777"
+    # Every line of deploy/.env reaches VARA: the key of any provider, VARA_PUBLIC_HOST, VARA_TRUST_PROXY…
+    env_file:
+      - path: .env
+        required: false
     environment:
       # read_only below: git and other tools keep their small state in /tmp.
       HOME: /tmp
-      # Where the host is reachable by people (the DNS name your proxy serves). Empty = local only.
-      VARA_PUBLIC_HOST: ${VARA_PUBLIC_HOST:-}
-      # 1 once a reverse proxy in front sets X-Forwarded-For (the compose file publishes the port on loopback only).
-      VARA_TRUST_PROXY: ${VARA_TRUST_PROXY:-0}
       # Optional: your own owner token as a file secret (see `secrets:` below) instead of a generated one.
       # VARA_OWNER_TOKEN_FILE: /run/secrets/vara_owner_token
-      # The model key. Use the variable your provider expects (config.json says which; OpenAI by default).
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     volumes:
       # Sessions, config, the encrypted vault, the owner token's hash: keep this volume (back it up).
       - vara-data:/data

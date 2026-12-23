@@ -1,7 +1,7 @@
-# VARA as a service. Build:   docker build -t vara .
-# Run (see deploy/docker-compose.yml for the full example):
-#   docker run -d --name vara -p 127.0.0.1:7777:7777 -v vara-data:/data -v "$PWD":/workspace -e OPENAI_API_KEY vara
-# The first start prints a one-time owner login link in `docker logs vara`.
+# VARA as a service. The guide is docs/DOCKER.md; .github/workflows/server.yml runs it on every change.
+#   docker build -t vara .
+#   docker run -d --name vara -p 127.0.0.1:7777:7777 -v vara-data:/data -v "$PWD":/workspace vara
+#   docker logs vara          # the first start prints a one-time owner login link
 
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
@@ -26,11 +26,14 @@ ENV NODE_ENV=production \
     VARA_BIND=0.0.0.0 \
     VARA_PORT=7777 \
     VARA_LOG=json \
+    VARA_ALLOW_NO_PROVIDER=1 \
     VARA_NO_UPDATE_CHECK=1
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# `docker exec vara vara doctor`: the same command as everywhere else.
+RUN printf '#!/bin/sh\nexec node /app/dist/cli.js "$@"\n' > /usr/local/bin/vara && chmod 755 /usr/local/bin/vara
 # Not root: the `node` user (uid 1000) owns the data and the working folder.
 RUN mkdir -p /data /workspace && chown node:node /data /workspace
 USER node
