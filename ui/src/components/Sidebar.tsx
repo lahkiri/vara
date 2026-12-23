@@ -50,11 +50,13 @@ export function filterSessions(list: SessionSummary[], query: string): SessionSu
 const MOST = 60
 
 export function Sidebar({
-  me, host, sessions, route, onRoute, onSignOut, open, onClose, onPalette, folder, onFolder, recent, onPick, scopeAll, onScope, onSplit, workspaces, workspace, onWorkspace, onWorkspacesChanged,
+  me, host, sessions, loaded, route, onRoute, onSignOut, open, onClose, onPalette, folder, onFolder, recent, onPick, scopeAll, onScope, onSplit, workspaces, workspace, onWorkspace, onWorkspacesChanged,
 }: {
   me: Me
   host: { folder: string; version: string } | null
   sessions: SessionSummary[]
+  /** False until the host has answered once. */
+  loaded: boolean
   route: Route
   onRoute: (r: Route) => void
   onSignOut: () => void
@@ -135,7 +137,7 @@ export function Sidebar({
         {newWs ? <WorkspaceDialog ws={null} onClose={() => setNewWs(false)} onSaved={(w) => (setNewWs(false), onWorkspacesChanged?.(), onWorkspace?.(w ? w.id : null))} /> : null}
 
         <div className="side-scroll">
-          {sessions.length === 0 ? <p className="t3 side-empty">{t('nav_empty')}</p> : null}
+          {loaded && sessions.length === 0 ? <p className="t3 side-empty">{t('nav_empty')}</p> : null}
           {groupSessions(shown).map((g) => (
             <section key={g.key} aria-label={t(g.key)}>
               <h2 className="sh">{t(g.key)}</h2>

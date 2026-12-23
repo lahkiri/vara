@@ -238,6 +238,11 @@ interface AccessFile {
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex')
 const newToken = (): string => randomBytes(32).toString('base64url')
 
+export interface InviteProblem {
+  error: string
+  code: 'invite_unknown' | 'invite_expired' | 'invite_used'
+}
+
 export interface InviteOptions {
   label?: string
   /** Lifetime in ms (default 24 h). */
@@ -310,14 +315,27 @@ export class AccessStore {
     return { id: rec.id, token, expiresAt }
   }
 
-  /** Exchange an invite token for a guest identity + access token (shown once). */
-  redeem(inviteToken: string, name: string): { guest: Principal & { kind: 'guest' }; accessToken: string } | { error: string } {
+  /** Why this invite would be refused, or null: asked before the person types a name. */
+  inviteProblem(inviteToken: string): InviteProblem | null {
     this.refresh()
+    const inv = this.usable(inviteToken)
+    return 'error' in inv ? inv : null
+  }
+
+  private usable(inviteToken: string): InviteRecord | InviteProblem {
     const hash = sha(inviteToken)
     const inv = this.data.invites.find((i) => i.tokenHash === hash)
-    if (!inv || inv.revoked) return { error: 'invalid invite' }
-    if (Date.parse(inv.expiresAt) <= this.clock()) return { error: 'this invite has expired' }
-    if (inv.uses >= inv.maxUses) return { error: 'this invite was already used' }
+    if (!inv || inv.revoked) return { error: 'invalid invite', code: 'invite_unknown' }
+    if (Date.parse(inv.expiresAt) <= this.clock()) return { error: 'this invite has expired', code: 'invite_expired' }
+    if (inv.uses >= inv.maxUses) return { error: 'this invite was already used', code: 'invite_used' }
+    return inv
+  }
+
+  /** Exchange an invite token for a guest identity + access token (shown once). */
+  redeem(inviteToken: string, name: string): { guest: Principal & { kind: 'guest' }; accessToken: string } | InviteProblem {
+    this.refresh()
+    const inv = this.usable(inviteToken)
+    if ('error' in inv) return inv
     const clean = name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || 'guest'
     const accessToken = newToken()
     const rec: GuestRecord = {
