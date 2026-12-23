@@ -101,7 +101,7 @@ describe('a dropped connection is not the end of the work', () => {
     return { s, p }
   }
   it('sends the same request again', async () => {
-    for (const lost of ['terminated', 'fetch failed', 'read ECONNRESET']) {
+    for (const lost of ['terminated', 'fetch failed', 'read ECONNRESET', 'Model error 504: unexpected error. error code: 504']) {
       const { s, p } = await run([{ throws: lost }, call('a', 'list_dir', { path: '.' })])
       expect(p.requests.length, lost).toBe(3)
       expect(seen(p.requests[1]!)).toBe(seen(p.requests[0]!))

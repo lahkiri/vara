@@ -19,7 +19,7 @@ import { skillIndex, type Skill } from './skills.js'
 import { describePolicy, type ModePolicy } from './modes.js'
 import { resolveImages } from './attachments.js'
 import type { AdminPort } from './selfmanage.js'
-import type { ModelMessage, Provider } from '../llm/provider.js'
+import { openThinking, type ModelMessage, type OpenThinking, type Provider } from '../llm/provider.js'
 import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
@@ -57,7 +57,7 @@ import { registerSecret, scrubAll, scrubDeep } from '../security/redact.js'
 import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
 import { saveSession } from './store.js'
 import { sessionLog, type LogEvent } from './event-log.js'
-import { contextStatus, estimateTokens, type ContextSettings } from './context.js'
+import { contextStatus, estimateTokens, messageTokens, type ContextSettings } from './context.js'
 import { DEFAULT_CONFIG } from '../config/config.js'
 import { decideRoute, DEFAULT_ROUTER, tierRank, type RouteDecision, type RouterSettings, type Tier } from './router.js'
 import { compressToolOutput, contentHash, OutputStore, shrinkForCompaction } from './outputs.js'
@@ -170,10 +170,12 @@ const MAX_FAILED_CLAIMS = 3
 /** Messages at the end of the conversation that are never compacted. */
 const KEEP_RECENT_MESSAGES = 16
 /** The connection, not the request, failed: undici and Node's own words, and what gateways answer. */
-const LOST = /\bterminated\b|fetch failed|socket hang up|other side closed|premature close|ECONN(?:RESET|REFUSED|ABORTED)|EPIPE|ETIMEDOUT|EAI_AGAIN|network error|connection (?:lost|reset|closed|error)|stream (?:ended|closed)|UND_ERR|\boverloaded\b|temporarily unavailable|bad gateway|gateway time-?out|HTTP 5(?:0[0234]|2\d)/i
+const LOST = /\bterminated\b|fetch failed|socket hang up|other side closed|premature close|ECONN(?:RESET|REFUSED|ABORTED)|EPIPE|ETIMEDOUT|EAI_AGAIN|network error|connection (?:lost|reset|closed|error)|stream (?:ended|closed)|UND_ERR|\boverloaded\b|temporarily unavailable|bad gateway|gateway time-?out|\b(?:HTTP|status|error)(?: code)?:? ?5(?:0[0234]|2\d)\b/i
 const TOO_LONG = /context[_ ](?:length|window|size)|maximum context|prompt is too long|input is too long|too many (?:input )?tokens|reduce the length|exceeds? (?:the )?(?:model'?s? )?(?:maximum|max|limit).{0,40}tokens?|n_ctx/i
 /** Waits before a request that the connection dropped is sent again. */
 const RECONNECT_MS = [2_000, 8_000, 20_000]
+/** What stays of the model's old thinking when the conversation is shortened. */
+const OLD_THOUGHT_CHARS = 600
 /** Tool outputs shorter than this are not worth compacting. */
 const COMPACT_THRESHOLD_CHARS = 1_200
 /** Rough context cost of one attached image (providers charge ~1-2k tokens). */
@@ -816,7 +818,7 @@ export class Engine {
       // silently dropped — dropping it would orphan its assistant tool_call.
       // Likewise an assistant message carrying toolCalls must never be dropped:
       // its tool results would then be orphaned. Only plain text is droppable.
-      const cost = estimateTokens(msg.content) + (msg.images?.length ?? 0) * IMAGE_TOKENS
+      const cost = messageTokens(msg) + (msg.images?.length ?? 0) * IMAGE_TOKENS
       if (used + cost > budget && kept.length > 0) {
         if (m.role === 'tool') {
           kept.push({ ...msg, content: '[earlier tool output trimmed to save context]' })
@@ -858,7 +860,7 @@ export class Engine {
     // Eco mode (opt-in, near the user's limit) compacts earlier.
     const high = Math.floor(Math.min(Math.max(Math.floor(budget * 0.6), 8_000), 100_000) * (this.ecoActive ? 0.6 : 1))
     let total = 0
-    for (const m of msgs) if (!m.summarized) total += estimateTokens(m.content)
+    for (const m of msgs) if (!m.summarized) total += messageTokens(m)
     if (total < high) return
     // Down to half, oldest first, in one go: the next batch is then a long way off. Shrinking a little on every turn
     // was the most expensive thing VARA did. It broke the provider's cache each time (a cached token costs a tenth to a
@@ -866,9 +868,17 @@ export class Engine {
     const low = high / 2
     const keepFrom = Math.max(0, msgs.length - KEEP_RECENT_MESSAGES)
     const batch: Array<{ m: TranscriptMessage; next: string }> = []
+    const thoughts: Array<{ t: OpenThinking; next: string }> = []
     let left = total
     for (let i = 0; i < keepFrom && left > low; i++) {
       const m = msgs[i]!
+      // Old thinking keeps its end, where the conclusion is. Never none at all: some providers refuse that.
+      const t = m.summarized ? undefined : openThinking(m.reasoning)
+      if (t && !t.details?.length && t.text.length > OLD_THOUGHT_CHARS * 2) {
+        const next = `… ${t.text.slice(-OLD_THOUGHT_CHARS)}`
+        thoughts.push({ t, next })
+        left -= Math.ceil((t.text.length - next.length) / 4)
+      }
       if (m.role !== 'tool' || m.compacted || m.summarized || m.content.length <= COMPACT_THRESHOLD_CHARS) continue
       const next = shrinkForCompaction(m.content, m.content.length)
       if (next.length >= m.content.length) continue
@@ -877,6 +887,7 @@ export class Engine {
     }
     // Not worth a broken cache, unless the window itself is near.
     if (total - left < (high - low) / 3 && total < budget * 0.8) return
+    for (const { t, next } of thoughts) t.text = next
     for (const { m, next } of batch) {
       this.savings().compactedChars += m.content.length - next.length
       m.fullLength = m.fullLength ?? m.content.length
@@ -893,7 +904,7 @@ export class Engine {
 
   /** The provider refused a request as too long: from now on this session stays under what it takes. */
   private learnWindow(message: string): void {
-    const sent = this.session.transcript.reduce((n, m) => (m.summarized ? n : n + estimateTokens(m.content)), 0) + Math.ceil(this.lastOverheadChars / 4)
+    const sent = this.session.transcript.reduce((n, m) => (m.summarized ? n : n + messageTokens(m)), 0) + Math.ceil(this.lastOverheadChars / 4)
     // "maximum context length is 32768 tokens": the largest round number it names is the window.
     const named = [...message.matchAll(/(\d[\d,_]{3,8})\s*(?:tokens?\b|\))/gi)].map((m) => Number(m[1]!.replace(/[,_]/g, ''))).filter((n) => n >= 2_000)
     const window = named.length ? Math.min(...named) : sent
@@ -1359,13 +1370,13 @@ export class Engine {
     // so retries are counted exactly once each and never silently dropped.
     this.recordModelCall(usage, undefined, { tier: decision.tier, phase: decision.phase })
     const turn = result ?? { content: assistantText, toolCalls: [] }
-    const reasoning = (result as { reasoning?: unknown[] } | null)?.reasoning
-    this.lastReasoningModel = reasoning?.length ? model : undefined
+    const { reasoning, cut } = (result ?? {}) as { reasoning?: unknown[]; cut?: true }
+    this.lastReasoningModel = reasoning?.length && !openThinking(reasoning) ? model : undefined
     this.addMessage({
       role: 'assistant',
       content: turn.content,
       ...(turn.toolCalls.length ? { toolCalls: turn.toolCalls } : {}),
-      ...(turn.toolCalls.length && reasoning?.length ? { reasoning } : {}),
+      ...(reasoning?.length && (turn.toolCalls.length || openThinking(reasoning)) ? { reasoning } : {}),
     })
 
     if (turn.toolCalls.length === 0) {
@@ -1382,8 +1393,9 @@ export class Engine {
       if (await this.noteNoProgress()) return 'stop'
       this.addMessage({
         role: 'user',
-        content:
-          this.intent === 'goal'
+        content: cut
+          ? '[ENGINE] Your answer hit the length limit before a tool call. Decide with what you know: take the next step now, and keep long text for files, written in parts.'
+          : this.intent === 'goal'
             ? '[ENGINE] No tool call this cycle. If nothing needs action right now, call ask_user to report the current state and wait; otherwise continue the goal with a tool call.'
             : '[ENGINE] Your reply had no tool call. If the work is finished and verified, call `complete`. If you need a decision or information from the user, call `ask_user`. Otherwise continue the work with the next tool call.',
       })
@@ -1861,7 +1873,7 @@ export class Engine {
   /** Tokens the model would have to read fresh: what is not folded into a summary. */
   private liveContextTokens(): number {
     let n = this.session.summary ? estimateTokens(this.session.summary.text) : 0
-    for (const m of this.session.transcript) if (!m.summarized) n += estimateTokens(m.content)
+    for (const m of this.session.transcript) if (!m.summarized) n += messageTokens(m)
     return n
   }
 
@@ -1986,7 +1998,7 @@ export class Engine {
     if (cs.autoCompact === false || this.depth > 0 || this.ephemeral) return
     const budget = contextStatus(this.session, cs).requestBudgetTokens
     let total = 0
-    for (const m of this.session.transcript) if (!m.summarized) total += estimateTokens(m.content)
+    for (const m of this.session.transcript) if (!m.summarized) total += messageTokens(m)
     if (total < budget * (cs.autoCompactAt ?? 0.8)) return
     const r = await this.compactNow(undefined, true)
     if (r) this.emit({ type: 'compacted', folded: r.folded, savedTokens: r.savedTokens, auto: true })

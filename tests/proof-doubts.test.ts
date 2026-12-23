@@ -133,4 +133,29 @@ describe('two checks in one line are two checks', () => {
     s.completionClaim!.proof = [{ requirement: '1. The total is right. Command and result: `npm test` 12 pass, `npm run check` exit 0' }]
     expect(proofOf(s)).toMatchObject({ proven: 1, points: [{ check: { state: 'passed', command: 'npm test' } }] })
   })
+  it('a line named as a whole is run again as a whole, without its pipes', () => {
+    const line = 'npx tsc --noEmit | head && npx vitest run a.test.ts | tail'
+    const s = done([['shell', { command: line }, '[exit 0]\n Tests  5 passed (5)'], ['write_file', { path: 'a.ts', content: '1' }]], line)
+    expect(staleChecks(s, s.completionClaim!)).toEqual(['npx tsc --noEmit && npx vitest run a.test.ts'])
+    s.evidence.push({ kind: 'command', command: 'npx tsc --noEmit && npx vitest run a.test.ts', ok: true, output: '', at: '2026-12-23T10:00:00.000Z' } as never)
+    expect(proofOf(s).proven).toBe(1)
+  })
+  it('a line is not good because its last command was', () => {
+    expect(state('npm test; git status', '[exit 0]\n Tests  1 failed | 4 passed (5)', 'npm test; git status')).toBe('failed')
+  })
+})
+
+describe('seen to fail on the old code', () => {
+  const FIX: Did = ['edit_file', { path: 'src/a.ts', oldString: '1', newString: '2' }]
+  const old = '[exit 0]\n Tests  2 failed | 1 passed (3)\nDropped refs/stash@{0}'
+  it('the change put away, the test run, the change brought back, in one line', () => {
+    const p = proofOf(done([FIX, ['shell', { command: 'git stash push src/a.ts && npx vitest run a.test.ts; git stash pop' }, old], ['shell', { command: 'npx vitest run a.test.ts' }, '[exit 0]\n Tests  3 passed (3)']], 'npx vitest run a.test.ts'))
+    expect(p.points[0]!.check).toMatchObject({ state: 'passed', failedBefore: true })
+  })
+  it('or step by step; and a run on the old code never proves the new one', () => {
+    const steps: Did[] = [FIX, ['shell', { command: 'npx vitest run a.test.ts' }, '[exit 0]\n Tests  3 passed (3)'], ['shell', { command: 'git stash' }], ['shell', { command: 'npx vitest run a.test.ts | tail' }, old], ['shell', { command: 'git stash pop' }]]
+    expect(proofOf(done(steps, 'npx vitest run a.test.ts')).points[0]!.check).toMatchObject({ state: 'passed', failedBefore: true })
+    const only = [FIX, ['shell', { command: 'git stash && npx vitest run a.test.ts && git stash pop' }, '[exit 0]\n Tests  3 passed (3)']] as Did[]
+    expect(proofOf(done(only, 'npx vitest run a.test.ts')).proven).toBe(0)
+  })
 })

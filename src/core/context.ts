@@ -1,3 +1,4 @@
+import { openThinking } from '../llm/provider.js'
 import type { Session } from './types.js'
 
 /**
@@ -86,6 +87,12 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4)
 }
 
+/** What one message weighs in a request: its words, and the thinking that goes back with it. */
+export function messageTokens(m: { content: string; reasoning?: unknown[] }): number {
+  const t = openThinking(m.reasoning)
+  return estimateTokens(m.content) + (t ? Math.ceil((t.details?.length ? JSON.stringify(t.details).length : t.text.length) / 4) : 0)
+}
+
 /** Window from the built-in pattern table alone, or null when the model is unknown. */
 export function contextWindowFromPattern(model: string): number | null {
   for (const entry of KNOWN_WINDOWS) if (entry.pattern.test(model)) return entry.windowTokens
@@ -126,7 +133,7 @@ export function contextStatus(session: Session, settings: ContextSettings): Cont
 export function estimateSessionTokens(session: Session): number {
   let chars = session.config.objective.length
   for (const r of session.activeRequirements ?? []) chars += r.length
-  for (const m of session.transcript) chars += m.content.length
+  for (const m of session.transcript) chars += messageTokens(m) * 4
   // Tool definitions and system prompt overhead (rough).
   chars += 2_000
   return Math.ceil(chars / 4)

@@ -120,7 +120,7 @@ describe('per-call accounting', () => {
   it('a failed call is recorded as UNKNOWN usage (not zero), and a retry is priced separately', async () => {
     const session = makeSession()
     // Attempt 1 fails at the provider → paused, one unpriced ledger entry.
-    const failing = new UsageProvider([{ error: 'Model error 500: upstream exploded' }])
+    const failing = new UsageProvider([{ error: 'Model error 401: this key was refused' }])
     await new Engine({ session, provider: failing }).run()
 
     expect(session.state).toBe('paused')
