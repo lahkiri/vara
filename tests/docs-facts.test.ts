@@ -10,7 +10,7 @@ import { MAX_ATTACHMENTS, MAX_GUEST_UPLOAD_BYTES, MAX_UPLOAD_BYTES } from '../sr
  */
 const living = [
   'README.md', 'README.ar.md', 'AGENTS.md', 'CONTRIBUTING.md', 'CONTRIBUTING.ar.md', 'SECURITY.md', 'SECURITY.ar.md', 'DESIGN.md',
-  ...['MOBILE', 'REFERENCE', 'DEVELOPMENT', 'DEPLOYMENT', 'AUTOMATION', 'GATEWAY', 'OAUTH', 'RELEASES', 'ROADMAP', 'WEB-SEARCH'].flatMap((n) => [`docs/${n}.md`, `docs/ar/${n}.md`]),
+  ...['INSTALL', 'DOCKER', 'MOBILE', 'REFERENCE', 'DEVELOPMENT', 'DEPLOYMENT', 'AUTOMATION', 'GATEWAY', 'OAUTH', 'RELEASES', 'ROADMAP', 'WEB-SEARCH'].flatMap((n) => [`docs/${n}.md`, `docs/ar/${n}.md`]),
 ]
 /** Said on purpose: two releases that were taken back. History does not get old. */
 const HISTORY: Record<string, string[]> = { 'docs/RELEASES.md': ['0.7.0', '0.4.0'], 'docs/ar/RELEASES.md': ['0.7.0', '0.4.0'] }
@@ -43,6 +43,30 @@ describe('facts that get old', () => {
     }
     for (const f of ['docs/MOBILE.md', 'docs/ar/MOBILE.md']) expect(read(f), f).toMatch(new RegExp(`${MAX_ATTACHMENTS} (files|ملفًا)`))
     for (const f of ['docs/COST.md', 'docs/ar/COST.md']) expect(read(f), f).toContain(`"toolOutputChars": ${DEFAULT_CONFIG.context.toolOutputChars}`)
+  })
+
+  it('the comparison with OpenCode says what its results say', async () => {
+    type Sum = { runs: number; passed: number; falseDone: number; cost: number; requests: number; minutes: number }
+    const m = (await import('../bench/2026-12-opencode/summarize.mjs' as string)) as { load: (r: string) => Array<{ agent: string }>; total: (x: unknown[]) => Sum }
+    const side = (round: string, agent: string): Sum => m.total(m.load(round).filter((r) => r.agent === agent))
+    const rows = (f: string): string[] =>
+      read(f).split('**').join('').split(' من ').join(' of ').replace(/([0-9.]+)[$]/g, (_all, n: string) => `$${n}`).split('\n').filter((l) => l.startsWith('|'))
+    const has = (f: string, want: string): void => expect(rows(f).some((r) => r.endsWith(want)), `${f}: ${want}`).toBe(true)
+    for (const f of ['docs/BENCHMARK-OPENCODE.md', 'docs/ar/BENCHMARK-OPENCODE.md'])
+      for (const round of ['v0.9.0', 'v0.9.1']) {
+        const [v, o] = [side(round, 'vara'), side(round, 'opencode')]
+        has(f, `| ${v.passed} of ${v.runs} | ${o.passed} of ${o.runs} |`)
+        has(f, `| ${v.falseDone} | ${o.falseDone} |`)
+        has(f, `| $${v.cost.toFixed(2)} | $${o.cost.toFixed(2)} |`)
+        has(f, `| ${v.requests} | ${o.requests} |`)
+        has(f, `| ${v.minutes.toFixed(1)} | ${o.minutes.toFixed(1)} |`)
+      }
+    const [v, o] = [side('v0.9.1', 'vara'), side('v0.9.1', 'opencode')]
+    for (const f of ['README.md', 'README.ar.md']) {
+      has(f, `| ${v.passed} of ${v.runs} | ${o.passed} of ${o.runs} |`)
+      has(f, `| $${(v.cost / v.passed).toFixed(3)} | $${(o.cost / o.passed).toFixed(3)} |`)
+      has(f, `| ${v.minutes.toFixed(1)} | ${o.minutes.toFixed(1)} |`)
+    }
   })
 
   it('AGENTS.md points at files that exist', () => {

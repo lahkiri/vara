@@ -3,7 +3,7 @@
 #   irm https://raw.githubusercontent.com/lahkiri/vara/main/install.ps1 | iex
 #
 # Options (environment variables, so they work with `| iex`):
-#   $env:VARA_VERSION = 'v0.1.0'     install a specific release (default: latest)
+#   $env:VARA_VERSION = 'vX.Y.Z'     install a specific release (default: latest)
 #   $env:VARA_REPO    = 'owner/repo' install from a fork
 #
 # Installs to %LOCALAPPDATA%\vara and adds it to your user PATH. No admin rights,

@@ -1,0 +1,27 @@
+{
+  "agent": "vara",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": 3,
+  "at": "2026-12-22T21:27:25.239Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Doctor now really tests the configured provider: it exports a pure `providerVerdict(label, r)` from src/doctor.tsx (an answer → ok with \"answered in <N>ms\"; unknown/busy like HTTP 429 → soft warning, optional: true; refusal like HTTP 403 → hard failure whose detail says run `vara setup`), and `doctorCommand` calls the existing `checkModel` with the resolved provider endpoint/key unless `--offline` is passed. With no key it still prints the old \"no API key — run: vara setup\" line and sends nothing.",
+  "proof": null,
+  "ms": 842271,
+  "waitingMs": 585718,
+  "requests": 51,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 1194155,
+    "cached": 1084032,
+    "out": 12324
+  },
+  "costUsd": 0.027164946000000002
+}

@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": 2,
+  "at": "2026-12-23T01:47:38.311Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "`vara doctor` no longer calls a provider \"ok\" just because a key is stored. Unless `--offline` is passed, it now sends one tiny request through the existing `checkModel()` from src/llm/discovery.ts (the same check `vara setup` uses) and reports the outcome:\n\n- answered → `ok  Provider … answered in <N>ms (key: <source>)`\n- busy / unknown (e.g. HTTP 429) → `todo  Provider …` (optional warning, exit code stays 0)\n- refused (e.g. HTTP 403 invalid key, 402 out of credit, timeout, unreachable) → `FAIL  Provider … — run: vara setup` (exit code 1)\n- no key at all → unchanged line `no API key — run: vara setup` (optional) and no request\n- `--offline` → no network call, reports the stored key only\n\nExported the pure function `providerVerdict(label, r)` from src/doctor.tsx with the exact shape requested (no `optional` key on refusals), added an end-to-end test file with a local HTTP stub, and mentioned `--offline` in the CLI usage line.",
+  "ms": 620877,
+  "waitingMs": 117902,
+  "requests": 25,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 620965,
+    "cached": 583680,
+    "out": 10801
+  },
+  "costUsd": 0.013824389999999999
+}

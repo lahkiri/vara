@@ -1,0 +1,156 @@
+diff --git a/src/doctor.tsx b/src/doctor.tsx
+index bab2568..85118a9 100644
+--- a/src/doctor.tsx
++++ b/src/doctor.tsx
+@@ -8,8 +8,9 @@ import { configFile, hostDir, VARA_HOME } from './config/paths.js'
+ import { realProbes, serverChecks } from './server/doctor-server.js'
+ import { uiAssets } from './server/ui-assets.js'
+ import { loadConfig } from './config/config.js'
+-import { keySource } from './runtime.js'
++import { keySource, resolveApiKey } from './runtime.js'
+ import { activeProviderName, ensureProviders } from './config/providers.js'
++import { checkModel, type CheckResult, type Endpoint } from './llm/discovery.js'
+ import { HomeScreen } from './tui/home.js'
+ 
+ interface Check {
+@@ -20,6 +21,16 @@ interface Check {
+   detail: string
+ }
+ 
++export function providerVerdict(label: string, r: CheckResult): { ok: boolean; optional?: boolean; detail: string } {
++  if (r.status === 'ok') {
++    return { ok: true, detail: `${label}: answered in ${r.latencyMs}ms` }
++  }
++  if (r.status === 'unknown') {
++    return { ok: false, optional: true, detail: `${label}: provider busy — ${r.detail} (try again later)` }
++  }
++  return { ok: false, detail: `${label}: ${r.detail} — run: vara setup` }
++}
++
+ /** Render the start screen into memory: proves Ink, Yoga and React work in THIS build on THIS machine. */
+ async function uiRenders(): Promise<{ ok: boolean; detail: string }> {
+   const out = new PassThrough() as PassThrough & { columns: number; rows: number; isTTY: boolean }
+@@ -62,13 +73,33 @@ export async function doctorCommand(args: string[] = []): Promise<void> {
+     const config = ensureProviders(await loadConfig())
+     const name = activeProviderName(config)
+     const key = await keySource(config.provider)
+-    checks.push({
+-      name: 'Provider',
+-      ok: key !== 'none',
+-      // A missing key is the normal state of a fresh install, not a broken one.
+-      optional: true,
+-      detail: key === 'none' ? `${name}: no API key — run: vara setup` : `${name} · ${config.provider.model} (key: ${key})`,
+-    })
++    const label = `${name} · ${config.provider.model} (key: ${key})`
++    if (key === 'none') {
++      checks.push({
++        name: 'Provider',
++        ok: false,
++        // A missing key is the normal state of a fresh install, not a broken one.
++        optional: true,
++        detail: `${name}: no API key — run: vara setup`,
++      })
++    } else if (args.includes('--offline')) {
++      checks.push({
++        name: 'Provider',
++        ok: true,
++        optional: true,
++        detail: `${label} · not checked (--offline)`,
++      })
++    } else {
++      const entry = config.providers[name]
++      const endpoint: Endpoint = {
++        type: entry?.type ?? config.provider.id,
++        baseUrl: entry?.baseUrl || config.provider.baseUrl || (config.provider.id === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'),
++        apiKey: await resolveApiKey(config.provider),
++        ...(entry?.flavor ? { flavor: entry.flavor } : {}),
++      }
++      const result = await checkModel(endpoint, config.provider.model)
++      checks.push({ name: 'Provider', ...providerVerdict(label, result) })
++    }
+   } catch (err) {
+     checks.push({ name: 'Provider', ok: false, detail: (err as Error).message.split('\n')[0] ?? 'config unreadable' })
+   }
+diff --git a/tests/doctor.test.ts b/tests/doctor.test.ts
+new file mode 100644
+index 0000000..b5bf141
+--- /dev/null
++++ b/tests/doctor.test.ts
+@@ -0,0 +1,77 @@
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { doctorCommand, providerVerdict } from '../src/doctor.js'
++
++describe('providerVerdict', () => {
++  it('reports a model that answered with its latency', () => {
++    const v = providerVerdict('openai · gpt-4o', { status: 'ok', detail: 'answered in 42ms', latencyMs: 42 })
++    expect(v.ok).toBe(true)
++    expect(v.optional).toBeUndefined()
++    expect(v.detail).toContain('openai · gpt-4o')
++    expect(v.detail).toContain('answered in 42ms')
++  })
++
++  it('treats a busy/unknown provider as an optional warning', () => {
++    const v = providerVerdict('openai · gpt-4o', { status: 'unknown', detail: 'rate limited — slow down', latencyMs: 12 })
++    expect(v.ok).toBe(false)
++    expect(v.optional).toBe(true)
++    expect(v.detail).toMatch(/busy|rate limited/i)
++    expect(v.detail).toContain('rate limited — slow down')
++  })
++
++  it('reports a refusal as broken and points at setup', () => {
++    const v = providerVerdict('openai · gpt-4o', { status: 'fail', detail: 'invalid or unauthorized API key', latencyMs: 12 })
++    expect(v.ok).toBe(false)
++    expect(v.optional).toBeUndefined()
++    expect(v.detail).toContain('invalid or unauthorized API key')
++    expect(v.detail).toContain('vara setup')
++  })
++})
++
++describe('doctor provider check', () => {
++  const originals = { key: process.env['OPENAI_API_KEY'], log: console.log, exitCode: process.exitCode }
++
++  afterEach(() => {
++    if (originals.key === undefined) delete process.env['OPENAI_API_KEY']
++    else process.env['OPENAI_API_KEY'] = originals.key
++    console.log = originals.log
++    process.exitCode = originals.exitCode
++    vi.unstubAllGlobals()
++  })
++
++  async function run(args: string[]): Promise<string> {
++    let output = ''
++    console.log = (...parts: unknown[]) => {
++      output += parts.map(String).join(' ') + '\n'
++    }
++    await doctorCommand(args)
++    return output
++  }
++
++  it('does not contact the provider with --offline', async () => {
++    process.env['OPENAI_API_KEY'] = 'test-key'
++    const fetchMock = vi.fn(async () => {
++      throw new Error('network must not be used')
++    })
++    vi.stubGlobal('fetch', fetchMock)
++    const out = await run(['--offline'])
++    expect(fetchMock).not.toHaveBeenCalled()
++    expect(out).toMatch(/Provider\s+openai · gpt-4o.*--offline/)
++  })
++
++  it('fails the install on a provider refusal', async () => {
++    process.env['OPENAI_API_KEY'] = 'bad-key'
++    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"invalid key"}', { status: 403 })))
++    const out = await run([])
++    expect(out).toMatch(/FAIL\s+Provider.*vara setup/)
++    expect(process.exitCode).toBe(1)
++  })
++
++  it('warns instead of failing when the provider is busy', async () => {
++    process.env['OPENAI_API_KEY'] = 'test-key'
++    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"rate limited"}', { status: 429 })))
++    process.exitCode = undefined
++    const out = await run([])
++    expect(out).toMatch(/todo\s+Provider/)
++    expect(process.exitCode).toBeUndefined()
++  })
++})

@@ -6,6 +6,13 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 
 ---
 
+## Unreleased (on dev)
+**In short:** a guide for every system, and Docker that works as written
+
+- **A guide for every system:** [Windows, macOS, Linux, Android, a server](docs/INSTALL.md) and [Docker](docs/DOCKER.md), each with its known problems and what to do.
+- **Fixed: Docker and the server files.** Every provider's key reaches the container, you can add the model in the browser instead, `docker compose exec vara vara doctor` works, large files pass nginx, and the service is installed where it can read VARA. A check now runs both guides as they are written.
+- **The comparison with OpenCode is published,** with the round VARA lost: [17 of 18 against 15 of 18](docs/BENCHMARK-OPENCODE.md).
+
 ## 2026-12-23 · v0.9.1 — an agent that asks itself for proof, and long work that gets done
 **In short:** an agent that asks itself for proof, and long work that gets done
 

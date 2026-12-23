@@ -1,0 +1,16 @@
+{"at":"2026-12-22T21:35:58.156Z","status":200,"firstMs":4855,"ms":4856,"tools":9,"in":7320,"cached":1792,"out":94,"usage":true}
+{"at":"2026-12-22T21:35:57.570Z","status":200,"firstMs":5390,"ms":5715,"tools":0,"in":854,"cached":768,"out":20,"usage":true}
+{"at":"2026-12-22T21:37:18.795Z","status":200,"firstMs":12192,"ms":25880,"tools":9,"in":24281,"cached":7296,"out":220,"usage":true}
+{"at":"2026-12-22T21:37:44.728Z","status":200,"firstMs":9023,"ms":44682,"tools":9,"in":34433,"cached":24192,"out":770,"usage":true}
+{"at":"2026-12-22T21:38:29.465Z","status":200,"firstMs":12876,"ms":35392,"tools":9,"in":49856,"cached":34432,"out":396,"usage":true}
+{"at":"2026-12-22T21:39:04.912Z","status":200,"firstMs":3892,"ms":97540,"tools":9,"in":59820,"cached":49792,"out":3591,"usage":true}
+{"at":"2026-12-22T21:40:42.511Z","status":200,"firstMs":8731,"ms":77044,"tools":9,"in":64740,"cached":59776,"out":3281,"usage":true}
+{"at":"2026-12-22T21:47:26.922Z","status":200,"firstMs":32102,"ms":32103,"tools":9,"in":68085,"cached":67968,"out":407,"usage":true}
+{"at":"2026-12-22T21:47:59.127Z","status":200,"firstMs":15411,"ms":15418,"tools":9,"in":69067,"cached":67968,"out":84,"usage":true}
+{"at":"2026-12-22T21:48:14.618Z","status":200,"firstMs":19924,"ms":21374,"tools":9,"in":70071,"cached":68992,"out":203,"usage":true}
+{"at":"2026-12-22T21:48:36.057Z","status":200,"firstMs":23813,"ms":87968,"tools":9,"in":70288,"cached":70016,"out":2100,"usage":true}
+{"at":"2026-12-22T21:50:04.095Z","status":200,"firstMs":4926,"ms":16103,"tools":9,"in":72402,"cached":70272,"out":175,"usage":true}
+{"at":"2026-12-22T21:50:26.766Z","status":200,"firstMs":3144,"ms":33723,"tools":9,"in":73283,"cached":72320,"out":939,"usage":true}
+{"at":"2026-12-22T21:51:01.888Z","status":200,"firstMs":11618,"ms":243079,"tools":9,"in":74517,"cached":73216,"out":953,"usage":true}
+{"at":"2026-12-22T21:55:09.335Z","status":200,"firstMs":3370,"ms":4991,"tools":9,"in":76104,"cached":74496,"out":91,"usage":true}
+{"at":"2026-12-22T21:55:14.384Z","status":200,"firstMs":3358,"ms":9005,"tools":9,"in":76281,"cached":76032,"out":90,"usage":true}

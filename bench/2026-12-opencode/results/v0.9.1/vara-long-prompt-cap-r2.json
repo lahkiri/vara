@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "long-prompt-cap",
+  "level": "medium",
+  "rep": 2,
+  "at": "2026-12-23T01:46:53.751Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Added a long-prompt price cap to the request budget. Exported LONG_PROMPT_MARGIN = 0.7 from src/config/providers.ts, passed a requestBudgetCapTokens = floor(threshold * margin) through ContextSettings from contextSettingsFor when the model registry has a longPrompt step and the window was not set manually, and clamped requestBudgetTokens in contextStatus. Models without a longPrompt step (e.g. Claude Sonnet 5.5) are unchanged, and manual windows (config.context.windowTokens or a model entry with contextSource 'manual' / non-discovered) bypass the cap. Added tests; ran vitest on the two relevant test files and npx tsc --noEmit.",
+  "ms": 310969,
+  "waitingMs": 69256,
+  "requests": 17,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 435045,
+    "cached": 400384,
+    "out": 7134
+  },
+  "costUsd": 0.010680701999999999
+}

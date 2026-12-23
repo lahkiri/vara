@@ -1,0 +1,66 @@
+diff --git a/src/doctor.tsx b/src/doctor.tsx
+index bab2568..2d77e7d 100644
+--- a/src/doctor.tsx
++++ b/src/doctor.tsx
+@@ -8,8 +8,9 @@ import { configFile, hostDir, VARA_HOME } from './config/paths.js'
+ import { realProbes, serverChecks } from './server/doctor-server.js'
+ import { uiAssets } from './server/ui-assets.js'
+ import { loadConfig } from './config/config.js'
+-import { keySource } from './runtime.js'
++import { keySource, resolveApiKey } from './runtime.js'
+ import { activeProviderName, ensureProviders } from './config/providers.js'
++import { checkModel, type CheckResult, type Endpoint } from './llm/discovery.js'
+ import { HomeScreen } from './tui/home.js'
+ 
+ interface Check {
+@@ -47,6 +48,13 @@ function has(cmd: string, args: string[]): string | null {
+   }
+ }
+ 
++/** Turn a provider check result into a doctor line: answered, busy (optional), or refused (needs setup). */
++export function providerVerdict(label: string, r: CheckResult): { ok: boolean; optional?: boolean; detail: string } {
++  if (r.status === 'ok') return { ok: true, detail: `${label}: answered in ${r.latencyMs}ms` }
++  if (r.status === 'unknown') return { ok: false, optional: true, detail: `${label}: ${r.detail} — provider is busy or unavailable, try again later` }
++  return { ok: false, detail: `${label}: ${r.detail} — run: vara setup` }
++}
++
+ /** `vara doctor`: what works, what is missing, and how to fix it. Exit code 1 if something required fails. */
+ export async function doctorCommand(args: string[] = []): Promise<void> {
+   const checks: Check[] = []
+@@ -62,13 +70,29 @@ export async function doctorCommand(args: string[] = []): Promise<void> {
+     const config = ensureProviders(await loadConfig())
+     const name = activeProviderName(config)
+     const key = await keySource(config.provider)
+-    checks.push({
+-      name: 'Provider',
+-      ok: key !== 'none',
+-      // A missing key is the normal state of a fresh install, not a broken one.
+-      optional: true,
+-      detail: key === 'none' ? `${name}: no API key — run: vara setup` : `${name} · ${config.provider.model} (key: ${key})`,
+-    })
++    const label = `${name} · ${config.provider.model} (key: ${key})`
++    if (key === 'none') {
++      checks.push({
++        name: 'Provider',
++        ok: false,
++        // A missing key is the normal state of a fresh install, not a broken one.
++        optional: true,
++        detail: `${name}: no API key — run: vara setup`,
++      })
++    } else if (args.includes('--offline')) {
++      checks.push({ name: 'Provider', ok: true, optional: true, detail: `${label} — offline, not checked` })
++    } else {
++      const apiKey = await resolveApiKey(config.provider)
++      const entry = config.providers[name]
++      const ep: Endpoint = {
++        type: config.provider.id,
++        baseUrl: config.provider.baseUrl || (config.provider.id === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'),
++        apiKey,
++        ...(entry?.flavor ? { flavor: entry.flavor } : {}),
++      }
++      const r = await checkModel(ep, config.provider.model)
++      checks.push({ name: 'Provider', ...providerVerdict(label, r) })
++    }
+   } catch (err) {
+     checks.push({ name: 'Provider', ok: false, detail: (err as Error).message.split('\n')[0] ?? 'config unreadable' })
+   }

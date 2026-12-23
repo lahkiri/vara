@@ -1,0 +1,295 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index 3a6da74..5bf6294 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -424,6 +424,21 @@ export class Engine {
+ 
+   private toModelMessages(model: string): ModelMessage[] {
+     const msgs = this.session.transcript
++    const notes = (this.session.stateNotes ??= [])
++    // One [STATE] note per work turn: record it the first time this turn's
++    // request is built, anchored after the current end of the transcript. Older
++    // notes stay exactly where they were sent, so request N is a prefix of N+1.
++    if (isWorkIntent(this.intent) && this.depth === 0) {
++      const turn = this.session.usage.turns + 1
++      if (!notes.some((n) => n.turn === turn)) {
++        notes.push({
++          after: msgs.length - 1,
++          turn,
++          text: buildStateNote(this.session),
++          at: new Date().toISOString(),
++        })
++      }
++    }
+     // Enforce the REAL token budget computed by context.ts (window minus reserved
+     // output minus safety margin) — not a fixed char threshold. A stress session
+     // reached 106k input tokens against a 64k window because this path ignored
+@@ -439,8 +454,10 @@ export class Engine {
+     // output is dropped first (it is the least reusable); the most recent
+     // messages always survive so the model keeps its working state.
+     const kept: ModelMessage[] = []
++    const keptIdx: number[] = []
+     const summary = this.session.summary
+     let used = summary ? estimateTokens(summaryMessage(summary.text)) : 0
++    for (const n of notes) used += estimateTokens(n.text)
+     let firstKept = false
+     for (let i = msgs.length - 1; i >= 0; i--) {
+       const m = msgs[i]!
+@@ -463,23 +480,48 @@ export class Engine {
+       if (used + cost > budget && kept.length > 0) {
+         if (m.role === 'tool') {
+           kept.push({ ...msg, content: '[earlier tool output trimmed to save context]' })
++          keptIdx.push(i)
+         } else if (!msg.toolCalls?.length) {
+           continue
+         } else {
+           kept.push(msg)
++          keptIdx.push(i)
+           used += cost
+         }
+         continue
+       }
+       used += cost
+       kept.push(msg)
++      keptIdx.push(i)
+       if (i === 0) firstKept = true
+     }
+-    const out = kept.reverse()
+-    if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
+-    // The volatile situation (turn counter, recent evidence) rides at the END so
+-    // the system prompt and the conversation before it stay cache-identical.
+-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
++    const out: ModelMessage[] = []
++    const outIdx: number[] = []
++    const reversed = kept.reverse()
++    const reversedIdx = keptIdx.reverse()
++    let start = 0
++    if (summary) {
++      if (firstKept) {
++        out.push(reversed[0]!)
++        outIdx.push(reversedIdx[0]!)
++        start = 1
++      }
++      out.push({ role: 'user', content: summaryMessage(summary.text) })
++      outIdx.push(-2)
++    }
++    for (let j = start; j < reversed.length; j++) {
++      out.push(reversed[j]!)
++      outIdx.push(reversedIdx[j]!)
++    }
++    // Replay past [STATE] notes in their original places. A note sits right
++    // after the transcript message it was sent after; messages added later
++    // follow it. Notes are never dropped by trimming.
++    for (const n of notes) {
++      const p = outIdx.findIndex((idx) => idx > n.after)
++      const at = p === -1 ? out.length : p
++      out.splice(at, 0, { role: 'user', content: n.text })
++      outIdx.splice(at, 0, n.after)
++    }
+     return out
+   }
+ 
+diff --git a/src/core/session.ts b/src/core/session.ts
+index e503459..9bf4942 100644
+--- a/src/core/session.ts
++++ b/src/core/session.ts
+@@ -48,6 +48,7 @@ export function createSession(input: CreateSessionInput, config: VaraConfig): Se
+       ...(input.auto ? { auto: true } : {}),
+     },
+     transcript: [],
++    stateNotes: [],
+     followUps: [],
+     evidence: [],
+     activeRequirements: requirements,
+diff --git a/src/core/store.ts b/src/core/store.ts
+index 750a71a..761a424 100644
+--- a/src/core/store.ts
++++ b/src/core/store.ts
+@@ -95,6 +95,7 @@ export async function loadSession(id: string): Promise<Session | null> {
+     session.usage = usage as Session['usage']
+   }
+   session.modelCalls ??= []
++  session.stateNotes ??= []
+   // The ledger is the source of truth: recompute totals from it so a resumed
+   // (or externally edited) snapshot can never carry double-counted totals.
+   if (session.modelCalls.length > 0) {
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 61611cf..9f2b5b5 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -43,6 +43,22 @@ export interface ToolCall {
+   arguments: string
+ }
+ 
++/**
++ * A `[STATE]` note sent as a trailing message of one work turn's request.
++ * It lives outside the transcript (the model sees it, the conversation history
++ * does not) and is anchored to the transcript position it was sent after, so
++ * every later request repeats it in the same place and stays append-only.
++ */
++export interface StateNote {
++  /** Transcript index of the last message that existed when the note was sent (-1 for none). */
++  after: number
++  /** Turn number the note describes (session.usage.turns + 1 at send time). */
++  turn: number
++  /** Exact note text sent; replayed verbatim so the request prefix never changes. */
++  text: string
++  at: string
++}
++
+ export interface TranscriptMessage {
+   role: Role
+   content: string
+@@ -188,6 +204,8 @@ export interface Session {
+   stateReason?: string
+   config: SessionConfig
+   transcript: TranscriptMessage[]
++  /** Trailing [STATE] notes sent in past work turns, kept out of the transcript. */
++  stateNotes?: StateNote[]
+   followUps: FollowUp[]
+   evidence: EvidenceRecord[]
+   usage: Usage
+diff --git a/tests/state-notes.test.ts b/tests/state-notes.test.ts
+new file mode 100644
+index 0000000..27a437b
+--- /dev/null
++++ b/tests/state-notes.test.ts
+@@ -0,0 +1,138 @@
++import { mkdtemp, rm } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterAll, beforeAll, describe, expect, it } from 'vitest'
++import type { Provider, ProviderRequest, ProviderEvent, AssistantTurn } from '../src/llm/provider.js'
++import { DEFAULT_CONFIG } from '../src/config/config.js'
++
++let workdir: string
++let Engine: typeof import('../src/core/engine.js').Engine
++let createSession: typeof import('../src/core/session.js').createSession
++let CreateSessionInput: typeof import('../src/core/session.js').CreateSessionInput
++let store: typeof import('../src/core/store.js')
++
++class FakeProvider implements Provider {
++  id = 'openai' as const
++  requests: ProviderRequest[] = []
++  constructor(private readonly script: AssistantTurn[]) {}
++  async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
++    this.requests.push(req)
++    const turn = this.script.shift()
++    if (!turn) throw new Error('script exhausted')
++    if (turn.content) yield { type: 'text', delta: turn.content }
++    yield { type: 'done', result: turn }
++  }
++}
++
++beforeAll(async () => {
++  workdir = await mkdtemp(join(tmpdir(), 'vara-state-notes-'))
++  store = await import('../src/core/store.js')
++  const sessionModule = await import('../src/core/session.js')
++  createSession = sessionModule.createSession
++  CreateSessionInput = sessionModule.CreateSessionInput
++  Engine = (await import('../src/core/engine.js')).Engine
++})
++
++afterAll(async () => {
++  await rm(workdir, { recursive: true, force: true })
++})
++
++function makeSession() {
++  return createSession(
++    CreateSessionInput.parse({
++      kind: 'task',
++      mode: 'build',
++      objective: 'Build a tiny thing',
++      acceptance: ['it runs'],
++      cwd: workdir,
++      verifyCommand: 'node -e "process.exit(0)"',
++    }),
++    DEFAULT_CONFIG,
++  )
++}
++
++const isState = (m: { content: string }) => m.content.startsWith('[STATE]')
++
++function writeTurn(id: string, path: string, content: string): AssistantTurn {
++  return { content: '', toolCalls: [{ id, name: 'write_file', arguments: JSON.stringify({ path, content }) }] }
++}
++
++describe('[STATE] notes', () => {
++  it('keeps requests append-only with one trailing note per work turn, out of the transcript', async () => {
++    const session = makeSession()
++    const provider = new FakeProvider([
++      writeTurn('c1', 'a.txt', 'one'),
++      writeTurn('c2', 'b.txt', 'two'),
++      {
++        content: 'All done.',
++        toolCalls: [
++          {
++            id: 'c3',
++            name: 'complete',
++            arguments: JSON.stringify({ summary: 'done', verificationPlan: 'exit 0', verifiedRequirements: ['1'] }),
++          },
++        ],
++      },
++    ])
++    await new Engine({ session, provider }).run()
++    expect(session.state).toBe('completed')
++
++    const reqs = provider.requests
++    expect(reqs.length).toBe(3)
++    for (let i = 1; i < reqs.length; i++) {
++      const prev = reqs[i - 1]!.messages
++      const next = reqs[i]!.messages
++      expect(next.length).toBeGreaterThan(prev.length)
++      // Request N is an exact prefix of request N+1.
++      expect(JSON.stringify(next.slice(0, prev.length))).toBe(JSON.stringify(prev))
++    }
++    reqs.forEach((req, i) => {
++      const notes = req.messages.filter(isState)
++      expect(notes).toHaveLength(i + 1)
++      expect(isState(req.messages[req.messages.length - 1]!)).toBe(true)
++    })
++    expect(session.transcript.some(isState)).toBe(false)
++  })
++
++  it('persists the notes across save and resume, replaying them in their original places', async () => {
++    const session = makeSession()
++    // Turn 1 succeeds; turn 2 errors out after building its request, pausing the session.
++    const failing = new FakeProvider([
++      writeTurn('c1', 'a.txt', 'one'),
++      // no second turn: chat() throws, so the session pauses mid-run
++    ])
++    await new Engine({ session, provider: failing }).run()
++    expect(session.state).toBe('paused')
++    expect(session.transcript.some(isState)).toBe(false)
++    // The failed attempt had already built its turn-2 request (with a state note).
++    const beforeResume = failing.requests[1]!.messages
++
++    await store.saveSession(session)
++    const loaded = await store.loadSession(session.id)
++    expect(loaded).not.toBeNull()
++    expect(loaded!.stateNotes?.map((n) => n.text)).toEqual(session.stateNotes!.map((n) => n.text))
++    expect(loaded!.transcript.some(isState)).toBe(false)
++
++    const provider = new FakeProvider([
++      {
++        content: 'All done.',
++        toolCalls: [
++          {
++            id: 'c3',
++            name: 'complete',
++            arguments: JSON.stringify({ summary: 'done', verificationPlan: 'exit 0', verifiedRequirements: ['1'] }),
++          },
++        ],
++      },
++    ])
++    await new Engine({ session: loaded!, provider }).run()
++    expect(loaded!.state).toBe('completed')
++
++    const after = provider.requests[0]!.messages
++    expect(after.length).toBeGreaterThan(beforeResume.length)
++    expect(JSON.stringify(after.slice(0, beforeResume.length))).toBe(JSON.stringify(beforeResume))
++    expect(after.filter(isState)).toHaveLength(beforeResume.filter(isState).length + 1)
++    expect(isState(after[after.length - 1]!)).toBe(true)
++    expect(loaded!.transcript.some(isState)).toBe(false)
++  })
++})

@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "append-only-state",
+  "level": "hard",
+  "rep": 1,
+  "at": "2026-12-23T01:40:58.455Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "14 passed (14)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Made model requests append-only across work turns. Each [STATE] note is now recorded once per work turn in a persisted `stateNotes` list on the session, storing the exact note text and the transcript position (`after`) where it was sent. `toModelMessages` interleaves transcript messages and notes by that position, so request N is an exact prefix of request N+1, the newest note remains the last message, and notes are never added to `session.transcript`. The notes are part of the session snapshot, so they survive save/load/resume. Added regression tests covering multi-turn prefix equality, one note per work turn, transcript exclusion, and save/resume.",
+  "ms": 1465231,
+  "waitingMs": 133852,
+  "requests": 24,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 1333514,
+    "cached": 1251840,
+    "out": 22218
+  },
+  "costUsd": 0.02933742
+}

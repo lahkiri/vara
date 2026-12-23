@@ -1,0 +1,27 @@
+{
+  "agent": "vara",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": 2,
+  "at": "2026-12-22T21:20:40.601Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Fixed the streamed tool-call assembly in openaiProvider. The accumulator is now keyed by string: an `index` key when the stream numbers parallel calls (OpenAI style, fragments concatenated per index as before), an `id` key when a call has no `index` but carries its own `id` (Gemini sends whole calls that way, several per chunk), and a fallback that continues the last open call when neither is present. Added tests covering all three shapes; the new test failed before the fix (producing read_fileread_fileshell) and passes now.",
+  "proof": null,
+  "ms": 351350,
+  "waitingMs": 251380,
+  "requests": 11,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 174297,
+    "cached": 152576,
+    "out": 5770
+  },
+  "costUsd": 0.007177878
+}

@@ -1,0 +1,177 @@
+diff --git a/src/doctor.tsx b/src/doctor.tsx
+index bab2568..4454010 100644
+--- a/src/doctor.tsx
++++ b/src/doctor.tsx
+@@ -8,8 +8,9 @@ import { configFile, hostDir, VARA_HOME } from './config/paths.js'
+ import { realProbes, serverChecks } from './server/doctor-server.js'
+ import { uiAssets } from './server/ui-assets.js'
+ import { loadConfig } from './config/config.js'
+-import { keySource } from './runtime.js'
++import { keySource, resolveApiKey } from './runtime.js'
+ import { activeProviderName, ensureProviders } from './config/providers.js'
++import { checkModel, type CheckResult, type Endpoint } from './llm/discovery.js'
+ import { HomeScreen } from './tui/home.js'
+ 
+ interface Check {
+@@ -20,6 +21,17 @@ interface Check {
+   detail: string
+ }
+ 
++/**
++ * Turn a live model check into a doctor row: a real answer passes, a busy or
++ * unknown provider is only a warning (the install still works), and a refusal
++ * means the key/model is unusable until the user runs setup again.
++ */
++export function providerVerdict(label: string, r: CheckResult): { ok: boolean; optional?: boolean; detail: string } {
++  if (r.status === 'ok') return { ok: true, detail: `${label} · answered in ${r.latencyMs}ms` }
++  if (r.status === 'unknown') return { ok: false, optional: true, detail: `${label} · provider busy or unavailable — ${r.detail} (try again later)` }
++  return { ok: false, detail: `${label} · ${r.detail} — run: vara setup` }
++}
++
+ /** Render the start screen into memory: proves Ink, Yoga and React work in THIS build on THIS machine. */
+ async function uiRenders(): Promise<{ ok: boolean; detail: string }> {
+   const out = new PassThrough() as PassThrough & { columns: number; rows: number; isTTY: boolean }
+@@ -62,13 +74,22 @@ export async function doctorCommand(args: string[] = []): Promise<void> {
+     const config = ensureProviders(await loadConfig())
+     const name = activeProviderName(config)
+     const key = await keySource(config.provider)
+-    checks.push({
+-      name: 'Provider',
+-      ok: key !== 'none',
++    if (key === 'none') {
+       // A missing key is the normal state of a fresh install, not a broken one.
+-      optional: true,
+-      detail: key === 'none' ? `${name}: no API key — run: vara setup` : `${name} · ${config.provider.model} (key: ${key})`,
+-    })
++      checks.push({ name: 'Provider', ok: false, optional: true, detail: `${name}: no API key — run: vara setup` })
++    } else if (args.includes('--offline')) {
++      checks.push({ name: 'Provider', ok: true, detail: `${name} · ${config.provider.model} (key: ${key}) · not checked (--offline)` })
++    } else {
++      const entry = config.providers[name]
++      const ep: Endpoint = {
++        type: entry?.type ?? config.provider.id,
++        baseUrl: entry?.baseUrl || config.provider.baseUrl || (config.provider.id === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'),
++        apiKey: await resolveApiKey(config.provider),
++        ...(entry?.flavor ? { flavor: entry.flavor } : {}),
++      }
++      const label = `${name} · ${config.provider.model} (key: ${key})`
++      checks.push({ name: 'Provider', ...providerVerdict(label, await checkModel(ep, config.provider.model)) })
++    }
+   } catch (err) {
+     checks.push({ name: 'Provider', ok: false, detail: (err as Error).message.split('\n')[0] ?? 'config unreadable' })
+   }
+diff --git a/tests/doctor.test.ts b/tests/doctor.test.ts
+new file mode 100644
+index 0000000..1087b3d
+--- /dev/null
++++ b/tests/doctor.test.ts
+@@ -0,0 +1,109 @@
++import { createServer } from 'node:http'
++import { mkdtemp, rm, writeFile } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { describe, expect, it, vi } from 'vitest'
++import { providerVerdict } from '../src/doctor.js'
++import type { CheckResult } from '../src/llm/discovery.js'
++
++describe('doctor provider verdict', () => {
++  it('passes only when the model really answered and reports the latency', () => {
++    const v = providerVerdict('openai · gpt-4o', { status: 'ok', detail: 'answered in 42ms', latencyMs: 42 })
++    expect(v.ok).toBe(true)
++    expect(v.optional).toBeUndefined()
++    expect(v.detail).toContain('answered in 42ms')
++    expect(v.detail).toContain('openai · gpt-4o')
++  })
++
++  it('treats a busy or unknown provider as an optional warning, not a broken install', () => {
++    const v = providerVerdict('openai · gpt-4o', { status: 'unknown', detail: 'rate limited — HTTP 429', latencyMs: 12 })
++    expect(v.ok).toBe(false)
++    expect(v.optional).toBe(true)
++    expect(v.detail).toContain('rate limited')
++  })
++
++  it('fails a refusal and points the user to vara setup', () => {
++    const v = providerVerdict('openai · gpt-4o', { status: 'fail', detail: 'invalid or unauthorized API key — HTTP 403', latencyMs: 9 })
++    expect(v.ok).toBe(false)
++    expect(v.optional).toBeUndefined()
++    expect(v.detail).toContain('vara setup')
++    expect(v.detail).toContain('invalid or unauthorized API key')
++  })
++})
++
++describe('doctor provider check end to end', () => {
++  it('calls the provider, reports the result, keeps --offline off the network and keeps the missing-key line', async () => {
++    let status = 200
++    let hits = 0
++    const server = createServer((_req, res) => {
++      hits++
++      res.writeHead(status, { 'content-type': 'application/json' })
++      res.end(JSON.stringify(status === 200 ? { choices: [{ message: { content: 'ok' } }] } : { error: { message: 'refused' } }))
++    })
++    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
++    const { port } = server.address() as { port: number }
++    const home = await mkdtemp(join(tmpdir(), 'vara-doctor-'))
++    const prevHome = process.env['VARA_HOME']
++    const prevKey = process.env['VARA_TEST_KEY']
++    process.env['VARA_HOME'] = home
++    process.env['VARA_TEST_KEY'] = 'sk-test'
++    await writeFile(
++      join(home, 'config.json'),
++      JSON.stringify({
++        provider: { id: 'openai', name: 'fake', baseUrl: `http://127.0.0.1:${port}/v1`, apiKeySecret: '', apiKeyEnv: 'VARA_TEST_KEY', model: 'm' },
++        providers: { fake: { type: 'openai', baseUrl: `http://127.0.0.1:${port}/v1`, apiKeySecret: '', apiKeyEnv: 'VARA_TEST_KEY', models: { m: { status: 'unknown' } } } },
++      }),
++    )
++    let out: string[] = []
++    const log = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void out.push(a.join(' ')))
++    const realFetch = globalThis.fetch
++    globalThis.fetch = (async () => {
++      hits++
++      return new Response(JSON.stringify(status === 200 ? { choices: [{ message: { content: 'ok' } }] } : { error: { message: 'refused' } }), { status })
++    }) as typeof fetch
++    try {
++      vi.resetModules()
++      const { doctorCommand } = await import('../src/doctor.js')
++      status = 200
++      hits = 0
++      await doctorCommand([])
++      expect(hits).toBe(1)
++      expect(out.join('\n')).toMatch(/ok\s+Provider.*answered in \d+ms/)
++
++      out = []
++      status = 403
++      process.exitCode = undefined
++      await doctorCommand([])
++      expect(out.join('\n')).toMatch(/FAIL\s+Provider.*vara setup/)
++      expect(process.exitCode).toBe(1)
++
++      out = []
++      status = 429
++      process.exitCode = undefined
++      await doctorCommand([])
++      expect(out.join('\n')).toMatch(/todo\s+Provider/)
++      expect(process.exitCode).toBeUndefined()
++
++      out = []
++      hits = 0
++      await doctorCommand(['--offline'])
++      expect(hits).toBe(0)
++      expect(out.join('\n')).toMatch(/ok\s+Provider.*--offline/)
++
++      out = []
++      delete process.env['VARA_TEST_KEY']
++      await doctorCommand(['--offline'])
++      expect(out.join('\n')).toMatch(/Provider\s+fake: no API key — run: vara setup/)
++    } finally {
++      log.mockRestore()
++      globalThis.fetch = realFetch
++      process.exitCode = undefined
++      if (prevHome === undefined) delete process.env['VARA_HOME']
++      else process.env['VARA_HOME'] = prevHome
++      if (prevKey === undefined) delete process.env['VARA_TEST_KEY']
++      else process.env['VARA_TEST_KEY'] = prevKey
++      await new Promise<void>((r) => server.close(() => r()))
++      await rm(home, { recursive: true, force: true })
++    }
++  })
++})

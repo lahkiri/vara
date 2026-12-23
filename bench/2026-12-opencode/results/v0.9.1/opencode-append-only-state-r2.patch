@@ -1,0 +1,112 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index 3a6da74..464544f 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -438,7 +438,7 @@ export class Engine {
+     // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
+     // output is dropped first (it is the least reusable); the most recent
+     // messages always survive so the model keeps its working state.
+-    const kept: ModelMessage[] = []
++    const kept: Array<{ index: number; msg: ModelMessage }> = []
+     const summary = this.session.summary
+     let used = summary ? estimateTokens(summaryMessage(summary.text)) : 0
+     let firstKept = false
+@@ -462,25 +462,46 @@ export class Engine {
+       const cost = estimateTokens(msg.content) + (msg.images?.length ?? 0) * IMAGE_TOKENS
+       if (used + cost > budget && kept.length > 0) {
+         if (m.role === 'tool') {
+-          kept.push({ ...msg, content: '[earlier tool output trimmed to save context]' })
++          kept.push({ index: i, msg: { ...msg, content: '[earlier tool output trimmed to save context]' } })
+         } else if (!msg.toolCalls?.length) {
+           continue
+         } else {
+-          kept.push(msg)
++          kept.push({ index: i, msg })
+           used += cost
+         }
+         continue
+       }
+       used += cost
+-      kept.push(msg)
++      kept.push({ index: i, msg })
+       if (i === 0) firstKept = true
+     }
+-    const out = kept.reverse()
+-    if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
+-    // The volatile situation (turn counter, recent evidence) rides at the END so
+-    // the system prompt and the conversation before it stay cache-identical.
+-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
+-    return out
++    kept.reverse()
++    // Record the note for THIS work request alongside the transcript, with an
++    // anchor so later requests keep it at the same position (append-only).
++    const notes = (this.session.stateNotes ??= [])
++    if (isWorkIntent(this.intent) && this.depth === 0) {
++      const content = buildStateNote(this.session)
++      const last = notes[notes.length - 1]
++      if (!last || last.afterMessage !== msgs.length || last.content !== content) {
++        notes.push({ afterMessage: msgs.length, content, at: new Date().toISOString() })
++      }
++    }
++    const items: Array<{ order: number; seq: number; msg: ModelMessage }> = []
++    let seq = 0
++    if (summary) {
++      items.push({
++        order: firstKept ? 0.75 : Number.NEGATIVE_INFINITY,
++        seq: seq++,
++        msg: { role: 'user', content: summaryMessage(summary.text) },
++      })
++    }
++    for (const entry of kept) items.push({ order: entry.index, seq: seq++, msg: entry.msg })
++    for (const note of notes) {
++      if (note.afterMessage > msgs.length) continue
++      items.push({ order: note.afterMessage - 0.5, seq: seq++, msg: { role: 'user', content: note.content } })
++    }
++    items.sort((a, b) => (a.order === b.order ? a.seq - b.seq : a.order - b.order))
++    return items.map((i) => i.msg)
+   }
+ 
+   /**
+diff --git a/src/core/store.ts b/src/core/store.ts
+index 750a71a..761a424 100644
+--- a/src/core/store.ts
++++ b/src/core/store.ts
+@@ -95,6 +95,7 @@ export async function loadSession(id: string): Promise<Session | null> {
+     session.usage = usage as Session['usage']
+   }
+   session.modelCalls ??= []
++  session.stateNotes ??= []
+   // The ledger is the source of truth: recompute totals from it so a resumed
+   // (or externally edited) snapshot can never carry double-counted totals.
+   if (session.modelCalls.length > 0) {
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 61611cf..daa5694 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -70,6 +70,17 @@ export interface FollowUp {
+   appliedAtTurn?: number
+ }
+ 
++/**
++ * A `[STATE]` note sent with a work request, kept outside the transcript so
++ * every later request stays an exact prefix of the previous one. `afterMessage`
++ * is the number of transcript messages that preceded the note when it was sent.
++ */
++export interface StateNote {
++  afterMessage: number
++  content: string
++  at: string
++}
++
+ export interface Budget {
+   maxTurns: number
+   maxDurationMs: number
+@@ -188,6 +199,8 @@ export interface Session {
+   stateReason?: string
+   config: SessionConfig
+   transcript: TranscriptMessage[]
++  /** Volatile `[STATE]` notes that were sent with model requests (never transcript messages). */
++  stateNotes?: StateNote[]
+   followUps: FollowUp[]
+   evidence: EvidenceRecord[]
+   usage: Usage

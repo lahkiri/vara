@@ -1,0 +1,159 @@
+diff --git a/src/tools/fs-tools.ts b/src/tools/fs-tools.ts
+index ff84c04..8057c28 100644
+--- a/src/tools/fs-tools.ts
++++ b/src/tools/fs-tools.ts
+@@ -146,13 +146,19 @@ async function syntaxCheck(path: string): Promise<{ ok: boolean; message: string
+     const { execFile } = await import('node:child_process')
+     const { promisify } = await import('node:util')
+     const run = promisify(execFile)
+-    try {
+-      await run('python', ['-m', 'py_compile', path], { windowsHide: true })
+-      return { ok: true, message: 'py_compile ok' }
+-    } catch (err) {
+-      const e = err as { stderr?: string; stdout?: string }
+-      return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++    // Most Linux/macOS systems ship only `python3`; Windows usually only `python`.
++    for (const bin of ['python3', 'python']) {
++      try {
++        await run(bin, ['-m', 'py_compile', path], { windowsHide: true })
++        return { ok: true, message: 'py_compile ok' }
++      } catch (err) {
++        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue // interpreter not installed: try the next name
++        const e = err as { stderr?: string; stdout?: string }
++        return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++      }
+     }
++    // Neither interpreter exists: no checker available, so the write is not at fault.
++    return { ok: true, message: 'python syntax check skipped (no python3 or python found)' }
+   }
+   if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
+     const { execFile } = await import('node:child_process')
+diff --git a/tests/tools-verify.test.ts b/tests/tools-verify.test.ts
+index b9b5dec..2d36eea 100644
+--- a/tests/tools-verify.test.ts
++++ b/tests/tools-verify.test.ts
+@@ -1,7 +1,8 @@
+ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+ import { mkdtemp, rm, readFile } from 'node:fs/promises'
++import { statSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+-import { join } from 'node:path'
++import { delimiter as delimit, join } from 'node:path'
+ import type { ToolContext } from '../src/tools/types.js'
+ import { writeFileTool, editFileTool, readFileTool } from '../src/tools/fs-tools.js'
+ import { shellTool } from '../src/tools/shell-tool.js'
+@@ -9,6 +10,19 @@ import { shellTool } from '../src/tools/shell-tool.js'
+ let workdir: string
+ let ctx: ToolContext
+ 
++/** Resolves an executable on the current PATH, or null. */
++function findOnPath(name: string): string | null {
++  for (const dir of (process.env.PATH ?? '').split(delimit)) {
++    if (!dir) continue
++    try {
++      if (statSync(join(dir, name)).isFile()) return join(dir, name)
++    } catch {
++      // not here
++    }
++  }
++  return null
++}
++
+ beforeAll(async () => {
+   workdir = await mkdtemp(join(tmpdir(), 'vara-verify-'))
+   ctx = {
+@@ -100,6 +114,94 @@ describe('edit_file verification (P0)', () => {
+   })
+ })
+ 
++describe('python syntax check interpreter lookup', () => {
++  const realPython3 = findOnPath('python3')
++  const hasPython3 = realPython3 !== null
++
++  /** A PATH directory containing only the named interpreters (symlinks to the real python3). */
++  async function fakePath(names: string[]): Promise<string> {
++    const bin = await mkdtemp(join(tmpdir(), 'vara-python-bin-'))
++    for (const name of names) {
++      const { symlink } = await import('node:fs/promises')
++      await symlink(realPython3!, join(bin, name))
++    }
++    return bin
++  }
++
++  async function withPath<T>(path: string, fn: () => Promise<T>): Promise<T> {
++    const saved = process.env.PATH
++    process.env.PATH = path
++    try {
++      return await fn()
++    } finally {
++      if (saved === undefined) delete process.env.PATH
++      else process.env.PATH = saved
++    }
++  }
++
++  it('accepts a valid .py file when only python3 exists (no bare python)', async () => {
++    if (!hasPython3) return // nothing to simulate on a machine without python3
++    const bin = await fakePath(['python3'])
++    try {
++      const result = await withPath(bin, () =>
++        writeFileTool.execute({ path: 'py3-only.py', content: 'def f():\n    return 1\n' }, ctx),
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).toContain('py_compile ok')
++    } finally {
++      await rm(bin, { recursive: true, force: true })
++    }
++  })
++
++  it('still reports a real syntax error when only python3 exists', async () => {
++    if (!hasPython3) return
++    const bin = await fakePath(['python3'])
++    try {
++      const result = await withPath(bin, () =>
++        writeFileTool.execute({ path: 'py3-broken.py', content: 'def f(:\n    pass\n' }, ctx),
++      )
++      expect(result.ok).toBe(false)
++      expect(result.output).toContain('SYNTAX CHECK FAILED')
++      expect(result.output).toContain('py_compile')
++    } finally {
++      await rm(bin, { recursive: true, force: true })
++    }
++  })
++
++  it('falls back to python when only bare python exists', async () => {
++    if (!hasPython3) return
++    const bin = await fakePath(['python'])
++    try {
++      const result = await withPath(bin, () =>
++        writeFileTool.execute({ path: 'bare-python.py', content: 'x = 1\n' }, ctx),
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).toContain('py_compile ok')
++    } finally {
++      await rm(bin, { recursive: true, force: true })
++    }
++  })
++
++  it('succeeds without claiming py_compile ran when no interpreter exists', async () => {
++    const bin = await mkdtemp(join(tmpdir(), 'vara-python-none-'))
++    try {
++      const wrote = await withPath(bin, () =>
++        writeFileTool.execute({ path: 'no-python.py', content: 'def f():\n    return 1\n' }, ctx),
++      )
++      expect(wrote.ok).toBe(true)
++      expect(wrote.output).not.toContain('py_compile')
++
++      const edited = await withPath(bin, () =>
++        editFileTool.execute({ path: 'no-python.py', oldString: 'return 1', newString: 'return 2' }, ctx),
++      )
++      expect(edited.ok).toBe(true)
++      expect(edited.output).not.toContain('py_compile')
++    } finally {
++      await rm(bin, { recursive: true, force: true })
++    }
++  })
++})
++
+ describe('shell cwd (P1 — Windows path safety)', () => {
+   it('runs in a subdirectory whose name contains spaces', async () => {
+     const { mkdir } = await import('node:fs/promises')

@@ -1,0 +1,58 @@
+diff --git a/src/tools/fs-tools.ts b/src/tools/fs-tools.ts
+index ff84c04..5d32adf 100644
+--- a/src/tools/fs-tools.ts
++++ b/src/tools/fs-tools.ts
+@@ -146,13 +146,18 @@ async function syntaxCheck(path: string): Promise<{ ok: boolean; message: string
+     const { execFile } = await import('node:child_process')
+     const { promisify } = await import('node:util')
+     const run = promisify(execFile)
+-    try {
+-      await run('python', ['-m', 'py_compile', path], { windowsHide: true })
+-      return { ok: true, message: 'py_compile ok' }
+-    } catch (err) {
+-      const e = err as { stderr?: string; stdout?: string }
+-      return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++    const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException)?.code === 'ENOENT'
++    for (const candidate of ['python3', 'python']) {
++      try {
++        await run(candidate, ['-m', 'py_compile', path], { windowsHide: true })
++        return { ok: true, message: 'py_compile ok' }
++      } catch (err) {
++        if (isMissing(err)) continue
++        const e = err as { stderr?: string; stdout?: string }
++        return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++      }
+     }
++    return null
+   }
+   if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
+     const { execFile } = await import('node:child_process')
+diff --git a/tests/tools-verify.test.ts b/tests/tools-verify.test.ts
+index b9b5dec..f6aabd6 100644
+--- a/tests/tools-verify.test.ts
++++ b/tests/tools-verify.test.ts
+@@ -57,6 +57,24 @@ describe('write_file verification (P0)', () => {
+     expect(result.output).toContain('py_compile ok')
+   })
+ 
++  it('succeeds without claiming a check when no Python interpreter is available', async () => {
++    const emptyBin = await mkdtemp(join(tmpdir(), 'vara-nopy-'))
++    const originalPath = process.env.PATH
++    process.env.PATH = emptyBin
++    try {
++      const result = await writeFileTool.execute(
++        { path: 'no-checker.py', content: 'def f():\n    return 1\n' },
++        ctx,
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).toContain('read-back verified')
++      expect(result.output).not.toContain('py_compile')
++    } finally {
++      process.env.PATH = originalPath
++      await rm(emptyBin, { recursive: true, force: true })
++    }
++  })
++
+   it('rejects invalid .json at write time', async () => {
+     const result = await writeFileTool.execute({ path: 'bad.json', content: '{"a": 1,}' }, ctx)
+     expect(result.ok).toBe(false)

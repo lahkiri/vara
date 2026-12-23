@@ -142,6 +142,21 @@ VARA_BIND=127.0.0.1 VARA_PUBLIC_HOST=vara.example.com VARA_TRUST_PROXY=1 vara se
 
 ## ٦. خادم Linux مع systemd
 
+تجرّب فقط، أو لا نطاق عندك؟ يكفي `vara serve` ونفق SSH: ‏[التثبيت](INSTALL.md#خادم-أو-vps). وهذا هو الإعداد الذي يبقى، على لينكس x64 مع systemd (‏Ubuntu وDebian وFedora…).
+
+**1. ثبّته حيث تستطيع الخدمة قراءته.** المثبّت العادي يضع VARA في مجلد منزلك أنت، ولا تراه الخدمة:
+
+<div dir="ltr">
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sudo env VARA_INSTALL_DIR=/opt/vara VARA_BIN_DIR=/usr/local/bin sh
+git clone --depth 1 https://github.com/lahkiri/vara.git && cd vara      # من أجل ملفات deploy/
+```
+
+</div>
+
+**2. مستخدم ومجلداته والإعدادات:**
+
 <div dir="ltr">
 
 ```bash
@@ -149,34 +164,43 @@ sudo useradd --system --create-home --home-dir /var/lib/vara --shell /usr/sbin/n
 sudo install -d -o vara -g vara -m 0750 /var/lib/vara/workspace
 sudo cp deploy/vara.service /etc/systemd/system/vara.service
 sudo install -d -m 0750 -o root -g vara /etc/vara
-sudo cp deploy/vara.env.example /etc/vara/vara.env && sudo chmod 640 /etc/vara/vara.env
-sudo editor /etc/vara/vara.env        # مفتاح النموذج، VARA_PUBLIC_HOST، VARA_TRUST_PROXY=1
-sudo systemctl daemon-reload && sudo systemctl enable --now vara
-journalctl -u vara -n 30              # رابط دخول المالك لمرة واحدة هنا
+sudo cp deploy/vara.env.example /etc/vara/vara.env && sudo chgrp vara /etc/vara/vara.env && sudo chmod 640 /etc/vara/vara.env
+sudo nano /etc/vara/vara.env          # VARA_PUBLIC_HOST=vara.example.com و VARA_TRUST_PROXY=1
 ```
 
 </div>
 
-عدّل `ExecStart` إن لم يكن `vara` في `/usr/local/bin/vara`. الوحدة تعمل بمستخدم بلا صلاحيات مع `ProtectSystem=strict` و`NoNewPrivileges` و`/tmp` خاص وبلا وصول إلى المنزل و**`/var/lib/vara` فقط قابل للكتابة**: أضف مجلدات المشاريع التي يجب أن يغيّرها الوكيل إلى `ReadWritePaths=`. `systemctl stop vara` يرسل SIGTERM: تُحفظ الجلسات وتُغلق الاتصالات (حتى 30 ثانية قبل SIGKILL). سطور السجل تحمل أولويات `<6>`/`<4>`/`<3>` فيعرض `journalctl -p warning -u vara` المهم فقط.
-
-الرابط لمرة واحدة موجود في السجل؛ لإبقائه خارجه استعمل `VARA_OWNER_TOKEN_FILE` برمز تولّده أنت (`openssl rand -base64 32 | sudo tee /etc/vara/owner-token` ثم `chmod 640` ومجموعة `vara`).
-
-## ٧. ‏Docker
+**3. شغّله واقرأ رابط الدخول الذي يظهر مرة واحدة:**
 
 <div dir="ltr">
 
 ```bash
-cp deploy/vara.env.example deploy/.env        # اضبط OPENAI_API_KEY (أو متغير مزوّد آخر) وVARA_PUBLIC_HOST…
-mkdir -p deploy/workspace && sudo chown 1000:1000 deploy/workspace
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
-docker compose -f deploy/docker-compose.yml logs vara        # رابط المالك لمرة واحدة (سطور JSON)
+sudo systemctl daemon-reload && sudo systemctl enable --now vara
+sudo journalctl -u vara -n 30
 ```
 
 </div>
 
-تعمل الصورة بالمستخدم `node` غير الجذر، وتحفظ كل الحالة في الحجم `/data` (`VARA_HOME`) وتعمل على `/workspace`؛ وملف compose ينشر المنفذ على **127.0.0.1 فقط**، ويُسقط كل القدرات، ويجعل نظام الملفات الجذر للقراءة فقط، ويضيف `no-new-privileges`. للصورة **فحص صحة** (`GET /api/health`) فيعرض `docker ps` الحالة `healthy`. داخل الحاوية يجب أن يستمع المضيف على `0.0.0.0` (تضبطه الصورة)؛ وهذا آمن فقط لأن المنفذ المنشور محلي أو خلف وكيلك.
+**4. ‏HTTPS أمامه** (§٥): اجعل اسم نطاق يشير إلى الخادم، وانسخ [`deploy/Caddyfile`](../../deploy/Caddyfile) إلى `/etc/caddy/Caddyfile`، أو [`deploy/nginx.conf`](../../deploy/nginx.conf) إلى `/etc/nginx/conf.d/vara.conf` مع شهادة من certbot. وغيّر `vara.example.com` فيه. وافتح المنفذين 80 و443 في الجدار الناري، ولا تفتح 7777 أبدًا. ثم افتح `https://vara.example.com/#token=…` بالرمز الذي في الرابط، وأضف نموذجًا من الإعدادات.
 
-مفيد: `docker exec -it vara node dist/cli.js secret set OPENAI_API_KEY` (تخزين مفتاح في الخزنة) و`docker exec -it vara node dist/cli.js doctor --server`.
+الوحدة تعمل بمستخدم بلا صلاحيات مع `ProtectSystem=strict` و`NoNewPrivileges` و`/tmp` خاص وبلا وصول إلى المنزل و**`/var/lib/vara` فقط قابل للكتابة**: أضف مجلدات المشاريع التي يجب أن يغيّرها الوكيل إلى `ReadWritePaths=` (‏`sudo systemctl edit vara`). `systemctl stop vara` يرسل SIGTERM: تُحفظ الجلسات وتُغلق الاتصالات (حتى 30 ثانية قبل SIGKILL). سطور السجل تحمل أولويات `<6>`/`<4>`/`<3>` فيعرض `journalctl -p warning -u vara` المهم فقط.
+
+الرابط لمرة واحدة موجود في السجل؛ لإبقائه خارجه استعمل `VARA_OWNER_TOKEN_FILE` برمز تولّده أنت (`openssl rand -base64 32 | sudo tee /etc/vara/owner-token` ثم `chmod 640` ومجموعة `vara`).
+
+| المشكلة | ما العمل |
+| --- | --- |
+| `status=203/EXEC` | ليس `vara` في `/usr/local/bin/vara`، أو هو رابط إلى مجلد منزل: أعد الخطوة 1 |
+| تقول الصفحة إن اسم المضيف غير مسموح | ليس `VARA_PUBLIC_HOST` هو الاسم الذي في شريط العنوان |
+| تُفتح الصفحة وتبقى المحادثة ساكنة | يحبس الوسيط البث: استعمل ملفات `deploy/`، أو §٥ النقطة 2 |
+| ‏«Read-only file system» حين يكتب الوكيل | المجلد ليس في `ReadWritePaths=` |
+| ضاع رابط الدخول | ‏`sudo systemctl stop vara`، ثم `sudo -u vara env VARA_HOME=/var/lib/vara/data vara serve --rotate-token`، وانسخ الرابط، ثم `Ctrl+C`، ثم `sudo systemctl start vara` |
+| التحديث | الخطوة 1 من جديد، ثم `sudo systemctl restart vara` |
+
+## ٧. ‏Docker
+
+له صفحة خاصة، من أول تشغيل إلى النسخ الاحتياطي والمشاكل: [DOCKER.md](DOCKER.md).
+
+تعمل الصورة بالمستخدم `node` غير الجذر، وتحفظ كل الحالة في الحجم `/data` (`VARA_HOME`) وتعمل على `/workspace`؛ وملف compose ينشر المنفذ على **127.0.0.1 فقط**، ويُسقط كل القدرات، ويجعل نظام الملفات الجذر للقراءة فقط، ويضيف `no-new-privileges`. للصورة **فحص صحة** (`GET /api/health`) فيعرض `docker ps` الحالة `healthy`. داخل الحاوية يجب أن يستمع المضيف على `0.0.0.0` (تضبطه الصورة)؛ وهذا آمن فقط لأن المنفذ المنشور محلي أو خلف وكيلك.
 
 ## ٨. جهاز CI
 
@@ -206,13 +230,15 @@ vara doctor --server
 ## ١١. الترقية والنسخ الاحتياطي والإيقاف
 
 - **النسخ الاحتياطي:** انسخ `VARA_HOME` والمضيف متوقف. على Linux مفتاح الخزنة ملف `0600` *داخله* فنسخة واحدة تعيد كل شيء؛ وعلى Windows/macOS المفتاح مرتبط بحساب المستخدم ولا ينتقل إلى جهاز آخر (أعد إدخال الأسرار هناك).
-- **الترقية:** التثبيت المعبّأ: `vara update` ثم أعد تشغيل الخدمة. Docker: `git pull && docker compose … up -d --build`. حجم البيانات يبقى.
+- **الترقية:** التثبيت المعبّأ: `vara update` ثم أعد تشغيل الخدمة. خدمة من §٦: خطوتها الأولى من جديد ثم أعد تشغيلها. Docker: ‏`git pull && docker compose up -d --build` داخل `deploy/`، وحجم البيانات يبقى.
 - **الإيقاف:** `SIGTERM`/`SIGINT` (systemd و`docker stop` و`Ctrl+C`): الوكلاء العاملون يُوقفون ويُحفظون، والرابط العام يُغلق، والاتصالات تُقطع. إشارة ثانية تخرج فوراً. وخطوة تعلق تُترك بعد 8 ثوانٍ ويكون رمز الخروج 1.
 
 ## ١٢. ما الذي جُرّب وما الذي لم يُجرَّب
 
 مُختبر في هذا المستودع (`tests/daemon.test.ts` و`tests/system-privacy.test.ts`): قراءة الأعلام والمتغيرات وكل رفض مذكور أعلاه، ودورة حياة رمز المالك (توليد، حفظ كبصمة، إعادة تشغيل، تدوير، ملف مقدَّم)، وصيغ السجل، والإيقاف المرتب غير المتكرر، ومنطق doctor، وحد الدخول الواعي بالوكيل، وتشغيل حقيقي لـ`serveCommand` → `/api/health` → دخول المالك → إعادة تشغيل → إيقاف في عملية واحدة.
 
-**لم يُشغَّل هنا — لا Docker ولا systemd ولا nginx ولا Caddy على جهاز البناء:** بناء `Dockerfile` وفحص صحته، و`docker-compose.yml`، و`vara.service` (أول ما يُشغَّل `systemd-analyze verify`)، وإعدادا الوكيلين كُتبت بعناية وروجعت لكنها لم تُنفَّذ. ومهمة Windows المجدولة وNSSM غير مجرَّبتين. جرّب كلاً على جهاز تجريبي أولاً وأبلغ بما ينكسر.
+**يُشغَّل كما كُتب، على جهاز لينكس نظيف، في [فحص خاص به](../../.github/workflows/server.yml)** (‏[`scripts/server-check.sh`](../../scripts/server-check.sh)): صورة Docker وفحص صحتها و`docker-compose.yml`؛ و`vara.service` بكل أوامر §٦؛ وملفا الوسيطين، مع تسجيل دخول وملف من 30 MB عبر كل منهما. والشهادات هناك من صنعه: جلب شهادة من Let's Encrypt عمل Caddy وcertbot ولم يُكرَّر.
+
+**لم نشغّله:** مهمة Windows المجدولة وNSSM (§٩)، وDocker Desktop، وخوادم ARM.
 
 </div>

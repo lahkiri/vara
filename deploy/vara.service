@@ -1,5 +1,6 @@
-# VARA as a systemd service (Linux). Install:
+# VARA as a systemd service (Linux). The guide is docs/DEPLOYMENT.md §6. Install:
 #
+#   curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sudo env VARA_INSTALL_DIR=/opt/vara VARA_BIN_DIR=/usr/local/bin sh
 #   sudo useradd --system --create-home --home-dir /var/lib/vara --shell /usr/sbin/nologin vara
 #   sudo install -d -o vara -g vara -m 0750 /var/lib/vara/workspace
 #   sudo cp deploy/vara.service /etc/systemd/system/vara.service
@@ -8,12 +9,15 @@
 #   sudo systemctl daemon-reload && sudo systemctl enable --now vara
 #   journalctl -u vara -n 30        # the FIRST start prints a one-time owner login link
 #
-# Adjust ExecStart if `vara` is not at /usr/local/bin/vara (the packaged install puts a launcher there).
+# Not the plain installer: it puts VARA in your own home folder, which this service may not read.
 [Unit]
 Description=VARA agent host
 Documentation=https://github.com/lahkiri/vara/blob/main/docs/DEPLOYMENT.md
 After=network-online.target
 Wants=network-online.target
+# A host that cannot start (port taken, a bad token file) should not spin forever.
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -34,9 +38,6 @@ KillSignal=SIGTERM
 TimeoutStopSec=30
 Restart=on-failure
 RestartSec=5
-# A host that cannot start (missing key, port taken) should not spin forever.
-StartLimitIntervalSec=120
-StartLimitBurst=5
 
 # Hardening. VARA runs commands for the agent, so the sandbox below limits what those commands can reach.
 NoNewPrivileges=true

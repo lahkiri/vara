@@ -1,0 +1,295 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index d599f7b..d6180d8 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -226,6 +226,8 @@ export class Engine {
+   private intent: SessionIntent = 'task'
+   private readonly emit: (event: EngineEvent) => void
+   private abort: AbortController | null = null
++  /** Set by stop(): the run must pause at the next safe point instead of starting another model call. */
++  private stopRequested = false
+   private env: Record<string, string> = {}
+   private followUpsToInject: FollowUp[] = []
+   private failedClaims = 0
+@@ -293,6 +295,17 @@ export class Engine {
+     this.followUpsToInject.push(followUp)
+   }
+ 
++  /**
++   * Follow-ups queued on this engine that were never delivered to the model
++   * because the run ended before their safe point (it was stopping). Takes them
++   * off the queue so a new run can deliver them instead of losing them.
++   */
++  takeUnappliedFollowUps(): FollowUp[] {
++    const left = this.followUpsToInject
++    this.followUpsToInject = []
++    return left
++  }
++
+   /**
+    * Ask the user to approve a change to the agent's own setup. The run waits
+    * (state `waiting_user`) until someone answers; stopping the run declines it.
+@@ -323,6 +336,7 @@ export class Engine {
+   }
+ 
+   stop(): void {
++    this.stopRequested = true
+     for (const id of [...this.approvals.keys()]) this.resolveApproval(id, false, 'the run was stopped')
+     this.abort?.abort()
+     for (const c of this.children) c.stop()
+@@ -555,6 +569,15 @@ export class Engine {
+     for (;;) {
+       if (this.isTerminal()) break
+ 
++      // A stop pressed between two model calls (while a tool was running, or
++      // while the previous reply was being handled) is not forgotten: pause
++      // instead of carrying on with another request.
++      if (this.stopRequested) {
++        this.setState('paused', 'Paused by you. State saved; send a message to resume.')
++        await this.save()
++        break
++      }
++
+       // Budgets bound WORK. A long conversation must not "exhaust" a session.
+       if (isWorkIntent(this.intent)) this.warnBudget()
+ 
+@@ -744,6 +767,11 @@ export class Engine {
+   }
+ 
+   private async runTurn(): Promise<'continue' | 'stop'> {
++    if (this.stopRequested) {
++      this.setState('paused', 'Paused by you. State saved; send a message to resume.')
++      await this.save()
++      return 'stop'
++    }
+     this.emit({ type: 'turn', turn: this.session.usage.turns + 1 })
+     const ctx = this.toolContext()
+     const hasSkills = this.skills.length > 0
+@@ -841,6 +869,14 @@ export class Engine {
+     }
+ 
+     this.session.usage.modelCalls += 1
++    // The stream ended without a result after the user pressed stop: the
++    // request was abandoned, not answered. Pause rather than invent a turn.
++    if (this.abort.signal.aborted && !result) {
++      this.recordModelCall(undefined, 'Aborted mid-request by user; usage unreported.')
++      this.setState('paused', 'Paused by you. State saved; send a message to resume.')
++      await this.save()
++      return 'stop'
++    }
+     // Every completed call is one ledger entry — successes and failures alike,
+     // so retries are counted exactly once each and never silently dropped.
+     this.recordModelCall(usage, undefined, { tier: decision.tier, phase: decision.phase })
+diff --git a/src/core/runner.ts b/src/core/runner.ts
+index 7cf6637..ff098c8 100644
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -1,4 +1,4 @@
+-import type { EngineEvent, Session } from './types.js'
++import type { EngineEvent, FollowUp, Session } from './types.js'
+ import { Engine, type EngineOptions } from './engine.js'
+ import type { Provider } from '../llm/provider.js'
+ import { loadSession, saveSession } from './store.js'
+@@ -61,19 +61,36 @@ export class SessionRunner {
+     if (this.running) return this.session
+     this.running = true
+ 
+-    this.engine = new Engine({
+-      session: this.session,
+-      provider: this.provider,
+-      model: this.model,
+-      contextSettings: this.contextSettings,
+-      ...this.extras,
+-      onEvent: this.onEvent,
+-    })
+-    for (const text of this.pendingFollowUps) this.engine.queueFollowUp(text)
+-    this.pendingFollowUps = []
+-
+     try {
+-      await this.engine.run()
++      for (;;) {
++        const turnsBefore = this.session.usage.turns
++        const engine = new Engine({
++          session: this.session,
++          provider: this.provider,
++          model: this.model,
++          contextSettings: this.contextSettings,
++          ...this.extras,
++          onEvent: this.onEvent,
++        })
++        this.engine = engine
++        const injected = this.pendingFollowUps.length > 0
++        try {
++          for (const text of this.pendingFollowUps) engine.queueFollowUp(text)
++          this.pendingFollowUps = []
++          await engine.run()
++        } finally {
++          // Text that arrived while the run was stopping never reached the model:
++          // put it back in the queue so the next run delivers it instead of losing it.
++          this.requeue(engine.takeUnappliedFollowUps())
++          if (this.engine === engine) this.engine = null
++        }
++        if (this.pendingFollowUps.length === 0) break
++        // A message is waiting and the run did real work: run again now, with it,
++        // rather than leaving the session stranded. An engine handed a message that
++        // still could not take a single turn (budget spent, say) must not spin:
++        // the message stays queued for the next start().
++        if (injected && this.session.usage.turns <= turnsBefore) break
++      }
+     } finally {
+       this.running = false
+       this.engine = null
+@@ -82,6 +99,14 @@ export class SessionRunner {
+     return this.session
+   }
+ 
++  /** Put follow-ups an engine never delivered back at the front of the queue. */
++  private requeue(leftovers: FollowUp[]): void {
++    if (leftovers.length === 0) return
++    this.pendingFollowUps.unshift(...leftovers.map((f) => f.text))
++    // They were never applied; the next engine queues them afresh.
++    this.session.followUps = this.session.followUps.filter((f) => !leftovers.includes(f))
++  }
++
+   /** Reloads the session from disk (e.g. after an external edit). */
+   static async reload(id: string): Promise<Session | null> {
+     return loadSession(id)
+diff --git a/tests/runner.test.ts b/tests/runner.test.ts
+new file mode 100644
+index 0000000..678c82f
+--- /dev/null
++++ b/tests/runner.test.ts
+@@ -0,0 +1,133 @@
++import { mkdtemp, rm } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterAll, beforeAll, describe, expect, it } from 'vitest'
++import type { Provider, ProviderRequest, ProviderEvent, AssistantTurn } from '../src/llm/provider.js'
++import { DEFAULT_CONFIG } from '../src/config/config.js'
++import type { Engine } from '../src/core/engine.js'
++
++let workdir: string
++let EngineCtor: typeof import('../src/core/engine.js').Engine
++let SessionRunner: typeof import('../src/core/runner.js').SessionRunner
++let createSession: typeof import('../src/core/session.js').createSession
++let CreateSessionInput: typeof import('../src/core/session.js').CreateSessionInput
++
++beforeAll(async () => {
++  workdir = await mkdtemp(join(tmpdir(), 'vara-runner-'))
++  const sessionModule = await import('../src/core/session.js')
++  createSession = sessionModule.createSession
++  CreateSessionInput = sessionModule.CreateSessionInput
++  EngineCtor = (await import('../src/core/engine.js')).Engine
++  SessionRunner = (await import('../src/core/runner.js')).SessionRunner
++})
++
++afterAll(async () => {
++  await rm(workdir, { recursive: true, force: true })
++})
++
++function makeSession(over: Record<string, unknown> = {}) {
++  const input = CreateSessionInput.parse({
++    kind: 'task',
++    mode: 'build',
++    objective: 'Build a tiny thing',
++    acceptance: ['it runs'],
++    cwd: workdir,
++    verifyCommand: 'node -e "process.exit(0)"',
++    ...over,
++  })
++  return createSession(input, DEFAULT_CONFIG)
++}
++
++/** Poll until the condition holds (a run is async: its model call is not issued synchronously). */
++async function waitFor(check: () => boolean, ms = 5_000): Promise<void> {
++  const until = Date.now() + ms
++  while (!check()) {
++    if (Date.now() > until) throw new Error('timed out waiting for the run')
++    await new Promise((r) => setTimeout(r, 5))
++  }
++}
++
++function asked(id: string): AssistantTurn {
++  return { content: '', toolCalls: [{ id, name: 'ask_user', arguments: JSON.stringify({ question: 'What next?' }) }] }
++}
++
++/** First model call hangs until its request is aborted; every later call asks the user, ending the run. */
++class HangingProvider implements Provider {
++  id = 'openai' as const
++  requests: ProviderRequest[] = []
++  hang = true
++  async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
++    this.requests.push(req)
++    if (this.hang) {
++      this.hang = false
++      await new Promise<void>((resolve) => {
++        if (req.signal?.aborted) return resolve()
++        req.signal?.addEventListener('abort', () => resolve(), { once: true })
++      })
++      yield { type: 'error', message: 'aborted' }
++      return
++    }
++    yield { type: 'done', result: asked(`q${this.requests.length}`) }
++  }
++}
++
++const joined = (req: ProviderRequest): string => req.messages.map((m) => m.content).join('\n')
++
++describe('a message sent while a run is stopping', () => {
++  it('restarts the session with that message, is not lost, and later sends still work', async () => {
++    const session = makeSession()
++    const provider = new HangingProvider()
++    const runner = new SessionRunner(session, provider, undefined, () => {})
++
++    const started = runner.start()
++    await waitFor(() => provider.requests.length === 1)
++    // Pause while the model call is in flight, then send while the stopped run is still unwinding.
++    runner.pause()
++    runner.send('Use PostgreSQL instead of SQLite.')
++    await started
++
++    // The message reached the provider in a request of its own.
++    expect(provider.requests.length).toBeGreaterThanOrEqual(2)
++    expect(provider.requests.slice(1).some((r) => joined(r).includes('Use PostgreSQL instead of SQLite.'))).toBe(true)
++    expect(runner.isRunning).toBe(false)
++
++    // And the runner is not stranded: a later send + start works normally.
++    const before = provider.requests.length
++    runner.send('Now add the migration.')
++    await runner.start()
++    expect(provider.requests.length).toBeGreaterThan(before)
++    expect(joined(provider.requests[provider.requests.length - 1]!)).toContain('Now add the migration.')
++    expect(runner.isRunning).toBe(false)
++  })
++})
++
++describe('a stop pressed while a tool is running', () => {
++  it('pauses before the next model call instead of carrying on', async () => {
++    const session = makeSession()
++    const requests: ProviderRequest[] = []
++    const provider: Provider = {
++      id: 'openai',
++      async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
++        requests.push(req)
++        if (requests.length === 1) {
++          // A tool call: the stop is pressed while this tool runs (no model call in flight).
++          yield { type: 'done', result: { content: '', toolCalls: [{ id: 't1', name: 'read_file', arguments: JSON.stringify({ path: 'ghost.txt' }) }] } }
++          return
++        }
++        yield { type: 'done', result: { content: 'carried on', toolCalls: [] } }
++      },
++    }
++    let engine: Engine | null = null
++    engine = new EngineCtor({
++      session,
++      provider,
++      onEvent: (e) => {
++        if (e.type === 'tool_start') engine?.stop()
++      },
++    })
++    await engine.run()
++
++    expect(requests).toHaveLength(1)
++    expect(session.state).toBe('paused')
++  })
++})

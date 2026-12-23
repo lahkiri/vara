@@ -1,0 +1,122 @@
+diff --git a/src/config/providers.ts b/src/config/providers.ts
+index 98ef0c5..eb3b4c5 100644
+--- a/src/config/providers.ts
++++ b/src/config/providers.ts
+@@ -230,6 +230,13 @@ export function activate(config: VaraConfig, name: string, modelId: string): Var
+   }
+ }
+ 
++/**
++ * Share of a long-prompt price threshold we allow the request budget to use,
++ * leaving headroom for the system prompt and overhead before the next request
++ * crosses into the higher rate.
++ */
++export const LONG_PROMPT_MARGIN = 0.7
++
+ /** First model worth selecting for a provider: a healthy one, else any. */
+ export function defaultModelFor(entry: ProviderEntry): string | undefined {
+   const all = Object.entries(entry.models)
+@@ -260,11 +267,19 @@ export function contextSettingsFor(config: VaraConfig, modelId: string): Context
+   const windowTokens = m?.contextWindow ?? config.context.windowTokens
+   const window = windowTokens ?? contextWindowFromPattern(modelId) ?? 64_000
+   const reserve = m?.maxOutputTokens ?? Math.min(config.context.maxOutputTokens, Math.max(256, Math.floor(window / 4)))
++  // A window the user set by hand wins over the long-prompt cap. A window that
++  // came from discovery (or no explicit window) is still capped so the request
++  // budget does not straddle a higher long-prompt price step.
++  const manualWindow =
++    config.context.windowTokens !== undefined || (m?.contextWindow !== undefined && m.contextSource !== 'discovered')
++  const longPrompt = manualWindow ? undefined : findModel(modelId)?.longPrompt
++  const requestBudgetCapTokens = longPrompt ? Math.floor(longPrompt.aboveTokens * LONG_PROMPT_MARGIN) : undefined
+   return {
+     ...(windowTokens ? { windowTokens, windowOrigin: m?.contextSource === 'discovered' ? ('detected' as const) : ('configured' as const) } : {}),
+     maxOutputTokens: reserve,
+     autoCompact: config.context.autoCompact,
+     autoCompactAt: config.context.autoCompactAt,
++    ...(requestBudgetCapTokens !== undefined ? { requestBudgetCapTokens } : {}),
+   }
+ }
+ 
+diff --git a/src/core/context.ts b/src/core/context.ts
+index 99e8f51..07a5762 100644
+--- a/src/core/context.ts
++++ b/src/core/context.ts
+@@ -23,6 +23,11 @@ export interface ContextSettings {
+   /** Fold old turns into a summary on its own once the history fills `autoCompactAt` of the request budget. Default on. */
+   autoCompact?: boolean
+   autoCompactAt?: number
++  /**
++   * Upper bound on `requestBudgetTokens` (e.g. to stay below a model's
++   * long-prompt price step). Does not apply when the user set the window by hand.
++   */
++  requestBudgetCapTokens?: number
+ }
+ 
+ export type ContextSource = 'configured' | 'detected' | 'fallback'
+@@ -89,11 +94,14 @@ export function resolveWindow(model: string, settings: ContextSettings): {
+ /** Everything needed to display and enforce context usage for a session. */
+ export function contextStatus(session: Session, settings: ContextSettings): ContextStatus {
+   const { windowTokens, source } = resolveWindow(session.config.model ?? '', settings)
++  const available = Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS)
++  const requestBudgetTokens =
++    settings.requestBudgetCapTokens !== undefined ? Math.min(available, Math.max(0, settings.requestBudgetCapTokens)) : available
+   return {
+     windowTokens,
+     source,
+     maxOutputTokens: settings.maxOutputTokens,
+-    requestBudgetTokens: Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS),
++    requestBudgetTokens,
+   }
+ }
+ 
+diff --git a/tests/providers-config.test.ts b/tests/providers-config.test.ts
+index 39362b2..d6a3b07 100644
+--- a/tests/providers-config.test.ts
++++ b/tests/providers-config.test.ts
+@@ -8,6 +8,7 @@ import {
+   contextOrigin,
+   contextSettingsFor,
+   ensureProviders,
++  LONG_PROMPT_MARGIN,
+   mergeDiscovered,
+   removeModel,
+   removeProvider,
+@@ -17,7 +18,8 @@ import {
+ import { findPreset } from '../src/llm/presets.js'
+ import { parseModelList, checkModel, discoverModels, mapLimit } from '../src/llm/discovery.js'
+ import { parseTokens, windowStart } from '../src/tui/providers.js'
+-import { resolveWindow } from '../src/core/context.js'
++import { contextStatus, resolveWindow } from '../src/core/context.js'
++import type { Session } from '../src/core/types.js'
+ 
+ const base = ensureProviders(DEFAULT_CONFIG)
+ 
+@@ -109,6 +111,29 @@ describe('smart context configuration', () => {
+     expect(contextSettingsFor(c, 'tiny').maxOutputTokens).toBe(512)
+   })
+ 
++  it('keeps a long-prompt-priced model under its price step, but leaves single-price models alone', () => {
++    let c = addProviderFromPreset(base, findPreset('anthropic')!)
++    c = activate(c, 'anthropic', 'claude-haiku-5-5')
++    const session = (model: string) => ({ config: { model } }) as Session
++
++    const haiku = contextStatus(session('claude-haiku-5-5'), contextSettingsFor(c, 'claude-haiku-5-5'))
++    expect(haiku.requestBudgetTokens).toBe(Math.floor(100_000 * LONG_PROMPT_MARGIN))
++
++    const sonnet = contextStatus(session('claude-sonnet-5-5'), contextSettingsFor(c, 'claude-sonnet-5-5'))
++    expect(sonnet.requestBudgetTokens).toBeGreaterThan(100_000)
++
++    // A window set by hand wins over the cap.
++    const globalManual = { ...c, context: { ...c.context, windowTokens: 500_000 } }
++    expect(contextStatus(session('claude-haiku-5-5'), contextSettingsFor(globalManual, 'claude-haiku-5-5')).requestBudgetTokens).toBeGreaterThan(
++      Math.floor(100_000 * LONG_PROMPT_MARGIN),
++    )
++
++    const perModelManual = setModelContext(c, 'anthropic', 'claude-haiku-5-5', { contextWindow: 500_000 })
++    expect(contextStatus(session('claude-haiku-5-5'), contextSettingsFor(perModelManual, 'claude-haiku-5-5')).requestBudgetTokens).toBeGreaterThan(
++      Math.floor(100_000 * LONG_PROMPT_MARGIN),
++    )
++  })
++
+   it('parses human token values', () => {
+     expect(parseTokens('128k')).toBe(128_000)
+     expect(parseTokens('1m')).toBe(1_000_000)

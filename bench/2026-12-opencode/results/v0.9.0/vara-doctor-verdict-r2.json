@@ -1,0 +1,27 @@
+{
+  "agent": "vara",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": 2,
+  "at": "2026-12-22T21:21:35.859Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Fixed `vara doctor` so it no longer reports the provider as ok just because a key is stored. It now sends one tiny request with the existing `checkModel` from src/llm/discovery.ts (same check as `vara setup`) and reports the result, unless `--offline` is passed. Exported pure `providerVerdict(label, r)` from src/doctor.tsx: ok → `{ ok: true }` with \"answered in <N>ms\"; unknown/busy (e.g. 429) → `{ ok: false, optional: true }` warning; refusal (e.g. 403) → `{ ok: false }` with the detail pointing to `vara setup`. No key keeps the existing \"no API key — run: vara setup\" line, and `--offline` never contacts the provider. Added tests/doctor.test.ts covering the pure function and end-to-end doctor behaviour against a local fake HTTP provider.",
+  "proof": null,
+  "ms": 793802,
+  "waitingMs": 580203,
+  "requests": 26,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 509442,
+    "cached": 469632,
+    "out": 13534
+  },
+  "costUsd": 0.015500795999999999
+}

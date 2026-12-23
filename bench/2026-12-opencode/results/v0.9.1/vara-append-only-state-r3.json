@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "append-only-state",
+  "level": "hard",
+  "rep": 3,
+  "at": "2026-12-23T02:02:30.375Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "14 passed (14)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "State notes are now persisted in the session (session.stateNotes) outside the transcript, anchored to the transcript position after which they were sent. Each work turn records exactly one note the first time its request is built; later requests replay every earlier note verbatim in its original position, so request N is an exact prefix of request N+1, the newest note stays last, the transcript never contains [STATE] messages, and save/load preserves the notes.",
+  "ms": 522025,
+  "waitingMs": 266994,
+  "requests": 20,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 544172,
+    "cached": 497536,
+    "out": 15580
+  },
+  "costUsd": 0.017836008
+}

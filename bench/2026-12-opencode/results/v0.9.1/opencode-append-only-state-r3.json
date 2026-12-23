@@ -1,0 +1,27 @@
+{
+  "agent": "opencode",
+  "task": "append-only-state",
+  "level": "hard",
+  "rep": 3,
+  "at": "2026-12-23T02:02:50.390Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "14 passed (14)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "finished",
+  "ms": 304129,
+  "waitingMs": 147798,
+  "requests": 11,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 430213,
+    "cached": 365824,
+    "out": 11774
+  },
+  "costUsd": 0.017820222,
+  "end": "stop",
+  "saidDone": true
+}

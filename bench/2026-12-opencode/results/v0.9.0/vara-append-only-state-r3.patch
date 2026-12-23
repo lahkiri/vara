@@ -1,0 +1,114 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index 3a6da74..eb25532 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -434,14 +434,18 @@ export class Engine {
+       this.session,
+       this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens },
+     ).requestBudgetTokens
++    const notes = this.session.stateNotes ?? []
++    // Notes whose anchor message was folded/dropped still belong in the history:
++    // before the first kept message that came after them.
++    const noteAt = (idx: number): ModelMessage[] =>
++      notes.filter((n) => n.afterIndex === idx).map((n) => ({ role: 'user' as const, content: n.content }))
+ 
+     // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
+     // output is dropped first (it is the least reusable); the most recent
+     // messages always survive so the model keeps its working state.
+-    const kept: ModelMessage[] = []
++    const kept: Array<{ idx: number; msg: ModelMessage }> = []
+     const summary = this.session.summary
+     let used = summary ? estimateTokens(summaryMessage(summary.text)) : 0
+-    let firstKept = false
+     for (let i = msgs.length - 1; i >= 0; i--) {
+       const m = msgs[i]!
+       // Folded into the summary: the model no longer carries it (the history still does).
+@@ -462,24 +466,45 @@ export class Engine {
+       const cost = estimateTokens(msg.content) + (msg.images?.length ?? 0) * IMAGE_TOKENS
+       if (used + cost > budget && kept.length > 0) {
+         if (m.role === 'tool') {
+-          kept.push({ ...msg, content: '[earlier tool output trimmed to save context]' })
++          kept.push({ idx: i, msg: { ...msg, content: '[earlier tool output trimmed to save context]' } })
+         } else if (!msg.toolCalls?.length) {
+           continue
+         } else {
+-          kept.push(msg)
++          kept.push({ idx: i, msg })
+           used += cost
+         }
+         continue
+       }
+       used += cost
+-      kept.push(msg)
+-      if (i === 0) firstKept = true
++      kept.push({ idx: i, msg })
++    }
++    const ordered = kept.reverse()
++    const out: ModelMessage[] = []
++    if (summary) out.push({ role: 'user', content: summaryMessage(summary.text) })
++    // Replay every frozen note at its original anchor so each request is an
++    // exact prefix of the next: request N's messages stay untouched and the
++    // newest note (anchored past the last message) rides at the end.
++    const emitted = new Set<number>()
++    const emitNotesBefore = (idx: number, inclusive: boolean): void => {
++      for (let n = 0; n < notes.length; n++) {
++        if (emitted.has(n)) continue
++        const anchor = notes[n]!.afterIndex
++        if (inclusive ? anchor <= idx : anchor < idx) {
++          emitted.add(n)
++          out.push({ role: 'user', content: notes[n]!.content })
++        }
++      }
++    }
++    // Notes anchored before the kept window (dropped/folded history) stay at the front.
++    emitNotesBefore(ordered.length ? ordered[0]!.idx : Number.POSITIVE_INFINITY, false)
++    for (const k of ordered) {
++      emitNotesBefore(k.idx, false)
++      out.push(k.msg)
++      emitNotesBefore(k.idx, true)
++    }
++    for (let n = 0; n < notes.length; n++) {
++      if (!emitted.has(n)) out.push({ role: 'user', content: notes[n]!.content })
+     }
+-    const out = kept.reverse()
+-    if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
+-    // The volatile situation (turn counter, recent evidence) rides at the END so
+-    // the system prompt and the conversation before it stay cache-identical.
+-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
+     return out
+   }
+ 
+@@ -814,6 +839,14 @@ export class Engine {
+     const toolDefs = toolDefinitions(this.session.config.mode, this.intent, toolSet)
+     this.lastOverheadChars = systemPrompt.length + JSON.stringify(toolDefs).length
+ 
++    // One [STATE] note per work turn, frozen at the position it is sent. It is
++    // never a transcript message, and it never moves afterwards: every request
++    // is an exact prefix of the next (prompt caching + replayed thinking).
++    if (isWorkIntent(this.intent) && this.depth === 0) {
++      const notes = (this.session.stateNotes ??= [])
++      notes.push({ afterIndex: this.session.transcript.length - 1, content: buildStateNote(this.session) })
++    }
++
+     try {
+       for await (const event of provider.chat({
+         system: systemPrompt,
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 61611cf..47b975c 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -188,6 +188,14 @@ export interface Session {
+   stateReason?: string
+   config: SessionConfig
+   transcript: TranscriptMessage[]
++  /**
++   * Frozen `[STATE]` notes, one per work turn, anchored to the transcript index
++   * that was last when the turn was requested. They are part of the model
++   * request (append-only, so prompt caches and replayed thinking stay valid)
++   * but never appear as messages in the transcript itself. Persisted with the
++   * session so a resumed run replays the exact same prefix.
++   */
++  stateNotes?: Array<{ afterIndex: number; content: string }>
+   followUps: FollowUp[]
+   evidence: EvidenceRecord[]
+   usage: Usage

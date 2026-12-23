@@ -1,0 +1,130 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index 3a6da74..ae45fb7 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -422,8 +422,23 @@ export class Engine {
+     return true
+   }
+ 
++  private ensureStateNote(): void {
++    if (!isWorkIntent(this.intent) || this.depth !== 0) return
++    const notes = (this.session.stateNotes ??= [])
++    const turn = this.session.usage.turns + 1
++    if (notes.some((n) => n.turn === turn)) return
++    notes.push({
++      after: this.session.transcript.length,
++      turn,
++      content: buildStateNote(this.session),
++      at: new Date().toISOString(),
++    })
++  }
++
+   private toModelMessages(model: string): ModelMessage[] {
+     const msgs = this.session.transcript
++    this.ensureStateNote()
++    const notes = this.session.stateNotes ?? []
+     // Enforce the REAL token budget computed by context.ts (window minus reserved
+     // output minus safety margin) — not a fixed char threshold. A stress session
+     // reached 106k input tokens against a 64k window because this path ignored
+@@ -437,13 +452,36 @@ export class Engine {
+ 
+     // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
+     // output is dropped first (it is the least reusable); the most recent
+-    // messages always survive so the model keeps its working state.
++    // messages always survive so the model keeps its working state. State notes
++    // stay anchored after the transcript entry they followed when sent, so each
++    // request is an exact prefix of the next.
+     const kept: ModelMessage[] = []
+     const summary = this.session.summary
+     let used = summary ? estimateTokens(summaryMessage(summary.text)) : 0
+     let firstKept = false
+-    for (let i = msgs.length - 1; i >= 0; i--) {
+-      const m = msgs[i]!
++    let keptAnyMessage = false
++    const noteAt = new Map<number, typeof notes>()
++    for (const note of notes) {
++      const at = Math.min(Math.max(note.after, 0), msgs.length)
++      const list = noteAt.get(at) ?? []
++      list.push(note)
++      noteAt.set(at, list)
++    }
++    type Item = { kind: 'msg'; index: number; msg: TranscriptMessage } | { kind: 'note'; note: (typeof notes)[number] }
++    const items: Item[] = []
++    for (let i = 0; i <= msgs.length; i++) {
++      const here = noteAt.get(i)
++      if (here) for (const note of here) items.push({ kind: 'note', note })
++      if (i < msgs.length) items.push({ kind: 'msg', index: i, msg: msgs[i]! })
++    }
++    for (let idx = items.length - 1; idx >= 0; idx--) {
++      const item = items[idx]!
++      if (item.kind === 'note') {
++        used += estimateTokens(item.note.content)
++        kept.push({ role: 'user', content: item.note.content })
++        continue
++      }
++      const m = item.msg
+       // Folded into the summary: the model no longer carries it (the history still does).
+       if (m.summarized) continue
+       const sees = m.role === 'user' ? resolveImages(this.session.id, m.content, this.vision?.(model) ?? false) : null
+@@ -460,26 +498,26 @@ export class Engine {
+       // Likewise an assistant message carrying toolCalls must never be dropped:
+       // its tool results would then be orphaned. Only plain text is droppable.
+       const cost = estimateTokens(msg.content) + (msg.images?.length ?? 0) * IMAGE_TOKENS
+-      if (used + cost > budget && kept.length > 0) {
++      if (used + cost > budget && keptAnyMessage) {
+         if (m.role === 'tool') {
+           kept.push({ ...msg, content: '[earlier tool output trimmed to save context]' })
++          keptAnyMessage = true
+         } else if (!msg.toolCalls?.length) {
+           continue
+         } else {
+           kept.push(msg)
++          keptAnyMessage = true
+           used += cost
+         }
+         continue
+       }
+       used += cost
+       kept.push(msg)
+-      if (i === 0) firstKept = true
++      keptAnyMessage = true
++      if (item.index === 0) firstKept = true
+     }
+     const out = kept.reverse()
+     if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
+-    // The volatile situation (turn counter, recent evidence) rides at the END so
+-    // the system prompt and the conversation before it stay cache-identical.
+-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
+     return out
+   }
+ 
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 61611cf..ef5354d 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -62,6 +62,16 @@ export interface TranscriptMessage {
+   summarized?: boolean
+ }
+ 
++/** A [STATE] note sent with a work turn's model request, anchored to its position in the transcript. */
++export interface StateNote {
++  /** Transcript length at the time the note was appended to the request. */
++  after: number
++  /** Work turn number the note was built for. */
++  turn: number
++  content: string
++  at: string
++}
++
+ export interface FollowUp {
+   id: string
+   text: string
+@@ -188,6 +198,8 @@ export interface Session {
+   stateReason?: string
+   config: SessionConfig
+   transcript: TranscriptMessage[]
++  /** Per-work-turn [STATE] notes, kept out of the transcript so requests stay append-only. */
++  stateNotes?: StateNote[]
+   followUps: FollowUp[]
+   evidence: EvidenceRecord[]
+   usage: Usage

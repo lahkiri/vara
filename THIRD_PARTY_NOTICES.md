@@ -2,13 +2,13 @@
 
 **English** · [العربية](THIRD_PARTY_NOTICES.ar.md)
 
-This file records every piece of code borrowed or inspired from an outside project, with its source, version, licence and the changes made. The aim: protect VARA's independence and honour licence terms.
+What VARA takes from other projects: ideas that were rewritten, programs and fonts that ship beside it, and the libraries it uses. Each with its source and licence.
 
 ---
 
 ## The governing principle
 
-No file from an outside project is copied into VARA **as is**. What is taken is the *idea, algorithm or tool invocation*, then rewritten in VARA's style (plain TypeScript + zod + `ToolResult`) without heavyweight platforms (Effect, bun, drizzle, tree-sitter) that bring in dependencies and weaken independence.
+No **source code** from an outside project is copied into VARA. What ships unchanged beside it is listed under [What ships with VARA](#what-ships-with-vara). What is taken is the *idea, algorithm or tool invocation*, then rewritten in VARA's style (plain TypeScript + zod + `ToolResult`) without heavyweight platforms (Effect, bun, drizzle, tree-sitter) that bring in dependencies and weaken independence.
 
 ---
 
@@ -65,6 +65,21 @@ Because what was taken is ideas and design rather than "substantial portions of 
 
 ---
 
-## Other components
+## What ships with VARA
 
-No other project's code is currently adopted. Every dependency in `package.json` is a third-party library imported through npm under its published licence — their code is not copied into the repository. The licences of the libraries bundled into each release package are listed in that package's `THIRD_PARTY_LICENSES.txt`.
+| What | Where | Licence |
+| --- | --- | --- |
+| [proot](https://github.com/termux/proot) and its loader, from Termux, its code unchanged | the Android app: it runs Linux without root | GPL-2.0 |
+| [talloc](https://talloc.samba.org), the memory library proot uses | the Android app | LGPL-3.0 |
+| The rest of the app's native files, with versions and how each is rebuilt | [android/native/README.md](android/native/README.md) | as listed there |
+| AndroidX and Jetpack Compose | the Android app | Apache-2.0 |
+| IBM Plex Sans, Plex Mono and Plex Sans Arabic, and Bricolage Grotesque | the browser interface and the app | SIL Open Font License; the texts are in [ui/fonts](ui/fonts) |
+| [Node.js](https://github.com/nodejs/node/blob/main/LICENSE) | the packages for Windows, macOS and Linux | MIT, with the licences of its own parts |
+
+proot runs as a program of its own; VARA is not linked with it. The Linux systems a phone can install (Alpine, Ubuntu) are not in the app: it downloads them from their own servers.
+
+---
+
+## Libraries
+
+Every dependency in `package.json` is a third-party library imported through npm under its published licence — their code is not copied into the repository. The licences of the libraries bundled into each release package are listed in that package's `THIRD_PARTY_LICENSES.txt`.

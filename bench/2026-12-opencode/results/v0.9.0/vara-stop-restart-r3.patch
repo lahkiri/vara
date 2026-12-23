@@ -1,0 +1,32 @@
+diff --git a/src/core/runner.ts b/src/core/runner.ts
+index 7cf6637..eeb1d89 100644
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -24,13 +24,18 @@ export class SessionRunner {
+     private readonly extras: Pick<EngineOptions, 'loadSkills' | 'budgetFor' | 'routeModel' | 'thinkingLevel' | 'modePolicy' | 'swarm' | 'vision' | 'admin' | 'interactive' | 'extraTools' | 'memoryBlock' | 'mcpSummary' | 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> = {},
+   ) {}
+ 
++  /** True between pause() and the moment the stopped run has fully unwound. */
++  private stopping = false
++
+   get isRunning(): boolean {
+     return this.running
+   }
+ 
+   /** Queue text to be delivered at the next safe point (or on next start). */
+   send(text: string): void {
+-    if (this.running && this.engine) {
++    // While a stop is unwinding, the running engine will never deliver this:
++    // hold it so start() runs again with it instead of losing it.
++    if (this.running && this.engine && !this.stopping) {
+       this.engine.queueFollowUp(text)
+       return
+     }
+@@ -51,6 +56,7 @@ export class SessionRunner {
+     // The desktop kill switch: whatever the agent was about to do on the screen is cancelled at once.
+     killDesktop(this.session.id)
+     if (this.engine && this.running) {
++      this.stopping = true
+       this.engine.stop()
+       this.session.state = 'paused'
+       this.session.stateReason = 'Paused by the user.'

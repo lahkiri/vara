@@ -1,0 +1,32 @@
+name: Docker and a server
+
+# The commands of docs/DOCKER.md and docs/DEPLOYMENT.md §5-6, run as they are written: Docker Compose, a systemd
+# service, nginx and Caddy in front of it. No model and no key.
+on:
+  pull_request:
+    paths: ['Dockerfile', '.dockerignore', 'deploy/**', 'install.sh', 'src/server/**', 'package-lock.json', '.github/workflows/server.yml', 'scripts/server-check.sh']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/server-check.sh docker
+  systemd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && npm run build:ui && node scripts/package-release.mjs
+      - run: bash scripts/server-check.sh systemd
