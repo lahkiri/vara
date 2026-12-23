@@ -13,12 +13,14 @@ jobs:
   # The request names the agents to run: "vara opencode", or one of them.
   plan:
     runs-on: ubuntu-latest
-    outputs: { agents: '${{ steps.p.outputs.agents }}', ref: '${{ steps.p.outputs.ref }}' }
+    outputs: { agents: '${{ steps.p.outputs.agents }}', ref: '${{ steps.p.outputs.ref }}', tasks: '${{ steps.p.outputs.tasks }}' }
     steps:
       - uses: actions/checkout@v4
       - id: p
         run: |
           echo "agents=$(head -1 bench/2026-12-opencode/request.txt | sed 's/^[^:]*: *//' | tr -s ' ' '\n' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          tasks=$(sed -n 's/^tasks: *//p' bench/2026-12-opencode/request.txt)
+          echo "tasks=$(echo "${tasks:-py-interpreter gemini-tool-calls long-prompt-cap doctor-verdict stop-restart append-only-state}" | tr -s ' ' '\n' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
           echo "ref=$(sed -n 2p bench/2026-12-opencode/request.txt)" >> "$GITHUB_OUTPUT"
   run:
     needs: plan
@@ -30,7 +32,7 @@ jobs:
       max-parallel: 14
       matrix:
         rep: [1, 2, 3]
-        task: [py-interpreter, gemini-tool-calls, long-prompt-cap, doctor-verdict, stop-restart, append-only-state]
+        task: ${{ fromJson(needs.plan.outputs.tasks) }}
         agent: ${{ fromJson(needs.plan.outputs.agents) }}
     steps:
       - uses: actions/checkout@v4

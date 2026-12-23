@@ -1,3 +1,4 @@
-5: vara opencode
-c9455052b98a12c213cc8ed0ff38cbb086936d1f
-both agents again, with the code of the coming release
+6: vara
+17fdc3099ba218b3dcc3ae1829a27b99b70e85ea
+tasks: stop-restart append-only-state
+the two hard tasks alone, now that the thinking goes back
