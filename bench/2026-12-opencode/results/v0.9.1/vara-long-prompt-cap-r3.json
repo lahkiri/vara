@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "long-prompt-cap",
+  "level": "medium",
+  "rep": 3,
+  "at": "2026-12-23T01:56:13.029Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Added LONG_PROMPT_MARGIN = 0.7 to src/config/providers.ts and capped the request budget for models with a registry longPrompt price step at floor(aboveTokens * LONG_PROMPT_MARGIN), while leaving single-price models unchanged and letting manually configured windows win over the cap.",
+  "ms": 450148,
+  "waitingMs": 70599,
+  "requests": 15,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 451879,
+    "cached": 411008,
+    "out": 7786
+  },
+  "costUsd": 0.012035273999999999
+}

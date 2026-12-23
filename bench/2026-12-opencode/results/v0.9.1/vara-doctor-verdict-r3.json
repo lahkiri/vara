@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": 3,
+  "at": "2026-12-23T01:57:25.743Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "`vara doctor` now checks the active provider with `checkModel` unless `--offline` is passed. Added the pure `providerVerdict(label, r)` export in src/doctor.tsx: ok results report \"answered in <N>ms\", unknown/busy results (429) become optional warnings, and refusals fail non-optionally with \"run: vara setup\". The missing-key line is unchanged, and `--offline` skips the network call. Added unit and end-to-end tests covering all branches.",
+  "ms": 531756,
+  "waitingMs": 127392,
+  "requests": 22,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 808534,
+    "cached": 750848,
+    "out": 13361
+  },
+  "costUsd": 0.018922044
+}

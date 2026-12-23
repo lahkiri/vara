@@ -1,0 +1,27 @@
+{
+  "agent": "vara",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": 1,
+  "at": "2026-12-22T21:20:14.204Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "`vara doctor` no longer trusts a stored key: it runs the same `checkModel` probe `vara setup` uses (unless `--offline`) and reports the outcome through a new exported pure function `providerVerdict` in src/doctor.tsx — ok with \"answered in <N>ms\" for a real answer, an optional warning for a busy/unknown provider (HTTP 429), and a hard failure pointing at `vara setup` for a refusal (HTTP 403). A missing key still prints \"no API key — run: vara setup\".",
+  "proof": null,
+  "ms": 788133,
+  "waitingMs": 641931,
+  "requests": 33,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 650488,
+    "cached": 606080,
+    "out": 9352
+  },
+  "costUsd": 0.01409064
+}

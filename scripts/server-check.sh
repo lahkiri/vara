@@ -45,6 +45,19 @@ if [ "$1" = docker ]; then
   docker compose up -d && wait_up http://127.0.0.1:7777
   want "$(code -H "authorization: Bearer $T" http://127.0.0.1:7777/api/sessions)" 401 'the old link is dead'
   want "$(code -H "authorization: Bearer $N" http://127.0.0.1:7777/api/sessions)" 200 'the new one works'
+  step 'the backup'
+  docker compose stop
+  docker run --rm -v vara_vara-data:/data -v "$PWD":/out busybox tar czf /out/vara-data.tgz -C /data .
+  tar tzf vara-data.tgz | grep -q 'host/owner-token.sha256' && echo 'ok: the data is in it'
+  step 'more tools inside'
+  docker build -q -t vara:local - <<'EOF'
+FROM vara:local
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv && rm -rf /var/lib/apt/lists/*
+USER node
+EOF
+  docker compose up -d && wait_up http://127.0.0.1:7777
+  docker compose exec -T vara python3 --version
   step 'one container, without compose'
   docker compose down
   docker run -d --name vara -p 127.0.0.1:7777:7777 -v vara-one:/data -v "$PWD/workspace":/workspace vara:local

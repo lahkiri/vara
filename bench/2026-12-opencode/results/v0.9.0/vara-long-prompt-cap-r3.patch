@@ -1,0 +1,125 @@
+diff --git a/src/config/providers.ts b/src/config/providers.ts
+index 98ef0c5..bb8aa32 100644
+--- a/src/config/providers.ts
++++ b/src/config/providers.ts
+@@ -1,6 +1,7 @@
+ import type { VaraConfig, ProviderEntry, ModelEntry } from './config.js'
+ import type { ProviderPreset } from '../llm/presets.js'
+ import { contextWindowFromPattern, type ContextSettings } from '../core/context.js'
++export { LONG_PROMPT_MARGIN } from '../core/context.js'
+ import { findModel } from '../llm/registry.js'
+ import { effectiveLevel, thinkingSupport, visionSupport, type ThinkLevel, type ThinkSupport } from '../llm/capabilities.js'
+ 
+diff --git a/src/core/context.ts b/src/core/context.ts
+index 99e8f51..af3a5d7 100644
+--- a/src/core/context.ts
++++ b/src/core/context.ts
+@@ -1,4 +1,5 @@
+ import type { Session } from './types.js'
++import { findModel } from '../llm/registry.js'
+ 
+ /**
+  * Context accounting — Milestone 1 foundation.
+@@ -38,6 +39,14 @@ export interface ContextStatus {
+ /** Safety margin kept out of the request budget for prompt overhead. */
+ const SAFETY_MARGIN_TOKENS = 2_000
+ 
++/**
++ * Share of a long-prompt price step we allow the request budget to reach.
++ * Models that bill prompts above `longPrompt.aboveTokens` at a higher rate
++ * (Claude Haiku 5.5: 100K) must keep the request under that step, with room
++ * for the system prompt and token-estimate error.
++ */
++export const LONG_PROMPT_MARGIN = 0.7
++
+ /**
+  * High-confidence context-window registry. Only entries we are sure about;
+  * unknown models must fall through to the marked fallback — we never invent
+@@ -86,14 +95,25 @@ export function resolveWindow(model: string, settings: ContextSettings): {
+   return { windowTokens: FALLBACK_WINDOW_TOKENS, source: 'fallback' }
+ }
+ 
+-/** Everything needed to display and enforce context usage for a session. */
++/**
++ * Everything needed to display and enforce context usage for a session.
++ *
++ * A model with a long-prompt price step (Claude Haiku 5.5 charges far more
++ * above 100K tokens) must not let its request budget grow past the step, or
++ * every call in a long session is billed at the higher rate. The cap never
++ * overrides a window the user set by hand.
++ */
+ export function contextStatus(session: Session, settings: ContextSettings): ContextStatus {
+   const { windowTokens, source } = resolveWindow(session.config.model ?? '', settings)
++  const raw = Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS)
++  const manual = source === 'configured'
++  const step = manual ? undefined : findModel(session.config.model ?? '')?.longPrompt
++  const cap = step ? Math.floor(step.aboveTokens * LONG_PROMPT_MARGIN) : Infinity
+   return {
+     windowTokens,
+     source,
+     maxOutputTokens: settings.maxOutputTokens,
+-    requestBudgetTokens: Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS),
++    requestBudgetTokens: Math.min(raw, cap),
+   }
+ }
+ 
+diff --git a/tests/context.test.ts b/tests/context.test.ts
+index 2082bb4..bd9b2a8 100644
+--- a/tests/context.test.ts
++++ b/tests/context.test.ts
+@@ -1,5 +1,7 @@
+ import { describe, expect, it } from 'vitest'
+-import { estimateTokens, estimateSessionTokens, formatTokens, resolveWindow, contextStatus } from '../src/core/context.js'
++import { estimateTokens, estimateSessionTokens, formatTokens, resolveWindow, contextStatus, LONG_PROMPT_MARGIN } from '../src/core/context.js'
++import { contextSettingsFor, ensureProviders, addProviderFromPreset, activate } from '../src/config/providers.js'
++import { findPreset } from '../src/llm/presets.js'
+ import { DEFAULT_CONFIG } from '../src/config/config.js'
+ import { createSession, CreateSessionInput } from '../src/core/session.js'
+ import type { Session } from '../src/core/types.js'
+@@ -54,3 +56,46 @@ describe('token estimation', () => {
+     expect(estimateSessionTokens(session)).toBeGreaterThan(500)
+   })
+ })
++
++describe('long-prompt price step', () => {
++  const sessionFor = (model: string): Session => {
++    const s = createSession(
++      CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'x', cwd: '/tmp/vara-ctx-test' }),
++      DEFAULT_CONFIG,
++    )
++    s.config.model = model
++    return s
++  }
++
++  it('keeps Claude Haiku 5.5 under its 100K step', () => {
++    const status = contextStatus(sessionFor('claude-haiku-5-5'), { maxOutputTokens: 4096 })
++    expect(status.requestBudgetTokens).toBe(Math.floor(100_000 * LONG_PROMPT_MARGIN))
++    expect(status.requestBudgetTokens).toBeLessThanOrEqual(70_000)
++  })
++
++  it('leaves a single-price model alone (Claude Sonnet 5.5 stays far above 100K)', () => {
++    const status = contextStatus(sessionFor('claude-sonnet-5-5'), { maxOutputTokens: 4096 })
++    expect(status.requestBudgetTokens).toBeGreaterThan(100_000)
++  })
++
++  it('lets a hand-set context window win over the cap', () => {
++    const s = sessionFor('claude-haiku-5-5')
++    const status = contextStatus(s, { windowTokens: 400_000, windowOrigin: 'configured', maxOutputTokens: 4096 })
++    expect(status.requestBudgetTokens).toBe(400_000 - 4096 - 2000)
++  })
++
++  it('applies the cap through contextSettingsFor(config, model), but not over a manual window', () => {
++    const config = activate(addProviderFromPreset(ensureProviders(DEFAULT_CONFIG), findPreset('anthropic')!), 'anthropic', 'claude-haiku-5-5')
++    const s = sessionFor('claude-haiku-5-5')
++    const status = contextStatus(s, contextSettingsFor(config, 'claude-haiku-5-5'))
++    expect(status.requestBudgetTokens).toBe(Math.floor(100_000 * LONG_PROMPT_MARGIN))
++
++    // A global manual window wins.
++    const manual = { ...config, context: { ...config.context, windowTokens: 500_000 } }
++    expect(contextStatus(s, contextSettingsFor(manual, 'claude-haiku-5-5')).requestBudgetTokens).toBeGreaterThan(70_000)
++
++    // A per-model manual window wins too.
++    const withModel = { ...config, providers: { ...config.providers, anthropic: { ...config.providers['anthropic']!, models: { ...config.providers['anthropic']!.models, 'claude-haiku-5-5': { status: 'unknown' as const, contextWindow: 500_000, contextSource: 'manual' as const } } } } }
++    expect(contextStatus(s, contextSettingsFor(withModel, 'claude-haiku-5-5')).requestBudgetTokens).toBeGreaterThan(70_000)
++  })
++})

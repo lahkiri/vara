@@ -1,0 +1,280 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index d599f7b..bfa6ad7 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -226,6 +226,7 @@ export class Engine {
+   private intent: SessionIntent = 'task'
+   private readonly emit: (event: EngineEvent) => void
+   private abort: AbortController | null = null
++  private stopRequested = false
+   private env: Record<string, string> = {}
+   private followUpsToInject: FollowUp[] = []
+   private failedClaims = 0
+@@ -323,11 +324,21 @@ export class Engine {
+   }
+ 
+   stop(): void {
++    this.stopRequested = true
+     for (const id of [...this.approvals.keys()]) this.resolveApproval(id, false, 'the run was stopped')
+     this.abort?.abort()
+     for (const c of this.children) c.stop()
+   }
+ 
++  private async pauseForStop(): Promise<'stop'> {
++    const reason = this.session.state === 'paused' && this.session.stateReason
++      ? this.session.stateReason
++      : 'Paused by you. State saved; send a message to resume.'
++    this.setState('paused', reason)
++    await this.save()
++    return 'stop'
++  }
++
+   private async save(): Promise<void> {
+     if (!this.ephemeral) await saveSession(this.session)
+   }
+@@ -542,6 +553,7 @@ export class Engine {
+ 
+   /** Runs until the session reaches a terminal or waiting state. */
+   async run(): Promise<Session> {
++    this.stopRequested = false
+     await this.prepareEnv()
+     this.session.pendingApprovals = undefined // a request from a run that died can no longer be answered
+     try {
+@@ -554,6 +566,10 @@ export class Engine {
+ 
+     for (;;) {
+       if (this.isTerminal()) break
++      if (this.stopRequested) {
++        await this.pauseForStop()
++        break
++      }
+ 
+       // Budgets bound WORK. A long conversation must not "exhaust" a session.
+       if (isWorkIntent(this.intent)) this.warnBudget()
+@@ -744,6 +760,7 @@ export class Engine {
+   }
+ 
+   private async runTurn(): Promise<'continue' | 'stop'> {
++    if (this.stopRequested) return this.pauseForStop()
+     this.emit({ type: 'turn', turn: this.session.usage.turns + 1 })
+     const ctx = this.toolContext()
+     const hasSkills = this.skills.length > 0
+@@ -840,6 +857,11 @@ export class Engine {
+       return 'stop'
+     }
+ 
++    if (this.stopRequested) {
++      this.recordModelCall(usage, 'Stopped by user before the response was applied.')
++      return this.pauseForStop()
++    }
++
+     this.session.usage.modelCalls += 1
+     // Every completed call is one ledger entry — successes and failures alike,
+     // so retries are counted exactly once each and never silently dropped.
+@@ -1024,6 +1046,8 @@ export class Engine {
+ 
+     this.lastTurnTools = { tools: turnTools, allOk: turnAllOk }
+ 
++    if (this.stopRequested) return this.pauseForStop()
++
+     // Tool-made images ride in one hidden engine message after the tool results (providers need the results first).
+     if (shots.length) this.addMessage({ role: 'user', content: ['[ENGINE] Image(s) from your last tool call:', ...shots.slice(0, 4)].join(String.fromCharCode(10)) })
+ 
+diff --git a/src/core/runner.ts b/src/core/runner.ts
+index 7cf6637..49b4f8a 100644
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -13,6 +13,7 @@ import { killDesktop } from '../tools/desktop-tool.js'
+ export class SessionRunner {
+   private engine: Engine | null = null
+   private running = false
++  private stopping = false
+   private pendingFollowUps: string[] = []
+ 
+   constructor(
+@@ -30,7 +31,7 @@ export class SessionRunner {
+ 
+   /** Queue text to be delivered at the next safe point (or on next start). */
+   send(text: string): void {
+-    if (this.running && this.engine) {
++    if (this.running && this.engine && !this.stopping) {
+       this.engine.queueFollowUp(text)
+       return
+     }
+@@ -51,6 +52,7 @@ export class SessionRunner {
+     // The desktop kill switch: whatever the agent was about to do on the screen is cancelled at once.
+     killDesktop(this.session.id)
+     if (this.engine && this.running) {
++      this.stopping = true
+       this.engine.stop()
+       this.session.state = 'paused'
+       this.session.stateReason = 'Paused by the user.'
+@@ -61,23 +63,30 @@ export class SessionRunner {
+     if (this.running) return this.session
+     this.running = true
+ 
+-    this.engine = new Engine({
+-      session: this.session,
+-      provider: this.provider,
+-      model: this.model,
+-      contextSettings: this.contextSettings,
+-      ...this.extras,
+-      onEvent: this.onEvent,
+-    })
+-    for (const text of this.pendingFollowUps) this.engine.queueFollowUp(text)
+-    this.pendingFollowUps = []
+-
+     try {
+-      await this.engine.run()
++      do {
++        this.stopping = false
++        const engine = new Engine({
++          session: this.session,
++          provider: this.provider,
++          model: this.model,
++          contextSettings: this.contextSettings,
++          ...this.extras,
++          onEvent: this.onEvent,
++        })
++        this.engine = engine
++        for (const text of this.pendingFollowUps) engine.queueFollowUp(text)
++        this.pendingFollowUps = []
++
++        try {
++          await engine.run()
++        } finally {
++          this.engine = null
++          await saveSession(this.session)
++        }
++      } while (this.pendingFollowUps.length > 0)
+     } finally {
+       this.running = false
+-      this.engine = null
+-      await saveSession(this.session)
+     }
+     return this.session
+   }
+diff --git a/tests/runner-stop-regression.test.ts b/tests/runner-stop-regression.test.ts
+new file mode 100644
+index 0000000..a27c884
+--- /dev/null
++++ b/tests/runner-stop-regression.test.ts
+@@ -0,0 +1,118 @@
++import { mkdtemp, rm } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterAll, beforeAll, describe, expect, it } from 'vitest'
++import { z } from 'zod'
++import type { Provider, ProviderRequest, ProviderEvent, AssistantTurn } from '../src/llm/provider.js'
++import { DEFAULT_CONFIG } from '../src/config/config.js'
++
++let workdir: string
++let Engine: typeof import('../src/core/engine.js').Engine
++let SessionRunner: typeof import('../src/core/runner.js').SessionRunner
++let createSession: typeof import('../src/core/session.js').createSession
++let CreateSessionInput: typeof import('../src/core/session.js').CreateSessionInput
++
++function deferred<T>() {
++  let resolve!: (v: T) => void
++  const promise = new Promise<T>((r) => (resolve = r))
++  return { promise, resolve }
++}
++
++class SlowProvider implements Provider {
++  id = 'openai' as const
++  requests: ProviderRequest[] = []
++  gates: Array<ReturnType<typeof deferred<void>>> = []
++  constructor(private readonly script: AssistantTurn[]) {}
++  async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
++    this.requests.push(JSON.parse(JSON.stringify({ ...req, signal: undefined })) as ProviderRequest)
++    const gate = this.gates.shift()
++    if (gate) await gate.promise
++    const turn = this.script.shift() ?? { content: 'fallback', toolCalls: [] }
++    if (turn.content) yield { type: 'text', delta: turn.content }
++    yield { type: 'done', result: turn }
++  }
++}
++
++beforeAll(async () => {
++  workdir = await mkdtemp(join(tmpdir(), 'vara-stop-'))
++  const s = await import('../src/core/session.js')
++  createSession = s.createSession
++  CreateSessionInput = s.CreateSessionInput
++  Engine = (await import('../src/core/engine.js')).Engine
++  SessionRunner = (await import('../src/core/runner.js')).SessionRunner
++})
++afterAll(async () => {
++  await rm(workdir, { recursive: true, force: true })
++})
++
++function makeSession(over: Record<string, unknown> = {}) {
++  return createSession(CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'Build a tiny thing', acceptance: ['it runs'], cwd: workdir, verifyCommand: 'node -e "process.exit(0)"', ...over }), DEFAULT_CONFIG)
++}
++
++const waitFor = async (cond: () => boolean) => {
++  for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 5))
++  expect(cond()).toBe(true)
++}
++
++describe('stop regressions', () => {
++  it('a message sent while stopping restarts the session and reaches the provider', async () => {
++    const session = makeSession()
++    const provider = new SlowProvider([
++      { content: 'old reply', toolCalls: [] },
++      { content: '', toolCalls: [{ id: 'q1', name: 'ask_user', arguments: JSON.stringify({ question: 'follow up?' }) }] },
++      { content: '', toolCalls: [{ id: 'q2', name: 'ask_user', arguments: JSON.stringify({ question: 'later?' }) }] },
++    ])
++    const gate = deferred<void>()
++    provider.gates.push(gate)
++    const runner = new SessionRunner(session, provider, undefined, () => {})
++    const starting = runner.start()
++    await waitFor(() => provider.requests.length === 1)
++    runner.pause()
++    runner.send('follow up message')
++    gate.resolve()
++    await starting
++    expect(runner.isRunning).toBe(false)
++    expect(provider.requests.length).toBeGreaterThanOrEqual(2)
++    expect(provider.requests[1]!.messages.map((m) => m.content).join('\n')).toContain('follow up message')
++    expect(session.followUps).toHaveLength(1)
++    expect(session.followUps[0]!.appliedAtTurn).toBeDefined()
++
++    runner.send('later message')
++    await runner.start()
++    expect(provider.requests[2]!.messages.map((m) => m.content).join('\n')).toContain('later message')
++    expect(runner.isRunning).toBe(false)
++  })
++
++  it('a stop pressed while a tool runs pauses before the next model call', async () => {
++    const session = makeSession()
++    let engine!: InstanceType<typeof Engine>
++    const toolGate = deferred<void>()
++    const provider = new SlowProvider([
++      { content: '', toolCalls: [{ id: 't1', name: 'slow_tool', arguments: '{}' }] },
++      { content: 'should not be requested', toolCalls: [] },
++    ])
++    const slowTool = {
++      name: 'slow_tool',
++      description: 'waits',
++      schema: z.object({}),
++      readonly: true,
++      async execute() {
++        await toolGate.promise
++        return { ok: true, output: 'done' }
++      },
++    }
++    engine = new Engine({
++      session,
++      provider,
++      extraTools: () => [slowTool as never],
++      onEvent: (e) => {
++        if (e.type === 'tool_start') setImmediate(() => engine.stop())
++      },
++    })
++    const running = engine.run()
++    setTimeout(() => toolGate.resolve(), 20)
++    await running
++    expect(provider.requests).toHaveLength(1)
++    expect(session.state).toBe('paused')
++  })
++})

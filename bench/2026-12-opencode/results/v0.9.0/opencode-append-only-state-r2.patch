@@ -1,0 +1,151 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index 3a6da74..0f33653 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -422,6 +422,26 @@ export class Engine {
+     return true
+   }
+ 
++  /**
++   * The [STATE] notes for this session, creating the current work turn's note
++   * once and anchoring it at the current end of the transcript. Anchoring is
++   * what keeps later requests append-only: the note stays where it was sent.
++   */
++  private stateNotes(): Array<{ after: number; turn: number; content: string; at: string }> {
++    if (!isWorkIntent(this.intent) || this.depth !== 0) return []
++    const notes = (this.session.stateNotes ??= [])
++    const turn = this.session.usage.turns + 1
++    if (!notes.some((n) => n.turn === turn)) {
++      notes.push({
++        after: this.session.transcript.length,
++        turn,
++        content: buildStateNote(this.session),
++        at: new Date().toISOString(),
++      })
++    }
++    return notes
++  }
++
+   private toModelMessages(model: string): ModelMessage[] {
+     const msgs = this.session.transcript
+     // Enforce the REAL token budget computed by context.ts (window minus reserved
+@@ -435,14 +455,17 @@ export class Engine {
+       this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens },
+     ).requestBudgetTokens
+ 
+-    // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
+-    // output is dropped first (it is the least reusable); the most recent
+-    // messages always survive so the model keeps its working state.
+-    const kept: ModelMessage[] = []
+-    const summary = this.session.summary
+-    let used = summary ? estimateTokens(summaryMessage(summary.text)) : 0
+-    let firstKept = false
+-    for (let i = msgs.length - 1; i >= 0; i--) {
++    const notes = this.stateNotes()
++    type Entry = { kind: 'msg'; index: number; msg: ModelMessage } | { kind: 'note'; msg: ModelMessage }
++    const entries: Entry[] = []
++    const sortedNotes = [...notes].sort((a, b) => a.after - b.after)
++    let noteIndex = 0
++    for (let i = 0; i <= msgs.length; i++) {
++      while (noteIndex < sortedNotes.length && Math.min(Math.max(sortedNotes[noteIndex]!.after, 0), msgs.length) === i) {
++        entries.push({ kind: 'note', msg: { role: 'user', content: sortedNotes[noteIndex]!.content } })
++        noteIndex++
++      }
++      if (i === msgs.length) break
+       const m = msgs[i]!
+       // Folded into the summary: the model no longer carries it (the history still does).
+       if (m.summarized) continue
+@@ -455,13 +478,32 @@ export class Engine {
+         ...(m.toolCallId ? { toolCallId: m.toolCallId } : {}),
+         ...(m.reasoning?.length ? { reasoning: m.reasoning } : {}),
+       }
++      entries.push({ kind: 'msg', index: i, msg })
++    }
++    if (noteIndex < sortedNotes.length) {
++      while (noteIndex < sortedNotes.length) {
++        entries.push({ kind: 'note', msg: { role: 'user', content: sortedNotes[noteIndex]!.content } })
++        noteIndex++
++      }
++    }
++
++    // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
++    // output is dropped first (it is the least reusable); the most recent
++    // messages always survive so the model keeps its working state.
++    const kept: ModelMessage[] = []
++    const summary = this.session.summary
++    let used = summary ? estimateTokens(summaryMessage(summary.text)) : 0
++    let firstKept = false
++    for (let e = entries.length - 1; e >= 0; e--) {
++      const entry = entries[e]!
++      const msg = entry.msg
+       // A tool result is allowed to be replaced with a marker (cheaper), never
+       // silently dropped — dropping it would orphan its assistant tool_call.
+       // Likewise an assistant message carrying toolCalls must never be dropped:
+       // its tool results would then be orphaned. Only plain text is droppable.
+       const cost = estimateTokens(msg.content) + (msg.images?.length ?? 0) * IMAGE_TOKENS
+       if (used + cost > budget && kept.length > 0) {
+-        if (m.role === 'tool') {
++        if (entry.kind === 'msg' && msgs[entry.index]!.role === 'tool') {
+           kept.push({ ...msg, content: '[earlier tool output trimmed to save context]' })
+         } else if (!msg.toolCalls?.length) {
+           continue
+@@ -473,13 +515,10 @@ export class Engine {
+       }
+       used += cost
+       kept.push(msg)
+-      if (i === 0) firstKept = true
++      if (entry.kind === 'msg' && entry.index === 0) firstKept = true
+     }
+     const out = kept.reverse()
+     if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
+-    // The volatile situation (turn counter, recent evidence) rides at the END so
+-    // the system prompt and the conversation before it stay cache-identical.
+-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
+     return out
+   }
+ 
+diff --git a/src/core/session.ts b/src/core/session.ts
+index e503459..e7a4923 100644
+--- a/src/core/session.ts
++++ b/src/core/session.ts
+@@ -66,6 +66,7 @@ export function createSession(input: CreateSessionInput, config: VaraConfig): Se
+       unpricedCalls: 0,
+     },
+     modelCalls: [],
++    stateNotes: [],
+     lastProgressTurn: 0,
+   }
+ }
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 61611cf..b6ba0c7 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -173,6 +173,15 @@ export interface SessionConfig {
+   auto?: boolean
+ }
+ 
++export interface StateNote {
++  /** Number of transcript messages that existed when this note was first sent. */
++  after: number
++  /** 1-based work turn this note belongs to. */
++  turn: number
++  content: string
++  at: string
++}
++
+ export interface Session {
+   id: string
+   createdAt: string
+@@ -221,6 +230,12 @@ export interface Session {
+   shared?: boolean
+   /** Last turn index that produced a tool call or text — used for no-progress detection. */
+   lastProgressTurn: number
++  /**
++   * Trailing [STATE] notes sent to the model on work turns. Kept out of the
++   * transcript (they are not conversation) but persisted so each stays at the
++   * exact position where it was sent and requests remain append-only.
++   */
++  stateNotes?: StateNote[]
+ }
+ 
+ /** A change the agent asked to make to its own setup, waiting for the user's yes or no. */

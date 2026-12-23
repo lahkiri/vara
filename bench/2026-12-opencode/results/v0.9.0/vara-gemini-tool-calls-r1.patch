@@ -1,0 +1,285 @@
+diff --git a/src/llm/openai.ts b/src/llm/openai.ts
+index 47dee17..d442926 100644
+--- a/src/llm/openai.ts
++++ b/src/llm/openai.ts
+@@ -138,7 +138,16 @@ export function openaiProvider(config: ProviderConfig): Provider {
+       let content = ''
+       let reasoningContent = ''
+       let usage: NormalizedUsage | null = null
++      // Streamed tool calls, keyed by the slot they are assembled in.
+       const calls = new Map<number, { id: string; name: string; arguments: string }>()
++      // Slot of the call we are currently assembling for deltas that carry no
++      // `index` (Gemini's OpenAI-compatible endpoint omits it).
++      let openSlot: number | null = null
++      const freshSlot = (): number => {
++        let slot = 0
++        for (const key of calls.keys()) if (key >= slot) slot = key + 1
++        return slot
++      }
+ 
+       for await (const payload of readSSE(response)) {
+         let chunk: {
+@@ -146,7 +155,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
+             delta?: {
+               content?: string
+               reasoning_content?: string
+-              tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>
++              tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>
+             }
+           }>
+           usage?: {
+@@ -192,11 +201,60 @@ export function openaiProvider(config: ProviderConfig): Provider {
+           yield { type: 'text', delta: delta.content }
+         }
+         for (const tc of delta?.tool_calls ?? []) {
+-          const existing = calls.get(tc.index) ?? { id: tc.id ?? `call_${tc.index}`, name: '', arguments: '' }
+-          if (tc.id) existing.id = tc.id
+-          if (tc.function?.name) existing.name += tc.function.name
+-          if (tc.function?.arguments) existing.arguments += tc.function.arguments
+-          calls.set(tc.index, existing)
++          const hasIndex = typeof tc.index === 'number'
++          const id = tc.id
++          const name = tc.function?.name ?? ''
++          const args = tc.function?.arguments ?? ''
++          // Indexed deltas (OpenAI-style) are assembled by slot exactly as before:
++          // arguments arrive in pieces against the call's index. A fresh id landing
++          // in an occupied slot means the provider reused the index, so it gets a
++          // slot of its own instead of being glued onto the earlier call.
++          if (hasIndex) {
++            const index = tc.index as number
++            let slot = index
++            const occupant = calls.get(slot)
++            if (id && occupant && occupant.id !== id) {
++              const idSlot = [...calls.entries()].find(([, c]) => c.id === id)?.[0]
++              slot = idSlot ?? freshSlot()
++            }
++            const existing = calls.get(slot) ?? { id: id ?? `call_${slot}`, name: '', arguments: '' }
++            if (id) existing.id = id
++            if (name) existing.name += name
++            if (args) existing.arguments += args
++            calls.set(slot, existing)
++            openSlot = slot
++            continue
++          }
++          // No index: Gemini's endpoint sends every tool call whole, each with its
++          // own id and name. Never glue one onto another.
++          if (id && name) {
++            const known = [...calls.entries()].find(([, c]) => c.id === id)?.[0]
++            const slot = known ?? freshSlot()
++            const existing = calls.get(slot)
++            if (!existing) {
++              calls.set(slot, { id, name, arguments: args })
++            } else {
++              // A whole call repeated in a later chunk replaces itself rather than
++              // appending, so its name and arguments are not doubled.
++              existing.name = name
++              if (args) existing.arguments = args
++            }
++            openSlot = null
++            continue
++          }
++          let slot: number = openSlot ?? -1
++          if (slot === -1) {
++            // No index and no earlier open call: a continuation of the call with
++            // this id if we already have it, otherwise a brand new call.
++            const known = id ? [...calls.entries()].find(([, c]) => c.id === id)?.[0] : undefined
++            slot = known ?? freshSlot()
++          }
++          const existing = calls.get(slot) ?? { id: id ?? `call_${slot}`, name: '', arguments: '' }
++          if (id) existing.id = id
++          if (name) existing.name += name
++          if (args) existing.arguments += args
++          calls.set(slot, existing)
++          openSlot = slot
+         }
+       }
+ 
+diff --git a/tests/openai-tool-calls.test.ts b/tests/openai-tool-calls.test.ts
+new file mode 100644
+index 0000000..d41f237
+--- /dev/null
++++ b/tests/openai-tool-calls.test.ts
+@@ -0,0 +1,183 @@
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { openaiProvider } from '../src/llm/openai.js'
++import type { ProviderConfig, ProviderEvent } from '../src/llm/provider.js'
++
++/** Build a fake SSE response from raw `data:` frames. */
++function sseResponse(frames: string[]): Response {
++  const encoder = new TextEncoder()
++  const stream = new ReadableStream<Uint8Array>({
++    start(controller) {
++      for (const frame of frames) controller.enqueue(encoder.encode(frame))
++      controller.close()
++    },
++  })
++  return new Response(stream, { status: 200 })
++}
++
++function sseJson(chunks: unknown[]): Response {
++  return sseResponse([
++    ...chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`),
++    'data: [DONE]\n\n',
++  ])
++}
++
++async function collect(chat: AsyncIterable<ProviderEvent>): Promise<ProviderEvent[]> {
++  const events: ProviderEvent[] = []
++  for await (const event of chat) events.push(event)
++  return events
++}
++
++async function toolCallsFor(chunks: unknown[]) {
++  vi.stubGlobal('fetch', vi.fn(async () => sseJson(chunks)))
++  const provider = openaiProvider(OPENAI_CONFIG)
++  const events = await collect(provider.chat({ system: 'sys', messages: [], tools: [], model: 'gemini-2.5-pro' }))
++  const done = events.find((e) => e.type === 'done')
++  if (done?.type !== 'done') throw new Error('expected done event')
++  return done.result.toolCalls ?? []
++}
++
++const OPENAI_CONFIG: ProviderConfig = {
++  id: 'openai',
++  baseUrl: 'https://fake.example/v1',
++  apiKey: 'sk-fake-key-for-tests',
++  model: 'gpt-4o',
++}
++
++afterEach(() => {
++  vi.unstubAllGlobals()
++})
++
++describe('parallel tool calls in one streamed reply', () => {
++  it('keeps several whole calls sent in ONE chunk without index apart (Gemini)', async () => {
++    // Gemini's OpenAI-compatible endpoint: every call arrives whole, in a single
++    // chunk, each with its own id, and no `index` field anywhere.
++    const calls = await toolCallsFor([
++      {
++        choices: [
++          {
++            delta: {
++              tool_calls: [
++                { id: 'call_aaa', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } },
++                { id: 'call_bbb', type: 'function', function: { name: 'read_file', arguments: '{"path":"b.ts"}' } },
++                { id: 'call_ccc', type: 'function', function: { name: 'shell', arguments: '{"command":"ls"}' } },
++              ],
++            },
++          },
++        ],
++      },
++    ])
++
++    expect(calls).toEqual([
++      { id: 'call_aaa', name: 'read_file', arguments: '{"path":"a.ts"}' },
++      { id: 'call_bbb', name: 'read_file', arguments: '{"path":"b.ts"}' },
++      { id: 'call_ccc', name: 'shell', arguments: '{"command":"ls"}' },
++    ])
++  })
++
++  it('keeps whole calls that arrive in separate chunks without index apart (Gemini)', async () => {
++    const calls = await toolCallsFor([
++      { choices: [{ delta: { tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } }] } }] },
++      { choices: [{ delta: { tool_calls: [{ id: 'call_2', type: 'function', function: { name: 'shell', arguments: '{"command":"ls"}' } }] } }] },
++    ])
++
++    expect(calls).toEqual([
++      { id: 'call_1', name: 'read_file', arguments: '{"path":"a.ts"}' },
++      { id: 'call_2', name: 'shell', arguments: '{"command":"ls"}' },
++    ])
++  })
++
++  it('keeps distinct calls apart even when a provider reuses the same index for both', async () => {
++    const calls = await toolCallsFor([
++      {
++        choices: [
++          {
++            delta: {
++              tool_calls: [
++                { index: 0, id: 'call_x', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } },
++                { index: 0, id: 'call_y', function: { name: 'shell', arguments: '{"command":"ls"}' } },
++              ],
++            },
++          },
++        ],
++      },
++    ])
++
++    expect(calls).toEqual([
++      { id: 'call_x', name: 'read_file', arguments: '{"path":"a.ts"}' },
++      { id: 'call_y', name: 'shell', arguments: '{"command":"ls"}' },
++    ])
++  })
++
++  it('does not double a whole call repeated in a later chunk with the same id', async () => {
++    const whole = { id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } }
++    const calls = await toolCallsFor([
++      { choices: [{ delta: { tool_calls: [whole] } }] },
++      { choices: [{ delta: { tool_calls: [whole] } }] },
++    ])
++
++    expect(calls).toEqual([{ id: 'call_1', name: 'read_file', arguments: '{"path":"a.ts"}' }])
++  })
++
++  it('still assembles OpenAI-style calls numbered with index whose arguments stream in pieces', async () => {
++    const calls = await toolCallsFor([
++      {
++        choices: [
++          {
++            delta: {
++              tool_calls: [
++                { index: 0, id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '' } },
++                { index: 1, id: 'call_2', type: 'function', function: { name: 'shell', arguments: '' } },
++              ],
++            },
++          },
++        ],
++      },
++      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{"pa' } }] } }] },
++      { choices: [{ delta: { tool_calls: [{ index: 1, function: { arguments: '{"command":' } }] } }] },
++      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'th":"a.ts"}' } }] } }] },
++      { choices: [{ delta: { tool_calls: [{ index: 1, function: { arguments: '"ls"}' } }] } }] },
++    ])
++
++    expect(calls).toEqual([
++      { id: 'call_1', name: 'read_file', arguments: '{"path":"a.ts"}' },
++      { id: 'call_2', name: 'shell', arguments: '{"command":"ls"}' },
++    ])
++  })
++
++  it('still joins a function name that streams in pieces under one index', async () => {
++    const calls = await toolCallsFor([
++      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'read_' } }] } }] },
++      { choices: [{ delta: { tool_calls: [{ index: 0, function: { name: 'file', arguments: '{"path":"a.ts"}' } }] } }] },
++    ])
++
++    expect(calls).toEqual([{ id: 'call_1', name: 'read_file', arguments: '{"path":"a.ts"}' }])
++  })
++
++  it('handles deltas with neither index nor id as one call (minimal providers)', async () => {
++    const calls = await toolCallsFor([
++      { choices: [{ delta: { tool_calls: [{ function: { name: 'read_file', arguments: '{"pa' } }] } }] },
++      { choices: [{ delta: { tool_calls: [{ function: { arguments: 'th":"a.ts"}' } }] } }] },
++    ])
++
++    expect(calls).toEqual([{ id: 'call_0', name: 'read_file', arguments: '{"path":"a.ts"}' }])
++  })
++
++  it('drops calls with no name and defaults empty arguments to {}', async () => {
++    const calls = await toolCallsFor([
++      {
++        choices: [
++          {
++            delta: {
++              tool_calls: [
++                { id: 'call_empty', function: { arguments: '{}' } },
++                { id: 'call_ok', function: { name: 'shell' } },
++              ],
++            },
++          },
++        ],
++      },
++    ])
++
++    expect(calls).toEqual([{ id: 'call_ok', name: 'shell', arguments: '{}' }])
++  })
++})

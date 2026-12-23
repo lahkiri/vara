@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": 2,
+  "at": "2026-12-23T01:46:03.392Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Fixed parallel tool calls from Gemini's OpenAI-compatible endpoint being glued into one broken call. In src/llm/openai.ts, streamed tool calls are now keyed by index when the provider sends one (OpenAI-style, arguments split across chunks - unchanged behavior), by id when index is absent (Gemini sends each call whole with its own id), and otherwise appended to the previous call or a fresh slot. Added tests/openai-tool-calls.test.ts covering Gemini chunks with ids and no index, several whole calls in one unindexed chunk, and OpenAI-style indexed chunked arguments.",
+  "ms": 254501,
+  "waitingMs": 109043,
+  "requests": 12,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 187995,
+    "cached": 165248,
+    "out": 5798
+  },
+  "costUsd": 0.007386593999999999
+}

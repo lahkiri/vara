@@ -1,0 +1,27 @@
+{
+  "agent": "opencode",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": 3,
+  "at": "2026-12-23T01:57:56.145Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "finished",
+  "ms": 201452,
+  "waitingMs": 25406,
+  "requests": 8,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 130275,
+    "cached": 104320,
+    "out": 3423
+  },
+  "costUsd": 0.00626001,
+  "end": "stop",
+  "saidDone": true
+}

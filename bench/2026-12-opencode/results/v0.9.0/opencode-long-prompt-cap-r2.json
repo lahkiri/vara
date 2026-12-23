@@ -1,0 +1,27 @@
+{
+  "agent": "opencode",
+  "task": "long-prompt-cap",
+  "level": "medium",
+  "rep": 2,
+  "at": "2026-12-22T21:42:34.190Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "finished",
+  "ms": 311359,
+  "waitingMs": 213259,
+  "requests": 9,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 163644,
+    "cached": 135936,
+    "out": 5851
+  },
+  "costUsd": 0.008074608,
+  "end": "stop",
+  "saidDone": true
+}

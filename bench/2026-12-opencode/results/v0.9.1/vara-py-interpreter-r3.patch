@@ -1,0 +1,115 @@
+diff --git a/src/tools/fs-tools.ts b/src/tools/fs-tools.ts
+index ff84c04..7b4350c 100644
+--- a/src/tools/fs-tools.ts
++++ b/src/tools/fs-tools.ts
+@@ -146,13 +146,21 @@ async function syntaxCheck(path: string): Promise<{ ok: boolean; message: string
+     const { execFile } = await import('node:child_process')
+     const { promisify } = await import('node:util')
+     const run = promisify(execFile)
+-    try {
+-      await run('python', ['-m', 'py_compile', path], { windowsHide: true })
+-      return { ok: true, message: 'py_compile ok' }
+-    } catch (err) {
+-      const e = err as { stderr?: string; stdout?: string }
+-      return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++    // Most Linux/macOS systems only install `python3`; Windows and some setups only
++    // have `python`. Try python3 first, then python. If neither exists there is no
++    // checker available (null), which is not a syntax failure.
++    for (const bin of ['python3', 'python']) {
++      try {
++        await run(bin, ['-m', 'py_compile', path], { windowsHide: true })
++        return { ok: true, message: 'py_compile ok' }
++      } catch (err) {
++        const code = (err as { code?: string }).code
++        if (code === 'ENOENT') continue
++        const e = err as { stderr?: string; stdout?: string }
++        return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++      }
+     }
++    return null
+   }
+   if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
+     const { execFile } = await import('node:child_process')
+diff --git a/tests/tools-verify.test.ts b/tests/tools-verify.test.ts
+index b9b5dec..6ad5d7c 100644
+--- a/tests/tools-verify.test.ts
++++ b/tests/tools-verify.test.ts
+@@ -57,6 +57,52 @@ describe('write_file verification (P0)', () => {
+     expect(result.output).toContain('py_compile ok')
+   })
+ 
++  it.skipIf(process.platform === 'win32')('accepts a valid .py file when only python3 exists (no python)', async () => {
++    const { execFileSync } = await import('node:child_process')
++    const { symlink } = await import('node:fs/promises')
++    const python3 = execFileSync('which', ['python3'], { encoding: 'utf8' }).trim()
++    const binDir = await mkdtemp(join(tmpdir(), 'vara-python3-only-'))
++    await symlink(python3, join(binDir, 'python3'))
++    const prev = process.env.PATH
++    process.env.PATH = binDir
++    try {
++      const result = await writeFileTool.execute(
++        { path: 'py3-only.py', content: 'def f():\n    return 1\n' },
++        ctx,
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).toContain('py_compile ok')
++
++      const broken = await writeFileTool.execute(
++        { path: 'py3-only-broken.py', content: 'def f(:\n    pass\n' },
++        ctx,
++      )
++      expect(broken.ok).toBe(false)
++      expect(broken.output).toContain('SYNTAX CHECK FAILED')
++    } finally {
++      process.env.PATH = prev
++      await rm(binDir, { recursive: true, force: true })
++    }
++  })
++
++  it.skipIf(process.platform === 'win32')('succeeds without claiming py_compile ran when no interpreter exists', async () => {
++    const emptyDir = await mkdtemp(join(tmpdir(), 'vara-no-python-'))
++    const prev = process.env.PATH
++    process.env.PATH = emptyDir
++    try {
++      const result = await writeFileTool.execute(
++        { path: 'no-checker.py', content: 'def f():\n    return 1\n' },
++        ctx,
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).toContain('read-back verified')
++      expect(result.output).not.toContain('py_compile')
++    } finally {
++      process.env.PATH = prev
++      await rm(emptyDir, { recursive: true, force: true })
++    }
++  })
++
+   it('rejects invalid .json at write time', async () => {
+     const result = await writeFileTool.execute({ path: 'bad.json', content: '{"a": 1,}' }, ctx)
+     expect(result.ok).toBe(false)
+@@ -87,6 +133,25 @@ describe('edit_file verification (P0)', () => {
+     expect(result.output).toContain('SYNTAX CHECK FAILED')
+   })
+ 
++  it.skipIf(process.platform === 'win32')('edits a valid .py file without claiming py_compile ran when no interpreter exists', async () => {
++    await writeFileTool.execute({ path: 'edit-no-checker.py', content: 'x = 1\n' }, ctx)
++    const emptyDir = await mkdtemp(join(tmpdir(), 'vara-no-python-edit-'))
++    const prev = process.env.PATH
++    process.env.PATH = emptyDir
++    try {
++      const result = await editFileTool.execute(
++        { path: 'edit-no-checker.py', oldString: 'x = 1', newString: 'x = 2' },
++        ctx,
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).toContain('read-back verified')
++      expect(result.output).not.toContain('py_compile')
++    } finally {
++      process.env.PATH = prev
++      await rm(emptyDir, { recursive: true, force: true })
++    }
++  })
++
+   it('matches and edits CRLF content even when oldString has LF line endings', async () => {
+     const { writeFile } = await import('node:fs/promises')
+     await writeFile(join(workdir, 'crlf.txt'), 'line1\r\nline2\r\nline3\r\n', 'utf8')

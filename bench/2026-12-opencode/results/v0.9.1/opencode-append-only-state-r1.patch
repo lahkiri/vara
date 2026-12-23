@@ -1,0 +1,103 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index 3a6da74..2ec0c28 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -435,6 +435,23 @@ export class Engine {
+       this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens },
+     ).requestBudgetTokens
+ 
++    // Interleave the persisted state notes with the transcript at the exact
++    // positions they were originally sent. Moving them to the end on every turn
++    // would break the provider's prompt cache prefix and Claude's thinking replay.
++    type Entry = { kind: 'msg'; index: number; source: TranscriptMessage } | { kind: 'note'; position: number; content: string }
++    const notesByAt = new Map<number, Array<{ position: number; content: string }>>()
++    for (const note of this.session.stateNotes ?? []) {
++      const at = Math.max(0, Math.min(note.at, msgs.length))
++      const list = notesByAt.get(at)
++      if (list) list.push({ position: note.at, content: note.content })
++      else notesByAt.set(at, [{ position: note.at, content: note.content }])
++    }
++    const entries: Entry[] = []
++    for (let i = 0; i <= msgs.length; i++) {
++      for (const note of notesByAt.get(i) ?? []) entries.push({ kind: 'note', position: note.position, content: note.content })
++      if (i < msgs.length) entries.push({ kind: 'msg', index: i, source: msgs[i]! })
++    }
++
+     // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
+     // output is dropped first (it is the least reusable); the most recent
+     // messages always survive so the model keeps its working state.
+@@ -442,8 +459,15 @@ export class Engine {
+     const summary = this.session.summary
+     let used = summary ? estimateTokens(summaryMessage(summary.text)) : 0
+     let firstKept = false
+-    for (let i = msgs.length - 1; i >= 0; i--) {
+-      const m = msgs[i]!
++    for (let j = entries.length - 1; j >= 0; j--) {
++      const entry = entries[j]!
++      if (entry.kind === 'note') {
++        const cost = estimateTokens(entry.content)
++        used += cost
++        kept.push({ role: 'user', content: entry.content })
++        continue
++      }
++      const m = entry.source
+       // Folded into the summary: the model no longer carries it (the history still does).
+       if (m.summarized) continue
+       const sees = m.role === 'user' ? resolveImages(this.session.id, m.content, this.vision?.(model) ?? false) : null
+@@ -473,13 +497,10 @@ export class Engine {
+       }
+       used += cost
+       kept.push(msg)
+-      if (i === 0) firstKept = true
++      if (entry.index === 0) firstKept = true
+     }
+     const out = kept.reverse()
+     if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
+-    // The volatile situation (turn counter, recent evidence) rides at the END so
+-    // the system prompt and the conversation before it stay cache-identical.
+-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
+     return out
+   }
+ 
+@@ -814,6 +835,13 @@ export class Engine {
+     const toolDefs = toolDefinitions(this.session.config.mode, this.intent, toolSet)
+     this.lastOverheadChars = systemPrompt.length + JSON.stringify(toolDefs).length
+ 
++    // Record the volatile state note at this exact point in the model context.
++    // It stays there on later turns, so each request is a strict prefix extension
++    // of the previous one (prompt caching + replayed reasoning blocks stay valid).
++    if (isWorkIntent(this.intent) && this.depth === 0) {
++      ;(this.session.stateNotes ??= []).push({ at: this.session.transcript.length, content: buildStateNote(this.session) })
++    }
++
+     try {
+       for await (const event of provider.chat({
+         system: systemPrompt,
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 61611cf..345131c 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -70,6 +70,14 @@ export interface FollowUp {
+   appliedAtTurn?: number
+ }
+ 
++/** A volatile state note sent with a work turn, kept at its exact model-context position so requests stay append-only. */
++export interface StateNote {
++  /** Number of transcript messages that existed when the note was sent. */
++  at: number
++  /** Exact text sent to the model. */
++  content: string
++}
++
+ export interface Budget {
+   maxTurns: number
+   maxDurationMs: number
+@@ -188,6 +196,8 @@ export interface Session {
+   stateReason?: string
+   config: SessionConfig
+   transcript: TranscriptMessage[]
++  /** State notes sent to the model, interleaved with transcript messages by index but never shown as transcript messages. */
++  stateNotes?: StateNote[]
+   followUps: FollowUp[]
+   evidence: EvidenceRecord[]
+   usage: Usage

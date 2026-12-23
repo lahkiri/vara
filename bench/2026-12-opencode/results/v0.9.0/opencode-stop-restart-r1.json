@@ -1,0 +1,27 @@
+{
+  "agent": "opencode",
+  "task": "stop-restart",
+  "level": "hard",
+  "rep": 1,
+  "at": "2026-12-22T21:35:12.021Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "1 passed (1)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "finished",
+  "ms": 660201,
+  "waitingMs": 186462,
+  "requests": 17,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 620463,
+    "cached": 560128,
+    "out": 15862
+  },
+  "costUsd": 0.020247834,
+  "end": "stop",
+  "saidDone": true
+}

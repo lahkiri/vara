@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "stop-restart",
+  "level": "hard",
+  "rep": 3,
+  "at": "2026-12-23T01:59:03.727Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "1 passed (1)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Fixed two related stop/pause bugs in SessionRunner and Engine. (1) SessionRunner.send() now keeps text in pendingFollowUps when a pause has been pressed during the current run (instead of queueing it into the dying engine where it was lost), and start() loops to start a fresh Engine run with those messages before returning, so the provider receives them and isRunning is false once that finishes; later send()+start() still works. (2) Engine now records stopRequested in stop() and checks it at the top of the run loop and of runTurn, so a stop pressed while a tool is running is not forgotten when the next model call would create a fresh AbortController — the run pauses instead. Added tests/runner.test.ts covering both scenarios.",
+  "ms": 738081,
+  "waitingMs": 393185,
+  "requests": 30,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 968330,
+    "cached": 915456,
+    "out": 15576
+  },
+  "costUsd": 0.020023067999999998
+}

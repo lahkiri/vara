@@ -6,9 +6,10 @@ What is still open, in order, and what is deliberately not planned. What is alre
 
 ## Before 1.0
 
-1. **Time on real machines.** The app has been used on one phone, desktop control has never been tried by hand on macOS or Linux, and most messaging apps and sign-in connectors have been tested against stand-ins, not the live services. Reports from other people's machines are the most useful contribution there is.
+1. **More people's machines.** VARA is installed and tested on Windows, macOS, Linux, Docker, a systemd server and an Android emulator with every change that touches them, and its owner uses it daily. What only other people can add: more phones, ARM servers, desktop control on macOS and Linux, and messaging apps and sign-ins against the live services. A report from your machine is the most useful contribution there is.
 2. **Numbers for the app.** Cold start, memory and battery on a cheap phone (`android/tools/measure.sh` writes the report), then fixes for what they show.
-3. **Does the help help?** The skills, the shorter instructions and the team of agents are tested for what they do, not for how much better the work gets. That needs runs with real models on real tasks, several times each ([EVAL](EVAL.md) has the harness).
+3. **More tasks, more models.** VARA has been compared with [Claude Code](BENCHMARK.md) and [OpenCode](BENCHMARK-OPENCODE.md) on real bugs of one TypeScript project. Next: other projects and languages, longer work, and more models, always with every number published. The same runs will show what each skill and the team of agents add.
+4. **Fewer requests.** VARA checks more than others, and pays for it. The same accuracy for less is the clearest thing to improve.
 
 ## Open, each with its reason
 

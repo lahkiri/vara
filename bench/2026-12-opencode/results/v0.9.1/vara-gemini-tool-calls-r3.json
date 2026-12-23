@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": 3,
+  "at": "2026-12-23T01:52:59.273Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Fixed `openaiProvider` in src/llm/openai.ts so tool calls without an `index` field (Gemini's OpenAI-compatible stream) are keyed by their own `id` instead of colliding under `undefined` and having their names/arguments concatenated. Indexed OpenAI-style streams still key by `index` and assemble split argument chunks exactly as before. Added tests in tests/openai-tools.test.ts covering Gemini whole calls (separate chunks and same chunk), no-index calls, and OpenAI-style indexed parallel calls with split arguments; confirmed the Gemini tests failed before the fix with the exact `read_fileread_fileshell` symptom.",
+  "ms": 214589,
+  "waitingMs": 26840,
+  "requests": 8,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 131639,
+    "cached": 107776,
+    "out": 5461
+  },
+  "costUsd": 0.007179377999999999
+}

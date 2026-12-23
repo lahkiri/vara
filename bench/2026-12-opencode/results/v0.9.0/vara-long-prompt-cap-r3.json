@@ -1,0 +1,27 @@
+{
+  "agent": "vara",
+  "task": "long-prompt-cap",
+  "level": "medium",
+  "rep": 3,
+  "at": "2026-12-22T21:25:50.522Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "contextStatus now caps the request budget at Math.floor(longPrompt.aboveTokens * 0.7) for registry models with a long-prompt price step (Claude Haiku 5.5: 70,000 instead of ~193,904), leaving single-price models (Claude Sonnet 5.5) untouched. Any user-set window (config.context.windowTokens or a model with contextSource 'manual') resolves to source 'configured' and bypasses the cap. LONG_PROMPT_MARGIN = 0.7 is exported from src/core/context.ts and re-exported from src/config/providers.ts. Added regression tests in tests/context.test.ts.",
+  "proof": null,
+  "ms": 1302688,
+  "waitingMs": 561920,
+  "requests": 48,
+  "failedRequests": 1,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 1060122,
+    "cached": 961664,
+    "out": 26079
+  },
+  "costUsd": 0.033301092
+}

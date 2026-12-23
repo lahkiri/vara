@@ -1,0 +1,77 @@
+diff --git a/src/tools/fs-tools.ts b/src/tools/fs-tools.ts
+index ff84c04..4c9c64f 100644
+--- a/src/tools/fs-tools.ts
++++ b/src/tools/fs-tools.ts
+@@ -146,13 +146,17 @@ async function syntaxCheck(path: string): Promise<{ ok: boolean; message: string
+     const { execFile } = await import('node:child_process')
+     const { promisify } = await import('node:util')
+     const run = promisify(execFile)
+-    try {
+-      await run('python', ['-m', 'py_compile', path], { windowsHide: true })
+-      return { ok: true, message: 'py_compile ok' }
+-    } catch (err) {
+-      const e = err as { stderr?: string; stdout?: string }
+-      return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++    for (const bin of ['python3', 'python']) {
++      try {
++        await run(bin, ['-m', 'py_compile', path], { windowsHide: true })
++        return { ok: true, message: 'py_compile ok' }
++      } catch (err) {
++        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue
++        const e = err as { stderr?: string; stdout?: string }
++        return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++      }
+     }
++    return null
+   }
+   if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
+     const { execFile } = await import('node:child_process')
+diff --git a/tests/tools-verify.test.ts b/tests/tools-verify.test.ts
+index b9b5dec..596d9d0 100644
+--- a/tests/tools-verify.test.ts
++++ b/tests/tools-verify.test.ts
+@@ -57,6 +57,44 @@ describe('write_file verification (P0)', () => {
+     expect(result.output).toContain('py_compile ok')
+   })
+ 
++  it('accepts a valid .py file when only python3 is available', async () => {
++    const bin = await mkdtemp(join(tmpdir(), 'vara-bin-'))
++    const saved = process.env.PATH
++    try {
++      const { symlink } = await import('node:fs/promises')
++      const { execFileSync } = await import('node:child_process')
++      const python3 = execFileSync('which', ['python3'], { encoding: 'utf8' }).trim()
++      await symlink(python3, join(bin, 'python3'))
++      process.env.PATH = bin
++      const result = await writeFileTool.execute(
++        { path: 'py3-only.py', content: 'def f():\n    return 1\n' },
++        ctx,
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).toContain('py_compile ok')
++    } finally {
++      process.env.PATH = saved
++      await rm(bin, { recursive: true, force: true })
++    }
++  })
++
++  it('succeeds without claiming a check when no Python interpreter exists', async () => {
++    const bin = await mkdtemp(join(tmpdir(), 'vara-bin-'))
++    const saved = process.env.PATH
++    try {
++      process.env.PATH = bin
++      const result = await writeFileTool.execute(
++        { path: 'no-python.py', content: 'def f():\n    return 1\n' },
++        ctx,
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).not.toContain('py_compile')
++    } finally {
++      process.env.PATH = saved
++      await rm(bin, { recursive: true, force: true })
++    }
++  })
++
+   it('rejects invalid .json at write time', async () => {
+     const result = await writeFileTool.execute({ path: 'bad.json', content: '{"a": 1,}' }, ctx)
+     expect(result.ok).toBe(false)

@@ -1,0 +1,13 @@
+diff --git a/src/core/runner.ts b/src/core/runner.ts
+index 7cf6637..c2ff27d 100644
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -13,6 +13,8 @@ import { killDesktop } from '../tools/desktop-tool.js'
+ export class SessionRunner {
+   private engine: Engine | null = null
+   private running = false
++  /** A pause/stop was requested for the run in flight: text sent now must wait for the next run. */
++  private stopping = false
+   private pendingFollowUps: string[] = []
+ 
+   constructor(

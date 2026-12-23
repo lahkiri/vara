@@ -1,0 +1,79 @@
+diff --git a/src/cli.tsx b/src/cli.tsx
+index 2b16bb3..6bc0943 100644
+--- a/src/cli.tsx
++++ b/src/cli.tsx
+@@ -49,7 +49,7 @@ Usage:
+   vara memory [list|add|edit|remove]   notes that persist between sessions (off until config.memory.enabled)
+   vara skills [proposals|show|approve|reject]   skills the agent proposed — nothing installs until you approve
+   vara schedule [add|list|run|logs|tick|daemon…]   recurring headless runs (off until you run: vara schedule enable; local owner only)
+-  vara doctor [--server]               check the install (interface, provider, git, ripgrep); --server also checks a service setup
++  vara doctor [--offline] [--server]   check the install (interface, provider, git, ripgrep); --offline skips the provider request; --server also checks a service setup
+   vara --version                       print the version
+   vara setup                           add providers, fetch & test their models, pick one (TUI)
+   vara providers                       list providers, key status and model health
+diff --git a/src/doctor.tsx b/src/doctor.tsx
+index bab2568..798b723 100644
+--- a/src/doctor.tsx
++++ b/src/doctor.tsx
+@@ -8,7 +8,8 @@ import { configFile, hostDir, VARA_HOME } from './config/paths.js'
+ import { realProbes, serverChecks } from './server/doctor-server.js'
+ import { uiAssets } from './server/ui-assets.js'
+ import { loadConfig } from './config/config.js'
+-import { keySource } from './runtime.js'
++import { keySource, resolveApiKey } from './runtime.js'
++import { checkModel, type CheckResult, type Endpoint } from './llm/discovery.js'
+ import { activeProviderName, ensureProviders } from './config/providers.js'
+ import { HomeScreen } from './tui/home.js'
+ 
+@@ -20,6 +21,13 @@ interface Check {
+   detail: string
+ }
+ 
++/** Turn a provider check result into the doctor's verdict. Pure so it is testable offline. */
++export function providerVerdict(label: string, r: CheckResult): { ok: boolean; optional?: boolean; detail: string } {
++  if (r.status === 'ok') return { ok: true, detail: `${label}: answered in ${r.latencyMs}ms` }
++  if (r.status === 'unknown') return { ok: false, optional: true, detail: `${label}: provider busy or unavailable — ${r.detail} (try again later)` }
++  return { ok: false, detail: `${label}: ${r.detail} — run: vara setup` }
++}
++
+ /** Render the start screen into memory: proves Ink, Yoga and React work in THIS build on THIS machine. */
+ async function uiRenders(): Promise<{ ok: boolean; detail: string }> {
+   const out = new PassThrough() as PassThrough & { columns: number; rows: number; isTTY: boolean }
+@@ -62,13 +70,30 @@ export async function doctorCommand(args: string[] = []): Promise<void> {
+     const config = ensureProviders(await loadConfig())
+     const name = activeProviderName(config)
+     const key = await keySource(config.provider)
+-    checks.push({
+-      name: 'Provider',
+-      ok: key !== 'none',
+-      // A missing key is the normal state of a fresh install, not a broken one.
+-      optional: true,
+-      detail: key === 'none' ? `${name}: no API key — run: vara setup` : `${name} · ${config.provider.model} (key: ${key})`,
+-    })
++    if (key === 'none') {
++      checks.push({
++        name: 'Provider',
++        ok: false,
++        // A missing key is the normal state of a fresh install, not a broken one.
++        optional: true,
++        detail: `${name}: no API key — run: vara setup`,
++      })
++    } else {
++      const label = `${name} · ${config.provider.model} (key: ${key})`
++      if (args.includes('--offline')) {
++        checks.push({ name: 'Provider', ok: true, detail: `${label} — not checked (--offline)` })
++      } else {
++        const type = config.provider.id
++        const ep: Endpoint = {
++          type,
++          baseUrl: config.provider.baseUrl || (type === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'),
++          apiKey: await resolveApiKey(config.provider),
++          ...(config.providers[name]?.flavor ? { flavor: config.providers[name]!.flavor } : {}),
++        }
++        const r = await checkModel(ep, config.provider.model)
++        checks.push({ name: 'Provider', ...providerVerdict(label, r) })
++      }
++    }
+   } catch (err) {
+     checks.push({ name: 'Provider', ok: false, detail: (err as Error).message.split('\n')[0] ?? 'config unreadable' })
+   }
