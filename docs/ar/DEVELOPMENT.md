@@ -243,7 +243,7 @@ npx tsx scripts/desktop-smoke.ts --move   # شاشة حقيقية: لقطة، ع
 
 ## 6. إرسال تغيير
 
-انظر [CONTRIBUTING.ar.md](../../CONTRIBUTING.ar.md) — قواعد الفروع والـ commits والمراجعة قبل الدفع.
+انظر [CONTRIBUTING.md](CONTRIBUTING.md) — قواعد الفروع والـ commits والمراجعة قبل الدفع.
 
 باختصار: فرع من `dev` لكل تغيير، ثم `npm run check`، ثم commit بـ Conventional Commits، ثم طلب دمج إلى `dev`.
 

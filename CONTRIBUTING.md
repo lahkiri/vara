@@ -1,6 +1,6 @@
 # Contributing — VARA
 
-**English** · [العربية](CONTRIBUTING.ar.md)
+**English** · [العربية](docs/ar/CONTRIBUTING.md)
 
 The rules are short on purpose: read them once, then get to work. Reports count as much as code: what happened on your machine, with your model, on your phone. Be kind to each other; the [code of conduct](CODE_OF_CONDUCT.md) says how.
 

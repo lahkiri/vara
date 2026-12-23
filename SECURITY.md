@@ -1,6 +1,6 @@
 # Security — VARA
 
-**English** · [العربية](SECURITY.ar.md)
+**English** · [العربية](docs/ar/SECURITY.md)
 
 VARA runs commands and changes files on your machine. A hole in it matters, so please report one privately.
 

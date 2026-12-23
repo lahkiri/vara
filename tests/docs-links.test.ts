@@ -40,7 +40,10 @@ describe('documentation links', () => {
   it('every guide exists in both languages', () => {
     const docs = files.filter((f) => /^docs\/[^/]+\.md$/.test(f)).map((f) => f.slice(5)).sort()
     const ar = files.filter((f) => /^docs\/ar\/[^/]+\.md$/.test(f)).map((f) => f.slice(8)).sort()
-    expect(ar).toEqual(docs)
-    for (const f of ['README', 'CHANGELOG', 'CONTRIBUTING', 'SECURITY', 'THIRD_PARTY_NOTICES', 'CODE_OF_CONDUCT']) expect(statSync(`${f}.ar.md`).size, f).toBeGreaterThan(100)
+    // The English ones are at the root, where GitHub looks for them; there it would pick the Arabic one first.
+    const community = ['CODE_OF_CONDUCT.md', 'CONTRIBUTING.md', 'SECURITY.md']
+    expect(ar).toEqual([...docs, ...community].sort())
+    for (const f of community) expect(statSync(f).size, f).toBeGreaterThan(100)
+    for (const f of ['README', 'CHANGELOG', 'THIRD_PARTY_NOTICES']) expect(statSync(`${f}.ar.md`).size, f).toBeGreaterThan(100)
   })
 })
