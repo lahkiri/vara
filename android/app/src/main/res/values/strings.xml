@@ -88,6 +88,12 @@
     <string name="s_unpair_go">Unpair</string>
     <string name="s_unpair_confirm">Unpair? You will have to pair again with a new code.</string>
     <string name="s_version">App %1$s, protocol %2$d</string>
+    <string name="lic_title">Licences</string>
+    <string name="lic_row">What VARA is made with, and its source</string>
+    <string name="lic_intro">VARA is free software under the MIT licence. It carries these programs, libraries and fonts by others. Tap one to read its licence.</string>
+    <string name="lic_source">Source code</string>
+    <string name="lic_source_open">Open this version\'s page</string>
+    <string name="lic_source_body">The complete source of proot, talloc and libandroid-shmem is there as vara-native-sources.tar.gz</string>
     <string name="cost_unknown">cost unknown</string>
     <string name="cost_at_least">at least $%1$s</string>
     <string name="cost_is">$%1$s</string>

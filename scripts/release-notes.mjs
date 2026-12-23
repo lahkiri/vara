@@ -22,6 +22,7 @@ const FILES = [
   ['macOS (Apple silicon)', /^vara-macos-arm64\.tar\.gz$/],
   ['Linux (x64)', /^vara-linux-x64\.tar\.gz$/],
   ['Android 8 or newer', /^vara-mobile-.*\.apk$/],
+  ['Source of proot, talloc and libandroid-shmem (in the Android app)', /^vara-native-sources\.tar\.gz$/],
 ]
 
 /** What the changelog says about a version. */

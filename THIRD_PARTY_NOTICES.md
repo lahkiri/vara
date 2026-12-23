@@ -69,14 +69,14 @@ Because what was taken is ideas and design rather than "substantial portions of 
 
 | What | Where | Licence |
 | --- | --- | --- |
-| [proot](https://github.com/termux/proot) and its loader, from Termux, its code unchanged | the Android app: it runs Linux without root | GPL-2.0 |
-| [talloc](https://talloc.samba.org), the memory library proot uses | the Android app | LGPL-3.0 |
-| The rest of the app's native files, with versions and how each is rebuilt | [android/native/README.md](android/native/README.md) | as listed there |
-| AndroidX and Jetpack Compose | the Android app | Apache-2.0 |
+| [proot](https://github.com/termux/proot) and its loader, from Termux, its code unchanged | the Android app: it runs Linux without root | GPL-2.0-or-later |
+| [talloc](https://talloc.samba.org), the memory library proot uses | the Android app | LGPL-3.0-or-later |
+| [libandroid-shmem](https://github.com/termux/libandroid-shmem), shared memory for proot | the Android app | BSD-3-Clause |
+| AndroidX, Jetpack Compose, Kotlin and kotlinx.coroutines | the Android app | Apache-2.0 |
 | IBM Plex Sans, Plex Mono and Plex Sans Arabic, and Bricolage Grotesque | the browser interface and the app | SIL Open Font License; the texts are in [ui/fonts](ui/fonts) |
 | [Node.js](https://github.com/nodejs/node/blob/main/LICENSE) | the packages for Windows, macOS and Linux | MIT, with the licences of its own parts |
 
-proot runs as a program of its own; VARA is not linked with it. The Linux systems a phone can install (Alpine, Ubuntu) are not in the app: it downloads them from their own servers.
+proot runs as a program of its own; VARA is not linked with it. The complete source of proot, talloc and libandroid-shmem, in the versions that ship, is in [android/native/sources](android/native/sources/README.md) and on every release page as `vara-native-sources.tar.gz`. The app shows every licence text under Settings → Licences; the packages for Windows, macOS and Linux carry them in `THIRD_PARTY_LICENSES.txt`, and `vara.mjs` at its end. The Linux systems a phone can install (Alpine, Ubuntu) are not in the app: it downloads them from their own servers.
 
 ---
 

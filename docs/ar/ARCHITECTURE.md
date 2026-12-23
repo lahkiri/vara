@@ -84,8 +84,8 @@
 | `src/*.ts(x)` | 7 | 1,130 | نقاط الدخول والربط (`cli` و`doctor` و`runtime` و`version`) |
 | **إجمالي `src/`** | **191** | **39,176** | |
 | `ui/src/` | 84 | 16,065 | منصّة عمل React: 55 مكوّناً + وحدات منطق خالصة (`layout` و`tabs` و`parity` و`swarm-model` و`md`) |
-| `android/app/` | 83 ملف Kotlin | 20,180 | تطبيق VARA Mobile (Jetpack Compose)؛ واختباراته الوحدوية واختبارات اللقطات 34 ملفاً / 4,410 سطراً |
-| `tests/` | 170 ملف اختبار | 24,155 | Vitest، يعمل على Linux وWindows وmacOS × Node 20/22 |
+| `android/app/` | 85 ملف Kotlin | 20,266 | تطبيق VARA Mobile (Jetpack Compose)؛ واختباراته الوحدوية واختبارات اللقطات 34 ملفاً / 4,410 سطراً |
+| `tests/` | 171 ملف اختبار | 24,215 | Vitest، يعمل على Linux وWindows وmacOS × Node 20/22 |
 
 اعتماديات التشغيل **أربع** فقط (`ink` و`react` و`zod`، و`qrcode-generator` لرمز QR في الربط؛ ويُبقي `tests/docs-size.test.ts` هذه الجملة مطابقة لـ `package.json`). أما عملاء HTTP/SSE وعميل MCP ومشغّل متصفح DevTools وخادم الملفات ومحلّل صيغة cron فمكتوبة على مكتبة Node القياسية — لهذا يكون التثبيت صغيراً وسطح سلسلة التوريد شبه خالٍ.
 

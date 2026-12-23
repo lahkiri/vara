@@ -102,6 +102,8 @@ import io.github.lahkiri.vara.mobile.ui.ago
 import io.github.lahkiri.vara.mobile.ui.apart
 import io.github.lahkiri.vara.mobile.ui.money
 import io.github.lahkiri.vara.mobile.ui.LinuxActions
+import io.github.lahkiri.vara.mobile.ui.LicenceTextScreen
+import io.github.lahkiri.vara.mobile.ui.LicencesScreen
 import io.github.lahkiri.vara.mobile.ui.LinuxScreen
 import io.github.lahkiri.vara.mobile.ui.LinuxState
 import io.github.lahkiri.vara.mobile.ui.TerminalActions
@@ -132,6 +134,8 @@ sealed interface Screen {
     data object Updates : Screen
     /** Approval choices kept on this phone. */
     data object Rules : Screen
+    data object Licences : Screen
+    data class LicenceText(val index: Int) : Screen
     /** The native settings of the computer or of the phone's Linux, at one page. */
     data class Host(val target: HostTarget, val page: HostPage) : Screen
 }
@@ -412,6 +416,10 @@ class MainActivity : ComponentActivity(), Nav {
                     ))
                 }
                 Screen.Rules -> PhoneRulesScreen(phoneRules, ::back) { r -> if (app.local.store.forgetApprovalRule(r.id)) toast(getString(R.string.rr_forgotten)); phoneRules = readPhoneRules() }
+                Screen.Licences -> LicencesScreen(::back, { push(Screen.LicenceText(Licences.ALL.indexOf(it))) }, {
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Licences.source(BuildConfig.VERSION_NAME)))) }
+                })
+                is Screen.LicenceText -> Licences.ALL[s.index].let { l -> LicenceTextScreen(l, androidx.compose.runtime.remember(s.index) { l.files.joinToString("\n\n\n") { f -> assets.open("licenses/$f").bufferedReader().use { it.readText() } } }, ::back) }
                 Screen.Updates -> UpdatesScreen(
                     updates.copy(channel = app.prefs.channel, intervalMinutes = app.prefs.updateIntervalMinutes, autoDownload = app.prefs.autoDownloadUpdates,
                         lastChecked = app.prefs.updateCheckedAt.takeIf { it > 0 }?.let { ago(java.time.Instant.ofEpochMilli(it).toString()) },
@@ -503,6 +511,7 @@ class MainActivity : ComponentActivity(), Nav {
                         rules = { phoneRules = readPhoneRules(); push(Screen.Rules) },
                         crash = ::showCrash,
                         back = ::back, devices = { open(Tab.DEVICES) }, pair = { push(Screen.Pair) },
+                        licences = { push(Screen.Licences) },
                     ),
                 )
             }

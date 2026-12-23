@@ -140,4 +140,4 @@ Something broken or missing? [Tell us](https://github.com/lahkiri/vara/issues/ne
 
 The pictures above are the real interfaces, with a scripted model so that they can be taken again. A run with a real model, on Android, is in [this 34-second video](https://raw.githubusercontent.com/lahkiri/vara/media/film/vara-real-run-en.mp4).
 
-[MIT licence](LICENSE): use it, change it, build on it, for work or for fun. The name and the logo have [a page of their own](docs/brand/README.md); ideas taken from other projects are [credited](THIRD_PARTY_NOTICES.md).
+[MIT licence](LICENSE): use it, change it, build on it, for work or for fun. The name and the logo have [a page of their own](docs/brand/README.md); what it carries or learned from other projects is [listed with its licence](THIRD_PARTY_NOTICES.md).

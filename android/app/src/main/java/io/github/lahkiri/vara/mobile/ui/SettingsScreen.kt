@@ -54,6 +54,7 @@ class SettingsActions(
     /** The connection to the computer and the devices it trusts. */
     val devices: () -> Unit = {},
     val pair: () -> Unit = {},
+    val licences: () -> Unit = {},
 )
 
 /** The app's settings in three groups: what runs on this phone, the computers it is connected to, and the app itself. */
@@ -96,6 +97,7 @@ fun SettingsScreen(s: SettingsState, a: SettingsActions) {
                     ListRow(stringResource(R.string.audit_title), subtitle = stringResource(R.string.set_audit_body), onClick = a.activity)
                     ListRow(stringResource(R.string.set_offline), subtitle = stringResource(R.string.set_offline_body, s.offlineBytes / 1024), onClick = a.clearOffline, trailing = { Text(stringResource(R.string.clear), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft) })
                     ListRow(stringResource(R.string.up_title), subtitle = s.updates, onClick = a.updates)
+                    ListRow(stringResource(R.string.lic_title), subtitle = stringResource(R.string.lic_row), onClick = a.licences)
                     s.lastCrash?.let { crash -> ListRow(stringResource(R.string.set_last_crash), subtitle = "\u2068$crash\u2069", onClick = a.crash) }
                 }
             }

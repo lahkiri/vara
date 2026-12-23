@@ -6,8 +6,8 @@
 # to the app's native library folder, where it may. So proot and its loader ship as "libraries", and talloc's
 # file name and proot's reference to it are changed to fit that pattern (patchelf). Nothing else is modified.
 #
-# Licenses: proot GPL-2.0 (source: https://github.com/termux/proot), talloc LGPL-3.0 (https://talloc.samba.org),
-# libandroid-shmem BSD-3-Clause (https://github.com/termux/libandroid-shmem). See android/native/README.md.
+# Licenses: proot GPL-2.0-or-later, talloc LGPL-3.0-or-later, libandroid-shmem BSD-3-Clause. A new version here needs
+# its source and recipe in android/native/sources/ (tests/licences.test.ts compares them). See android/native/README.md.
 set -eu
 BASE=https://packages.termux.dev/apt/termux-main
 OUT="$(cd "$(dirname "$0")/.." && pwd)/app/src/main/jniLibs"
