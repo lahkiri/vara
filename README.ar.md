@@ -158,7 +158,7 @@ vara ui        # يفتح VARA في متصفحك ويساعدك على إضاف�
 
 ## شارك
 
-وجدت عطلًا أو نقصًا؟ [أخبرنا](https://github.com/lahkiri/vara/issues/new/choose). تريد تعديل الكود؟ ابدأ من [دليل المساهمة](CONTRIBUTING.ar.md) و[دليل التطوير](docs/ar/DEVELOPMENT.md). وجدت ثغرة أمنية؟ [أبلغ عنها بشكل خاص](SECURITY.ar.md).
+وجدت عطلًا أو نقصًا؟ [أخبرنا](https://github.com/lahkiri/vara/issues/new/choose). تريد تعديل الكود؟ ابدأ من [دليل المساهمة](docs/ar/CONTRIBUTING.md) و[دليل التطوير](docs/ar/DEVELOPMENT.md). وجدت ثغرة أمنية؟ [أبلغ عنها بشكل خاص](docs/ar/SECURITY.md).
 
 الصور أعلاه هي الواجهات الحقيقية بنموذج مكتوب مسبقًا، حتى يمكن التقاطها من جديد. وتجربة بنموذج حقيقي على أندرويد في [هذا الفيديو، 34 ثانية](https://raw.githubusercontent.com/lahkiri/vara/media/film/vara-real-run-en.mp4).
 

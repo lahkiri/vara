@@ -5,7 +5,7 @@ body:
     attributes:
       value: |
         A security problem? Do not write it here: see [SECURITY.md](https://github.com/lahkiri/vara/blob/main/SECURITY.md).
-        مشكلة أمنية؟ لا تكتبها هنا: انظر [SECURITY.ar.md](https://github.com/lahkiri/vara/blob/main/SECURITY.ar.md).
+        مشكلة أمنية؟ لا تكتبها هنا: انظر [صفحة الأمان](https://github.com/lahkiri/vara/blob/main/docs/ar/SECURITY.md).
   - type: dropdown
     attributes:
       label: Where / أين
