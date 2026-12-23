@@ -107,6 +107,11 @@ class Prefs(context: Context) : HostConfig {
         get() = p.getBoolean("linuxOn", true)
         set(v) = p.edit().putBoolean("linuxOn", v).apply()
 
+    /** A model was chosen on this phone while its Linux was off (or could not be told): it gets it at its next start. */
+    var linuxModelDue: Boolean
+        get() = p.getBoolean("linuxModelDue", false)
+        set(v) = p.edit().putBoolean("linuxModelDue", v).apply()
+
     /** The size of the letters in the terminal. */
     var terminalSp: Float
         get() = p.getFloat("terminalSp", 12.5f)

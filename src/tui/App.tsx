@@ -101,6 +101,8 @@ export function App({ session, provider: initialProvider, config: initialConfig,
   const [provider, setProvider] = useState(initialProvider)
   const configRef = useRef(config)
   const providerRef = useRef(provider)
+  /** The agent chose another model: the runner is rebuilt before the next message. */
+  const staleRunner = useRef(false)
   const hubRef = useRef<McpHub>(new McpHub())
   const updateRef = useRef<{ current: string; latest: string; url: string } | undefined>(undefined)
   configRef.current = config
@@ -284,6 +286,9 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         case 'approval_resolved':
           push({ kind: 'note', text: event.approved ? `You allowed it${event.autoRule ? ' (a choice you saved)' : ''}` : event.expired ? 'Nobody answered, so it was declined' : 'You declined it', color: event.approved ? 'gray' : 'yellow', group: `approval-${event.id}` })
           break
+        case 'model_wait':
+          if (event.phase === 'again') push({ kind: 'note', text: `The model did not get the request (${event.reason ?? 'no reason given'}). Trying again in ${Math.max(1, Math.round((event.inMs ?? 0) / 1000))} s, ${event.attempt} of ${event.of}. Esc stops it.`, color: 'yellow', group: 'model-wait' })
+          break
         case 'thinking':
           thinkingRef.current = (thinkingRef.current + event.text).slice(-400)
           scheduleLive()
@@ -387,6 +392,14 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         update: () => (configRef.current.updates.check ? updateRef.current : undefined),
         // The agent may change its own setup — each change waits for /approve.
         applyConfig: async (next) => {
+          // Another provider: built first, so one that cannot work is refused before anything is saved. The run at work
+          // keeps its own; the next message gets the new one (freshRunner).
+          if (JSON.stringify(next.provider) !== JSON.stringify(configRef.current.provider)) {
+            const built = await buildProvider(next)
+            providerRef.current = built.provider
+            setProvider(built.provider)
+            staleRunner.current = true
+          }
           configRef.current = next
           setConfig(next)
           await persistConfig(next)
@@ -394,6 +407,16 @@ export function App({ session, provider: initialProvider, config: initialConfig,
       }),
     [handleEvent],
   )
+
+  /** Before a message goes out: a model chosen from inside the chat takes over now, when no run is at work. */
+  const freshRunner = useCallback((): void => {
+    const cur = sessionRef.current
+    if (!staleRunner.current || !cur || runnerRef.current?.isRunning) return
+    staleRunner.current = false
+    cur.config.model = cur.nextModel ?? configRef.current.provider.model
+    cur.nextModel = undefined
+    runnerRef.current = makeRunner(cur)
+  }, [makeRunner])
 
   /**
    * Attach a session as the active tab: pause any previous run, rebuild the
@@ -775,6 +798,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
       pendingAttachRef.current = []
       void expandMentions(value, sendCwd, { extra }).then(async ({ text, files, skipped }) => {
         if (sessionRef.current) await adoptStaged(sessionRef.current.id, text)
+        freshRunner()
         runnerRef.current?.send(text)
         if (!runnerRef.current?.isRunning) {
           push({ kind: 'user', text: value })
@@ -1566,6 +1590,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
       createSessionFlow(text, { kind: 'task', mode: draftModeRef.current, cwd: process.cwd() })
       return
     }
+    freshRunner()
     runnerRef.current?.send(text)
     if (!runnerRef.current?.isRunning) {
       push({ kind: 'user', text })

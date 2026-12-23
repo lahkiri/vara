@@ -50,6 +50,10 @@ export function approvalTitle(r: Pick<PendingApproval, 'title' | 'kind' | 'packa
   if (r.kind === 'publish') return t('gate_publish') + tail
   if (r.kind === 'commands') return t('gate_command') + tail
   if (r.kind === 'files') return t(/^Delete /.test(head) ? 'gate_delete' : 'gate_change', { p: `⁨${head.replace(/^(Delete|Change) /, '').split('/').pop()}⁩` }) + tail
+  const model = r.action === 'model_use' ? /^Use (.+) from (.+)$/.exec(head) : null
+  if (model) return t('gate_model', { m: `⁨${model[1]}⁩`, p: `⁨${model[2]}⁩` }) + tail
+  const link = r.action === 'connector_add' ? /^Connect "(.+)" to read (only|and write)$/.exec(head) : null
+  if (link) return t(link[2] === 'only' ? 'gate_connectRead' : 'gate_connectWrite', { p: `⁨${link[1]}⁩` }) + tail
   const why = RUN.exec(head)?.[1]
   if (why) {
     const place = /^(names a private file|reaches outside this chat's folder) \((.+)\)$/.exec(why)
@@ -61,6 +65,7 @@ export function approvalTitle(r: Pick<PendingApproval, 'title' | 'kind' | 'packa
 }
 
 export function factText(f: NonNullable<PendingApproval['facts']>[number], t: T): string {
+  if (f.key === 'model') return t('fx_model', { m: `⁨${/now it is (.+)$/.exec(f.text)?.[1] ?? ''}⁩` })
   if (f.label === 'touches' && f.key) return t(`fx_${f.key}` as Key)
   if (f.label === 'network' && f.key === 'install') return t('fx_network', { h: `⁨${f.text.split(', and whatever')[0]}⁩` })
   if (f.label === 'network' && f.key === 'git') return t('fx_git')

@@ -7,8 +7,14 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ---
 
 ## Unreleased (on dev)
-**In short:** a guide for every system, and Docker that works as written
+**In short:** a first use that works, waits that say what they wait for, and a guide for every system
 
+- **A provider is asked before it is kept.** A refused key, an address with nothing behind it or a model that is not there is said while you add it, and nothing is saved. A forgotten `/v1` is added for you. A key that names its own service (OpenRouter, Anthropic, Groq…) is never sent to another one: one tap adds it where it belongs. And when a ready-made provider does not know your key, one tap makes it a provider of its own with the key still filled in.
+- **Fixed: another provider was used only after the app was closed and opened again.** The message box kept the model you had picked before, and the phone's Linux never heard of a change made in the phone's settings. A new provider is now used at once, everywhere, and an open chat goes on with its model and says so.
+- **A wait says what it waits for:** which provider and model, for how long, why it tries again and when, with Stop beside it. A provider that stays silent for 3 minutes is asked once more, and then the work stops with the reason instead of hanging.
+- **Ask for it in the chat:** "use another model" and "connect my GitHub" are done by the agent, after a card that says why, what it touches and where it connects. A token is typed on the card and goes straight to the vault; the model never sees it. The new model is tried before it is used, a connection counts only when the server answered, and both can be taken back. GitHub connects to read only unless you ask for more.
+- **The model at work is always in sight** at the top of a chat in the app; a tap changes it. Models that cannot chat (embeddings, speech, pictures) are no longer offered, and are marked in the full list.
+- **Fixed in the app:** testing a slow model said "VARA is not running" about one that was, and after installing Linux the box showed `gpt-4o` instead of your model.
 - **A guide for every system:** [Windows, macOS, Linux, Android, a server](docs/INSTALL.md) and [Docker](docs/DOCKER.md), each with its known problems and what to do.
 - **Fixed: Docker and the server files.** Every provider's key reaches the container, you can add the model in the browser instead, `docker compose exec vara vara doctor` works, large files pass nginx, and the service is installed where it can read VARA. A check now runs both guides as they are written.
 - **The comparison with OpenCode is published,** with the round VARA lost: [17 of 18 against 15 of 18](docs/BENCHMARK-OPENCODE.md).

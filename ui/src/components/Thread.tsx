@@ -1,11 +1,12 @@
-import { useContext, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { LangContext, useT, type Key } from '../i18n'
 import { usePrefs } from '../prefs'
 import { buildThread, readNames, shortMs, type Block, type Step, type StepKind } from '../steps'
 import { countStatus, type SwarmRunModel } from '../swarm-model'
 import { buildItems, toolSummary } from '../transcript'
-import type { SessionView } from '../types'
+import type { SessionView, Waiting } from '../types'
 import { AttachedImage } from './Attached'
+import { describe } from './ErrorNote'
 import { dirOf } from '../md'
 import { Markdown } from './Markdown'
 import { withAgentTags } from './MyAgents'
@@ -105,6 +106,8 @@ export interface ThreadActions {
   /** Show a command's output in the Terminal tab. */
   onCommand?: (id: string) => void
   onAgents: () => void
+  /** Stop waiting: the work is kept and goes on with the next message. */
+  onPause?: () => void
 }
 
 /** Copy and share, small and quiet under a message. Sharing shows only where the system can do it. */
@@ -153,10 +156,42 @@ function Held({ text, className, dir, children }: { text: string; className?: st
   return <div className={className} dir={dir} {...useHoldToCopy(text)}>{children}</div>
 }
 
-export function Thread({ view, stream, thinking, activeTool, swarm, actions, isOwner, tail }: {
+/**
+ * The run is quiet: which model was asked, for how long, and what happens if it stays quiet. After a few seconds only,
+ * so a quick answer does not flicker; a request that goes out again says why at once.
+ */
+function WaitLine({ w, provider, onStop }: { w: Waiting; provider?: string; onStop?: () => void }) {
+  const t = useT()
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  const s = Math.max(0, Math.floor((now - Date.parse(w.since)) / 1000))
+  const clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+  const who = provider ?? t('provider')
+  if (w.phase === 'asking' && s < 4) return <span className="t3 working">{t('working')}</span>
+  const left = Math.max(0, Math.ceil((w.inMs ?? 0) / 1000) - s)
+  return (
+    <div className="waitline" role="status">
+      <span className="working">{w.phase === 'again' ? describe({ code: w.code ?? 'unknown' }, t, who).title : t('wt_asking', { p: who })}</span>
+      <bdi dir="ltr" className="m t3">{w.model}</bdi>
+      {w.phase === 'again'
+        ? <span className="t3">{t(left ? 'wt_again' : 'wt_againNow', { s: left, n: w.attempt ?? 1, of: w.of ?? 1 })}</span>
+        : <bdi className="t3 num" dir="ltr">{clock}</bdi>}
+      {onStop && s >= 4 ? <button className="link" onClick={onStop}>{t('wt_stop')}</button> : null}
+      {w.phase === 'asking' && s >= 30 ? <p className="t3 small">{t('wt_long')}</p> : null}
+    </div>
+  )
+}
+
+export function Thread({ view, stream, thinking, waiting, provider, activeTool, swarm, actions, isOwner, tail }: {
   view: SessionView
   stream: string
   thinking: string
+  waiting?: Waiting | null
+  /** The provider in use, by its name. */
+  provider?: string
   activeTool: string | null
   swarm: SwarmRunModel[]
   actions: ThreadActions
@@ -245,7 +280,7 @@ export function Thread({ view, stream, thinking, activeTool, swarm, actions, isO
       {stream ? (
         <Node className="say" end><Markdown text={stream} /></Node>
       ) : running && !activeTool && !pendingRuns.length ? (
-        <Node tone="run" end><span className="t3 working">{t('working')}</span></Node>
+        <Node tone="run" end>{waiting ? <WaitLine w={waiting} {...(provider ? { provider } : {})} {...(view.can.pause && actions.onPause ? { onStop: actions.onPause } : {})} /> : <span className="t3 working">{t('working')}</span>}</Node>
       ) : null}
       {problem && !tail ? (
         <Node icon="alert" tone={view.state === 'paused' ? 'wait' : 'bad'} end>

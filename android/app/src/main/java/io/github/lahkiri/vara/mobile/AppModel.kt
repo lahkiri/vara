@@ -37,6 +37,9 @@ fun decisionJson(d: ApprovalDecision): JSONObject = JSONObject()
     .put("scope", d.scope).put("duration", d.duration).put("ruleKind", d.ruleKind).put("rulePattern", d.rulePattern)
     .apply { if (d.editedDetail != null) put("editedDetail", d.editedDetail) }
 
+/** The answer to a card, as the host takes it. A typed key travels beside the decision, never in it. */
+fun answerJson(approved: Boolean, d: ApprovalDecision): JSONObject = JSONObject().put("approved", approved).put("decision", decisionJson(d)).apply { if (approved && d.secret != null) put("secret", d.secret) }
+
 /** One approval decision for the proof receipt, in the app's language. */
 fun proofDecisionLine(act: MainActivity, d: JSONObject): String {
     val who = when {
@@ -157,11 +160,12 @@ class AppModel(private val act: MainActivity) {
         if (System.currentTimeMillis() - startAt < 60_000) return
         startAt = System.currentTimeMillis()
         if (prefs.paired) App.io.execute { startSet { m, p -> app.client.call(m, p) }?.let { s -> App.main.post { hostStart = s } } }
-        if (app.linux.running) App.io.execute { startSet { m, p -> app.linuxLink.call(m, p) }?.let { s -> App.main.post { linuxStart = s } } }
+        // Without a usable model there its list is only a default nobody chose (gpt-4o): this phone's own models show instead.
+        if (app.linux.running) App.io.execute { (if (runCatching { app.linuxLink.hasModel() }.getOrDefault(true)) startSet { m, p -> app.linuxLink.call(m, p) } else StartSet())?.let { s -> App.main.post { linuxStart = s } } }
     }
 
-    /** The next look reads them again: a model or folder was changed from here. */
-    fun startsChanged() { startAt = 0 }
+    /** A model or folder was changed from here: read again now, so the next session starts with it. */
+    fun startsChanged() { startAt = 0; loadStarts() }
 
     private fun startSet(call: (String, String) -> String): StartSet? {
         val m = runCatching { JSONObject(call("GET", "/api/models")) }.getOrNull() ?: return null
@@ -334,7 +338,7 @@ class AppModel(private val act: MainActivity) {
     /** Approve or decline from the inbox. On the phone it is answered here; on the computer, the host records it. */
     fun decide(item: InboxItem, approve: Boolean, decision: ApprovalDecision) {
         val ap = item.approval ?: return
-        val body = JSONObject().put("approved", approve).put("decision", decisionJson(decision))
+        val body = answerJson(approve, decision)
         if (item.sessionKey.startsWith("l:")) {
             val sid = item.sessionKey.removePrefix("l:")
             answer { app.linuxLink.call("POST", "/api/sessions/$sid/approvals/${ap.id}", body) }

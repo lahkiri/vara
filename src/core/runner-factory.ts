@@ -17,7 +17,8 @@ import { makeAdminPort, type AdminPort } from './selfmanage.js'
 import type { McpHub } from '../mcp/hub.js'
 import { listSessions, loadSession } from './store.js'
 import { namesOnly, type HostStatus } from './systeminfo.js'
-import { keySource } from '../runtime.js'
+import { keySource, resolveApiKey } from '../runtime.js'
+import { checkModel } from '../llm/discovery.js'
 import { listSecrets } from '../security/vault.js'
 import { VERSION } from '../version.js'
 import { costExtras } from './cost-wiring.js'
@@ -94,6 +95,7 @@ export function makeSessionRunner(opts: {
                 // NAMES only: the vault's own listing also carries a hint with the first characters, which is never passed on.
                 secretNames: async () => namesOnly(await listSecrets()),
                 keyState: (e) => keySource(e),
+                checkModel: async (e, model) => checkModel({ type: e.type, baseUrl: e.baseUrl, apiKey: await resolveApiKey(e), ...(e.flavor ? { flavor: e.flavor } : {}) }, model),
                 listSessions,
                 loadSession,
                 ...(opts.update ? { update: opts.update } : {}),

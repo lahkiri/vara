@@ -6,7 +6,9 @@
  */
 export const PROBLEMS = [
   // the model's provider
-  'no_credit', 'key_refused', 'model_gone', 'provider_busy', 'provider_down', 'context_full', 'declined',
+  'no_credit', 'key_refused', 'model_gone', 'provider_busy', 'provider_down', 'provider_silent', 'context_full', 'declined',
+  // a provider that is being added
+  'wrong_provider', 'wrong_address',
   // the run stopped for a reason that is nobody's fault
   'you_paused', 'limit', 'budget',
   // tools and connectors
@@ -18,6 +20,7 @@ export const PROBLEMS = [
 export type ProblemCode = (typeof PROBLEMS)[number]
 
 const PROVIDER: Array<[RegExp, ProblemCode]> = [
+  [/^No answer for \d+ s|no answer within/i, 'provider_silent'],
   [/\b402\b|out of credit|insufficient|quota|billing|balance/i, 'no_credit'],
   [/context.{0,20}(length|window)|maximum context|too many tokens|prompt is too long/i, 'context_full'],
   [/\b401\b|invalid.{0,20}key|unauthori[sz]ed|incorrect api key|authentication/i, 'key_refused'],

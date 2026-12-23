@@ -57,27 +57,27 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
-| `src/core/` | 43 | 10,230 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
-| `src/tools/` | 27 | 3,899 | 34 built-in tools, `authorize()`, the file guard and checkpoints |
-| `src/tui/` | 30 | 6,606 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
-| `src/server/` | 19 | 7,005 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
-| `src/llm/` | 12 | 1,946 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
-| `src/mcp/` | 6 | 1,503 | MCP client (stdio + HTTP), hub, connectors, OAuth |
+| `src/core/` | 43 | 10,359 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
+| `src/tools/` | 27 | 3,950 | 35 built-in tools, `authorize()`, the file guard and checkpoints |
+| `src/tui/` | 30 | 6,631 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
+| `src/server/` | 19 | 7,125 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/llm/` | 14 | 2,118 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
+| `src/mcp/` | 6 | 1,506 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
 | `src/eval/` | 6 | 1,054 | the measuring harness: 19 tasks, scripted and real providers, report |
 | `src/web/` | 4 | 593 | web search chain, page extraction, provider keys |
 | `src/browser/` | 4 | 486 | DevTools-protocol driver, launch, policy per site |
 | `src/schedule/` | 4 | 510 | cron/interval spec, job store, headless runs |
-| `src/config/` | 5 | 878 | config shape, paths, provider presets, secret refs |
+| `src/config/` | 5 | 893 | config shape, paths, provider presets, secret refs |
 | `src/update/` | 2 | 412 | release fetch, SHA-256, atomic swap, rollback |
 | `src/preview/` | 1 | 365 | the reverse proxy that fronts your dev server |
 | `src/security/` | 11 | 1,123 | the vault (AES-256-GCM) and the scrubber |
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
 | **`src/` total** | **191** | **39,176** | |
-| `ui/src/` | 84 | 15,818 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 82 Kotlin files | 19,771 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,313 lines |
-| `tests/` | 167 test files | 23,659 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `ui/src/` | 84 | 16,065 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `android/app/` | 83 Kotlin files | 20,180 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
+| `tests/` | 170 test files | 24,155 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 
@@ -199,7 +199,7 @@ Interfaces show `unknown` honestly (with a `+` when part of the cost is unpriced
 - **No SDK:** direct HTTP to the provider with SSE streaming (`llm/sse.ts`), two equal providers:
   - `openai.ts` — any OpenAI-compatible endpoint.
   - `anthropic.ts` — the Anthropic API, including extended-thinking blocks.
-- **Event contract** (`provider.ts`): `text` (the answer), `thinking` (the model's reasoning — shown scrubbed and **not** written to the audit log, because thinking is display evidence, not proof), `done` (result + usage), `error`.
+- **Event contract** (`provider.ts`): `text` (the answer), `thinking` (the model's reasoning — shown scrubbed and **not** written to the audit log, because thinking is display evidence, not proof), `retry` (the request goes out again: why, which try, when), `done` (result + usage), `error`. The engine turns the first moment of a call and each `retry` into `model_wait`, live only like `thinking`; the session view carries the current one as `waiting` (owner only). A provider that sends no byte for the limit in `llm/patience.ts` ends the call with a reason of its own (`provider_silent`).
 - **Retry** (`retry.ts`): only transient errors (429/500/502/503/529), exponential backoff with jitter and a cap. 4xx errors are never retried — a client error is not transient.
 - **Provider construction:** `provider.ts` builds the provider from config; `runtime.ts` resolves the key (vault first, environment variable as fallback) and refuses to build the provider if `apiKeySecret`/`apiKeyEnv` hold a key instead of a name (`config/refs.ts`).
 - **Providers and discovery** (`config/providers.ts`, `llm/presets.ts`, `llm/discovery.ts`): `providers` in the config holds each provider (protocol, URL, secret name, models); `provider` stays the active one, so the rest of the code is unchanged. Models are listed from the provider's own `/models`, and a model is proven with a tiny real request (green = answered, red = failed with the reason, 429 = unknown). Nothing is tested automatically (it costs money).
@@ -302,7 +302,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 
 **A system-aware agent (`core/systeminfo.ts`, `tools/system-tools.ts`).** The agent also knows its own environment, like an assistant that can open its own settings. `AdminPort.system` (only in the owner's own sessions — the host never gives it to a guest, a sub-agent or a headless run) adds:
 - **`vara_system` (read-only):** `overview`, `features` (what VARA can do, live: each feature's purpose, whether it is on here, the agent's tools for it and where this person changes it on their screen; `core/feature-map.ts`, tested in `tests/feature-map.test.ts`; the prompt tells the agent to answer questions about VARA from it), `settings`, `providers`, `skills`, `skill <name>`, `mcp`, `connectors`, `modes`, `sessions` (this folder, another `folder`, or `all`), `session <id>` (`summary|transcript|usage|evidence`), `usage`, `update`, `host`. Offered in questions, plan mode and work turns of a session that can ask the owner; never in plain chat.
-- **Changes, each behind `ctx.approve()` with the exact change on the card:** `skill_delete`, `mode_manage` (create / replace / delete a custom mode), `setting_change` (an allow-list: `agent.autoIntent|defaultMode|cheapModel`, `ui.*`, `swarm.*`, `updates.check`, task/goal budgets — **never** `allowPublish`, `agent.browser`, `agent.desktop`, the verify command, providers, keys), `connector_manage` (a connector that needs a token only connects when the token is already in the vault). With `skill_write`, `skill_toggle`, `mcp_manage` and `switch_mode` from above, "make me a skill", "install an MCP server", "turn off skill Q here", "switch to mode M" are all things the agent does itself, after a yes.
+- **Changes, each behind `ctx.approve()` with the exact change on the card:** `skill_delete`, `mode_manage` (create / replace / delete a custom mode), `setting_change` (an allow-list: `agent.autoIntent|defaultMode|cheapModel`, `ui.*`, `swarm.*`, `updates.check`, task/goal budgets — **never** `allowPublish`, `agent.browser`, `agent.desktop`, the verify command, providers, keys), `model_use` (a model of a provider that already has a key: it is asked for one word first; a run keeps the provider it started with, so another provider's model takes over with the next message, `Session.nextModel`), `connector_manage` (a missing token is asked for on the card: `ApprovalRequest.secret` names it, the typed value goes from the request to the vault in `server/http.ts` and never into the session, the log or the model; GitHub uses its read-only address unless `write` is asked for; "connected" is said only when the server answered, and a refusal is put back). With `skill_write`, `skill_toggle`, `mcp_manage` and `switch_mode` from above, "make me a skill", "install an MCP server", "turn off skill Q here", "switch to mode M" are all things the agent does itself, after a yes.
 - **Undo (`core/self-changes.ts`, tested in `tests/self-changes.test.ts` and `tests/ui-changes.test.tsx`):** every config write the agent makes through its admin port is diffed into the exact keys it touched (`path`, before, after) and kept in `~/.vara/self-changes.json` (last 50); an agent made for one chat is recorded against that chat. `vara_system` topic `changes` lists them; `undo_change` (approval) puts one back: only those keys, and only while each still holds what the agent wrote, so a change made by hand since is never overwritten. A chat's own agent is undone only in that chat. The owner sees the same list in Settings → How it works → Changes the agent made, with Undo (`GET /api/manage/changes`, `POST /api/manage/changes/:id/undo`, owner only). The owner's own Settings changes are not recorded. Nothing new became changeable: this only reverses changes the agent could already make with approval.
 - **Prompt and skills:** `SELF_MANAGE_NOTE` (static, so the prompt stays cache-stable) is added only when the port exists; built-in skills `create-skill`, `setup-mcp` and `vara-environment` teach the procedure.
 

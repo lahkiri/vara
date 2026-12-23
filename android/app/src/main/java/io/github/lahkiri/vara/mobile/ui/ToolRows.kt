@@ -29,6 +29,7 @@ object ToolRows {
         "desktop" to ("Desktop" to "سطح المكتب"),
         "vara_system" to ("VARA settings" to "إعدادات VARA"),
         "setting_change" to ("Change setting" to "تغيير إعداد"),
+        "model_use" to ("Change model" to "تغيير النموذج"),
         "mode_manage" to ("Modes" to "الأوضاع"),
         "switch_mode" to ("Switch mode" to "تبديل الوضع"),
         "skill" to ("Use skill" to "استخدام مهارة"),

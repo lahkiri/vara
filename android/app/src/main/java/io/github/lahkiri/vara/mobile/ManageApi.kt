@@ -61,6 +61,8 @@ data class HostModel(
     val thinking: String?,
     /** The kind of [statusDetail] when the check failed (core/problem.ts). */
     val problem: String? = null,
+    /** False: it answers with something else than words (vectors, speech, pictures). */
+    val chat: Boolean = true,
 )
 
 data class HostProvider(
@@ -246,7 +248,13 @@ data class HostMemory(
     val session: HostMemoryFile?,
 )
 
-data class HostProviders(val activeName: String, val activeModel: String, val providers: List<HostProvider>, val presets: List<HostPreset>, val found: Int?)
+data class HostProviders(val activeName: String, val activeModel: String, val providers: List<HostProvider>, val presets: List<HostPreset>, val found: Int?, val proven: HostProven? = null)
+
+/** The provider just added answered: with which model, and what still stands in the way (core/problem.ts). */
+data class HostProven(val model: String?, val note: String?)
+
+/** A provider as the form has it. [preset] or an address of its own; the key goes to the host only. */
+data class NewProvider(val preset: String?, val name: String, val type: String = "openai", val baseUrl: String = "", val keyless: Boolean = false, val key: String? = null, val model: String? = null)
 
 
 /* ---------------- workspaces, team/guests, scheduling ---------------- */
@@ -440,6 +448,7 @@ object ManageParse {
                             thinkingLevels = t?.optJSONArray("levels").strings(),
                             thinking = t?.strOrNull("level"),
                             problem = m.strOrNull("problem"),
+                            chat = m.optBoolean("chat", true),
                         )
                     },
                 )
@@ -448,6 +457,7 @@ object ManageParse {
                 HostPreset(p.str("name"), p.str("label").ifBlank { p.str("name") }, p.str("type"), p.str("baseUrl"), p.optBoolean("keyless"), p.str("note"), p.optBoolean("added"))
             },
             found = if (o.has("found")) o.optInt("found") else null,
+            proven = o.optJSONObject("proven")?.let { HostProven(it.strOrNull("model"), it.strOrNull("note")) },
         )
     }
 
@@ -712,10 +722,23 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
     private fun prov(method: String, path: String, body: JSONObject? = null): HostProviders = ManageParse.providers(obj(method, path, body))
 
     fun providers(): HostProviders = prov("GET", "/providers")
+    /**
+     * Add a provider and use it. With [check] the host asks it first and keeps nothing that does not work: the refusal
+     * comes as an [HttpError] or a refusal of the Linux link, with its kind. A host too old to check adds it as before.
+     */
+    fun add(p: NewProvider, check: Boolean): HostProviders {
+        val body = JSONObject().put("check", check).put("use", true)
+        if (p.preset != null) body.put("preset", p.preset) else body.put("custom", JSONObject().put("name", p.name).put("type", p.type).put("baseUrl", p.baseUrl).put("keyless", p.keyless))
+        if (!p.key.isNullOrBlank()) body.put("apiKey", p.key)
+        if (!p.model.isNullOrBlank()) body.put("model", p.model)
+        val now = prov("POST", "/providers", body)
+        if (now.proven != null || now.activeName == p.name || p.key.isNullOrBlank() && !p.keyless) return now
+        return runCatching { activate(p.name, p.model) }.getOrDefault(now)
+    }
     fun addPreset(preset: String, apiKey: String?): HostProviders = prov("POST", "/providers", JSONObject().put("preset", preset).apply { if (!apiKey.isNullOrBlank()) put("apiKey", apiKey) })
     fun addCustom(name: String, type: String, baseUrl: String, keyless: Boolean, apiKey: String?): HostProviders =
         prov("POST", "/providers", JSONObject().put("custom", JSONObject().put("name", name).put("type", type).put("baseUrl", baseUrl).put("keyless", keyless)).apply { if (!apiKey.isNullOrBlank()) put("apiKey", apiKey) })
-    fun setKey(provider: String, apiKey: String): HostProviders = prov("PUT", "/providers/${enc(provider)}/key", JSONObject().put("apiKey", apiKey))
+    fun setKey(provider: String, apiKey: String): HostProviders = prov("PUT", "/providers/${enc(provider)}/key", JSONObject().put("apiKey", apiKey).put("check", true))
     fun deleteKey(provider: String): HostProviders = prov("DELETE", "/providers/${enc(provider)}/key")
     fun removeProvider(provider: String): HostProviders = prov("DELETE", "/providers/${enc(provider)}")
     /** Ask the provider for its model list; `found` says how many it returned. */

@@ -60,6 +60,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -155,7 +156,9 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
                     val chat = s.items.none { it is ChatItem.Tool }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(standingText(state, proof?.proven ?: 0, proof?.total ?: 0, chat), style = MaterialTheme.typography.bodySmall, color = toneColor(toneOf(state, proof?.proven ?: 0, proof?.total ?: 0)), maxLines = 1)
-                        Text(placeName(s.place), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+                        Text(placeName(s.place), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 10.dp))
+                        // The model at work is always in sight, and a tap changes it.
+                        if (s.model != null) Text(apart(shortModel(s.model)), style = MaterialTheme.typography.bodySmall, color = Vara.colors.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp).then(a.pickModel?.let { Modifier.clickable(onClick = it) } ?: Modifier))
                     }
                 },
                 actions = {
@@ -278,7 +281,7 @@ private fun Conversation(s: ChatState, a: ChatActions, modifier: Modifier) {
                 }
             }
             if (s.problem != null && a.goOn != null) item(key = "problem") { ProblemCard(s, s.problem, a) }
-            if (thinking) item(key = "thinking") { ThinkingDots(stringResource(R.string.thinking)) }
+            if (thinking) item(key = "thinking") { Waiting(s, a) }
             item(key = "end") { Spacer(Modifier.height(1.dp)) }
         }
         if (!follow && list.canScrollForward) Row(
@@ -290,6 +293,44 @@ private fun Conversation(s: ChatState, a: ChatActions, modifier: Modifier) {
             Text(stringResource(R.string.chat_newest), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 7.dp))
         }
     }
+}
+
+/**
+ * The work is quiet: who was asked, how long ago, and what happens if they stay quiet. Without it a person cannot tell
+ * thinking from broken. The first seconds are the usual dots; a request that goes out again says why at once.
+ */
+@Composable
+private fun Waiting(s: ChatState, a: ChatActions) {
+    val w = s.waiting
+    // A host that does not say it, or the light agent: the time since the last thing that happened here.
+    val from = remember(w, s.items.size) { w?.since ?: System.currentTimeMillis() }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(from) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+    val secs = ((now - from) / 1000).coerceAtLeast(0)
+    val who = s.provider ?: stringResource(R.string.pb_provider)
+    // A command at work says so in its own line: only the model's silence is counted.
+    val tool = (s.items.lastOrNull() as? ChatItem.Tool)?.status == "running"
+    Column(Modifier.fillMaxWidth()) {
+        if (w?.again == true) {
+            val left = (w.inMs + 999) / 1000 - secs
+            ThinkingDots(Problems.say(LocalContext.current, Problem(w.code ?: "unknown"), who).title)
+            WaitDetail(if (left > 0) stringResource(R.string.wt_again, left.toInt(), w.attempt, w.of) else stringResource(R.string.wt_again_now, w.attempt, w.of), a.pause)
+        } else if (tool || secs < 5) ThinkingDots(stringResource(R.string.thinking))
+        else {
+            // "Waiting for" is said only when the host said that nothing came yet.
+            val silent = w != null && !w.heard
+            ThinkingDots(if (silent) stringResource(R.string.wt_asking, who) else stringResource(R.string.thinking))
+            val clock = "\u2066%d:%02d\u2069".format(java.util.Locale.ROOT, secs / 60, secs % 60)
+            WaitDetail(listOfNotNull((w?.model?.ifEmpty { null } ?: s.model)?.let { apart(shortModel(it)) }, clock).joinToString(stringResource(R.string.comma)), a.pause)
+            if (silent && secs >= 30) Text(stringResource(R.string.wt_long), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun WaitDetail(text: String, stop: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.weight(1f, fill = false))
+    TextButton(onClick = stop) { Text(stringResource(R.string.wt_stop)) }
 }
 
 /** The work stopped before it was done: what happened, that nothing is lost, and the way on. */
@@ -474,6 +515,22 @@ private fun NoticeLine(n: ChatItem.Notice) {
     }
 }
 
+/** The question of a card in the app's language where VARA knows the sentence; the host's own words otherwise. */
+@Composable
+private fun askedTitle(ap: Approval): String {
+    if (ap.tool == "model_use") Regex("^Use (.+) from (.+)$").find(ap.title)?.destructured?.let { (m, p) -> return stringResource(R.string.gate_model, apart(m), apart(p)) }
+    if (ap.tool == "connector_add") Regex("^Connect \"(.+)\" to read (only|and write)$").find(ap.title)?.destructured?.let { (p, how) -> return stringResource(if (how == "only") R.string.gate_connect_read else R.string.gate_connect_write, apart(p)) }
+    return stringResource(R.string.ap_question, Md.isolate(ap.title.trimEnd('?', '\u061f', '.')))
+}
+
+@Composable
+private fun factWords(f: ApprovalFact): String = when (f.key) {
+    "model" -> stringResource(R.string.fx_model, apart(f.text.substringAfter("now it is ", "")))
+    "connectRead" -> stringResource(R.string.fx_connect_read)
+    "connectWrite" -> stringResource(R.string.fx_connect_write)
+    else -> f.text
+}
+
 /**
  * The decision card. It shows the exact action — the command or the file and change — in full and scrollable,
  * never cut short, so the choice is made on what will run, not on a summary. The answer carries its scope,
@@ -508,6 +565,8 @@ fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, A
     )
     val covers = ruleCovers(ap, decision)
     val canAnswer = covers && (!editing || edited.isNotBlank())
+    // Not saveable on purpose: a key is never written to the screen's saved state.
+    var secret by remember(ap.id) { mutableStateOf("") }
     val top = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
     Column(
         modifier.fillMaxWidth().clip(top).background(MaterialTheme.colorScheme.surfaceContainer)
@@ -515,17 +574,29 @@ fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, A
             .heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.ap_question, Md.isolate(ap.title.trimEnd('?', '\u061f', '.'))), style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), modifier = Modifier.weight(1f))
+            Text(askedTitle(ap), style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), modifier = Modifier.weight(1f))
             if (more > 0) Text(stringResource(R.string.ap_more, more), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
         }
         if (ap.detail.isNotBlank()) Box(Modifier.padding(top = 10.dp).heightIn(max = 200.dp).verticalScroll(rememberScrollState())) { CodeBlock(ap.detail) }
         for (f in ap.facts) Row(Modifier.padding(top = 8.dp)) {
             val label = when (f.label) { "why" -> stringResource(R.string.ap_why); "touches" -> stringResource(R.string.ap_touches); "network" -> stringResource(R.string.ap_network); else -> f.label }
             Text(label, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.width(78.dp))
-            Text(Md.isolate(f.text), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, modifier = Modifier.weight(1f))
+            Text(Md.isolate(factWords(f)), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, modifier = Modifier.weight(1f))
+        }
+        ap.secret?.let { k ->
+            OutlinedTextField(
+                secret, { secret = it.take(2000) }, singleLine = true, label = { Text(k.label) }, placeholder = { Text(stringResource(R.string.ap_secret)) },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            )
+            Text(Md.isolate(k.help), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
+            Text(stringResource(R.string.ap_secret_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
         }
         if (!choices) {
-            Button(onClick = { onDecide(true, ApprovalDecision(ruleKind = ap.ruleKind, rulePattern = ap.rulePattern)) }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text(stringResource(R.string.ap_allow_once)) }
+            Button(
+                onClick = { onDecide(true, ApprovalDecision(ruleKind = ap.ruleKind, rulePattern = ap.rulePattern, secret = secret.trim().ifEmpty { null })) },
+                enabled = ap.secret == null || secret.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            ) { Text(stringResource(if (ap.secret != null) R.string.ap_connect else R.string.ap_allow_once)) }
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // One tap for this project from now on: the rule the host proposed, forgotten again in the computer's settings.
                 if (ap.folder != null && !ap.alwaysAsk && !ap.rulePartial) OutlinedButton(

@@ -16,7 +16,7 @@ import { homedir } from 'node:os'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { contextStatus, estimateSessionTokens } from '../core/context.js'
 import { limitOf, runUsage } from '../core/budget.js'
-import { contextSettingsFor } from '../config/providers.js'
+import { contextSettingsFor, modelNow } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
 import { closeAllBrowsers } from '../tools/browser-tool.js'
 import { findModel } from '../llm/registry.js'
@@ -30,6 +30,7 @@ import { sessionChanges } from '../core/session-changes.js'
 import { findSessionByUid, listSessions, loadSession, saveSession, standing, type SessionSummary } from '../core/store.js'
 import { sessionLog, type LogEvent, type LogRecord } from '../core/event-log.js'
 import { personWords } from '../core/follow-up.js'
+import { isChatModel } from '../llm/prove.js'
 import { sessionProblem, type ProblemCode } from '../core/problem.js'
 import { cleanWorkspaceInput, createWorkspace, deleteWorkspace, getWorkspace, listWorkspaces, updateWorkspace, type Workspace } from '../core/workspaces.js'
 import type { SharedNote } from '../core/chat-inbox.js'
@@ -53,6 +54,8 @@ export type HostEvent =
   /** The client missed events it can no longer get (host restarted, or it was away longer than the buffer): reload the session. */
   | { type: 'resync' }
   | { type: 'grant'; grant: unknown }
+  /** Another provider is in use now: this chat goes on with its model, since the old one is not there. */
+  | { type: 'model_changed'; from: string; model: string; provider: string }
   /** The owner changed what this session may do without asking. */
   | { type: 'permissions'; permissions: PermissionMode }
   /** The session was moved here from a phone: its words came with it; its tool steps there are summarised. */
@@ -95,6 +98,18 @@ const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/
 const ONCE_TTL = 10 * 60_000
 const fail = (status: 400 | 403 | 404 | 409 | 410, error: string): { ok: false; status: 400 | 403 | 404 | 409 | 410; error: string } => ({ ok: false, status, error })
 
+/** The model was asked and has not answered yet, or the request goes out again by itself (the owner sees the reason). */
+export interface Waiting {
+  phase: 'asking' | 'again'
+  since: string
+  model: string
+  code?: string
+  reason?: string
+  attempt?: number
+  of?: number
+  inMs?: number
+}
+
 interface Live {
   session: Session
   runner: SessionRunner
@@ -103,6 +118,8 @@ interface Live {
   listeners: Set<{ principal: Principal; send: (e: StampedEvent) => void; close: () => void }>
   /** Provider generation the runner was built with. */
   pv: number
+  /** What the run waits for right now, until the model says or does something. */
+  waiting?: Waiting
   /** A guest's own session: model calls left under their grant, set before each run (absent = no cap). */
   callsLeft?: number
   /** A guest's session: its total cost may not reach this (what is left of their spending limit). */
@@ -182,6 +199,8 @@ export interface SessionView {
   /** What the session asks before acting: its own choice, or what the owner's agent.shellApproval means. */
   permissions: PermissionMode
   model?: string
+  /** Owner only, while it runs: what it waits for. */
+  waiting?: Waiting
   intent?: string
   shared: boolean
   participant?: { id: string; name: string }
@@ -250,6 +269,7 @@ function approvalView(r: ApprovalRequest): ApprovalRequest {
     ...(r.kind ? { kind: r.kind } : {}),
     ...(r.packages?.length ? { packages: r.packages.map(scrubAll) } : {}),
     ...(r.facts?.length ? { facts: r.facts.map((f) => ({ label: f.label, text: scrubAll(f.text), ...(f.key ? { key: f.key } : {}) })) } : {}),
+    ...(r.secret ? { secret: r.secret } : {}),
     ...(r.editable ? { editable: true, ...(r.editLabel ? { editLabel: r.editLabel } : {}), ...(r.editValue !== undefined ? { editValue: scrubAll(r.editValue) } : {}) } : {}),
     rule: r.rule ? { kind: r.rule.kind, pattern: scrubAll(r.rule.pattern), ...(r.rule.partial ? { partial: true } : {}) } : { kind: 'exact', pattern: scrubAll(r.detail).slice(0, 500) },
   }
@@ -523,6 +543,11 @@ export class VaraHost {
     const live: Live = { session, runner: null as never, unlog: () => {}, listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
     live.runner = this.newRunner(live)
     live.unlog = sessionLog(session.id).subscribe((r) => {
+      const e = r.event as HostEvent
+      if (e.type === 'model_wait') {
+        const { type: _t, ...w } = e
+        live.waiting = { ...w, since: r.at }
+      } else if (e.type === 'thinking' || e.type === 'text' || e.type === 'tool_start' || e.type === 'state' || e.type === 'completed') live.waiting = undefined
       this.deliver(live, { ...(r.seq !== undefined ? { id: r.seq } : {}), at: r.at, event: r.event as HostEvent })
       this.toInbox(live, r.seq, r.at, r.event as HostEvent)
     })
@@ -559,6 +584,13 @@ export class VaraHost {
   private refresh(live: Live): void {
     const v = this.opts.providerVersion?.() ?? 0
     if (live.pv === v || live.runner.isRunning) return
+    const cfg = this.opts.config()
+    const model = live.session.nextModel ?? modelNow(cfg, live.session.config.model)
+    live.session.nextModel = undefined
+    if (live.session.config.model && model !== live.session.config.model) {
+      this.publish(live, { type: 'model_changed', from: live.session.config.model, model, provider: activeProviderName(cfg) })
+      live.session.config.model = model
+    }
     live.runner = this.newRunner(live)
     live.pv = v
   }
@@ -644,7 +676,8 @@ export class VaraHost {
     const event = stamped.event
     for (const l of live.listeners) {
       // The model's private reasoning stream is for the owner only.
-      if (event.type === 'thinking' && l.principal.kind !== 'owner') continue
+      // So is the reason a request did not get through: it may name the owner's account.
+      if ((event.type === 'thinking' || event.type === 'model_wait') && l.principal.kind !== 'owner') continue
       try {
         l.send(stamped)
       } catch {
@@ -751,7 +784,9 @@ export class VaraHost {
       ...(p.kind === 'owner' ? { folder: s.config.cwd, ...(tooWide(s.config.cwd) ? { folderRefused: true as const } : {}) } : {}),
       ...(p.kind === 'owner' && s.projectOff ? { projectOff: projectInputs(s.config.cwd).map((i) => i.file) } : {}),
       ...(s.taint ? { outside: scrubAll(s.taint.by), outsideKind: s.taint.kind ?? 'web', ...(s.taint.detail ? { outsideDetail: scrubAll(s.taint.detail) } : {}) } : {}),
-      ...(s.config.model ? { model: s.config.model } : {}),
+      // The model the next message goes to: another provider may be in use since the last one.
+      ...(s.config.model ? { model: s.state === 'running' ? s.config.model : s.nextModel ?? modelNow(this.opts.config(), s.config.model) } : {}),
+      ...(p.kind === 'owner' && s.state === 'running' && this.live.get(s.id)?.waiting ? { waiting: this.live.get(s.id)!.waiting! } : {}),
       ...(s.intent ? { intent: s.intent } : {}),
       shared: s.shared === true,
       ...(s.participant ? { participant: s.participant } : {}),
@@ -884,7 +919,8 @@ export class VaraHost {
   models(p: Principal): { provider: string; current: string; allowed: string[] | 'any' } {
     const cfg = this.opts.config()
     const entry = cfg.providers[activeProviderName(cfg)]
-    const all = Object.keys(entry?.models ?? {})
+    // What cannot hold a conversation (embeddings, speech, pictures) is no choice here; Settings lists it, marked.
+    const all = Object.keys(entry?.models ?? {}).filter((id) => isChatModel(id) || id === cfg.provider.model)
     if (p.kind === 'owner' || p.grant.modelPolicy === 'any') return { provider: activeProviderName(cfg), current: cfg.provider.model, allowed: p.kind === 'owner' ? all : 'any' }
     return { provider: activeProviderName(cfg), current: cfg.provider.model, allowed: p.grant.modelPolicy === 'list' ? p.grant.allowedModels : [cfg.provider.model] }
   }

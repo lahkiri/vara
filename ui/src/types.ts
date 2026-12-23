@@ -144,6 +144,8 @@ export interface PendingApproval {
   facts?: Array<{ label: 'why' | 'touches' | 'network'; text: string; key?: string }>
   kind?: PermissionKind
   packages?: string[]
+  /** A key the change needs: typed on the card, sent once, kept only in the host's vault. */
+  secret?: { name: string; label: string; help: string }
 }
 
 export interface ApprovalRuleView {
@@ -220,6 +222,18 @@ export interface Changes { files: ChangedFile[]; adds: number; dels: number }
 /** The kinds of failure the host names (src/core/problem.ts), and `offline`: no answer at all. */
 export type ProblemCode = import('../../src/core/problem').ProblemCode | 'offline'
 
+/** The model was asked, or the request goes out again by itself (src/server/host.ts). */
+export interface Waiting {
+  phase: 'asking' | 'again'
+  since: string
+  model: string
+  code?: ProblemCode
+  reason?: string
+  attempt?: number
+  of?: number
+  inMs?: number
+}
+
 export interface SessionView {
   id: string
   /** The number of the last event this view holds. */
@@ -232,6 +246,7 @@ export interface SessionView {
   state: string
   stateReason?: string
   problem?: { code: ProblemCode; detail?: string }
+  waiting?: Waiting
   kind: string
   mode: 'plan' | 'build'
   customMode?: string
@@ -339,6 +354,8 @@ export interface ModelRow {
   problem?: ProblemCode
   checkedAt?: string
   active: boolean
+  /** False: it answers with something else than words (vectors, speech, pictures). */
+  chat?: false
   contextTokens: number
   contextOrigin: 'manual' | 'api' | 'known' | 'assumed'
   maxOutputTokens?: number
@@ -373,6 +390,8 @@ export interface ProvidersState {
   providers: ProviderRow[]
   presets: PresetRow[]
   found?: number
+  /** The provider just added answered: with which model, and what still stands in the way. */
+  proven?: { name: string; model?: string; note?: ProblemCode; baseUrl?: string }
 }
 
 export interface BudgetRow {

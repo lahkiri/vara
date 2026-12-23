@@ -209,6 +209,11 @@ export interface SessionConfig {
 }
 
 export interface Session {
+  /**
+   * The model chosen from inside this chat while it runs (`model_use`): it takes over with the next message. A run keeps
+   * the provider it started with, and must not ask that one for another provider's model.
+   */
+  nextModel?: string
   /** Short id: shown to people, the folder name, the key in URLs. */
   id: string
   /** Full UUID, unique across devices (absent on sessions saved before 0.6; given on the next save). */
@@ -380,6 +385,11 @@ export interface ApprovalAsk {
   /** The packages an install names. */
   packages?: string[]
   facts?: ApprovalFact[]
+  /**
+   * A key this change needs and does not have. The card asks for it, and it goes from the card to the encrypted
+   * vault: never into the conversation, the log or the model.
+   */
+  secret?: { name: string; label: string; help: string }
 }
 /** One line under the question: why, what it touches, where it connects to. `key` lets a client say it in its own language. */
 export interface ApprovalFact {
@@ -424,6 +434,11 @@ export interface ApprovalRequest {
   kind?: ApprovalAsk['kind']
   packages?: string[]
   facts?: ApprovalFact[]
+  /**
+   * A key this change needs and does not have. The card asks for it, and it goes from the card to the encrypted
+   * vault: never into the conversation, the log or the model.
+   */
+  secret?: { name: string; label: string; help: string }
   /** The rule the card starts with; the person may widen or narrow it before answering. */
   rule: { kind: ApprovalRuleKind; pattern: string; partial?: true }
 }
@@ -469,6 +484,12 @@ export type EngineEvent =
   | { type: 'state'; state: SessionState; reason?: string }
   | { type: 'text'; delta: string }
   | { type: 'thinking'; text: string }
+  /**
+   * What the run waits for when nothing else is said: the model was asked (`asking`), or the request did not get
+   * through and goes out again after `inMs` (`again`, with the kind and the words of the failure). Live only, like
+   * `thinking`: the session view carries the current one (`waiting`), the log does not keep them.
+   */
+  | { type: 'model_wait'; phase: 'asking' | 'again'; model: string; code?: string; reason?: string; attempt?: number; of?: number; inMs?: number }
   | { type: 'tool_start'; name: string; args: string; id: string }
   | { type: 'tool_end'; id: string; name: string; ok: boolean; output: string; truncated?: boolean }
   | { type: 'turn'; turn: number }

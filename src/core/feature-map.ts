@@ -67,7 +67,7 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       feature: 'models and cost',
       what: 'Providers and models, a cheap model for simple steps, routing by difficulty, and spending limits with an eco mode.',
       state: `cheap model ${cfg.agent.cheapModel || 'none'}; routing ${onOff(cfg.routing.enabled)}; limit ${cfg.limits.amount ? `${cfg.limits.amount} ${cfg.limits.unit} per ${cfg.limits.window}` : 'none'}`,
-      agentTools: ['setting_change'],
+      agentTools: ['model_use', 'setting_change'],
       change: `models: ${at('models')}; limits: ${at('limits')}`,
     },
     {

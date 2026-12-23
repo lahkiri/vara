@@ -21,9 +21,9 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         fun request(method: String, url: String, body: JSONObject?, bearer: String): Pair<Int, String>
     }
 
-    class Refused(val status: Int, message: String, val code: String? = null) : IOException(message)
+    class Refused(val status: Int, message: String, val code: String? = null, val provider: String? = null) : IOException(message)
 
-    private fun refused(status: Int, body: String): Refused = Problems.read(status, body).let { (message, code) -> Refused(status, message, code) }
+    private fun refused(status: Int, body: String): Refused = Problems.read(status, body).let { (message, code) -> Refused(status, message, code, Problems.provider(body)) }
 
     val base: String get() = "http://127.0.0.1:$port"
 
@@ -84,11 +84,11 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
      * Give the Linux VARA the model this phone already uses (same provider, model and key), so the first message
      * works. The key goes from the Keystore to 127.0.0.1 only, into the Linux VARA's own vault on this phone.
      */
-    fun useThisPhonesModel(c: io.github.lahkiri.vara.mobile.PhoneModels.Choice, key: String) {
+    fun useThisPhonesModel(c: io.github.lahkiri.vara.mobile.PhoneModels.Choice, key: String?) {
         val state = JSONObject(call("GET", "/api/manage/providers"))
-        for (s in plan(c.provider, c.type, c.model, c.baseUrl, state)) {
+        for (s in plan(c.provider, c.type, c.model, c.baseUrl, state, keyless = key == null)) {
             val body = s.body?.let { JSONObject(it.toString()) }
-            if (s.withKey) body?.put("apiKey", key)
+            if (s.withKey && key != null) body?.put("apiKey", key)
             try {
                 call(s.method, s.path, body)
             } catch (e: Refused) {
@@ -111,7 +111,7 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         }
 
         /** The requests that make [name]/[model] the active model, given what the Linux VARA has now. Pure. */
-        fun plan(name: String, type: String, model: String, baseUrl: String, state: JSONObject): List<Step> {
+        fun plan(name: String, type: String, model: String, baseUrl: String, state: JSONObject, keyless: Boolean = false): List<Step> {
             val added = HashSet<String>()
             state.optJSONArray("providers")?.let { arr -> for (i in 0 until arr.length()) added += arr.getJSONObject(i).optString("name") }
             val presets = HashSet<String>()
@@ -119,8 +119,10 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
             val enc = java.net.URLEncoder.encode(name, "UTF-8")
             val steps = ArrayList<Step>()
             steps += when {
+                // One of your own goes as a whole, also when it is there already: its address may have been corrected here,
+                // and the new key must never go to the old address.
+                name !in presets -> Step("POST", "/api/manage/providers", JSONObject().put("custom", JSONObject().put("name", name).put("type", type).put("baseUrl", baseUrl).put("keyless", keyless)), withKey = true)
                 name in added -> Step("PUT", "/api/manage/providers/$enc/key", JSONObject(), withKey = true)
-                name !in presets -> Step("POST", "/api/manage/providers", JSONObject().put("custom", JSONObject().put("name", name).put("type", type).put("baseUrl", baseUrl)), withKey = true)
                 else -> Step("POST", "/api/manage/providers", JSONObject().put("preset", name), withKey = true)
             }
             // The model may be listed already; "add" then fails harmlessly.

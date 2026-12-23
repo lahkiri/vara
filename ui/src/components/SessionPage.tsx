@@ -320,9 +320,9 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   }
   const waiting = isOwner && view.pendingApprovals.length > 0
   const tail = waiting ? (
-    <Approvals items={view.pendingApprovals} onExpired={() => live.reload()} onAnswer={(aid, approved, decision) => void run(async () => {
+    <Approvals items={view.pendingApprovals} onExpired={() => live.reload()} onAnswer={(aid, approved, decision, secret) => void run(async () => {
       try {
-        await post(`/approvals/${encodeURIComponent(aid)}`, { approved, decision })
+        await post(`/approvals/${encodeURIComponent(aid)}`, { approved, decision, ...(approved && secret ? { secret } : {}) })
       } catch (e) {
         // Nobody waits for it any more: say so once; reading the session again takes the card away.
         if (e instanceof ApiError && (e.status === 404 || e.status === 409 || e.status === 410)) return toast(t('ap_over'), 'err')
@@ -395,11 +395,14 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
               view={view}
               stream={live.stream}
               thinking={live.thinking}
+              waiting={live.waiting}
+              {...(activeProv ? { provider: activeProv.label } : {})}
               activeTool={live.activeTool}
               swarm={runs}
               isOwner={isOwner}
               tail={tail}
               actions={{
+                onPause: () => void run(() => post('/pause')),
                 onAgents: () => openWork('agents'),
                 onChange: (path) => (setFocusFile((f) => ({ path, n: (f?.n ?? 0) + 1 })), openWork('changes')),
                 onCommand: (cid) => (setFocusCommand((f) => ({ id: cid, n: (f?.n ?? 0) + 1 })), openWork('terminal')),

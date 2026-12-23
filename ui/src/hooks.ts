@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, streamEvents } from './api'
 import { EMPTY_TEXT, liveWords, withBreak, withSnapshot, withText, type LiveText } from './live-text'
 import { EMPTY_SWARM, reduceSwarm, type SwarmRunModel, type SwarmState } from './swarm-model'
-import type { HostEvent, Me, SessionSummary, SessionView } from './types'
+import type { HostEvent, Me, SessionSummary, SessionView, Waiting } from './types'
 
 export function useMe(authed: boolean): { me: Me | null; error: unknown; reload: () => void } {
   const [me, setMe] = useState<Me | null>(null)
@@ -81,6 +81,8 @@ export interface LiveSession {
   stream: string
   /** The model's private reasoning stream (owner only; the host never sends it to guests). */
   thinking: string
+  /** What the run waits for while nothing else is said. */
+  waiting: Waiting | null
   activeTool: string | null
   /** Sub-agent runs seen live since this page opened (the saved transcript supplies the rest). */
   swarm: SwarmRunModel[]
@@ -125,7 +127,7 @@ export function eventLine(e: HostEvent): string {
 }
 
 /** Events that mean the saved transcript changed: refetch it (debounced). */
-const REFRESH_ON = new Set(['resync', 'state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved', 'reopened', 'outside_read', 'project_untrusted'])
+const REFRESH_ON = new Set(['resync', 'state', 'tool_start', 'tool_end', 'intent', 'completed', 'session_summary', 'message', 'followup_applied', 'subagent', 'swarm_report', 'error', 'verification', 'waiting', 'budget_warning', 'usage_limit', 'route', 'budget_exhausted', 'approval_request', 'approval_resolved', 'reopened', 'outside_read', 'project_untrusted', 'model_changed'])
 
 /** How far back the event log and the running agents are read when a session is opened. */
 const LOOK_BACK = 400
@@ -138,6 +140,7 @@ export function useLiveSession(id: string | null): LiveSession {
   const [view, setView] = useState<SessionView | null>(null)
   const [text, setText] = useState<LiveText>(EMPTY_TEXT)
   const [thinking, setThinking] = useState('')
+  const [waiting, setWaiting] = useState<Waiting | null>(null)
   const [activeTool, setActiveTool] = useState<string | null>(null)
   const [swarm, setSwarm] = useState<SwarmState>(EMPTY_SWARM)
   const [events, setEvents] = useState<LiveEvent[]>([])
@@ -160,6 +163,7 @@ export function useLiveSession(id: string | null): LiveSession {
       if (at < seq.current) return v
       seq.current = at
       setView(v)
+      setWaiting((w) => (v.state !== 'running' ? null : (w ?? v.waiting ?? null)))
       setText((s) => withSnapshot(s, at, v.draft) ?? s)
       return v
     } catch (e) {
@@ -180,6 +184,7 @@ export function useLiveSession(id: string | null): LiveSession {
     setView(null)
     setText(EMPTY_TEXT)
     setThinking('')
+    setWaiting(null)
     setActiveTool(null)
     setSwarm(EMPTY_SWARM)
     setEvents([])
@@ -190,6 +195,12 @@ export function useLiveSession(id: string | null): LiveSession {
     let over = false
     const onEvent = (e: HostEvent): void => {
       const n = typeof e['seq'] === 'number' ? (e['seq'] as number) : 0
+      if (e.type === 'model_wait') {
+        // Counted from here: the host's clock may differ from this one.
+        setWaiting({ ...(e as unknown as Waiting), since: new Date().toISOString() })
+        return
+      }
+      if (e.type === 'text' || e.type === 'thinking' || e.type === 'tool_start' || e.type === 'state') setWaiting(null)
       if (e.type === 'text') {
         setText((s) => withText(s, n, String(e['delta'] ?? '')))
         return
@@ -241,7 +252,7 @@ export function useLiveSession(id: string | null): LiveSession {
     }
   }, [id, load, schedule])
 
-  return { view, stream: liveWords(text), thinking, activeTool, swarm: swarm.runs, events, connected, error, reload: () => void load() }
+  return { view, stream: liveWords(text), thinking, waiting, activeTool, swarm: swarm.runs, events, connected, error, reload: () => void load() }
 }
 
 /** Stick to the bottom while new content arrives, unless the reader scrolled up. */

@@ -85,7 +85,7 @@ export class SessionLog {
       return null
     }
     this.flushText()
-    if (event.type === 'thinking') {
+    if (event.type === 'thinking' || event.type === 'model_wait') {
       const r: LogRecord = { at: new Date().toISOString(), event }
       this.emit(r)
       return r

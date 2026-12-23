@@ -4,7 +4,7 @@ import { approvalTitle, factText } from '../approval-words'
 import { LangContext, useT, type Key } from '../i18n'
 import type { ApprovalDecision, ApprovalDuration, ApprovalRuleKind, ApprovalScope, PendingApproval } from '../types'
 import { Node } from './Thread'
-import { Icon } from './ui'
+import { Icon, Field } from './ui'
 
 const SCOPES: ApprovalScope[] = ['action', 'session', 'folder', 'all']
 const DURATIONS: ApprovalDuration[] = ['once', 'hour', 'day', 'always']
@@ -63,7 +63,7 @@ export function alwaysHere(r: PendingApproval): ApprovalDecision | null {
   return ruleCovers(r, d) ? d : null
 }
 
-function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: number; first: boolean; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision) => void }) {
+function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: number; first: boolean; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision, secret?: string) => void }) {
   const t = useT()
   const { lang } = useContext(LangContext)
   const [d, setD] = useState<ApprovalDecision>(() => defaultDecision(r))
@@ -71,6 +71,7 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
   const [editing, setEditing] = useState(false)
   const [edited, setEdited] = useState(r.editValue ?? r.detail)
   const [ruleTouched, setRuleTouched] = useState(false)
+  const [secret, setSecret] = useState('')
   const title = approvalTitle(r, t, lang)
   const expiresIn = r.expiresAt ? Date.parse(r.expiresAt) - now : null
   const decision: ApprovalDecision = {
@@ -81,6 +82,7 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
   }
   const covers = ruleCovers(r, decision)
   const canAnswer = covers && (!editing || edited.trim().length > 0)
+  const canAllow = canAnswer && (!r.secret || secret.trim().length > 0)
   const always = alwaysHere(r)
   const once = defaultDecision(r)
   const pickScope = (scope: ApprovalScope): void => setD((cur) => ({ ...cur, scope, duration: scope === 'action' ? 'once' : cur.duration === 'once' ? 'hour' : cur.duration }))
@@ -112,7 +114,12 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
         ))}
         {expiresIn !== null && expiresIn < 5 * 60_000 ? (<><dt>{t('fact_waits')}</dt><dd className="num" role="timer">{t('ap_declinesIn', { t: formatWait(expiresIn) })}</dd></>) : null}
       </dl>
-      {r.alwaysAsk ? <p className="t3 small">{t('ap_alwaysAsk')}</p> : null}
+      {r.secret ? (
+        <Field label={r.secret.label} hint={r.secret.help}>
+          <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" placeholder={t('ap_secret')} />
+        </Field>
+      ) : null}
+      {r.secret ? <p className="t3 small">{t('ap_secretHelp')}</p> : r.alwaysAsk ? <p className="t3 small">{t('ap_alwaysAsk')}</p> : null}
       {more ? (
         <div className="gate-more">
           {r.alwaysAsk ? null : (
@@ -162,8 +169,8 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
         </div>
       ) : null}
       <div className="gate-bar">
-        <button className="btn btn-primary" disabled={!canAnswer} onClick={() => onAnswer(r.id, true, more ? decision : once)}>
-          {more ? t('ap_allow') : t('ap_once')} {first && !more && !r.alwaysAsk ? <kbd>Y</kbd> : null}
+        <button className="btn btn-primary" disabled={!canAllow} onClick={() => onAnswer(r.id, true, more ? decision : once, r.secret ? secret.trim() : undefined)}>
+          {r.secret ? t('ap_connect') : more ? t('ap_allow') : t('ap_once')} {first && !more && !r.alwaysAsk ? <kbd>Y</kbd> : null}
         </button>
         {always && !more ? <button className="btn" onClick={() => onAnswer(r.id, true, always)}>{t('ap_always')}</button> : null}
         <button className="btn btn-ghost" disabled={!canAnswer} onClick={() => onAnswer(r.id, false, more ? decision : once)}>
@@ -178,7 +185,7 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
  * VARA wants to do something that needs the owner. Nothing happens until they answer here. The card says what and why;
  * who else the answer covers, for how long, and editing the command first are one press away.
  */
-export function Approvals({ items, onAnswer, onExpired }: { items: PendingApproval[]; onExpired?: () => void; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision) => void }) {
+export function Approvals({ items, onAnswer, onExpired }: { items: PendingApproval[]; onExpired?: () => void; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision, secret?: string) => void }) {
   const t = useT()
   const now = useNow(items.length > 0)
   // Time ran out while the card was open (a few seconds after the host's own clock): it goes, and the session is read again.

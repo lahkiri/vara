@@ -48,6 +48,7 @@ import io.github.lahkiri.vara.mobile.HostMemory
 import io.github.lahkiri.vara.mobile.HostMemoryFile
 import io.github.lahkiri.vara.mobile.HostModel
 import io.github.lahkiri.vara.mobile.HostPreset
+import io.github.lahkiri.vara.mobile.NewProvider
 import io.github.lahkiri.vara.mobile.HostProvider
 import io.github.lahkiri.vara.mobile.HostProviders
 import io.github.lahkiri.vara.mobile.HostTarget
@@ -225,7 +226,10 @@ private fun PresetCard(name: String, body: String, chosen: Boolean, enabled: Boo
 
 /* ---------------- providers ---------------- */
 
-data class HostProvidersState(val host: HostView, val data: HostProviders?, val cheap: String, val busy: Boolean = false, val error: Said? = null)
+/** The provider being added said no: the kind (core/problem.ts), the words, and whose key it was when the key says so. */
+data class ProviderRefusal(val code: String, val said: Said, val owner: String? = null)
+
+data class HostProvidersState(val host: HostView, val data: HostProviders?, val cheap: String, val busy: Boolean = false, val error: Said? = null, val refused: ProviderRefusal? = null)
 
 class HostProvidersActions(val back: () -> Unit, val open: (String) -> Unit, val add: () -> Unit, val retry: () -> Unit)
 
@@ -315,7 +319,7 @@ private fun ModelLine(m: HostModel, cheap: Boolean, onClick: () -> Unit) {
             if (m.active) Pill(stringResource(R.string.pr_main), MaterialTheme.colorScheme.primary)
             if (cheap) Pill(stringResource(R.string.pr_cheap), Vara.colors.done)
             Text(
-                stringResource(when (m.status) { "ok" -> R.string.pr_status_ok; "failed" -> R.string.pr_status_failed; else -> R.string.pr_status_unknown }),
+                stringResource(if (!m.chat) R.string.pr_not_chat else when (m.status) { "ok" -> R.string.pr_status_ok; "failed" -> R.string.pr_status_failed; else -> R.string.pr_status_unknown }),
                 style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted,
             )
             m.contextTokens?.let {
@@ -383,7 +387,13 @@ fun HostProviderScreen(s: HostProvidersState, name: String, a: HostProviderActio
 
 /* ---------------- add a provider ---------------- */
 
-class HostAddActions(val back: () -> Unit, val preset: (HostPreset, String?) -> Unit, val custom: (name: String, type: String, baseUrl: String, keyless: Boolean, key: String?) -> Unit)
+class HostAddActions(
+    val back: () -> Unit,
+    /** Add it: asked first (true), or kept as it is typed. */
+    val add: (NewProvider, check: Boolean) -> Unit,
+    /** Something in the form changed: what was said about the last try is over. */
+    val edited: () -> Unit = {},
+)
 
 /** A preset name is lowercase letters, digits, - or _: the host checks the same. */
 fun providerNameValid(n: String): Boolean = Regex("^[a-z0-9][a-z0-9_-]{0,39}$").matches(n)
@@ -397,7 +407,13 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
     var type by rememberSaveable { mutableStateOf("openai") }
     var base by rememberSaveable { mutableStateOf("") }
     var keyless by rememberSaveable { mutableStateOf(false) }
+    var model by rememberSaveable { mutableStateOf("") }
     val preset = presets.firstOrNull { it.name == pick }
+    val needsKey = if (preset != null) !preset.keyless else !keyless
+    fun form(to: HostPreset?): NewProvider {
+        val k = key.trim().ifEmpty { null }?.takeIf { needsKey }
+        return if (to != null) NewProvider(to.name, to.name, key = k) else NewProvider(null, name.trim(), type, base.trim(), keyless, k, model.trim().ifEmpty { null })
+    }
     Scaffold(topBar = { VaraTopBar(stringResource(R.string.pr_add), onBack = a.back, subtitle = { Text(hostName(s.host), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted) }) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item { HostStatus(s.busy, s.error, null) }
@@ -405,8 +421,8 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
             item {
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (p in presets) FilterChip(selected = pick == p.name, onClick = { pick = p.name }, label = { Text(p.label) })
-                    FilterChip(selected = pick == "custom", onClick = { pick = "custom" }, label = { Text(stringResource(R.string.pr_custom)) })
+                    for (p in presets) FilterChip(selected = pick == p.name, onClick = { pick = p.name; a.edited() }, label = { Text(p.label) })
+                    FilterChip(selected = pick == "custom", onClick = { pick = "custom"; a.edited() }, label = { Text(stringResource(R.string.pr_custom)) })
                 }
             }
             if (preset != null) {
@@ -432,7 +448,6 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
                     }
                 }
             }
-            val needsKey = if (preset != null) !preset.keyless else !keyless
             if (needsKey) item {
                 OutlinedTextField(
                     key, { key = it.take(4000) }, singleLine = true, label = { Text(stringResource(R.string.pr_key)) },
@@ -442,16 +457,40 @@ fun HostAddProviderScreen(s: HostProvidersState, a: HostAddActions) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
                 )
             }
+            if (preset == null) item {
+                OutlinedTextField(
+                    model, { model = it.take(200) }, singleLine = true, label = { Text(stringResource(R.string.pr_model_optional)) },
+                    supportingText = { Text(stringResource(R.string.pr_model_optional_h)) },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
+            // What the provider answered, beside the button that asked it, with the way out one tap away.
+            s.refused?.let { r ->
+                item {
+                    val owner = r.owner?.let { o -> presets.firstOrNull { it.name == o } }
+                    // A ready-made provider that does not know the key: most often the key is another service's.
+                    val foreign = r.code == "key_refused" && preset != null
+                    val said = if (foreign) Said(stringResource(R.string.pr_unknown_key, preset!!.label), stringResource(R.string.pr_unknown_key_h), r.said.detail) else r.said
+                    ErrorNote(said, action = {
+                        @Composable fun way(text: String, go: () -> Unit) = TextButton(onClick = go, enabled = !s.busy) { Text(text) }
+                        when {
+                            foreign -> way(stringResource(R.string.pr_as_own)) { pick = "custom"; a.edited() }
+                            r.code == "wrong_provider" && owner != null -> way(stringResource(R.string.pr_move_to, owner.label)) { pick = owner.name; a.add(form(owner), true) }
+                            r.code == "wrong_provider" || r.code == "key_refused" -> Unit
+                            else -> way(stringResource(R.string.pr_anyway)) { a.add(form(preset), false) }
+                        }
+                    })
+                }
+            }
             item {
                 val ok = !s.busy && (preset != null || (providerNameValid(name) && base.trim().startsWith("http")))
+                val asks = !needsKey || key.isNotBlank()
                 Button(
                     enabled = ok,
-                    onClick = {
-                        val k = key.trim().ifEmpty { null }?.takeIf { needsKey }
-                        if (preset != null) a.preset(preset, k) else a.custom(name, type, base.trim(), keyless, k)
-                    },
+                    onClick = { a.add(form(preset), asks) },
                     modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
-                ) { Text(stringResource(R.string.pr_add_go)) }
+                ) { Text(stringResource(if (s.busy) R.string.pr_asking else if (asks) R.string.pr_check_use else R.string.pr_add_go)) }
             }
         }
     }

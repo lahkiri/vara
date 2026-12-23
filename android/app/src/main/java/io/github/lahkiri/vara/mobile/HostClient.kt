@@ -7,7 +7,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** The host refused: its status, its message and, on newer hosts, the kind of failure ([Problems]). */
-class HttpError(val status: Int, message: String, val code: String? = null) : IOException(message)
+/** [provider]: whose key it was, when a provider was being added and the key says so. */
+class HttpError(val status: Int, message: String, val code: String? = null, val provider: String? = null) : IOException(message)
 
 /**
  * Who is asking, sent to every VARA this app talks to (the computer and the phone's own Linux) as `x-vara-client`.
@@ -83,7 +84,7 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
 
     private fun errorOf(status: Int, text: String): HttpError {
         val (message, code) = Problems.read(status, text)
-        return HttpError(status, message, code)
+        return HttpError(status, message, code, Problems.provider(text))
     }
 
     @Synchronized
@@ -104,11 +105,12 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
         for (b in bases()) {
             try {
                 val t = token ?: signIn(b)
-                var (status, text) = raw(method, b + path, body, t)
+                val wait = patience(method, path)
+                var (status, text) = raw(method, b + path, body, t, wait)
                 if (status == 401) {
                     token = null
                     val fresh = signIn(b)
-                    val again = raw(method, b + path, body, fresh)
+                    val again = raw(method, b + path, body, fresh, wait)
                     status = again.first
                     text = again.second
                 }
@@ -303,3 +305,10 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
         token = null
     }
 }
+
+/**
+ * How long one call may take. The host asks a model provider something before it answers these, and a slow provider
+ * is not a host that is gone: cut short, the app said "VARA is not running" about one that was.
+ */
+fun patience(method: String, path: String, usual: Int = 8000): Int =
+    if (method != "GET" && path.startsWith("/api/manage/providers")) 120_000 else usual

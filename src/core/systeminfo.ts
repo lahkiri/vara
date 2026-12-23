@@ -12,7 +12,9 @@ import { oauthStatus } from '../mcp/oauth.js'
 import { CONNECTORS, connectorServer, findConnector } from '../mcp/connectors.js'
 import type { ProviderEntry, VaraConfig } from '../config/config.js'
 import { ModeSchema } from '../config/config.js'
-import { activeProviderName } from '../config/providers.js'
+import { activate, activeProviderName } from '../config/providers.js'
+import type { CheckResult } from '../llm/discovery.js'
+import { isChatModel } from '../llm/prove.js'
 import { disabledFeatures } from '../server/features.js'
 import { skillsDir } from '../config/paths.js'
 import { aggregateModelCalls, formatUsd } from '../llm/cost.js'
@@ -80,6 +82,10 @@ export interface SystemDeps {
   keyState(entry: ProviderEntry): Promise<'vault' | 'env' | 'none' | 'not needed'>
   listSessions(): Promise<SessionSummary[]>
   loadSession(id: string): Promise<Session | null>
+  /** How long a server just connected may take to answer (tests). */
+  settleMs?: number
+  /** One tiny real request, before a model is chosen. */
+  checkModel?(entry: ProviderEntry, model: string): Promise<CheckResult>
   update?(): { current: string; latest: string; url: string } | undefined
   host?(): HostStatus | undefined
   /** A note was left for another chat (the web host shows it there at once). */
@@ -98,7 +104,13 @@ export interface SystemPort {
   /** Put back one change the agent made to itself (core/self-changes.ts), if nothing changed it again since. */
   undoChange(id: string): Promise<string>
   setSetting(key: string, value: unknown): Promise<string>
-  connector(action: 'add' | 'remove', id: string): Promise<string>
+  connector(action: 'add' | 'remove', id: string, opts?: { write?: boolean }): Promise<string>
+  /** Before anything is asked: is it known, connected already, and which key is missing. Throws what the agent is told. */
+  connectorNeeds(id: string, opts?: { write?: boolean }): Promise<{ secret?: { name: string; label: string; help: string } }>
+  /** What the person means by a model's name, among the providers that have a key here. Throws when none or several fit. */
+  findModel(model: string, provider?: string): Promise<{ provider: string; label: string; model: string; host: string; now: string }>
+  /** Ask the model for one word, and only then use it for this chat and new ones. */
+  useModel(provider: string, model: string): Promise<string>
   /** Other chats the owner lets this chat reach (agent.otherChats): list them or read one. */
   chats(q: { action: 'list' | 'read' | 'notes'; id?: string; limit?: number }): Promise<string>
   /** The owner's agent.otherChats, live. */
@@ -291,13 +303,31 @@ export const OWNER_ONLY_SETTINGS: Record<string, string> = {
   'agent.otherChats': 'it decides whether chats can read each other',
   'agent.shellPassthrough': "it lets VARA's own keys into the shell",
   defaultVerifyCommand: 'it is a command VARA runs',
-  providers: 'providers and API keys are managed by the owner only',
-  provider: 'providers and API keys are managed by the owner only',
+  providers: 'providers and API keys are managed by the owner only (a model that is there already is chosen with model_use)',
+  provider: 'providers and API keys are managed by the owner only (a model that is there already is chosen with model_use)',
   mcp: 'use the mcp_manage / connector_manage tools',
   modes: 'use the mode_manage tool',
 }
 
 /* ---------- the port ---------- */
+
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+const without = <T>(o: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key))
+
+/** The server's own state once it stopped connecting, or after `ms`. */
+async function settled(hub: McpHub, name: string, servers: VaraConfig['mcp']['servers'], ms: number): Promise<ReturnType<McpHub['view']>[number] | undefined> {
+  for (const end = Date.now() + ms; ; ) {
+    const v = hub.view(servers as never).find((x) => x.name === name)
+    if (Date.now() >= end || (v && v.status !== 'connecting')) return v
+    await new Promise((r) => setTimeout(r, 250))
+  }
+}
 
 export function makeSystemPort(deps: SystemDeps): SystemPort {
   const { session } = deps
@@ -658,6 +688,8 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
         const why = undoProblem(entry, c)
         if (why) throw new Error(why)
         await deps.apply(reverted(entry, c), { quiet: true })
+        // This chat follows its model back too.
+        if (entry.ops.some((o) => o.path[0] === 'provider')) session.nextModel = deps.config().provider.model
       }
       markUndone(entry.id)
       return `Undone: ${entry.title}.`
@@ -682,7 +714,53 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       return `${key} is now ${JSON.stringify(parsed)}.`
     },
 
-    async connector(action, id) {
+    async connectorNeeds(id, opts) {
+      const c = findConnector(id)
+      if (!c) throw new Error(`No connector "${id}". Ids: ${CONNECTORS.map((x) => x.id).join(', ')}.`)
+      const there = deps.config().mcp.servers[c.id]
+      if (there && (!c.readOnlyUrl || there.url === connectorServer(c, !opts?.write).url)) throw new Error(`"${c.name}" is already connected.`)
+      if (c.oauth) return {}
+      const have = new Set(await deps.secretNames().catch(() => [] as string[]))
+      const missing = c.secrets.find((s) => !have.has(s.name))
+      return missing ? { secret: missing } : {}
+    },
+
+    async findModel(model, provider) {
+      const cfg = deps.config()
+      const want = model.trim().toLowerCase()
+      const all: Array<{ provider: string; label: string; model: string; host: string; usable: boolean }> = []
+      for (const [name, p] of Object.entries(cfg.providers)) {
+        const label = p.label ?? name
+        if (provider && ![name, label].some((x) => x.toLowerCase() === provider.trim().toLowerCase())) continue
+        const usable = (await deps.keyState(p).catch(() => 'none' as const)) !== 'none'
+        for (const id of Object.keys(p.models)) all.push({ provider: name, label, model: id, host: hostOf(p.baseUrl), usable })
+      }
+      const ready = all.filter((m) => m.usable && isChatModel(m.model))
+      const exact = ready.filter((m) => m.model.toLowerCase() === want)
+      const near = exact.length ? exact : ready.filter((m) => m.model.toLowerCase().includes(want))
+      const list = (rows: typeof all): string => rows.slice(0, 12).map((m) => `${m.model} (${m.provider})`).join(', ') + (rows.length > 12 ? `, and ${rows.length - 12} more` : '')
+      if (!near.length) {
+        const locked = all.find((m) => m.model.toLowerCase().includes(want))
+        throw new Error(locked ? `${locked.model} belongs to ${locked.label}, which has no key here. The owner adds it in: ${whereIs('models', session.config.client)}.` : `No provider here has a model like "${model}". Available: ${list(ready) || 'none'}. Another provider is added by the owner in: ${whereIs('models', session.config.client)}.`)
+      }
+      if (near.length > 1) throw new Error(`Several models fit "${model}": ${list(near)}. Ask which one, then pass its full id${new Set(near.map((m) => m.provider)).size > 1 ? ' and provider' : ''}.`)
+      const { usable: _u, ...one } = near[0]!
+      return { ...one, now: `${session.config.model ?? cfg.provider.model} (${activeProviderName(cfg)})` }
+    },
+
+    async useModel(provider, model) {
+      const entry = deps.config().providers[provider]
+      if (!entry) throw new Error(`No provider "${provider}".`)
+      const check = await deps.checkModel?.(entry, model)
+      if (check?.status === 'fail') throw new Error(`${model} did not answer (${scrubAll(check.detail)}), so nothing was changed.`)
+      const same = provider === activeProviderName(deps.config())
+      await deps.apply(activate(deps.config(), provider, model))
+      if (same) session.config.model = model
+      else session.nextModel = model
+      return `${model} (${entry.label ?? provider}) is in use for new chats, and for this one ${same ? 'from now on' : 'from its next message'}.${check ? ` Checked first: ${check.status === 'ok' ? check.detail : `no clear answer (${scrubAll(check.detail)})`}.` : ' It was not checked.'} undo_change takes it back.`
+    },
+
+    async connector(action, id, opts) {
       if (disabledFeatures().has('connectors')) throw new Error('Connectors are turned off on this host.')
       const c = findConnector(id)
       const cfg = deps.config()
@@ -693,7 +771,9 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
         return `Removed "${id}". Its secrets stay in the vault (the owner can delete them).`
       }
       if (!c) throw new Error(`No connector "${id}". Ids: ${CONNECTORS.map((x) => x.id).join(', ')}.`)
-      if (cfg.mcp.servers[c.id]) throw new Error(`"${c.name}" is already connected.`)
+      const server = connectorServer(c, !opts?.write)
+      const had = cfg.mcp.servers[c.id]
+      if (had && had.url === server.url) throw new Error(`"${c.name}" is already connected.`)
       if (c.oauth && !(await oauthStatus(c.id)).signedIn) {
         throw new Error(`${c.name} signs in with a browser, which only the owner can do (you cannot sign in for them). Ask the user to press Connect on it in Settings → Tools, or run: vara connectors login ${c.id} — then add it again.`)
       }
@@ -702,8 +782,16 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       if (missing.length) {
         throw new Error(`${c.name} needs ${missing.map((s) => `${s.name} (${s.label})`).join(', ')} in the vault, and you cannot be given secrets. Ask the user to run: vara connectors add ${c.id} — then add it again.`)
       }
-      await deps.apply({ ...cfg, mcp: { ...cfg.mcp, servers: { ...cfg.mcp.servers, [c.id]: connectorServer(c) as never } } })
-      return `Connected "${c.name}" (its secrets were already in the vault).`
+      await deps.apply({ ...cfg, mcp: { ...cfg.mcp, servers: { ...cfg.mcp.servers, [c.id]: server as never } } })
+      // Connected is what the server says, not what was written down.
+      const view = await settled(deps.hub, c.id, deps.config().mcp.servers, deps.settleMs ?? 20_000)
+      if (view?.status === 'ready') return `Connected "${c.name}"${c.readOnlyUrl ? (opts?.write ? ' (may read and write, as far as its token allows)' : ' (read only)') : ''}: it answered and offers ${view.tools} tools. undo_change takes it back.`
+      const why = view?.error ? scrubAll(view.error) : 'it has not answered yet'
+      if (view?.needsAuth || view?.status === 'error') {
+        await deps.apply({ ...deps.config(), mcp: { ...deps.config().mcp, servers: had ? { ...deps.config().mcp.servers, [c.id]: had } : without(deps.config().mcp.servers, c.id) } }, { quiet: true })
+        throw new Error(`${c.name} refused the connection (${why}), so it was put back as it was. ${view.needsAuth ? 'The key is wrong, too old, or lacks access: a new one is asked for next time.' : ''}`.trim())
+      }
+      return `"${c.name}" is set up, but ${why}. Look again with vara_system topic "connectors" before you say it works.`
     },
   }
 }
