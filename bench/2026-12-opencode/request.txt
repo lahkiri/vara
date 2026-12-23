@@ -1,4 +1,3 @@
-6: vara
-17fdc3099ba218b3dcc3ae1829a27b99b70e85ea
-tasks: stop-restart append-only-state
-the two hard tasks alone, now that the thinking goes back
+7: vara opencode
+faea25f5fdd7015a21824cb586d0fa5ee5e568d9
+the whole comparison, with the code of 0.9.1
