@@ -1,0 +1,81 @@
+diff --git a/src/config/providers.ts b/src/config/providers.ts
+index 98ef0c5..bb8aa32 100644
+--- a/src/config/providers.ts
++++ b/src/config/providers.ts
+@@ -1,6 +1,7 @@
+ import type { VaraConfig, ProviderEntry, ModelEntry } from './config.js'
+ import type { ProviderPreset } from '../llm/presets.js'
+ import { contextWindowFromPattern, type ContextSettings } from '../core/context.js'
++export { LONG_PROMPT_MARGIN } from '../core/context.js'
+ import { findModel } from '../llm/registry.js'
+ import { effectiveLevel, thinkingSupport, visionSupport, type ThinkLevel, type ThinkSupport } from '../llm/capabilities.js'
+ 
+diff --git a/src/core/context.ts b/src/core/context.ts
+index 99e8f51..06cc4be 100644
+--- a/src/core/context.ts
++++ b/src/core/context.ts
+@@ -1,4 +1,5 @@
+ import type { Session } from './types.js'
++import { findModel } from '../llm/registry.js'
+ 
+ /**
+  * Context accounting — Milestone 1 foundation.
+@@ -38,6 +39,9 @@ export interface ContextStatus {
+ /** Safety margin kept out of the request budget for prompt overhead. */
+ const SAFETY_MARGIN_TOKENS = 2_000
+ 
++/** Keep the request budget comfortably below a model's long-prompt price step. */
++export const LONG_PROMPT_MARGIN = 0.7
++
+ /**
+  * High-confidence context-window registry. Only entries we are sure about;
+  * unknown models must fall through to the marked fallback — we never invent
+@@ -88,12 +92,20 @@ export function resolveWindow(model: string, settings: ContextSettings): {
+ 
+ /** Everything needed to display and enforce context usage for a session. */
+ export function contextStatus(session: Session, settings: ContextSettings): ContextStatus {
+-  const { windowTokens, source } = resolveWindow(session.config.model ?? '', settings)
++  const model = session.config.model ?? ''
++  const { windowTokens, source } = resolveWindow(model, settings)
++  let requestBudgetTokens = Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS)
++  if (source !== 'configured') {
++    const threshold = findModel(model)?.longPrompt?.aboveTokens
++    if (threshold !== undefined) {
++      requestBudgetTokens = Math.min(requestBudgetTokens, Math.floor(threshold * LONG_PROMPT_MARGIN))
++    }
++  }
+   return {
+     windowTokens,
+     source,
+     maxOutputTokens: settings.maxOutputTokens,
+-    requestBudgetTokens: Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS),
++    requestBudgetTokens,
+   }
+ }
+ 
+diff --git a/tests/context.test.ts b/tests/context.test.ts
+index 2082bb4..f035bb6 100644
+--- a/tests/context.test.ts
++++ b/tests/context.test.ts
+@@ -31,6 +31,21 @@ describe('context window resolution', () => {
+     )
+     expect(status.requestBudgetTokens).toBe(94_000)
+   })
++
++  it('caps the request budget below a long-prompt price step', () => {
++    const session = { config: { model: 'claude-haiku-5-5' } } as Session
++    const status = contextStatus(session, { maxOutputTokens: 4_096 })
++    expect(status.requestBudgetTokens).toBe(70_000)
++    // A single-price model keeps its larger budget.
++    const sonnet = contextStatus({ config: { model: 'claude-sonnet-5-5' } } as Session, { maxOutputTokens: 4_096 })
++    expect(sonnet.requestBudgetTokens).toBeGreaterThan(100_000)
++  })
++
++  it('lets a manually configured window win over the long-prompt cap', () => {
++    const session = { config: { model: 'claude-haiku-5-5' } } as Session
++    const status = contextStatus(session, { windowTokens: 500_000, maxOutputTokens: 4_096 })
++    expect(status.requestBudgetTokens).toBe(493_904)
++  })
+ })
+ 
+ describe('token estimation', () => {

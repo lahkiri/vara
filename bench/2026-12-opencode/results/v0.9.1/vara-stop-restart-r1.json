@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "stop-restart",
+  "level": "hard",
+  "rep": 1,
+  "at": "2026-12-23T01:41:09.175Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "1 passed (1)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Fixed both halves of the bug. In Engine, stop() now sets a persistent stopRequested flag that is honoured at the top of the run loop and at the start of runTurn, so a stop pressed while a tool runs makes the run pause instead of issuing the next model call; a provider stream that ends without a result after a stop is treated as aborted/paused rather than a real turn. Engine.takeUnappliedFollowUps() returns follow-ups an ending engine never delivered. SessionRunner.start() now loops: undelivered follow-ups go back into the queue, and when a message is waiting (e.g. sent while a paused run was unwinding) a fresh Engine is started over the same session with that message before start() resolves, so the provider receives it and isRunning is false afterwards; a guard (injected follow-ups but zero turns progressed) keeps a budget-blocked session from spinning and leaves the text queued for the next start(). Added tests/runner.test.ts with two tests that failed before the fix and pass after.",
+  "ms": 1274774,
+  "waitingMs": 155772,
+  "requests": 27,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 996801,
+    "cached": 934912,
+    "out": 26351
+  },
+  "costUsd": 0.027898686
+}

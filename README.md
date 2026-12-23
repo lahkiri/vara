@@ -34,6 +34,10 @@ curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sh
 
 **Android 8 or newer.** Open the [latest release](https://github.com/lahkiri/vara/releases/latest) on the phone and install the `.apk`.
 
+**A server, a VPS or Docker.** One command and a login link you open from anywhere: [server](docs/INSTALL.md#a-server-or-vps), [Docker](docs/DOCKER.md).
+
+Something in the way? [The guide for your system](docs/INSTALL.md) has the known problems and what to do: [Windows](docs/INSTALL.md#windows), [macOS](docs/INSTALL.md#macos), [Linux](docs/INSTALL.md#linux), [Android](docs/INSTALL.md#android), [from source](docs/INSTALL.md#from-source).
+
 <details>
 <summary><b>Read the installer first, check the download, or remove VARA</b></summary>
 
@@ -95,20 +99,35 @@ Changing files, risky commands, installing packages, publishing, opening private
 - **Others can join.** Invite someone to watch or to work, with exactly the powers you give them.
 - **English and Arabic,** on every screen.
 
-## What it cannot do, and what is not proven yet
+## Measured against others
 
-Honest limits, so you can decide:
+Real bugs from a real project, the same model for both sides, and hidden tests that decide. December 2026:
+
+| | VARA | OpenCode |
+| --- | ---: | ---: |
+| **Bugs solved** | **17 of 18** | 15 of 18 |
+| Said it was done, and was not | **1** | 3 |
+| Cost per solved bug | $0.016 | **$0.013** |
+| Minutes per bug, median | 8.7 | **5.6** |
+
+VARA solved more and claimed less; OpenCode was cheaper and faster. Against **Claude Code**, in 13 paired runs on three Claude models, both solved everything and VARA cost 12% less at list prices.
+
+These are small tests, and we lost the round before this one. Every run is published, the lost ones too, with what the numbers cannot say: [OpenCode](docs/BENCHMARK-OPENCODE.md), [Claude Code](docs/BENCHMARK.md).
+
+**Where it runs.** Every official release is installed on fresh Windows, macOS and Linux machines before it counts as done. The app is used on an Android emulator, and Docker and a Linux server are set up from their guides, whenever something they depend on changes.
+
+## Good to know before you start
 
 - The quality of the work depends mostly on the model you choose. VARA checks the work; it does not make a weak model strong.
-- It was compared with Claude Code in 13 paired runs on real bug fixes. Both solved all of them, and VARA cost 12% less at list prices ([method and every number](docs/BENCHMARK.md)). That is one small comparison, not a verdict.
-- The macOS package is for Apple silicon and the Linux package for x64. Other machines can run it [from source](docs/DEVELOPMENT.md).
+- There are ready packages for Windows and Linux (x64) and for Apple silicon. ARM Linux and Intel Macs run it [from source](docs/INSTALL.md#from-source).
 - It has not reached 1.0: daily use is what it is made for, and things still change. New versions reach the [beta channel](docs/RELEASES.md) first.
 
 ## Documentation
 
 | Start | Go further | Understand |
 | --- | --- | --- |
-| [Every command, key and setting](docs/REFERENCE.md) | [On a server, in Docker, behind a proxy](docs/DEPLOYMENT.md) | [How it works inside](docs/ARCHITECTURE.md) |
+| [Install and use it on your system](docs/INSTALL.md) | [In Docker](docs/DOCKER.md) | [How it works inside](docs/ARCHITECTURE.md) |
+| [Every command, key and setting](docs/REFERENCE.md) | [As a service, behind a proxy](docs/DEPLOYMENT.md) | [Compared with other agents](docs/BENCHMARK-OPENCODE.md) |
 | [The Android app](docs/MOBILE.md) | [Memory, skills and scheduled work](docs/AUTOMATION.md) | [How it saves money](docs/COST.md) |
 | [Telegram, Discord and Slack](docs/GATEWAY.md) | [Signing in to connected services](docs/OAUTH.md) | [How it looks and speaks](DESIGN.md) |
 | [Versions: official and beta](docs/RELEASES.md) | [Web search without a paid service](docs/WEB-SEARCH.md) | [What comes next](docs/ROADMAP.md) |
@@ -119,6 +138,6 @@ What changed, version by version: [CHANGELOG](CHANGELOG.md). Everything is also 
 
 Something broken or missing? [Tell us](https://github.com/lahkiri/vara/issues/new/choose). Want to change the code? Start with [CONTRIBUTING](CONTRIBUTING.md) and the [development guide](docs/DEVELOPMENT.md). Found a security hole? [Report it privately](SECURITY.md).
 
-The pictures above are the real interfaces. The engine, the files, the tests and the proof in them are real; the model is a script, so nobody has to pay to take them again.
+The pictures above are the real interfaces, with a scripted model so that they can be taken again. A run with a real model, on Android, is in [this 34-second video](https://raw.githubusercontent.com/lahkiri/vara/media/film/vara-real-run-en.mp4).
 
 [MIT licence](LICENSE): use it, change it, build on it, for work or for fun. The name and the logo have [a page of their own](docs/brand/README.md); ideas taken from other projects are [credited](THIRD_PARTY_NOTICES.md).

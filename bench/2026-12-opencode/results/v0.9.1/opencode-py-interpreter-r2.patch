@@ -1,0 +1,28 @@
+diff --git a/src/tools/fs-tools.ts b/src/tools/fs-tools.ts
+index ff84c04..1f5602e 100644
+--- a/src/tools/fs-tools.ts
++++ b/src/tools/fs-tools.ts
+@@ -146,13 +146,17 @@ async function syntaxCheck(path: string): Promise<{ ok: boolean; message: string
+     const { execFile } = await import('node:child_process')
+     const { promisify } = await import('node:util')
+     const run = promisify(execFile)
+-    try {
+-      await run('python', ['-m', 'py_compile', path], { windowsHide: true })
+-      return { ok: true, message: 'py_compile ok' }
+-    } catch (err) {
+-      const e = err as { stderr?: string; stdout?: string }
+-      return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++    for (const python of ['python3', 'python']) {
++      try {
++        await run(python, ['-m', 'py_compile', path], { windowsHide: true })
++        return { ok: true, message: 'py_compile ok' }
++      } catch (err) {
++        const e = err as { stderr?: string; stdout?: string; code?: string | number }
++        if (e.code === 'ENOENT') continue
++        return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++      }
+     }
++    return null
+   }
+   if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
+     const { execFile } = await import('node:child_process')

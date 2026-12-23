@@ -1,0 +1,27 @@
+{
+  "agent": "vara",
+  "task": "long-prompt-cap",
+  "level": "medium",
+  "rep": 1,
+  "at": "2026-12-22T21:20:19.096Z",
+  "pass": false,
+  "testsOk": false,
+  "tscOk": true,
+  "tests": "1 failed | 2 passed (3)",
+  "exit": 4,
+  "timedOut": false,
+  "state": "paused",
+  "reason": "Run interrupted: terminated",
+  "proof": null,
+  "ms": 959882,
+  "waitingMs": 458218,
+  "requests": 22,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 459957,
+    "cached": 399232,
+    "out": 12194
+  },
+  "costUsd": 0.017622845999999998
+}

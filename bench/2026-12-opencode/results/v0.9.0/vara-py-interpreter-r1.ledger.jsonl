@@ -1,0 +1,17 @@
+{"at":"2026-12-22T21:20:16.993Z","status":200,"firstMs":11565,"ms":12446,"tools":24,"in":6579,"cached":0,"out":74,"usage":true}
+{"at":"2026-12-22T21:20:29.361Z","status":200,"firstMs":12076,"ms":12461,"tools":24,"in":7934,"cached":6528,"out":80,"usage":true}
+{"at":"2026-12-22T21:20:41.449Z","status":200,"firstMs":15370,"ms":15371,"tools":24,"in":13028,"cached":7808,"out":125,"usage":true}
+{"at":"2026-12-22T21:20:56.861Z","status":200,"firstMs":17070,"ms":43546,"tools":24,"in":14569,"cached":12928,"out":1485,"usage":true}
+{"at":"2026-12-22T21:21:40.336Z","status":200,"firstMs":21533,"ms":32453,"tools":24,"in":15108,"cached":14464,"out":925,"usage":true}
+{"at":"2026-12-22T21:22:12.760Z","status":200,"firstMs":29817,"ms":65070,"tools":24,"in":15463,"cached":15104,"out":1405,"usage":true}
+{"at":"2026-12-22T21:23:17.755Z","status":200,"firstMs":21037,"ms":45923,"tools":24,"in":15732,"cached":15360,"out":2013,"usage":true}
+{"at":"2026-12-22T21:24:03.621Z","status":200,"firstMs":16000,"ms":26514,"tools":24,"in":17035,"cached":15616,"out":398,"usage":true}
+{"at":"2026-12-22T21:24:30.057Z","status":200,"firstMs":17466,"ms":25920,"tools":24,"in":17208,"cached":17024,"out":508,"usage":true}
+{"at":"2026-12-22T21:24:55.921Z","status":200,"firstMs":22168,"ms":22461,"tools":24,"in":17695,"cached":17152,"out":96,"usage":true}
+{"at":"2026-12-22T21:25:19.964Z","status":200,"firstMs":19508,"ms":22859,"tools":24,"in":17904,"cached":17664,"out":260,"usage":true}
+{"at":"2026-12-22T21:25:44.373Z","status":200,"firstMs":24588,"ms":43951,"tools":24,"in":19825,"cached":17792,"out":631,"usage":true}
+{"at":"2026-12-22T21:26:34.506Z","status":200,"firstMs":20594,"ms":28495,"tools":24,"in":20276,"cached":19712,"out":502,"usage":true}
+{"at":"2026-12-22T21:27:02.911Z","status":200,"firstMs":25145,"ms":37223,"tools":24,"in":20844,"cached":20224,"out":446,"usage":true}
+{"at":"2026-12-22T21:27:43.370Z","status":200,"firstMs":26893,"ms":31740,"tools":24,"in":21136,"cached":20736,"out":332,"usage":true}
+{"at":"2026-12-22T21:28:15.049Z","status":200,"firstMs":29321,"ms":31138,"tools":24,"in":21357,"cached":21120,"out":120,"usage":true}
+{"at":"2026-12-22T21:28:46.163Z","status":200,"firstMs":29312,"ms":75747,"tools":24,"in":21561,"cached":21248,"out":1927,"usage":true}

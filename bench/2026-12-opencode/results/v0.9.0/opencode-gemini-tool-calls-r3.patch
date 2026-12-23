@@ -1,0 +1,149 @@
+diff --git a/src/llm/openai.ts b/src/llm/openai.ts
+index 47dee17..b6f834b 100644
+--- a/src/llm/openai.ts
++++ b/src/llm/openai.ts
+@@ -139,6 +139,8 @@ export function openaiProvider(config: ProviderConfig): Provider {
+       let reasoningContent = ''
+       let usage: NormalizedUsage | null = null
+       const calls = new Map<number, { id: string; name: string; arguments: string }>()
++      const indexById = new Map<string, number>()
++      let nextSyntheticIndex = 0
+ 
+       for await (const payload of readSSE(response)) {
+         let chunk: {
+@@ -146,7 +148,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
+             delta?: {
+               content?: string
+               reasoning_content?: string
+-              tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>
++              tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>
+             }
+           }>
+           usage?: {
+@@ -192,11 +194,23 @@ export function openaiProvider(config: ProviderConfig): Provider {
+           yield { type: 'text', delta: delta.content }
+         }
+         for (const tc of delta?.tool_calls ?? []) {
+-          const existing = calls.get(tc.index) ?? { id: tc.id ?? `call_${tc.index}`, name: '', arguments: '' }
+-          if (tc.id) existing.id = tc.id
++          let index: number
++          if (typeof tc.index === 'number') {
++            index = tc.index
++          } else if (tc.id && indexById.has(tc.id)) {
++            index = indexById.get(tc.id)!
++          } else {
++            while (calls.has(nextSyntheticIndex)) nextSyntheticIndex++
++            index = nextSyntheticIndex++
++          }
++          const existing = calls.get(index) ?? { id: tc.id ?? `call_${index}`, name: '', arguments: '' }
++          if (tc.id) {
++            existing.id = tc.id
++            indexById.set(tc.id, index)
++          }
+           if (tc.function?.name) existing.name += tc.function.name
+           if (tc.function?.arguments) existing.arguments += tc.function.arguments
+-          calls.set(tc.index, existing)
++          calls.set(index, existing)
+         }
+       }
+ 
+diff --git a/tests/openai-tools.test.ts b/tests/openai-tools.test.ts
+new file mode 100644
+index 0000000..81bf8b4
+--- /dev/null
++++ b/tests/openai-tools.test.ts
+@@ -0,0 +1,94 @@
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { openaiProvider } from '../src/llm/openai.js'
++import type { ProviderConfig, ProviderEvent } from '../src/llm/provider.js'
++
++function sseResponse(frames: string[]): Response {
++  const encoder = new TextEncoder()
++  const stream = new ReadableStream<Uint8Array>({
++    start(controller) {
++      for (const frame of frames) controller.enqueue(encoder.encode(frame))
++      controller.close()
++    },
++  })
++  return new Response(stream, { status: 200 })
++}
++
++async function collect(chat: AsyncIterable<ProviderEvent>): Promise<ProviderEvent[]> {
++  const events: ProviderEvent[] = []
++  for await (const event of chat) events.push(event)
++  return events
++}
++
++const CONFIG: ProviderConfig = {
++  id: 'openai',
++  baseUrl: 'https://fake.example/v1',
++  apiKey: 'sk-fake',
++  model: 'gemini-2.5-pro',
++}
++
++afterEach(() => {
++  vi.unstubAllGlobals()
++})
++
++describe('openai provider tool call streaming', () => {
++  it('keeps multiple index-less Gemini tool calls separate', async () => {
++    vi.stubGlobal('fetch', vi.fn(async () =>
++      sseResponse([
++        `data: ${JSON.stringify({
++          choices: [{
++            delta: {
++              tool_calls: [
++                { id: 'call_a', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } },
++                { id: 'call_b', type: 'function', function: { name: 'shell', arguments: '{"cmd":"ls"}' } },
++              ],
++            },
++          }],
++        })}\n\n`,
++        'data: [DONE]\n\n',
++      ]),
++    ))
++
++    const events = await collect(openaiProvider(CONFIG).chat({ system: 's', messages: [], tools: [] }))
++    const done = events.find((e) => e.type === 'done')
++    if (done?.type !== 'done') throw new Error('expected done event')
++    expect(done.result.toolCalls).toEqual([
++      { id: 'call_a', name: 'read_file', arguments: '{"path":"a"}' },
++      { id: 'call_b', name: 'shell', arguments: '{"cmd":"ls"}' },
++    ])
++  })
++
++  it('still merges indexed OpenAI chunks by index', async () => {
++    vi.stubGlobal('fetch', vi.fn(async () =>
++      sseResponse([
++        `data: ${JSON.stringify({
++          choices: [{
++            delta: {
++              tool_calls: [
++                { index: 0, id: 'call_a', function: { name: 'read_', arguments: '{"pa' } },
++                { index: 1, id: 'call_b', function: { name: 'shell', arguments: '{}' } },
++              ],
++            },
++          }],
++        })}\n\n`,
++        `data: ${JSON.stringify({
++          choices: [{
++            delta: {
++              tool_calls: [
++                { index: 0, function: { name: 'file', arguments: 'th":"a"}' } },
++              ],
++            },
++          }],
++        })}\n\n`,
++        'data: [DONE]\n\n',
++      ]),
++    ))
++
++    const events = await collect(openaiProvider(CONFIG).chat({ system: 's', messages: [], tools: [] }))
++    const done = events.find((e) => e.type === 'done')
++    if (done?.type !== 'done') throw new Error('expected done event')
++    expect(done.result.toolCalls).toEqual([
++      { id: 'call_a', name: 'read_file', arguments: '{"path":"a"}' },
++      { id: 'call_b', name: 'shell', arguments: '{}' },
++    ])
++  })
++})

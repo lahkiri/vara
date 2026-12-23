@@ -1,0 +1,119 @@
+diff --git a/src/config/providers.ts b/src/config/providers.ts
+index 98ef0c5..9c652ae 100644
+--- a/src/config/providers.ts
++++ b/src/config/providers.ts
+@@ -248,21 +248,34 @@ export function contextOrigin(config: VaraConfig, name: string, modelId: string)
+   return { windowTokens: 64_000, origin: 'assumed' }
+ }
+ 
++/** Keep automatic request budgets this far below a model's long-prompt pricing step. */
++export const LONG_PROMPT_MARGIN = 0.7
++
+ /**
+  * Context settings for one model, resolved smartly:
+  *   window: manual → API-reported → built-in registry → marked fallback
+  *   output reserve: manual → global default, clamped to a quarter of the
+  *   window so a small local model never ends up with no room for input.
++ *   request budget: capped below any long-prompt price step unless the window
++ *   was set by hand.
+  */
+ export function contextSettingsFor(config: VaraConfig, modelId: string): ContextSettings {
+   const name = activeProviderName(config)
+   const m = config.providers[name]?.models[modelId]
+   const windowTokens = m?.contextWindow ?? config.context.windowTokens
++  const manualWindow =
++    config.context.windowTokens !== undefined ||
++    m?.contextSource === 'manual' ||
++    (m?.contextWindow !== undefined && m?.contextSource !== 'discovered')
+   const window = windowTokens ?? contextWindowFromPattern(modelId) ?? 64_000
+   const reserve = m?.maxOutputTokens ?? Math.min(config.context.maxOutputTokens, Math.max(256, Math.floor(window / 4)))
++  const longPrompt = findModel(modelId)?.longPrompt
++  const maxRequestBudgetTokens =
++    !manualWindow && longPrompt ? Math.floor(longPrompt.aboveTokens * LONG_PROMPT_MARGIN) : undefined
+   return {
+     ...(windowTokens ? { windowTokens, windowOrigin: m?.contextSource === 'discovered' ? ('detected' as const) : ('configured' as const) } : {}),
+     maxOutputTokens: reserve,
++    ...(maxRequestBudgetTokens !== undefined ? { maxRequestBudgetTokens } : {}),
+     autoCompact: config.context.autoCompact,
+     autoCompactAt: config.context.autoCompactAt,
+   }
+diff --git a/src/core/context.ts b/src/core/context.ts
+index 99e8f51..f33341d 100644
+--- a/src/core/context.ts
++++ b/src/core/context.ts
+@@ -20,6 +20,8 @@ export interface ContextSettings {
+   windowOrigin?: ContextSource
+   /** Reserve for the model's answer; never spend it on history. */
+   maxOutputTokens: number
++  /** Optional hard cap on the request budget, e.g. to stay below a long-prompt price step. */
++  maxRequestBudgetTokens?: number
+   /** Fold old turns into a summary on its own once the history fills `autoCompactAt` of the request budget. Default on. */
+   autoCompact?: boolean
+   autoCompactAt?: number
+@@ -89,11 +91,13 @@ export function resolveWindow(model: string, settings: ContextSettings): {
+ /** Everything needed to display and enforce context usage for a session. */
+ export function contextStatus(session: Session, settings: ContextSettings): ContextStatus {
+   const { windowTokens, source } = resolveWindow(session.config.model ?? '', settings)
++  const budget = Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS)
+   return {
+     windowTokens,
+     source,
+     maxOutputTokens: settings.maxOutputTokens,
+-    requestBudgetTokens: Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS),
++    requestBudgetTokens:
++      settings.maxRequestBudgetTokens !== undefined ? Math.min(budget, settings.maxRequestBudgetTokens) : budget,
+   }
+ }
+ 
+diff --git a/tests/providers-config.test.ts b/tests/providers-config.test.ts
+index 39362b2..255959b 100644
+--- a/tests/providers-config.test.ts
++++ b/tests/providers-config.test.ts
+@@ -8,6 +8,7 @@ import {
+   contextOrigin,
+   contextSettingsFor,
+   ensureProviders,
++  LONG_PROMPT_MARGIN,
+   mergeDiscovered,
+   removeModel,
+   removeProvider,
+@@ -17,7 +18,8 @@ import {
+ import { findPreset } from '../src/llm/presets.js'
+ import { parseModelList, checkModel, discoverModels, mapLimit } from '../src/llm/discovery.js'
+ import { parseTokens, windowStart } from '../src/tui/providers.js'
+-import { resolveWindow } from '../src/core/context.js'
++import { contextStatus, resolveWindow } from '../src/core/context.js'
++import type { Session } from '../src/core/types.js'
+ 
+ const base = ensureProviders(DEFAULT_CONFIG)
+ 
+@@ -104,6 +106,29 @@ describe('smart context configuration', () => {
+     expect(s2.maxOutputTokens).toBe(2_000)
+   })
+ 
++  it('caps long-prompt models below the higher rate step, but not single-price models', () => {
++    const session = (model: string) => ({ config: { model } }) as Session
++    const haiku = { ...base, provider: { ...base.provider, model: 'claude-haiku-5-5' } }
++    expect(contextStatus(session('claude-haiku-5-5'), contextSettingsFor(haiku, 'claude-haiku-5-5')).requestBudgetTokens).toBeLessThanOrEqual(
++      Math.floor(100_000 * LONG_PROMPT_MARGIN),
++    )
++    const sonnet = { ...base, provider: { ...base.provider, model: 'claude-sonnet-5-5' } }
++    expect(contextStatus(session('claude-sonnet-5-5'), contextSettingsFor(sonnet, 'claude-sonnet-5-5')).requestBudgetTokens).toBeGreaterThan(100_000)
++  })
++
++  it('lets a hand-set window win over the long-prompt cap', () => {
++    const session = { config: { model: 'claude-haiku-5-5' } } as Session
++    const globalOverride = { ...base, context: { ...base.context, windowTokens: 500_000 } }
++    expect(
++      contextStatus(session, contextSettingsFor(globalOverride, 'claude-haiku-5-5')).requestBudgetTokens,
++    ).toBeGreaterThan(100_000)
++    const withHaiku = addModel(base, 'openai', 'claude-haiku-5-5')
++    const manual = setModelContext(withHaiku, 'openai', 'claude-haiku-5-5', { contextWindow: 500_000 })
++    expect(
++      contextStatus(session, contextSettingsFor(manual, 'claude-haiku-5-5')).requestBudgetTokens,
++    ).toBeGreaterThan(100_000)
++  })
++
+   it('clamps the output reserve so a tiny local window keeps room for input', () => {
+     const c = mergeDiscovered(base, 'openai', [{ id: 'tiny', contextWindow: 2_048 }])
+     expect(contextSettingsFor(c, 'tiny').maxOutputTokens).toBe(512)

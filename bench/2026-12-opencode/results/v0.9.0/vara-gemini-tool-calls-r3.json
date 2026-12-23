@@ -1,0 +1,27 @@
+{
+  "agent": "vara",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": 3,
+  "at": "2026-12-22T21:23:59.524Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Fixed `openaiProvider` in src/llm/openai.ts so Gemini's OpenAI-compatible stream (whole tool calls per chunk, each with its own id, no `index`) produces one call per tool instead of gluing names/arguments together. OpenAI-style indexed streams still accumulate by `index` exactly as before. Added tests/openai-stream.test.ts covering both styles; confirmed the Gemini tests fail before the fix (reproducing `read_fileread_fileshell`) and pass after.",
+  "proof": null,
+  "ms": 406769,
+  "waitingMs": 307947,
+  "requests": 12,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 152328,
+    "cached": 134400,
+    "out": 7110
+  },
+  "costUsd": 0.007358399999999999
+}

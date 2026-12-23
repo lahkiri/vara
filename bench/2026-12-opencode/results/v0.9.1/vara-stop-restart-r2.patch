@@ -1,0 +1,279 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index d599f7b..a807160 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -226,6 +226,7 @@ export class Engine {
+   private intent: SessionIntent = 'task'
+   private readonly emit: (event: EngineEvent) => void
+   private abort: AbortController | null = null
++  private stopped = false
+   private env: Record<string, string> = {}
+   private followUpsToInject: FollowUp[] = []
+   private failedClaims = 0
+@@ -323,6 +324,7 @@ export class Engine {
+   }
+ 
+   stop(): void {
++    this.stopped = true
+     for (const id of [...this.approvals.keys()]) this.resolveApproval(id, false, 'the run was stopped')
+     this.abort?.abort()
+     for (const c of this.children) c.stop()
+@@ -554,6 +556,13 @@ export class Engine {
+ 
+     for (;;) {
+       if (this.isTerminal()) break
++      // A stop pressed between turns (e.g. while a tool was running) must not be
++      // lost when the next turn starts a fresh abort controller.
++      if (this.stopped) {
++        this.setState('paused', 'Paused by you. State saved; send a message to resume.')
++        await this.save()
++        break
++      }
+ 
+       // Budgets bound WORK. A long conversation must not "exhaust" a session.
+       if (isWorkIntent(this.intent)) this.warnBudget()
+@@ -744,6 +753,11 @@ export class Engine {
+   }
+ 
+   private async runTurn(): Promise<'continue' | 'stop'> {
++    if (this.stopped) {
++      this.setState('paused', 'Paused by you. State saved; send a message to resume.')
++      await this.save()
++      return 'stop'
++    }
+     this.emit({ type: 'turn', turn: this.session.usage.turns + 1 })
+     const ctx = this.toolContext()
+     const hasSkills = this.skills.length > 0
+@@ -840,6 +854,14 @@ export class Engine {
+       return 'stop'
+     }
+ 
++    if (this.stopped) {
++      // A stop requested while the model was streaming must win even if the
++      // provider finished the response instead of honouring the abort.
++      this.setState('paused', 'Paused by you. State saved; send a message to resume.')
++      await this.save()
++      return 'stop'
++    }
++
+     this.session.usage.modelCalls += 1
+     // Every completed call is one ledger entry — successes and failures alike,
+     // so retries are counted exactly once each and never silently dropped.
+diff --git a/src/core/runner.ts b/src/core/runner.ts
+index 7cf6637..0ddfe8e 100644
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -13,6 +13,7 @@ import { killDesktop } from '../tools/desktop-tool.js'
+ export class SessionRunner {
+   private engine: Engine | null = null
+   private running = false
++  private stopping = false
+   private pendingFollowUps: string[] = []
+ 
+   constructor(
+@@ -30,10 +31,12 @@ export class SessionRunner {
+ 
+   /** Queue text to be delivered at the next safe point (or on next start). */
+   send(text: string): void {
+-    if (this.running && this.engine) {
++    if (this.running && this.engine && !this.stopping) {
+       this.engine.queueFollowUp(text)
+       return
+     }
++    // The current run is stopping (or idle): hold the message for the next run
++    // instead of handing it to an engine that is about to be discarded.
+     this.pendingFollowUps.push(text)
+   }
+ 
+@@ -51,6 +54,7 @@ export class SessionRunner {
+     // The desktop kill switch: whatever the agent was about to do on the screen is cancelled at once.
+     killDesktop(this.session.id)
+     if (this.engine && this.running) {
++      this.stopping = true
+       this.engine.stop()
+       this.session.state = 'paused'
+       this.session.stateReason = 'Paused by the user.'
+@@ -60,24 +64,32 @@ export class SessionRunner {
+   async start(): Promise<Session> {
+     if (this.running) return this.session
+     this.running = true
+-
+-    this.engine = new Engine({
+-      session: this.session,
+-      provider: this.provider,
+-      model: this.model,
+-      contextSettings: this.contextSettings,
+-      ...this.extras,
+-      onEvent: this.onEvent,
+-    })
+-    for (const text of this.pendingFollowUps) this.engine.queueFollowUp(text)
+-    this.pendingFollowUps = []
+-
+     try {
+-      await this.engine.run()
++      for (;;) {
++        this.stopping = false
++        this.engine = new Engine({
++          session: this.session,
++          provider: this.provider,
++          model: this.model,
++          contextSettings: this.contextSettings,
++          ...this.extras,
++          onEvent: this.onEvent,
++        })
++        for (const text of this.pendingFollowUps) this.engine.queueFollowUp(text)
++        this.pendingFollowUps = []
++
++        try {
++          await this.engine.run()
++        } finally {
++          this.engine = null
++          await saveSession(this.session)
++        }
++        // A message that arrived while the run was stopping starts a fresh run.
++        if (this.pendingFollowUps.length === 0) break
++      }
+     } finally {
+       this.running = false
+       this.engine = null
+-      await saveSession(this.session)
+     }
+     return this.session
+   }
+diff --git a/tests/runner.test.ts b/tests/runner.test.ts
+new file mode 100644
+index 0000000..86ec56b
+--- /dev/null
++++ b/tests/runner.test.ts
+@@ -0,0 +1,131 @@
++import { mkdtemp, rm } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterAll, beforeAll, describe, expect, it } from 'vitest'
++import { z } from 'zod'
++import type { Provider, ProviderRequest, ProviderEvent, AssistantTurn } from '../src/llm/provider.js'
++import { DEFAULT_CONFIG } from '../src/config/config.js'
++import type { Tool } from '../src/tools/types.js'
++
++let workdir: string
++let Engine: typeof import('../src/core/engine.js').Engine
++let SessionRunner: typeof import('../src/core/runner.js').SessionRunner
++let createSession: typeof import('../src/core/session.js').createSession
++let CreateSessionInput: typeof import('../src/core/session.js').CreateSessionInput
++
++class BlockingFirstProvider implements Provider {
++  id = 'openai' as const
++  requests: ProviderRequest[] = []
++  private firstStarted!: () => void
++  private readonly started = new Promise<void>((resolve) => {
++    this.firstStarted = resolve
++  })
++  waitForFirstRequest(): Promise<void> {
++    return this.started
++  }
++  async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
++    this.requests.push(JSON.parse(JSON.stringify({ ...req, signal: undefined })) as ProviderRequest)
++    if (this.requests.length === 1) {
++      this.firstStarted()
++      await new Promise<void>((_, reject) => {
++        if (req.signal?.aborted) reject(new Error('aborted'))
++        else req.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
++      })
++      return
++    }
++    yield { type: 'done', result: { content: 'ok', toolCalls: [] } }
++  }
++}
++
++class FakeProvider implements Provider {
++  id = 'openai' as const
++  requests: ProviderRequest[] = []
++  constructor(private readonly script: AssistantTurn[]) {}
++  async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
++    this.requests.push(JSON.parse(JSON.stringify({ ...req, signal: undefined })) as ProviderRequest)
++    const turn = this.script.shift() ?? { content: 'fallback reply', toolCalls: [] }
++    if (turn.content) yield { type: 'text', delta: turn.content }
++    yield { type: 'done', result: turn }
++  }
++}
++
++beforeAll(async () => {
++  workdir = await mkdtemp(join(tmpdir(), 'vara-runner-'))
++  const sessionModule = await import('../src/core/session.js')
++  createSession = sessionModule.createSession
++  CreateSessionInput = sessionModule.CreateSessionInput
++  Engine = (await import('../src/core/engine.js')).Engine
++  SessionRunner = (await import('../src/core/runner.js')).SessionRunner
++})
++
++afterAll(async () => {
++  await rm(workdir, { recursive: true, force: true })
++})
++
++function autoSession(objective: string) {
++  return createSession(CreateSessionInput.parse({ objective, cwd: workdir, auto: true }), DEFAULT_CONFIG)
++}
++
++describe('SessionRunner — message sent while stopping', () => {
++  it('runs again with the message and is idle afterwards', async () => {
++    const session = autoSession('hello')
++    const provider = new BlockingFirstProvider()
++    const runner = new SessionRunner(session, provider, undefined, () => {})
++
++    const started = runner.start()
++    await provider.waitForFirstRequest()
++    runner.pause()
++    runner.send('a message sent while stopping')
++    await started
++
++    expect(provider.requests.length).toBeGreaterThanOrEqual(2)
++    const second = provider.requests[1]!.messages.map((m) => m.content).join('\n')
++    expect(second).toContain('a message sent while stopping')
++    expect(runner.isRunning).toBe(false)
++
++    runner.send('a later message')
++    await runner.start()
++    expect(provider.requests.length).toBe(3)
++    const third = provider.requests[2]!.messages.map((m) => m.content).join('\n')
++    expect(third).toContain('a later message')
++    expect(runner.isRunning).toBe(false)
++  })
++})
++
++describe('Engine — stop pressed while a tool is running', () => {
++  it('pauses instead of starting the next model call', async () => {
++    let releaseTool!: () => void
++    let markStarted!: () => void
++    const toolStarted = new Promise<void>((resolve) => {
++      markStarted = resolve
++    })
++    const gate = new Promise<void>((resolve) => {
++      releaseTool = resolve
++    })
++    const slowTool: Tool<Record<string, never>> = {
++      name: 'slow_tool',
++      description: 'waits until released',
++      schema: z.object({}),
++      readonly: true,
++      execute: async () => {
++        markStarted()
++        await gate
++        return { ok: true, output: 'released' }
++      },
++    }
++    const session = autoSession('create a file named a.txt')
++    const provider = new FakeProvider([
++      { content: '', toolCalls: [{ id: 't1', name: 'slow_tool', arguments: '{}' }] },
++      { content: '', toolCalls: [{ id: 'a1', name: 'ask_user', arguments: JSON.stringify({ question: 'continue?' }) }] },
++    ])
++    const engine = new Engine({ session, provider, extraTools: () => [slowTool as unknown as Tool<never>] })
++    const run = engine.run()
++    await toolStarted
++    engine.stop()
++    releaseTool()
++    await run
++
++    expect(provider.requests).toHaveLength(1)
++    expect(session.state).toBe('paused')
++  })
++})

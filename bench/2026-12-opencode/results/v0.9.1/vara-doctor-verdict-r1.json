@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "doctor-verdict",
+  "level": "medium",
+  "rep": 1,
+  "at": "2026-12-23T01:41:03.949Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "`vara doctor` now proves the provider with one tiny real request via `checkModel` (the same check `vara setup` uses) instead of trusting a stored key. Added and exported the pure `providerVerdict(label, r)` from `src/doctor.tsx`: ok → `{ ok: true }` with \"answered in Nms\"; unknown/429 → `{ ok: false, optional: true }` (todo warning); refusal → `{ ok: false }` with the detail ending in \"run: vara setup\" (and exit code 1). With no key the old \"no API key — run: vara setup\" line is kept; with `--offline` doctor makes no network call and shows \"not checked (--offline)\". Added `tests/doctor.test.ts` (pure verdict cases + end-to-end doctor against a local fake HTTP provider for 200/403/429/offline/no-key).",
+  "ms": 915384,
+  "waitingMs": 190091,
+  "requests": 22,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 761182,
+    "cached": 713216,
+    "out": 10329
+  },
+  "costUsd": 0.015531947999999999
+}

@@ -1,0 +1,10 @@
+{"at":"2026-12-22T21:47:44.366Z","status":200,"firstMs":13116,"ms":14348,"tools":0,"in":859,"cached":768,"out":21,"usage":true}
+{"at":"2026-12-22T21:47:44.974Z","status":200,"firstMs":15612,"ms":17675,"tools":9,"in":7323,"cached":1792,"out":98,"usage":true}
+{"at":"2026-12-22T21:49:13.078Z","status":200,"firstMs":17382,"ms":17689,"tools":9,"in":9588,"cached":7296,"out":94,"usage":true}
+{"at":"2026-12-22T21:49:30.828Z","status":200,"firstMs":12019,"ms":16115,"tools":9,"in":15171,"cached":9472,"out":129,"usage":true}
+{"at":"2026-12-22T21:49:47.001Z","status":200,"firstMs":4403,"ms":86182,"tools":9,"in":20740,"cached":15104,"out":1579,"usage":true}
+{"at":"2026-12-22T21:51:13.236Z","status":200,"firstMs":2008,"ms":41782,"tools":9,"in":26756,"cached":20736,"out":3161,"usage":true}
+{"at":"2026-12-22T21:51:55.070Z","status":200,"firstMs":10183,"ms":22822,"tools":9,"in":30326,"cached":26752,"out":1182,"usage":true}
+{"at":"2026-12-22T21:52:17.965Z","status":200,"firstMs":6095,"ms":30960,"tools":9,"in":31544,"cached":30208,"out":755,"usage":true}
+{"at":"2026-12-22T21:52:50.578Z","status":200,"firstMs":7647,"ms":59963,"tools":9,"in":34099,"cached":31488,"out":334,"usage":true}
+{"at":"2026-12-22T21:53:56.950Z","status":200,"firstMs":3058,"ms":5633,"tools":9,"in":34792,"cached":34048,"out":231,"usage":true}

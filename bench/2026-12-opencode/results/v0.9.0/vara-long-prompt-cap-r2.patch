@@ -1,0 +1,128 @@
+diff --git a/src/config/providers.ts b/src/config/providers.ts
+index 98ef0c5..aa622f7 100644
+--- a/src/config/providers.ts
++++ b/src/config/providers.ts
+@@ -254,15 +254,26 @@ export function contextOrigin(config: VaraConfig, name: string, modelId: string)
+  *   output reserve: manual → global default, clamped to a quarter of the
+  *   window so a small local model never ends up with no room for input.
+  */
++/**
++ * Keep the request budget this far below a long-prompt price step so prompt
++ * overhead (tool definitions, system prompt) cannot push a call over it.
++ */
++export const LONG_PROMPT_MARGIN = 0.7
++
+ export function contextSettingsFor(config: VaraConfig, modelId: string): ContextSettings {
+   const name = activeProviderName(config)
+   const m = config.providers[name]?.models[modelId]
+   const windowTokens = m?.contextWindow ?? config.context.windowTokens
+   const window = windowTokens ?? contextWindowFromPattern(modelId) ?? 64_000
+   const reserve = m?.maxOutputTokens ?? Math.min(config.context.maxOutputTokens, Math.max(256, Math.floor(window / 4)))
++  // Models billed at a higher rate above N prompt tokens (Claude Haiku 5.5)
++  // cap the request budget below N. A hand-set window wins over the cap.
++  const manualWindow = config.context.windowTokens !== undefined || m?.contextSource === 'manual'
++  const longPrompt = manualWindow ? undefined : findModel(modelId)?.longPrompt
+   return {
+     ...(windowTokens ? { windowTokens, windowOrigin: m?.contextSource === 'discovered' ? ('detected' as const) : ('configured' as const) } : {}),
+     maxOutputTokens: reserve,
++    ...(longPrompt ? { longPromptCapTokens: Math.floor(longPrompt.aboveTokens * LONG_PROMPT_MARGIN) } : {}),
+     autoCompact: config.context.autoCompact,
+     autoCompactAt: config.context.autoCompactAt,
+   }
+diff --git a/src/core/context.ts b/src/core/context.ts
+index 99e8f51..c32db72 100644
+--- a/src/core/context.ts
++++ b/src/core/context.ts
+@@ -23,6 +23,12 @@ export interface ContextSettings {
+   /** Fold old turns into a summary on its own once the history fills `autoCompactAt` of the request budget. Default on. */
+   autoCompact?: boolean
+   autoCompactAt?: number
++  /**
++   * Ceiling for the request budget (not the window) when the model bills long
++   * prompts at a higher rate — set from the registry's `longPrompt.aboveTokens`
++   * with LONG_PROMPT_MARGIN. Never applied to a hand-set window.
++   */
++  longPromptCapTokens?: number
+ }
+ 
+ export type ContextSource = 'configured' | 'detected' | 'fallback'
+@@ -89,11 +95,15 @@ export function resolveWindow(model: string, settings: ContextSettings): {
+ /** Everything needed to display and enforce context usage for a session. */
+ export function contextStatus(session: Session, settings: ContextSettings): ContextStatus {
+   const { windowTokens, source } = resolveWindow(session.config.model ?? '', settings)
++  const fullBudget = Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS)
++  // A long-prompt price step caps how much we send per request. A window the
++  // user set by hand wins over the cap: they asked for that much context.
++  const cap = source === 'configured' ? undefined : settings.longPromptCapTokens
+   return {
+     windowTokens,
+     source,
+     maxOutputTokens: settings.maxOutputTokens,
+-    requestBudgetTokens: Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS),
++    requestBudgetTokens: cap !== undefined ? Math.min(fullBudget, cap) : fullBudget,
+   }
+ }
+ 
+diff --git a/tests/context.test.ts b/tests/context.test.ts
+index 2082bb4..2c7d882 100644
+--- a/tests/context.test.ts
++++ b/tests/context.test.ts
+@@ -1,5 +1,6 @@
+ import { describe, expect, it } from 'vitest'
+ import { estimateTokens, estimateSessionTokens, formatTokens, resolveWindow, contextStatus } from '../src/core/context.js'
++import { contextSettingsFor, LONG_PROMPT_MARGIN } from '../src/config/providers.js'
+ import { DEFAULT_CONFIG } from '../src/config/config.js'
+ import { createSession, CreateSessionInput } from '../src/core/session.js'
+ import type { Session } from '../src/core/types.js'
+@@ -31,6 +32,51 @@ describe('context window resolution', () => {
+     )
+     expect(status.requestBudgetTokens).toBe(94_000)
+   })
++
++  it('caps the request budget below a long-prompt price step', () => {
++    const config = { ...DEFAULT_CONFIG, provider: { ...DEFAULT_CONFIG.provider, model: 'claude-haiku-5-5' } }
++    const settings = contextSettingsFor(config, 'claude-haiku-5-5')
++    const status = contextStatus({ config: { model: 'claude-haiku-5-5' } } as Session, settings)
++    expect(status.requestBudgetTokens).toBe(Math.floor(100_000 * LONG_PROMPT_MARGIN))
++    expect(status.requestBudgetTokens).toBeLessThan(100_000)
++  })
++
++  it('leaves a single-price model alone', () => {
++    const config = { ...DEFAULT_CONFIG, provider: { ...DEFAULT_CONFIG.provider, model: 'claude-sonnet-5-5' } }
++    const settings = contextSettingsFor(config, 'claude-sonnet-5-5')
++    const status = contextStatus({ config: { model: 'claude-sonnet-5-5' } } as Session, settings)
++    expect(status.requestBudgetTokens).toBeGreaterThan(100_000)
++  })
++
++  it('lets a hand-set context window win over the long-prompt cap', () => {
++    const byModel = {
++      ...DEFAULT_CONFIG,
++      context: { ...DEFAULT_CONFIG.context, windowTokens: 500_000 },
++    }
++    const s1 = contextStatus(
++      { config: { model: 'claude-haiku-5-5' } } as Session,
++      contextSettingsFor(byModel, 'claude-haiku-5-5'),
++    )
++    expect(s1.requestBudgetTokens).toBeGreaterThan(100_000)
++    const byOverride = {
++      ...DEFAULT_CONFIG,
++      providers: {
++        anthropic: {
++          type: 'anthropic' as const,
++          baseUrl: 'https://api.anthropic.com',
++          apiKeySecret: 'ANTHROPIC_API_KEY',
++          apiKeyEnv: 'ANTHROPIC_API_KEY',
++          models: { 'claude-haiku-5-5': { status: 'ok' as const, contextWindow: 500_000, contextSource: 'manual' as const } },
++        },
++      },
++      provider: { ...DEFAULT_CONFIG.provider, name: 'anthropic', model: 'claude-haiku-5-5' },
++    }
++    const s2 = contextStatus(
++      { config: { model: 'claude-haiku-5-5' } } as Session,
++      contextSettingsFor(byOverride, 'claude-haiku-5-5'),
++    )
++    expect(s2.requestBudgetTokens).toBeGreaterThan(100_000)
++  })
+ })
+ 
+ describe('token estimation', () => {

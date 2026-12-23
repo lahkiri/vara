@@ -1,0 +1,218 @@
+diff --git a/src/cli.tsx b/src/cli.tsx
+index 2b16bb3..84e3309 100644
+--- a/src/cli.tsx
++++ b/src/cli.tsx
+@@ -49,7 +49,7 @@ Usage:
+   vara memory [list|add|edit|remove]   notes that persist between sessions (off until config.memory.enabled)
+   vara skills [proposals|show|approve|reject]   skills the agent proposed — nothing installs until you approve
+   vara schedule [add|list|run|logs|tick|daemon…]   recurring headless runs (off until you run: vara schedule enable; local owner only)
+-  vara doctor [--server]               check the install (interface, provider, git, ripgrep); --server also checks a service setup
++  vara doctor [--server] [--offline]   check the install (interface, provider — tested live unless --offline —, git, ripgrep); --server also checks a service setup
+   vara --version                       print the version
+   vara setup                           add providers, fetch & test their models, pick one (TUI)
+   vara providers                       list providers, key status and model health
+diff --git a/src/doctor.tsx b/src/doctor.tsx
+index bab2568..106a0bb 100644
+--- a/src/doctor.tsx
++++ b/src/doctor.tsx
+@@ -8,8 +8,9 @@ import { configFile, hostDir, VARA_HOME } from './config/paths.js'
+ import { realProbes, serverChecks } from './server/doctor-server.js'
+ import { uiAssets } from './server/ui-assets.js'
+ import { loadConfig } from './config/config.js'
+-import { keySource } from './runtime.js'
++import { keySource, resolveApiKey } from './runtime.js'
+ import { activeProviderName, ensureProviders } from './config/providers.js'
++import { checkModel, type CheckResult, type Endpoint } from './llm/discovery.js'
+ import { HomeScreen } from './tui/home.js'
+ 
+ interface Check {
+@@ -20,6 +21,17 @@ interface Check {
+   detail: string
+ }
+ 
++/**
++ * Turn one provider test call into a doctor line. A real answer is ok; a busy
++ * provider or an unknown outcome (HTTP 429) is a warning; a refusal (bad or
++ * expired key, no credit, unreachable) is a failure with the way out.
++ */
++export function providerVerdict(label: string, r: CheckResult): { ok: boolean; optional?: boolean; detail: string } {
++  if (r.status === 'ok') return { ok: true, detail: `${label}: answered in ${r.latencyMs}ms` }
++  if (r.status === 'unknown') return { ok: false, optional: true, detail: `${label}: ${r.detail} — the provider is busy; try again later` }
++  return { ok: false, detail: `${label}: ${r.detail} — run: vara setup` }
++}
++
+ /** Render the start screen into memory: proves Ink, Yoga and React work in THIS build on THIS machine. */
+ async function uiRenders(): Promise<{ ok: boolean; detail: string }> {
+   const out = new PassThrough() as PassThrough & { columns: number; rows: number; isTTY: boolean }
+@@ -58,17 +70,34 @@ export async function doctorCommand(args: string[] = []): Promise<void> {
+   checks.push({ name: 'Interface', ok: ui.ok, detail: ui.detail })
+ 
+   checks.push({ name: 'Data folder', ok: true, detail: `${VARA_HOME}${existsSync(configFile) ? '' : ' (created on first run)'}` })
++  const offline = args.includes('--offline')
+   try {
+     const config = ensureProviders(await loadConfig())
+     const name = activeProviderName(config)
+     const key = await keySource(config.provider)
+-    checks.push({
+-      name: 'Provider',
+-      ok: key !== 'none',
++    const label = `${name} · ${config.provider.model}${key !== 'none' ? ` (key: ${key})` : ''}`
++    if (key === 'none') {
+       // A missing key is the normal state of a fresh install, not a broken one.
+-      optional: true,
+-      detail: key === 'none' ? `${name}: no API key — run: vara setup` : `${name} · ${config.provider.model} (key: ${key})`,
+-    })
++      checks.push({ name: 'Provider', ok: false, optional: true, detail: `${name}: no API key — run: vara setup` })
++    } else if (offline) {
++      checks.push({ name: 'Provider', ok: true, optional: true, detail: `${label} — not checked (--offline)` })
++    } else {
++      // A stored key proves nothing: ask the provider for one tiny real answer.
++      try {
++        const apiKey = await resolveApiKey(config.provider)
++        const entry = config.providers[name]
++        const ep: Endpoint = {
++          type: config.provider.id,
++          baseUrl: config.provider.baseUrl || (config.provider.id === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'),
++          apiKey,
++          ...(entry?.flavor ? { flavor: entry.flavor } : {}),
++        }
++        const verdict = providerVerdict(label, await checkModel(ep, config.provider.model))
++        checks.push({ name: 'Provider', ...verdict })
++      } catch (err) {
++        checks.push({ name: 'Provider', ok: false, detail: `${label}: ${(err as Error).message.split(/\r?\n/)[0] ?? 'check failed'} — run: vara setup` })
++      }
++    }
+   } catch (err) {
+     checks.push({ name: 'Provider', ok: false, detail: (err as Error).message.split('\n')[0] ?? 'config unreadable' })
+   }
+diff --git a/tests/doctor.test.ts b/tests/doctor.test.ts
+new file mode 100644
+index 0000000..220dac2
+--- /dev/null
++++ b/tests/doctor.test.ts
+@@ -0,0 +1,125 @@
++import { createServer, type Server } from 'node:http'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { doctorCommand, providerVerdict } from '../src/doctor.js'
++import { DEFAULT_CONFIG, saveConfig } from '../src/config/config.js'
++
++describe('providerVerdict: one test call, three honest outcomes', () => {
++  it('a real answer is ok and reports the latency', () => {
++    const v = providerVerdict('openai · gpt-4o', { status: 'ok', detail: 'answered in 42ms', latencyMs: 42 })
++    expect(v.ok).toBe(true)
++    expect(v.optional).toBeUndefined()
++    expect(v.detail).toContain('answered in 42ms')
++  })
++
++  it('a busy provider (429 / unknown) is a warning, not a broken install', () => {
++    const v = providerVerdict('openai · gpt-4o', { status: 'unknown', detail: 'rate limited', latencyMs: 10 })
++    expect(v.ok).toBe(false)
++    expect(v.optional).toBe(true)
++    expect(v.detail).toContain('rate limited')
++  })
++
++  it('a refusal (403 invalid key, expired, no credit) is a failure with the way out', () => {
++    const v = providerVerdict('openai · gpt-4o', { status: 'fail', detail: 'invalid or unauthorized API key', latencyMs: 10 })
++    expect(v.ok).toBe(false)
++    expect(v.optional).toBeUndefined()
++    expect(v.detail).toContain('invalid or unauthorized API key')
++    expect(v.detail).toContain('vara setup')
++  })
++})
++
++describe('vara doctor asks the provider instead of trusting the stored key', () => {
++  let server: Server | undefined
++  const savedEnv = process.env['OPENAI_API_KEY']
++
++  afterEach(async () => {
++    if (savedEnv === undefined) delete process.env['OPENAI_API_KEY']
++    else process.env['OPENAI_API_KEY'] = savedEnv
++    await new Promise<void>((r) => (server ? server.close(() => r()) : r()))
++    server = undefined
++  })
++
++  async function fakeProvider(status: () => number): Promise<{ baseUrl: string; hits: () => number }> {
++    let hits = 0
++    server = createServer((req, res) => {
++      hits++
++      req.resume()
++      const code = status()
++      res.writeHead(code, { 'content-type': 'application/json' })
++      res.end(code === 200 ? JSON.stringify({ choices: [{ message: { content: 'ok' } }] }) : JSON.stringify({ error: { message: 'nope' } }))
++    })
++    await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r))
++    const port = (server!.address() as { port: number }).port
++    return { baseUrl: `http://127.0.0.1:${port}/v1`, hits: () => hits }
++  }
++
++  async function pointConfigAt(baseUrl: string): Promise<void> {
++    await saveConfig({
++      ...DEFAULT_CONFIG,
++      provider: { ...DEFAULT_CONFIG.provider, baseUrl, apiKeySecret: '', apiKeyEnv: 'OPENAI_API_KEY', model: 'test-model' },
++    })
++  }
++
++  async function run(args: string[]): Promise<{ line: string; exitCode: number }> {
++    const lines: string[] = []
++    const spy = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void lines.push(a.join(' ')))
++    process.exitCode = 0
++    try {
++      await doctorCommand(args)
++    } finally {
++      spy.mockRestore()
++    }
++    return { line: lines.find((l) => / Provider /.test(l)) ?? '', exitCode: Number(process.exitCode ?? 0) }
++  }
++
++  it('answers in Nms when the model really replies', async () => {
++    const p = await fakeProvider(() => 200)
++    await pointConfigAt(p.baseUrl)
++    process.env['OPENAI_API_KEY'] = 'sk-test'
++    const { line, exitCode } = await run([])
++    expect(p.hits()).toBe(1)
++    expect(line).toMatch(/answered in \d+ms/)
++    expect(line.startsWith('ok  ')).toBe(true)
++    expect(exitCode).not.toBe(1)
++  })
++
++  it('a refused key fails the install and points at vara setup', async () => {
++    const p = await fakeProvider(() => 403)
++    await pointConfigAt(p.baseUrl)
++    process.env['OPENAI_API_KEY'] = 'sk-test'
++    const { line, exitCode } = await run([])
++    expect(line.startsWith('FAIL')).toBe(true)
++    expect(line).toContain('vara setup')
++    expect(exitCode).toBe(1)
++  })
++
++  it('a busy provider (429) is a todo, not a failure', async () => {
++    const p = await fakeProvider(() => 429)
++    await pointConfigAt(p.baseUrl)
++    process.env['OPENAI_API_KEY'] = 'sk-test'
++    const { line, exitCode } = await run([])
++    expect(line.startsWith('todo')).toBe(true)
++    expect(exitCode).not.toBe(1)
++  })
++
++  it('--offline never contacts the provider', async () => {
++    const p = await fakeProvider(() => 403)
++    await pointConfigAt(p.baseUrl)
++    process.env['OPENAI_API_KEY'] = 'sk-test'
++    const { line, exitCode } = await run(['--offline'])
++    expect(p.hits()).toBe(0)
++    expect(line).toContain('test-model')
++    expect(line).toContain('--offline')
++    expect(exitCode).not.toBe(1)
++  })
++
++  it('no key at all keeps the plain "run: vara setup" line', async () => {
++    const p = await fakeProvider(() => 200)
++    await pointConfigAt(p.baseUrl)
++    delete process.env['OPENAI_API_KEY']
++    const { line, exitCode } = await run([])
++    expect(p.hits()).toBe(0)
++    expect(line).toContain('no API key — run: vara setup')
++    expect(line.startsWith('todo')).toBe(true)
++    expect(exitCode).not.toBe(1)
++  })
++})

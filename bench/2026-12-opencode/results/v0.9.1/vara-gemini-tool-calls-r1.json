@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": 1,
+  "at": "2026-12-23T01:41:16.772Z",
+  "pass": false,
+  "testsOk": false,
+  "tscOk": true,
+  "tests": "1 failed | 2 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Fixed openaiProvider so streaming tool calls without an `index` field (Gemini's OpenAI-compatible endpoint) are keyed by their id instead of all colliding under `undefined`, while index-numbered OpenAI-style streams still concatenate name/argument fragments exactly as before. Added tests covering both shapes and verified the new tests failed before the fix.",
+  "ms": 218328,
+  "waitingMs": 49110,
+  "requests": 9,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 139635,
+    "cached": 117760,
+    "out": 4781
+  },
+  "costUsd": 0.00650313
+}

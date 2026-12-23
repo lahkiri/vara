@@ -1,0 +1,138 @@
+diff --git a/src/tools/fs-tools.ts b/src/tools/fs-tools.ts
+index ff84c04..82b33d3 100644
+--- a/src/tools/fs-tools.ts
++++ b/src/tools/fs-tools.ts
+@@ -146,13 +146,19 @@ async function syntaxCheck(path: string): Promise<{ ok: boolean; message: string
+     const { execFile } = await import('node:child_process')
+     const { promisify } = await import('node:util')
+     const run = promisify(execFile)
+-    try {
+-      await run('python', ['-m', 'py_compile', path], { windowsHide: true })
+-      return { ok: true, message: 'py_compile ok' }
+-    } catch (err) {
+-      const e = err as { stderr?: string; stdout?: string }
+-      return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++    // Most Linux/macOS installs only ship `python3`; Windows and older setups ship `python`.
++    for (const bin of ['python3', 'python']) {
++      try {
++        await run(bin, ['-m', 'py_compile', path], { windowsHide: true })
++        return { ok: true, message: 'py_compile ok' }
++      } catch (err) {
++        if ((err as { code?: string | number }).code === 'ENOENT') continue
++        const e = err as { stderr?: string; stdout?: string }
++        return { ok: false, message: `py_compile failed: ${(e.stderr ?? e.stdout ?? (err as Error).message).slice(0, 2000)}` }
++      }
+     }
++    // Neither interpreter exists: no checker available, not an error.
++    return null
+   }
+   if (ext === '.js' || ext === '.mjs' || ext === '.cjs') {
+     const { execFile } = await import('node:child_process')
+diff --git a/tests/tools-verify.test.ts b/tests/tools-verify.test.ts
+index b9b5dec..55d5d33 100644
+--- a/tests/tools-verify.test.ts
++++ b/tests/tools-verify.test.ts
+@@ -1,5 +1,6 @@
+ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+-import { mkdtemp, rm, readFile } from 'node:fs/promises'
++import { mkdtemp, rm, readFile, writeFile, symlink } from 'node:fs/promises'
++import { execFileSync } from 'node:child_process'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import type { ToolContext } from '../src/tools/types.js'
+@@ -64,6 +65,95 @@ describe('write_file verification (P0)', () => {
+   })
+ })
+ 
++describe('write_file / edit_file Python interpreter selection', () => {
++  async function withPath<T>(path: string, fn: () => Promise<T>): Promise<T> {
++    const saved = process.env.PATH
++    process.env.PATH = path
++    try {
++      return await fn()
++    } finally {
++      if (saved === undefined) delete process.env.PATH
++      else process.env.PATH = saved
++    }
++  }
++
++  function findPython(): string | null {
++    for (const bin of ['python3', 'python']) {
++      try {
++        const out = execFileSync(bin, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim()
++        if (out) return out
++      } catch {
++        // try the next name
++      }
++    }
++    return null
++  }
++
++  it.skipIf(process.platform === 'win32')('falls back to `python` when `python3` is missing', async () => {
++    const python = findPython()
++    if (!python) return
++    const binDir = await mkdtemp(join(tmpdir(), 'vara-bin-python-'))
++    try {
++      await symlink(python, join(binDir, 'python'))
++      const result = await withPath(binDir, () =>
++        writeFileTool.execute({ path: 'fallback.py', content: 'def f():\n    return 1\n' }, ctx),
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).toContain('py_compile ok')
++    } finally {
++      await rm(binDir, { recursive: true, force: true })
++    }
++  })
++
++  it.skipIf(process.platform === 'win32')('tries `python3` before `python`', async () => {
++    const binDir = await mkdtemp(join(tmpdir(), 'vara-bin-order-'))
++    const log = join(binDir, 'called.log')
++    try {
++      for (const name of ['python3', 'python']) {
++        await writeFile(
++          join(binDir, name),
++          `#!/bin/sh\necho ${name} >> "${log}"\nexit 0\n`,
++          { mode: 0o755 },
++        )
++      }
++      const result = await withPath(binDir, () =>
++        writeFileTool.execute({ path: 'order.py', content: 'x = 1\n' }, ctx),
++      )
++      expect(result.ok).toBe(true)
++      expect(result.output).toContain('py_compile ok')
++      const called = await readFile(log, 'utf8')
++      expect(called).toBe('python3\n')
++    } finally {
++      await rm(binDir, { recursive: true, force: true })
++    }
++  })
++
++  it('succeeds without claiming py_compile ran when no Python interpreter exists', async () => {
++    const emptyDir = await mkdtemp(join(tmpdir(), 'vara-bin-empty-'))
++    try {
++      await withPath(emptyDir, async () => {
++        const written = await writeFileTool.execute(
++          { path: 'no-checker.py', content: 'def f():\n    return 1\n' },
++          ctx,
++        )
++        expect(written.ok).toBe(true)
++        expect(written.output).toContain('read-back verified')
++        expect(written.output).not.toContain('py_compile')
++
++        const edited = await editFileTool.execute(
++          { path: 'no-checker.py', oldString: 'return 1', newString: 'return 2' },
++          ctx,
++        )
++        expect(edited.ok).toBe(true)
++        expect(edited.output).toContain('read-back verified')
++        expect(edited.output).not.toContain('py_compile')
++      })
++    } finally {
++      await rm(emptyDir, { recursive: true, force: true })
++    }
++  })
++})
++
+ describe('edit_file verification (P0)', () => {
+   it('confirms the edit landed on disk', async () => {
+     await writeFileTool.execute({ path: 'edit-me.txt', content: 'alpha beta gamma' }, ctx)

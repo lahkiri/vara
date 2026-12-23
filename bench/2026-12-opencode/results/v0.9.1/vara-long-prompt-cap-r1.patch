@@ -1,0 +1,134 @@
+diff --git a/src/config/providers.ts b/src/config/providers.ts
+index 98ef0c5..c844e14 100644
+--- a/src/config/providers.ts
++++ b/src/config/providers.ts
+@@ -12,6 +12,14 @@ import { effectiveLevel, thinkingSupport, visionSupport, type ThinkLevel, type T
+ 
+ const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/
+ 
++/**
++ * Share of a long-prompt price step we are willing to spend. A model that
++ * bills long prompts at a higher rate (Claude Haiku 5.5: over 100K tokens)
++ * gets a request budget capped at `threshold * LONG_PROMPT_MARGIN`, so a long
++ * session never lands above the step on every call.
++ */
++export const LONG_PROMPT_MARGIN = 0.7
++
+ export function validProviderName(name: string): boolean {
+   return NAME_RE.test(name)
+ }
+@@ -260,8 +268,14 @@ export function contextSettingsFor(config: VaraConfig, modelId: string): Context
+   const windowTokens = m?.contextWindow ?? config.context.windowTokens
+   const window = windowTokens ?? contextWindowFromPattern(modelId) ?? 64_000
+   const reserve = m?.maxOutputTokens ?? Math.min(config.context.maxOutputTokens, Math.max(256, Math.floor(window / 4)))
++  // A long-prompt price step (registry entry) caps the request budget so calls
++  // stay below it. A window set by hand wins over the cap.
++  const step = findModel(modelId)?.longPrompt?.aboveTokens
++  const manualWindow = m?.contextSource === 'manual' || (m?.contextWindow === undefined && !!config.context.windowTokens)
++  const longPromptCapTokens = step !== undefined && !manualWindow ? Math.floor(step * LONG_PROMPT_MARGIN) : undefined
+   return {
+     ...(windowTokens ? { windowTokens, windowOrigin: m?.contextSource === 'discovered' ? ('detected' as const) : ('configured' as const) } : {}),
++    ...(longPromptCapTokens !== undefined ? { longPromptCapTokens } : {}),
+     maxOutputTokens: reserve,
+     autoCompact: config.context.autoCompact,
+     autoCompactAt: config.context.autoCompactAt,
+diff --git a/src/core/context.ts b/src/core/context.ts
+index 99e8f51..0c10d53 100644
+--- a/src/core/context.ts
++++ b/src/core/context.ts
+@@ -20,6 +20,11 @@ export interface ContextSettings {
+   windowOrigin?: ContextSource
+   /** Reserve for the model's answer; never spend it on history. */
+   maxOutputTokens: number
++  /**
++   * Hard ceiling for the request budget, set when the model prices long
++   * prompts higher (a price step). Keeps every call under that step.
++   */
++  longPromptCapTokens?: number
+   /** Fold old turns into a summary on its own once the history fills `autoCompactAt` of the request budget. Default on. */
+   autoCompact?: boolean
+   autoCompactAt?: number
+@@ -89,11 +94,18 @@ export function resolveWindow(model: string, settings: ContextSettings): {
+ /** Everything needed to display and enforce context usage for a session. */
+ export function contextStatus(session: Session, settings: ContextSettings): ContextStatus {
+   const { windowTokens, source } = resolveWindow(session.config.model ?? '', settings)
++  const raw = Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS)
++  // A cap (long-prompt price step) applies only to an automatic window; a
++  // window the user entered by hand wins over it.
++  const requestBudgetTokens =
++    settings.longPromptCapTokens !== undefined && source !== 'configured'
++      ? Math.min(raw, Math.max(0, settings.longPromptCapTokens))
++      : raw
+   return {
+     windowTokens,
+     source,
+     maxOutputTokens: settings.maxOutputTokens,
+-    requestBudgetTokens: Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS),
++    requestBudgetTokens,
+   }
+ }
+ 
+diff --git a/tests/long-prompt-budget.test.ts b/tests/long-prompt-budget.test.ts
+new file mode 100644
+index 0000000..b3c6fdd
+--- /dev/null
++++ b/tests/long-prompt-budget.test.ts
+@@ -0,0 +1,58 @@
++import { describe, expect, it } from 'vitest'
++import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
++import { activate, addModel, contextSettingsFor, ensureProviders, LONG_PROMPT_MARGIN, mergeDiscovered } from '../src/config/providers.js'
++import { contextStatus } from '../src/core/context.js'
++import type { Session } from '../src/core/types.js'
++
++function configWith(modelId: string, patch: Partial<VaraConfig['context']> = {}): VaraConfig {
++  const base = ensureProviders(DEFAULT_CONFIG)
++  const c = activate(addModel(base, 'openai', modelId), 'openai', modelId)
++  return { ...c, context: { ...c.context, ...patch } }
++}
++
++const sessionFor = (model: string) => ({ config: { model } } as Session)
++const budgetFor = (c: VaraConfig, model: string) => contextStatus(sessionFor(model), contextSettingsFor(c, model)).requestBudgetTokens
++
++describe('long-prompt price step', () => {
++  it('exports the margin used to stay under the step', () => {
++    expect(LONG_PROMPT_MARGIN).toBe(0.7)
++  })
++
++  it('keeps Claude Haiku 5.5 under its 100K long-prompt step', () => {
++    const c = configWith('claude-haiku-5-5')
++    const budget = budgetFor(c, 'claude-haiku-5-5')
++    expect(budget).toBeLessThanOrEqual(Math.floor(100_000 * LONG_PROMPT_MARGIN))
++    expect(budget).toBe(70_000)
++  })
++
++  it('caps a window discovered from the provider API too', () => {
++    let c = configWith('claude-haiku-5-5')
++    c = mergeDiscovered(c, 'openai', [{ id: 'claude-haiku-5-5', contextWindow: 1_000_000 }])
++    expect(budgetFor(c, 'claude-haiku-5-5')).toBe(70_000)
++  })
++
++  it('leaves a single-price model alone (Claude Sonnet 5.5 keeps a budget far above 100K)', () => {
++    const c = configWith('claude-sonnet-5-5')
++    expect(budgetFor(c, 'claude-sonnet-5-5')).toBeGreaterThan(100_000)
++  })
++
++  it('a hand-set per-model window wins over the cap', () => {
++    let c = configWith('claude-haiku-5-5')
++    c = {
++      ...c,
++      providers: {
++        ...c.providers,
++        openai: {
++          ...c.providers['openai']!,
++          models: { ...c.providers['openai']!.models, 'claude-haiku-5-5': { status: 'ok', contextWindow: 300_000, contextSource: 'manual' } },
++        },
++      },
++    }
++    expect(budgetFor(c, 'claude-haiku-5-5')).toBe(300_000 - 4096 - 2_000)
++  })
++
++  it('a global hand-set window (config.context.windowTokens) wins over the cap', () => {
++    const c = configWith('claude-haiku-5-5', { windowTokens: 500_000 })
++    expect(budgetFor(c, 'claude-haiku-5-5')).toBe(500_000 - 4096 - 2_000)
++  })
++})

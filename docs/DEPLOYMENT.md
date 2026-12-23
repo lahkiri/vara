@@ -9,8 +9,8 @@
 | Where | How | Files |
 | --- | --- | --- |
 | Your own PC | `vara serve` | — |
-| A Linux VPS | systemd service + a TLS reverse proxy | `deploy/vara.service`, `deploy/vara.env.example`, `deploy/Caddyfile` or `deploy/nginx.conf` |
-| Docker | image + compose | `Dockerfile`, `deploy/docker-compose.yml` |
+| A Linux VPS (§6) | systemd service + a TLS reverse proxy | `deploy/vara.service`, `deploy/vara.env.example`, `deploy/Caddyfile` or `deploy/nginx.conf` |
+| Docker ([its own guide](DOCKER.md)) | image + compose | `Dockerfile`, `deploy/docker-compose.yml` |
 | A CI box | `vara run` (headless, one task) or a short-lived `vara serve` | environment variables below |
 
 ## 1. Five minutes on your own machine
@@ -128,33 +128,53 @@ None of this is the spending limit. The customer owns the container and can read
 
 ## 6. A Linux VPS with systemd
 
+Just trying it, or no domain? `vara serve` and an SSH tunnel are enough: [INSTALL](INSTALL.md#a-server-or-vps). This is the setup that stays, on x64 Linux with systemd (Ubuntu, Debian, Fedora…).
+
+**1. Install where a service may read it.** The plain installer puts VARA in your own home folder, which the service cannot see:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sudo env VARA_INSTALL_DIR=/opt/vara VARA_BIN_DIR=/usr/local/bin sh
+git clone --depth 1 https://github.com/lahkiri/vara.git && cd vara      # for the files in deploy/
+```
+
+**2. A user, its folders, the settings:**
+
 ```bash
 sudo useradd --system --create-home --home-dir /var/lib/vara --shell /usr/sbin/nologin vara
 sudo install -d -o vara -g vara -m 0750 /var/lib/vara/workspace
 sudo cp deploy/vara.service /etc/systemd/system/vara.service
 sudo install -d -m 0750 -o root -g vara /etc/vara
-sudo cp deploy/vara.env.example /etc/vara/vara.env && sudo chmod 640 /etc/vara/vara.env
-sudo editor /etc/vara/vara.env        # the model key, VARA_PUBLIC_HOST, VARA_TRUST_PROXY=1
-sudo systemctl daemon-reload && sudo systemctl enable --now vara
-journalctl -u vara -n 30              # the one-time owner login link is here
+sudo cp deploy/vara.env.example /etc/vara/vara.env && sudo chgrp vara /etc/vara/vara.env && sudo chmod 640 /etc/vara/vara.env
+sudo nano /etc/vara/vara.env          # VARA_PUBLIC_HOST=vara.example.com and VARA_TRUST_PROXY=1
 ```
 
-Edit `ExecStart` if `vara` is not at `/usr/local/bin/vara`. The unit runs as an unprivileged user with `ProtectSystem=strict`, `NoNewPrivileges`, a private `/tmp`, no home access and **only `/var/lib/vara` writable**: add the project folders the agent must change to `ReadWritePaths=`. `systemctl stop vara` sends SIGTERM: sessions are saved and connections closed (up to 30 s before SIGKILL). Log lines carry `<6>`/`<4>`/`<3>` priorities, so `journalctl -p warning -u vara` shows only what matters.
+**3. Start it, and read the one-time login link:**
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now vara
+sudo journalctl -u vara -n 30
+```
+
+**4. HTTPS in front** (§5): point a DNS name at the server and copy [`deploy/Caddyfile`](../deploy/Caddyfile) to `/etc/caddy/Caddyfile`, or [`deploy/nginx.conf`](../deploy/nginx.conf) to `/etc/nginx/conf.d/vara.conf` with a certificate from certbot. Change `vara.example.com` in it. Open ports 80 and 443 in the firewall, never 7777. Then open `https://vara.example.com/#token=…` with the token from the link, and add a model under Settings.
+
+The unit runs as an unprivileged user with `ProtectSystem=strict`, `NoNewPrivileges`, a private `/tmp`, no home access and **only `/var/lib/vara` writable**: add the project folders the agent must change to `ReadWritePaths=` (`sudo systemctl edit vara`). `systemctl stop vara` sends SIGTERM: sessions are saved and connections closed (up to 30 s before SIGKILL). Log lines carry `<6>`/`<4>`/`<3>` priorities, so `journalctl -p warning -u vara` shows only what matters.
 
 The one-time link is in the journal; to keep it out, use `VARA_OWNER_TOKEN_FILE` with a token you generated (`openssl rand -base64 32 | sudo tee /etc/vara/owner-token`, `chmod 640`, group `vara`).
 
+| Problem | What to do |
+| --- | --- |
+| `status=203/EXEC` | `vara` is not at `/usr/local/bin/vara`, or it is a link into a home folder: repeat step 1 |
+| The page answers that the host name is not allowed | `VARA_PUBLIC_HOST` is not the name in the address bar |
+| The page opens, and the conversation stands still | The proxy holds the stream back: use the files in `deploy/`, or §5 point 2 |
+| "Read-only file system" when the agent writes | The folder is not in `ReadWritePaths=` |
+| The login link is lost | `sudo systemctl stop vara`, then `sudo -u vara env VARA_HOME=/var/lib/vara/data vara serve --rotate-token`, note the link, `Ctrl+C`, `sudo systemctl start vara` |
+| Updating | Step 1 again, then `sudo systemctl restart vara` |
+
 ## 7. Docker
 
-```bash
-cp deploy/vara.env.example deploy/.env        # set OPENAI_API_KEY (or another provider's variable), VARA_PUBLIC_HOST…
-mkdir -p deploy/workspace && sudo chown 1000:1000 deploy/workspace
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
-docker compose -f deploy/docker-compose.yml logs vara        # the one-time owner link (JSON log lines)
-```
+It has a page of its own, from the first start to backups and problems: [DOCKER.md](DOCKER.md).
 
-The image runs as the non-root `node` user, keeps all state in the `/data` volume (`VARA_HOME`) and works on `/workspace`; the compose file publishes the port on **127.0.0.1 only**, drops all capabilities, makes the root filesystem read-only and adds `no-new-privileges`. The image has a **healthcheck** (`GET /api/health`), so `docker ps` shows `healthy`. Inside a container the host must listen on `0.0.0.0` (the image sets it); that is safe only because the published port is loopback-only or behind your proxy.
-
-Useful: `docker exec -it vara node dist/cli.js secret set OPENAI_API_KEY` (store a key in the vault), `docker exec -it vara node dist/cli.js doctor --server`.
+The image runs as the non-root `node` user, keeps all state in the `/data` volume (`VARA_HOME`) and works on `/workspace`. The compose file publishes the port on **127.0.0.1 only**, drops all capabilities, makes the root filesystem read-only and adds `no-new-privileges`. The image has a **healthcheck** (`GET /api/health`), so `docker ps` shows `healthy`. Inside a container the host must listen on `0.0.0.0` (the image sets it); that is safe only because the published port is loopback-only or behind your proxy.
 
 ## 8. A CI box
 
@@ -180,11 +200,13 @@ It checks: settings parse, the data folder is writable, the work folder exists, 
 ## 11. Upgrades, backups, stopping
 
 - **Backup:** copy `VARA_HOME` while the host is stopped. On Linux the vault's key is a `0600` file *inside* it, so one copy restores everything; on Windows/macOS the key is bound to the user account and does not move to another machine (re-enter the secrets there).
-- **Upgrade:** packaged install: `vara update` then restart the service. Docker: `git pull && docker compose … up -d --build`. The data volume is kept.
+- **Upgrade:** packaged install: `vara update` then restart the service. A service from §6: its step 1 again, then restart it. Docker: `git pull && docker compose up -d --build` in `deploy/`; the data volume is kept.
 - **Stop:** `SIGTERM`/`SIGINT` (systemd, `docker stop`, `Ctrl+C`): running agents are paused and saved, the public link is closed, connections are dropped. A second signal exits at once. A step that hangs is abandoned after 8 s and the exit code is 1.
 
 ## 12. What was verified, and what was not
 
 Tested in this repository (`tests/daemon.test.ts`, `tests/system-privacy.test.ts`): flag/environment parsing and every refusal above, the owner-token life cycle (generate, persist as a digest, restart, rotate, provided file), log formats, the ordered/idempotent shutdown, the doctor's logic, the proxy-aware login limit, and a real `serveCommand` start → `/api/health` → owner login → restart → stop in one process.
 
-**Not run here — no Docker, systemd, nginx or Caddy on the build machine:** the `Dockerfile` build and its healthcheck, `docker-compose.yml`, `vara.service` (`systemd-analyze verify` is the first thing to run), and both proxy configurations were written carefully and reviewed, but never executed. The Windows scheduled task and NSSM are untested. Try each on a throw-away machine first and report what breaks.
+**Run as written, on a fresh Linux machine, by [a workflow of its own](../.github/workflows/server.yml)** ([`scripts/server-check.sh`](../scripts/server-check.sh)): the Docker image, its healthcheck and `docker-compose.yml`; `vara.service` with every command of §6; and both proxy files, with a sign-in and a file of 30 MB through each. The certificates there are its own: getting one from Let's Encrypt is Caddy's and certbot's part and was not repeated.
+
+**Not run by us:** the Windows scheduled task and NSSM (§9), Docker Desktop, and ARM servers.

@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "append-only-state",
+  "level": "hard",
+  "rep": 2,
+  "at": "2026-12-23T01:50:37.023Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "14 passed (14)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Stored [STATE] notes separately from session.transcript, anchored to the transcript index where they were sent, and merged them into requests at those positions. Requests are now append-only: each earlier request is an exact prefix of the next, one note is emitted per work turn with the newest last, notes never enter session.transcript, and they persist across save/load. Added tests covering multi-turn prefix stability, transcript exclusion, and save/resume.",
+  "ms": 970407,
+  "waitingMs": 153246,
+  "requests": 19,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 921334,
+    "cached": 845056,
+    "out": 17730
+  },
+  "costUsd": 0.024614867999999998
+}

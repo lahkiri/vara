@@ -1,0 +1,27 @@
+{
+  "agent": "vara",
+  "task": "stop-restart",
+  "level": "hard",
+  "rep": 2,
+  "at": "2026-12-22T21:21:38.403Z",
+  "pass": false,
+  "testsOk": false,
+  "tscOk": true,
+  "tests": "1 failed (1)",
+  "exit": 4,
+  "timedOut": false,
+  "state": "paused",
+  "reason": "Budget exhausted: reached 60 turns.",
+  "proof": null,
+  "ms": 1723604,
+  "waitingMs": 873842,
+  "requests": 59,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 1434065,
+    "cached": 1262336,
+    "out": 38554
+  },
+  "costUsd": 0.052678758
+}

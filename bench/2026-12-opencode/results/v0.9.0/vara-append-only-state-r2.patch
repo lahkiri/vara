@@ -1,0 +1,105 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index 3a6da74..c9207f3 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -438,7 +438,7 @@ export class Engine {
+     // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
+     // output is dropped first (it is the least reusable); the most recent
+     // messages always survive so the model keeps its working state.
+-    const kept: ModelMessage[] = []
++    const kept: { msg: ModelMessage; index: number }[] = []
+     const summary = this.session.summary
+     let used = summary ? estimateTokens(summaryMessage(summary.text)) : 0
+     let firstKept = false
+@@ -462,27 +462,65 @@ export class Engine {
+       const cost = estimateTokens(msg.content) + (msg.images?.length ?? 0) * IMAGE_TOKENS
+       if (used + cost > budget && kept.length > 0) {
+         if (m.role === 'tool') {
+-          kept.push({ ...msg, content: '[earlier tool output trimmed to save context]' })
++          kept.push({ msg: { ...msg, content: '[earlier tool output trimmed to save context]' }, index: i })
+         } else if (!msg.toolCalls?.length) {
+           continue
+         } else {
+-          kept.push(msg)
++          kept.push({ msg, index: i })
+           used += cost
+         }
+         continue
+       }
+       used += cost
+-      kept.push(msg)
++      kept.push({ msg, index: i })
+       if (i === 0) firstKept = true
+     }
+-    const out = kept.reverse()
++    // The volatile situation (turn counter, recent evidence) is a note anchored
++    // to the transcript position it was sent at. It is NOT appended fresh every
++    // turn: request N must be an exact prefix of request N+1 (append-only) or
++    // providers lose their last cache breakpoint and drop replayed thinking.
++    const notes = this.stateNotesForRequest()
++    // Walk the kept messages oldest → newest, putting each note back where it
++    // was sent: after the transcript messages that existed when it was written.
++    const ordered = kept.reverse()
++    const out: ModelMessage[] = []
++    let noteIdx = 0
++    const pushNotesUpTo = (beforeIndex: number): void => {
++      while (noteIdx < notes.length && notes[noteIdx]!.at <= beforeIndex) {
++        out.push({ role: 'user', content: notes[noteIdx]!.text })
++        noteIdx += 1
++      }
++    }
++    for (const item of ordered) {
++      pushNotesUpTo(item.index)
++      out.push(item.msg)
++    }
++    while (noteIdx < notes.length) {
++      out.push({ role: 'user', content: notes[noteIdx]!.text })
++      noteIdx += 1
++    }
+     if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
+-    // The volatile situation (turn counter, recent evidence) rides at the END so
+-    // the system prompt and the conversation before it stay cache-identical.
+-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
+     return out
+   }
+ 
++  /**
++   * The `[STATE]` notes that belong in THIS request. On a work turn at the top
++   * level, today's note is written at the current transcript length (so it
++   * sits right after everything already sent and stays there on later turns).
++   * A retry inside the same turn reuses the note instead of adding a second one.
++   */
++  private stateNotesForRequest(): { at: number; text: string }[] {
++    const notes = (this.session.stateNotes ??= [])
++    if (isWorkIntent(this.intent) && this.depth === 0) {
++      const turn = this.session.usage.turns + 1
++      const text = buildStateNote(this.session)
++      const last = notes[notes.length - 1]
++      if (last && last.turn === turn && last.at === this.session.transcript.length) last.text = text
++      else notes.push({ at: this.session.transcript.length, text, turn })
++    }
++    return notes
++  }
++
+   /**
+    * Cost control: every turn re-sends the whole conversation, and old tool
+    * output (file dumps, test logs) is most of it. Once the context grows past a
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 61611cf..5f594f4 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -188,6 +188,14 @@ export interface Session {
+   stateReason?: string
+   config: SessionConfig
+   transcript: TranscriptMessage[]
++  /**
++   * The per-turn `[STATE]` notes sent to the model, with the transcript index
++   * they were sent at (the number of messages that came before them). They are
++   * NOT part of `transcript`: they are re-inserted at those exact positions
++   * when building a request, so request N is an exact prefix of request N+1
++   * (append-only, cache-friendly) and replay keeps every earlier note in place.
++   */
++  stateNotes?: { at: number; text: string; turn: number }[]
+   followUps: FollowUp[]
+   evidence: EvidenceRecord[]
+   usage: Usage

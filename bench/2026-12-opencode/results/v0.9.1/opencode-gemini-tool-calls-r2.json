@@ -1,0 +1,27 @@
+{
+  "agent": "opencode",
+  "task": "gemini-tool-calls",
+  "level": "easy",
+  "rep": 2,
+  "at": "2026-12-23T02:16:02.113Z",
+  "pass": false,
+  "testsOk": false,
+  "tscOk": true,
+  "tests": "1 failed | 2 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "finished",
+  "end": "stop",
+  "saidDone": true,
+  "ms": 259816,
+  "waitingMs": 255225,
+  "requests": 7,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 87174,
+    "cached": 69504,
+    "out": 3444
+  },
+  "costUsd": 0.0049254120000000005
+}

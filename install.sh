@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/lahkiri/vara/main/install.sh | sh
 #
 # Options (environment variables):
-#   VARA_VERSION=v0.1.0       install a specific release (default: latest)
+#   VARA_VERSION=vX.Y.Z       install a specific release (default: latest)
 #   VARA_REPO=owner/repo      install from a fork
 #   VARA_INSTALL_DIR=...      where to unpack (default: ~/.local/share/vara)
 #   VARA_BIN_DIR=...          where to put the `vara` link (default: ~/.local/bin)

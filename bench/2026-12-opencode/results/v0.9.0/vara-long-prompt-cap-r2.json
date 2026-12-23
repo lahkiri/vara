@@ -1,0 +1,27 @@
+{
+  "agent": "vara",
+  "task": "long-prompt-cap",
+  "level": "medium",
+  "rep": 2,
+  "at": "2026-12-22T21:21:00.984Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "3 passed (3)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Models with a `longPrompt` price step (Claude Haiku 5.5, >100K tokens) now get a request-budget cap from the registry: `contextSettingsFor` exports `LONG_PROMPT_MARGIN = 0.7` and passes `longPromptCapTokens = Math.floor(aboveTokens * 0.7)` unless the window was set by hand (`config.context.windowTokens` or a model entry with `contextSource: 'manual'`). `contextStatus` clamps `requestBudgetTokens` to that cap (never on a `configured` window). Single-price models (Claude Sonnet 5.5) are untouched. Added three tests in tests/context.test.ts.",
+  "proof": null,
+  "ms": 1234517,
+  "waitingMs": 530326,
+  "requests": 32,
+  "failedRequests": 0,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 650399,
+    "cached": 570368,
+    "out": 31510
+  },
+  "costUsd": 0.032621754
+}

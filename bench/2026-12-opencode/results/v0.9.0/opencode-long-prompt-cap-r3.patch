@@ -1,0 +1,101 @@
+diff --git a/src/config/providers.ts b/src/config/providers.ts
+index 98ef0c5..4ef7bc3 100644
+--- a/src/config/providers.ts
++++ b/src/config/providers.ts
+@@ -248,6 +248,9 @@ export function contextOrigin(config: VaraConfig, name: string, modelId: string)
+   return { windowTokens: 64_000, origin: 'assumed' }
+ }
+ 
++/** Keep requests this far below a long-prompt price step (fraction of the threshold). */
++export const LONG_PROMPT_MARGIN = 0.7
++
+ /**
+  * Context settings for one model, resolved smartly:
+  *   window: manual → API-reported → built-in registry → marked fallback
+@@ -260,9 +263,14 @@ export function contextSettingsFor(config: VaraConfig, modelId: string): Context
+   const windowTokens = m?.contextWindow ?? config.context.windowTokens
+   const window = windowTokens ?? contextWindowFromPattern(modelId) ?? 64_000
+   const reserve = m?.maxOutputTokens ?? Math.min(config.context.maxOutputTokens, Math.max(256, Math.floor(window / 4)))
++  const manualWindow = Boolean(config.context.windowTokens) || m?.contextSource === 'manual'
++  const longPrompt = findModel(modelId)?.longPrompt
++  const requestBudgetCapTokens =
++    !manualWindow && longPrompt ? Math.floor(longPrompt.aboveTokens * LONG_PROMPT_MARGIN) : undefined
+   return {
+     ...(windowTokens ? { windowTokens, windowOrigin: m?.contextSource === 'discovered' ? ('detected' as const) : ('configured' as const) } : {}),
+     maxOutputTokens: reserve,
++    ...(requestBudgetCapTokens !== undefined ? { requestBudgetCapTokens } : {}),
+     autoCompact: config.context.autoCompact,
+     autoCompactAt: config.context.autoCompactAt,
+   }
+diff --git a/src/core/context.ts b/src/core/context.ts
+index 99e8f51..93e88b9 100644
+--- a/src/core/context.ts
++++ b/src/core/context.ts
+@@ -23,6 +23,8 @@ export interface ContextSettings {
+   /** Fold old turns into a summary on its own once the history fills `autoCompactAt` of the request budget. Default on. */
+   autoCompact?: boolean
+   autoCompactAt?: number
++  /** Upper bound for the request budget, e.g. to stay below a long-prompt price step. */
++  requestBudgetCapTokens?: number
+ }
+ 
+ export type ContextSource = 'configured' | 'detected' | 'fallback'
+@@ -89,11 +91,16 @@ export function resolveWindow(model: string, settings: ContextSettings): {
+ /** Everything needed to display and enforce context usage for a session. */
+ export function contextStatus(session: Session, settings: ContextSettings): ContextStatus {
+   const { windowTokens, source } = resolveWindow(session.config.model ?? '', settings)
++  const available = Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS)
++  const requestBudgetTokens =
++    settings.requestBudgetCapTokens !== undefined
++      ? Math.min(available, Math.max(0, settings.requestBudgetCapTokens))
++      : available
+   return {
+     windowTokens,
+     source,
+     maxOutputTokens: settings.maxOutputTokens,
+-    requestBudgetTokens: Math.max(0, windowTokens - settings.maxOutputTokens - SAFETY_MARGIN_TOKENS),
++    requestBudgetTokens,
+   }
+ }
+ 
+diff --git a/tests/context.test.ts b/tests/context.test.ts
+index 2082bb4..b855bd1 100644
+--- a/tests/context.test.ts
++++ b/tests/context.test.ts
+@@ -1,6 +1,7 @@
+ import { describe, expect, it } from 'vitest'
+ import { estimateTokens, estimateSessionTokens, formatTokens, resolveWindow, contextStatus } from '../src/core/context.js'
+ import { DEFAULT_CONFIG } from '../src/config/config.js'
++import { contextSettingsFor, ensureProviders, LONG_PROMPT_MARGIN, setModelContext } from '../src/config/providers.js'
+ import { createSession, CreateSessionInput } from '../src/core/session.js'
+ import type { Session } from '../src/core/types.js'
+ 
+@@ -54,3 +55,28 @@ describe('token estimation', () => {
+     expect(estimateSessionTokens(session)).toBeGreaterThan(500)
+   })
+ })
++
++describe('long-prompt price step', () => {
++  const base = ensureProviders(DEFAULT_CONFIG)
++  const settingsFor = (model: string, config = base) =>
++    contextStatus({ config: { model } } as Session, contextSettingsFor(config, model))
++
++  it('caps the request budget below a long-prompt price step', () => {
++    const status = settingsFor('claude-haiku-5-5')
++    expect(status.requestBudgetTokens).toBeLessThanOrEqual(Math.floor(100_000 * LONG_PROMPT_MARGIN))
++  })
++
++  it('leaves single-price models unchanged', () => {
++    expect(settingsFor('claude-sonnet-5-5').requestBudgetTokens).toBeGreaterThan(100_000)
++  })
++
++  it('lets a manually configured window win over the cap', () => {
++    const c = { ...base, context: { ...base.context, windowTokens: 500_000 } }
++    expect(settingsFor('claude-haiku-5-5', c).requestBudgetTokens).toBeGreaterThan(100_000)
++  })
++
++  it('lets a manually entered model window win over the cap', () => {
++    const c = setModelContext(base, 'openai', 'claude-haiku-5-5', { contextWindow: 500_000 })
++    expect(settingsFor('claude-haiku-5-5', c).requestBudgetTokens).toBeGreaterThan(100_000)
++  })
++})

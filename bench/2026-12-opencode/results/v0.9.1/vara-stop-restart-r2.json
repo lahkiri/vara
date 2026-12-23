@@ -1,0 +1,26 @@
+{
+  "agent": "vara",
+  "task": "stop-restart",
+  "level": "hard",
+  "rep": 2,
+  "at": "2026-12-23T01:49:41.436Z",
+  "pass": true,
+  "testsOk": true,
+  "tscOk": true,
+  "tests": "1 passed (1)",
+  "exit": 0,
+  "timedOut": false,
+  "state": "completed",
+  "reason": "Fixed SessionRunner losing a message sent while a stopped run is still unwinding, and Engine forgetting a stop requested while a tool is running. SessionRunner now holds messages sent during stop in pendingFollowUps and restarts a fresh engine with them before start() resolves and isRunning becomes false. Engine now tracks a persistent stopped flag (not reset by per-turn AbortControllers) and pauses before any next model call. Added regression tests covering both cases and the later send()+start() flow.",
+  "ms": 810953,
+  "waitingMs": 187231,
+  "requests": 23,
+  "failedRequests": 1,
+  "withoutUsage": 0,
+  "tokens": {
+    "in": 734918,
+    "cached": 681856,
+    "out": 16598
+  },
+  "costUsd": 0.019963667999999997
+}

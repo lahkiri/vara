@@ -1,0 +1,230 @@
+diff --git a/src/core/engine.ts b/src/core/engine.ts
+index 3a6da74..28bd390 100644
+--- a/src/core/engine.ts
++++ b/src/core/engine.ts
+@@ -20,7 +20,7 @@ import type { ModelMessage, Provider } from '../llm/provider.js'
+ import type { NormalizedUsage } from '../llm/usage.js'
+ import { emptyUsage } from '../llm/usage.js'
+ import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
+-import type { ModelCallRecord } from './types.js'
++import type { ModelCallRecord, StateNote } from './types.js'
+ import { buildStateNote, buildSystemPrompt } from './prompt.js'
+ import { authorize } from '../tools/permissions.js'
+ import { findTool, toolDefinitions, toolsFor } from '../tools/registry.js'
+@@ -438,7 +438,7 @@ export class Engine {
+     // Walk newest → oldest, keeping whole turns while they fit. Oldest tool
+     // output is dropped first (it is the least reusable); the most recent
+     // messages always survive so the model keeps its working state.
+-    const kept: ModelMessage[] = []
++    const kept: Array<{ index: number; msg: ModelMessage }> = []
+     const summary = this.session.summary
+     let used = summary ? estimateTokens(summaryMessage(summary.text)) : 0
+     let firstKept = false
+@@ -462,24 +462,53 @@ export class Engine {
+       const cost = estimateTokens(msg.content) + (msg.images?.length ?? 0) * IMAGE_TOKENS
+       if (used + cost > budget && kept.length > 0) {
+         if (m.role === 'tool') {
+-          kept.push({ ...msg, content: '[earlier tool output trimmed to save context]' })
++          kept.push({ index: i, msg: { ...msg, content: '[earlier tool output trimmed to save context]' } })
+         } else if (!msg.toolCalls?.length) {
+           continue
+         } else {
+-          kept.push(msg)
++          kept.push({ index: i, msg })
+           used += cost
+         }
+         continue
+       }
+       used += cost
+-      kept.push(msg)
++      kept.push({ index: i, msg })
+       if (i === 0) firstKept = true
+     }
+-    const out = kept.reverse()
+-    if (summary) out.splice(firstKept ? 1 : 0, 0, { role: 'user', content: summaryMessage(summary.text) })
+-    // The volatile situation (turn counter, recent evidence) rides at the END so
+-    // the system prompt and the conversation before it stay cache-identical.
+-    if (isWorkIntent(this.intent) && this.depth === 0) out.push({ role: 'user', content: buildStateNote(this.session) })
++    const entries = kept.reverse()
++
++    // The `[STATE]` notes are append-only history: each one is anchored at the
++    // transcript position it was first sent with, so request N is an exact
++    // prefix of request N+1 (prompt caching + replayed thinking keep working).
++    // One note is added per work turn, at the very end of this request.
++    const notes: StateNote[] = [...(this.session.stateNotes ?? [])]
++    if (isWorkIntent(this.intent) && this.depth === 0) {
++      const note: StateNote = {
++        afterIndex: msgs.length,
++        content: buildStateNote(this.session),
++        at: new Date().toISOString(),
++      }
++      notes.push(note)
++      this.session.stateNotes = [...(this.session.stateNotes ?? []), note]
++    }
++    notes.sort((a, b) => a.afterIndex - b.afterIndex)
++
++    const out: ModelMessage[] = []
++    if (summary && !firstKept) out.push({ role: 'user', content: summaryMessage(summary.text) })
++    let ni = 0
++    const flush = (upTo: number): void => {
++      while (ni < notes.length && notes[ni]!.afterIndex <= upTo) {
++        out.push({ role: 'user', content: notes[ni]!.content })
++        ni += 1
++      }
++    }
++    for (let k = 0; k < entries.length; k++) {
++      const entry = entries[k]!
++      flush(entry.index)
++      out.push(entry.msg)
++      if (k === 0 && summary && firstKept) out.push({ role: 'user', content: summaryMessage(summary.text) })
++    }
++    flush(Number.POSITIVE_INFINITY)
+     return out
+   }
+ 
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 61611cf..f98c022 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -131,6 +131,14 @@ export interface ModelCallRecord {
+   baselineInputTokens?: number
+ }
+ 
++/** One `[STATE]` note sent to the model, anchored between transcript messages. */
++export interface StateNote {
++  /** Number of transcript messages that preceded this note when it was sent. */
++  afterIndex: number
++  content: string
++  at: string
++}
++
+ /** Independent, machine-recorded proof of work. The model never writes these. */
+ export interface EvidenceRecord {
+   at: string
+@@ -215,6 +223,13 @@ export interface Session {
+   routing?: RoutingStats
+   /** The folded history of older turns (see core/summarize.ts). */
+   summary?: { text: string; upTo: number; at: string; foldedMessages: number; foldedTokens: number }
++  /**
++   * `[STATE]` notes sent with model requests, one per work turn. They are NOT
++   * transcript messages: each one is anchored at the transcript length it was
++   * sent with (`afterIndex`), so it stays where it was and the next request is
++   * an exact extension of the previous one (append-only → prompt caching).
++   */
++  stateNotes?: StateNote[]
+   /** Who runs this session when it is not the host owner (shared sessions). */
+   participant?: { id: string; name: string }
+   /** The owner opened this session to guests with watch / send permission. */
+diff --git a/tests/state-notes.test.ts b/tests/state-notes.test.ts
+new file mode 100644
+index 0000000..77609b2
+--- /dev/null
++++ b/tests/state-notes.test.ts
+@@ -0,0 +1,107 @@
++import { mkdtemp, rm } from 'node:fs/promises'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { afterAll, beforeAll, describe, expect, it } from 'vitest'
++import type { Provider, ProviderRequest, ProviderEvent, AssistantTurn } from '../src/llm/provider.js'
++import { DEFAULT_CONFIG } from '../src/config/config.js'
++
++class FakeProvider implements Provider {
++  id = 'openai' as const
++  requests: ProviderRequest[] = []
++  constructor(private readonly script: AssistantTurn[]) {}
++  async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
++    this.requests.push(req)
++    const turn = this.script.shift() ?? { content: 'done', toolCalls: [] }
++    if (turn.content) yield { type: 'text', delta: turn.content }
++    yield { type: 'done', result: turn }
++  }
++}
++
++let workdir: string
++let store: typeof import('../src/core/store.js')
++let createSession: typeof import('../src/core/session.js')['createSession']
++let CreateSessionInput: typeof import('../src/core/session.js')['CreateSessionInput']
++let Engine: typeof import('../src/core/engine.js')['Engine']
++
++beforeAll(async () => {
++  workdir = await mkdtemp(join(tmpdir(), 'vara-notes-'))
++  store = await import('../src/core/store.js')
++  const sessionModule = await import('../src/core/session.js')
++  createSession = sessionModule.createSession
++  CreateSessionInput = sessionModule.CreateSessionInput
++  Engine = (await import('../src/core/engine.js')).Engine
++})
++
++afterAll(async () => {
++  await rm(workdir, { recursive: true, force: true })
++})
++
++function makeSession() {
++  return createSession(
++    CreateSessionInput.parse({
++      kind: 'task',
++      mode: 'build',
++      objective: 'Write files',
++      acceptance: ['a.txt exists'],
++      cwd: workdir,
++      verifyCommand: 'node -e "process.exit(0)"',
++    }),
++    DEFAULT_CONFIG,
++  )
++}
++
++const isNote = (m: { content: string }) => m.content.startsWith('[STATE]')
++
++describe('[STATE] notes are append-only', () => {
++  it('each request is a longer prefix-preserving extension of the last, one note per work turn', async () => {
++    const session = makeSession()
++    const provider = new FakeProvider([
++      { content: '', toolCalls: [{ id: 'c1', name: 'write_file', arguments: JSON.stringify({ path: 'a.txt', content: 'one' }) }] },
++      { content: '', toolCalls: [{ id: 'c2', name: 'write_file', arguments: JSON.stringify({ path: 'b.txt', content: 'two' }) }] },
++      {
++        content: 'done',
++        toolCalls: [
++          { id: 'c3', name: 'complete', arguments: JSON.stringify({ summary: 'ok', verificationPlan: 'exit 0', verifiedRequirements: ['1'] }) },
++        ],
++      },
++    ])
++    const engine = new Engine({ session, provider })
++    await engine.run()
++
++    expect(provider.requests.length).toBeGreaterThanOrEqual(3)
++    for (let n = 1; n < provider.requests.length; n++) {
++      const prev = provider.requests[n - 1]!.messages
++      const next = provider.requests[n]!.messages
++      expect(next.length).toBeGreaterThan(prev.length)
++      expect(next.slice(0, prev.length)).toEqual(prev)
++    }
++    // One note per work turn, newest last.
++    const last = provider.requests.at(-1)!.messages
++    expect(isNote(last.at(-1)!)).toBe(true)
++    const notes = last.filter(isNote)
++    expect(notes.length).toBe(provider.requests.length - 1)
++    // Notes never become transcript messages.
++    expect(session.transcript.some((m) => m.content.startsWith('[STATE]'))).toBe(false)
++  })
++
++  it('notes survive saving and resuming a session', async () => {
++    const session = makeSession()
++    const provider = new FakeProvider([
++      { content: '', toolCalls: [{ id: 'c1', name: 'write_file', arguments: JSON.stringify({ path: 'a.txt', content: 'one' }) }] },
++      { content: '', toolCalls: [{ id: 'c2', name: 'read_file', arguments: JSON.stringify({ path: 'a.txt' }) }] },
++    ])
++    await new Engine({ session, provider, ephemeral: true }).run()
++    const before = provider.requests.at(-1)!.messages
++    await store.saveSession(session)
++    const loaded = await store.loadSession(session.id)
++    expect(loaded).not.toBeNull()
++    const resumed = new FakeProvider([{ content: '', toolCalls: [] }])
++    const engine2 = new Engine({ session: loaded!, provider: resumed, ephemeral: true })
++    // Resume the run with the existing transcript.
++    loaded!.state = 'paused'
++    await engine2.run()
++    const after = resumed.requests[0]!.messages
++    expect(after.slice(0, before.length)).toEqual(before)
++    expect(after.length).toBeGreaterThan(before.length)
++  })
++})

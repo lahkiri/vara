@@ -1,0 +1,134 @@
+diff --git a/src/llm/openai.ts b/src/llm/openai.ts
+index 47dee17..e3c1efa 100644
+--- a/src/llm/openai.ts
++++ b/src/llm/openai.ts
+@@ -138,7 +138,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
+       let content = ''
+       let reasoningContent = ''
+       let usage: NormalizedUsage | null = null
+-      const calls = new Map<number, { id: string; name: string; arguments: string }>()
++      const calls = new Map<string, { id: string; name: string; arguments: string }>()
+ 
+       for await (const payload of readSSE(response)) {
+         let chunk: {
+@@ -146,7 +146,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
+             delta?: {
+               content?: string
+               reasoning_content?: string
+-              tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>
++              tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>
+             }
+           }>
+           usage?: {
+@@ -192,11 +192,12 @@ export function openaiProvider(config: ProviderConfig): Provider {
+           yield { type: 'text', delta: delta.content }
+         }
+         for (const tc of delta?.tool_calls ?? []) {
+-          const existing = calls.get(tc.index) ?? { id: tc.id ?? `call_${tc.index}`, name: '', arguments: '' }
++          const key = tc.index !== undefined ? `index:${tc.index}` : tc.id !== undefined ? `id:${tc.id}` : 'default'
++          const existing = calls.get(key) ?? { id: tc.id ?? `call_${tc.index ?? calls.size}`, name: '', arguments: '' }
+           if (tc.id) existing.id = tc.id
+           if (tc.function?.name) existing.name += tc.function.name
+           if (tc.function?.arguments) existing.arguments += tc.function.arguments
+-          calls.set(tc.index, existing)
++          calls.set(key, existing)
+         }
+       }
+ 
+diff --git a/tests/openai-tool-calls.test.ts b/tests/openai-tool-calls.test.ts
+new file mode 100644
+index 0000000..e71b863
+--- /dev/null
++++ b/tests/openai-tool-calls.test.ts
+@@ -0,0 +1,91 @@
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { openaiProvider } from '../src/llm/openai.js'
++import type { ProviderConfig, ProviderEvent } from '../src/llm/provider.js'
++
++function sseResponse(frames: string[]): Response {
++  const encoder = new TextEncoder()
++  const stream = new ReadableStream<Uint8Array>({
++    start(controller) {
++      for (const frame of frames) controller.enqueue(encoder.encode(frame))
++      controller.close()
++    },
++  })
++  return new Response(stream, { status: 200 })
++}
++
++async function collect(providerChat: AsyncIterable<ProviderEvent>): Promise<ProviderEvent[]> {
++  const events: ProviderEvent[] = []
++  for await (const event of providerChat) events.push(event)
++  return events
++}
++
++const CONFIG: ProviderConfig = {
++  id: 'openai',
++  baseUrl: 'https://fake.example/v1',
++  apiKey: 'sk-fake-key-for-tests',
++  model: 'gpt-4o',
++}
++
++afterEach(() => {
++  vi.unstubAllGlobals()
++})
++
++describe('openai streaming tool calls', () => {
++  it('keeps multiple index-less tool calls in one chunk separate (Gemini)', async () => {
++    vi.stubGlobal(
++      'fetch',
++      vi.fn(async () =>
++        sseResponse([
++          `data: ${JSON.stringify({
++            choices: [
++              {
++                delta: {
++                  tool_calls: [
++                    { id: 'call_a', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } },
++                    { id: 'call_b', function: { name: 'read_file', arguments: '{"path":"b.ts"}' } },
++                    { id: 'call_c', function: { name: 'shell', arguments: '{"cmd":"ls"}' } },
++                  ],
++                },
++              },
++            ],
++          })}\n\n`,
++          'data: [DONE]\n\n',
++        ]),
++      ),
++    )
++
++    const events = await collect(
++      openaiProvider(CONFIG).chat({ system: 'sys', messages: [], tools: [], model: 'gemini-2.5-pro' }),
++    )
++    const done = events.find((e) => e.type === 'done')
++    if (done?.type !== 'done') throw new Error('expected done event')
++
++    expect(done.result.toolCalls).toEqual([
++      { id: 'call_a', name: 'read_file', arguments: '{"path":"a.ts"}' },
++      { id: 'call_b', name: 'read_file', arguments: '{"path":"b.ts"}' },
++      { id: 'call_c', name: 'shell', arguments: '{"cmd":"ls"}' },
++    ])
++  })
++
++  it('merges streamed argument fragments by index (OpenAI)', async () => {
++    const frames = [
++      { index: 0, id: 'call_a', function: { name: 'read_file', arguments: '{"path":' } },
++      { index: 1, id: 'call_b', function: { name: 'shell', arguments: '{"cmd":' } },
++      { index: 0, function: { arguments: '"a.ts"}' } },
++      { index: 1, function: { arguments: '"ls"}' } },
++    ].map((toolCall) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [toolCall] } }] })}\n\n`)
++
++    vi.stubGlobal('fetch', vi.fn(async () => sseResponse([...frames, 'data: [DONE]\n\n'])))
++
++    const events = await collect(
++      openaiProvider(CONFIG).chat({ system: 'sys', messages: [], tools: [], model: 'gpt-4o' }),
++    )
++    const done = events.find((e) => e.type === 'done')
++    if (done?.type !== 'done') throw new Error('expected done event')
++
++    expect(done.result.toolCalls).toEqual([
++      { id: 'call_a', name: 'read_file', arguments: '{"path":"a.ts"}' },
++      { id: 'call_b', name: 'shell', arguments: '{"cmd":"ls"}' },
++    ])
++  })
++})
