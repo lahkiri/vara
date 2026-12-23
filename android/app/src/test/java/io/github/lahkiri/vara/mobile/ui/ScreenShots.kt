@@ -185,6 +185,20 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), home)
     }
 
+    /** "Connect my GitHub", said in the chat: the token is typed on the card. */
+    @Test fun chatConnectCard() = shot {
+        val ap = Approval("g1", "Connect \"GitHub\" to read only", "", null, tool = "connector_add", alwaysAsk = true, facts = listOf(
+            ApprovalFact("why", if (ar) "طلبت أن أربط GitHub حتى أقرأ مستودع اللعبة." else "You asked me to connect GitHub so I can read the game's repository."),
+            ApprovalFact("touches", "", "connectRead"), ApprovalFact("network", "api.githubcopilot.com")),
+            secret = ApprovalSecret("GitHub personal access token", "github.com → Settings → Developer settings → Personal access tokens. Give it only the scopes you need."))
+        ChatScreen(hostChat().copy(state = "waiting_user", approvals = listOf(ap)), host)
+    }
+    @Test fun chatModelCard() = shot {
+        val ap = Approval("m1", "Use claude-sonnet-5-5 from Anthropic", "", null, tool = "model_use", folder = "/root/work", facts = listOf(
+            ApprovalFact("touches", "The model of this chat and of new ones; now it is deepseek-chat (deepseek)", "model"), ApprovalFact("network", "api.anthropic.com: this conversation is sent there from now on")))
+        ChatScreen(hostChat().copy(state = "waiting_user", approvals = listOf(ap)), host)
+    }
+
     /** The model was asked 42 seconds ago and said nothing: who, for how long, and how to stop. */
     @Test fun chatWaiting() = shot { ChatScreen(hostChat(running = true).copy(state = "running", waiting = ModelWait(false, "deepseek/deepseek-chat", System.currentTimeMillis() - 42_000)), host.copy(pickModel = {})) }
     @Test fun chatAskingAgain() = shot { ChatScreen(hostChat(running = true).copy(state = "running", waiting = ModelWait(true, "deepseek/deepseek-chat", System.currentTimeMillis(), code = "provider_busy", attempt = 2, of = 3, inMs = 8_000)), host.copy(pickModel = {})) }

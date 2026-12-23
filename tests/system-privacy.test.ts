@@ -198,8 +198,9 @@ describe('changes beyond selfmanage: only what is allowed, only valid', () => {
     const missing = setup({ secretNames: async () => [] })
     await expect(missing.port.connector('add', 'github')).rejects.toThrow(/vara connectors add github/)
     expect(missing.applied).toHaveLength(0)
-    const stored = setup()
-    expect(await stored.port.connector('add', 'github')).toMatch(/Connected/)
+    const stored = setup({ settleMs: 0 })
+    // Nothing answers in this test, and that is what is said: "connected" only when the server spoke (model-use.test.ts).
+    expect(await stored.port.connector('add', 'github')).toMatch(/set up, but it has not answered yet/)
     expect(stored.applied.at(-1)?.mcp.servers['github']).toBeTruthy()
     await expect(stored.port.connector('add', 'nope')).rejects.toThrow(/No connector/)
   })

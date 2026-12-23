@@ -209,6 +209,11 @@ export interface SessionConfig {
 }
 
 export interface Session {
+  /**
+   * The model chosen from inside this chat while it runs (`model_use`): it takes over with the next message. A run keeps
+   * the provider it started with, and must not ask that one for another provider's model.
+   */
+  nextModel?: string
   /** Short id: shown to people, the folder name, the key in URLs. */
   id: string
   /** Full UUID, unique across devices (absent on sessions saved before 0.6; given on the next save). */
@@ -380,6 +385,11 @@ export interface ApprovalAsk {
   /** The packages an install names. */
   packages?: string[]
   facts?: ApprovalFact[]
+  /**
+   * A key this change needs and does not have. The card asks for it, and it goes from the card to the encrypted
+   * vault: never into the conversation, the log or the model.
+   */
+  secret?: { name: string; label: string; help: string }
 }
 /** One line under the question: why, what it touches, where it connects to. `key` lets a client say it in its own language. */
 export interface ApprovalFact {
@@ -424,6 +434,11 @@ export interface ApprovalRequest {
   kind?: ApprovalAsk['kind']
   packages?: string[]
   facts?: ApprovalFact[]
+  /**
+   * A key this change needs and does not have. The card asks for it, and it goes from the card to the encrypted
+   * vault: never into the conversation, the log or the model.
+   */
+  secret?: { name: string; label: string; help: string }
   /** The rule the card starts with; the person may widen or narrow it before answering. */
   rule: { kind: ApprovalRuleKind; pattern: string; partial?: true }
 }

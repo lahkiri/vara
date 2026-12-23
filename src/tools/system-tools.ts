@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { listChanges } from '../core/self-changes.js'
 import { AGENT_COLORS, type AgentColor } from '../config/config.js'
+import type { ApprovalAsk } from '../core/types.js'
 import type { Tool, ToolContext, ToolResult } from './types.js'
 import { AGENT_SETTINGS, describeModeDef, SYSTEM_TOPICS, type SystemPort, type SystemTopic } from '../core/systeminfo.js'
 import { findConnector } from '../mcp/connectors.js'
@@ -17,9 +18,9 @@ function port(ctx: ToolContext): SystemPort | null {
 
 const NOT_HERE: ToolResult = { ok: false, output: "VARA's own setup is not available here (only the owner's own sessions can see or change it)." }
 
-async function ask(ctx: ToolContext, action: string, title: string, detail: string): Promise<ToolResult | null> {
+async function ask(ctx: ToolContext, action: string, title: string, detail: string, more: Pick<ApprovalAsk, 'facts' | 'secret'> = {}): Promise<ToolResult | null> {
   if (!ctx.approve) return { ok: false, output: 'This run has nobody to approve the change, so it was not made. Ask the user to do it.' }
-  const a = await ctx.approve({ action, title, detail })
+  const a = await ctx.approve({ action, title, detail, ...more })
   if (a.approved) return null
   return { ok: false, output: `The user declined: ${title}.${a.note ? ` Note: ${a.note}` : ''} Do not retry; continue without it or ask what they prefer.` }
 }
@@ -178,20 +179,69 @@ export const settingChangeTool: Tool<{ key: string; value: string }> = {
   },
 }
 
-export const connectorManageTool: Tool<{ action: 'add' | 'remove'; id: string }> = {
+export const modelUseTool: Tool<{ model: string; provider?: string }> = {
+  name: 'model_use',
+  description:
+    "Change the model this chat and new ones use, among the providers that already have a key here. Use it when the user asks for another model instead of sending them to a menu. Part of a name is enough when only one fits. " +
+    'The model is asked for one word first; if it does not answer, nothing changes. Adding a provider or a key stays with the owner. The user must approve.',
+  readonly: false,
+  schema: z
+    .object({
+      model: z.string().min(1).max(200).describe('model id, or a part of it, e.g. sonnet'),
+      provider: z.string().max(40).optional().describe('only when two providers have the same model'),
+    })
+    .describe('Use another model (needs approval)'),
+  async execute(args, ctx) {
+    const p = port(ctx)
+    if (!p) return NOT_HERE
+    try {
+      const m = await p.findModel(args.model, args.provider)
+      if (m.now === `${m.model} (${m.provider})`) return { ok: true, output: `${m.model} is already in use.` }
+      const no = await ask(ctx, 'model_use', `Use ${m.model} from ${m.label}`, '', {
+        facts: [
+          { label: 'touches', text: `The model of this chat and of new ones; now it is ${m.now}`, key: 'model' },
+          { label: 'network', text: `${m.host}: this conversation is sent there from now on` },
+        ],
+      })
+      return no ?? { ok: true, output: await p.useModel(m.provider, m.model) }
+    } catch (err) {
+      return { ok: false, output: (err as Error).message }
+    }
+  },
+}
+
+export const connectorManageTool: Tool<{ action: 'add' | 'remove'; id: string; write?: boolean }> = {
   name: 'connector_manage',
   description:
-    'Connect or disconnect a ready-made connector from the catalogue (see vara_system topic "connectors"). A connector that needs a token only works when the token is ALREADY in the vault; you cannot be given secrets, so otherwise tell the user to run `vara connectors add <id>`. The user must approve. For any other MCP server use mcp_manage.',
+    'Connect or disconnect a ready-made connector from the catalogue (see vara_system topic "connectors"), when the user asks for it ("connect my GitHub"). ' +
+    'A key it needs is asked for on the approval card itself and goes straight to the vault: never ask for a token in the chat, and never repeat one you see there. ' +
+    'github: connected read-only unless write is true; pass it only when the user wants issues, comments or pull requests written. Cloning and pushing do not go through it: that is git in the shell. ' +
+    'The user must approve. For any other MCP server use mcp_manage.',
   readonly: false,
-  schema: z.object({ action: z.enum(['add', 'remove']), id: z.string().min(1).describe('connector id, e.g. github') }).describe('Manage connectors (needs approval)'),
+  schema: z.object({ action: z.enum(['add', 'remove']), id: z.string().min(1).describe('connector id, e.g. github'), write: z.boolean().optional().describe('github only: may also write (default false)') }).describe('Manage connectors (needs approval)'),
   async execute(args, ctx) {
     const p = port(ctx)
     if (!p) return NOT_HERE
     const id = args.id.trim().toLowerCase()
     const c = findConnector(id)
-    const detail = args.action === 'add' && c ? `${c.description}\n\nThis runs on your machine: ${c.config.url ?? [c.config.command, ...(c.config.args ?? [])].join(' ')}` : ''
-    const no = await ask(ctx, `connector_${args.action}`, `${args.action === 'add' ? 'Connect' : 'Disconnect'} "${c?.name ?? id}"`, detail)
-    return no ?? attempt(() => p.connector(args.action, id))
+    try {
+      if (args.action === 'remove' || !c) {
+        const no = c ? await ask(ctx, 'connector_remove', `Disconnect "${c.name}"`, '') : null
+        return no ?? { ok: true, output: await p.connector(args.action, id) }
+      }
+      const { secret } = await p.connectorNeeds(id, { write: args.write === true })
+      const runs = c.config.url ? '' : `This runs on your machine: ${[c.config.command, ...(c.config.args ?? [])].join(' ')}`
+      const no = await ask(ctx, 'connector_add', `Connect "${c.name}"${c.readOnlyUrl ? (args.write ? ' to read and write' : ' to read only') : ''}`, runs, {
+        facts: [
+          { label: 'touches', text: c.readOnlyUrl ? (args.write ? 'What your token allows: code, issues and pull requests, also changing them' : 'What your token allows, only to read it. Nothing is cloned, changed or pushed') : c.description, ...(c.readOnlyUrl ? { key: args.write ? 'connectWrite' : 'connectRead' } : {}) },
+          ...(c.config.url ? [{ label: 'network' as const, text: new URL(c.config.url).host }] : []),
+        ],
+        ...(secret ? { secret } : {}),
+      })
+      return no ?? { ok: true, output: await p.connector('add', id, { write: args.write === true }) }
+    } catch (err) {
+      return { ok: false, output: (err as Error).message }
+    }
   },
 }
 
@@ -236,5 +286,5 @@ export const chatShareTool: Tool<{ id: string; note: string }> = {
   },
 }
 
-export const SYSTEM_WRITE_TOOL_NAMES = ['skill_delete', 'mode_manage', 'agent_manage', 'setting_change', 'connector_manage', 'undo_change'] as const
+export const SYSTEM_WRITE_TOOL_NAMES = ['skill_delete', 'mode_manage', 'agent_manage', 'setting_change', 'model_use', 'connector_manage', 'undo_change'] as const
 export const SYSTEM_READ_TOOL_NAME = 'vara_system'

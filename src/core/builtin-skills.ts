@@ -305,7 +305,7 @@ Good uses: search five areas at once; review by angle (correctness, security, te
   skill('setup-mcp', 'Connecting a service or an MCP server', `
 # Connecting a service (MCP)
 1. **Look first:** \`vara_system\` topic "connectors" (ready-made and checked) and "mcp" (what is connected and how it is doing).
-2. **A connector exists: prefer it.** Add it with \`connector_manage\` through \`use_tool\`. If it needs a key that is not stored yet (\`stored: false\`), STOP: tell the user to run \`vara connectors add <id>\` or open Settings, Tools, and ask you again. You cannot be given the key and must not ask for it here.
+2. **A connector exists: prefer it.** Add it with \`connector_manage\` through \`use_tool\`. If it needs a key that is not stored yet (\`stored: false\`), the approval card asks for it and it goes straight to the vault. You cannot be given the key and must not ask for it in the chat. In a terminal the card has no field for it: there the user runs \`vara connectors add <id>\` first.
 3. **Otherwise find the server's real command or address** in its own documentation (\`web_fetch\`), never from memory: a wrong package name runs a stranger's code. Usual forms: \`npx -y @scope/server\`, \`uvx package\`, an https address.
 4. \`mcp_manage\` action "add" with a short name. **Adding runs a program on this computer:** the user sees the whole command and approves. Never put a secret in it; name the variable it needs and let the user store it (\`vara secret set NAME\`).
 5. **Check:** \`vara_system\` topic "mcp". "ready" and a number of tools means it works. An error: read it, fix the command, try again, or say plainly that it failed and why.

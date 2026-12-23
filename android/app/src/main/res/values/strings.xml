@@ -903,6 +903,15 @@
     <string name="ap_touches">Touches</string>
     <string name="ap_network">Network</string>
     <string name="ap_allow_once">Allow once</string>
+    <string name="ap_secret">Paste it here</string>
+    <string name="ap_secret_help">It goes to the encrypted vault of that VARA. The model never sees it, and it is not kept in this session.</string>
+    <string name="ap_connect">Connect</string>
+    <string name="gate_model">Use %1$s from %2$s?</string>
+    <string name="gate_connect_read">Connect %1$s, to read only?</string>
+    <string name="gate_connect_write">Connect %1$s, to read and write?</string>
+    <string name="fx_model">The model of this session and of new ones (now %1$s)</string>
+    <string name="fx_connect_read">Reads what your token allows. Clones, changes and pushes nothing</string>
+    <string name="fx_connect_write">What your token allows: also changing code, issues and pull requests</string>
     <string name="ap_always_here">Always in this project</string>
     <string name="ap_choices">More choices</string>
     <string name="ap_fewer">Fewer choices</string>

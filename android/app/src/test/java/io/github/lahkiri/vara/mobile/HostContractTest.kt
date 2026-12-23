@@ -98,7 +98,7 @@ class HostContractTest {
         assertTrue("live message", gotMessage.await(10, TimeUnit.SECONDS))
         Thread.sleep(500)
         assertEquals(1, seen.count { it.optString("type") == "message" && it.optString("text") == "second" })
-        assertTrue("events carry their log number", seen.all { it.has("seq") || it.optString("type") in setOf("thinking", "resync") })
+        assertTrue("events carry their log number", seen.all { it.has("seq") || it.optString("type") in setOf("thinking", "model_wait", "resync") })
 
         // A phone session moves to the computer: the phone engine's own bundle, accepted by the real host, once.
         val store = io.github.lahkiri.vara.mobile.engine.LocalStore(java.nio.file.Files.createTempDirectory("ct-phone").toFile())

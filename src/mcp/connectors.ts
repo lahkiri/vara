@@ -27,6 +27,8 @@ export interface Connector {
   description: string
   config: McpServerConfig
   secrets: ConnectorSecret[]
+  /** The same server when it may only read, where it offers that (its own promise, enforced on its side). */
+  readOnlyUrl?: string
   /** What was verified and when (honesty about the catalogue). */
   checked: string
   /** Present when the server signs in with OAuth instead of a pasted token. */
@@ -100,6 +102,7 @@ export const CONNECTORS: Connector[] = [
     category: 'code',
     description: 'Repositories, issues and pull requests through GitHub\'s own remote MCP server.',
     config: { url: 'https://api.githubcopilot.com/mcp/', bearerSecret: 'GITHUB_PERSONAL_ACCESS_TOKEN' },
+    readOnlyUrl: 'https://api.githubcopilot.com/mcp/readonly',
     secrets: [{ name: 'GITHUB_PERSONAL_ACCESS_TOKEN', label: 'GitHub personal access token', help: 'github.com → Settings → Developer settings → Personal access tokens. Give it only the scopes you need.' }],
     checked: 'endpoint from GitHub\'s MCP documentation; not connected to in this build (needs your token)',
   },
@@ -177,6 +180,6 @@ export function findConnector(id: string): Connector | undefined {
 }
 
 /** The server entry a connector adds (a copy: the catalogue is never mutated). */
-export function connectorServer(c: Connector): McpServerConfig {
-  return JSON.parse(JSON.stringify({ args: [], env: {}, secretEnv: [], headers: {}, ...c.config, enabled: true })) as McpServerConfig
+export function connectorServer(c: Connector, readOnly = false): McpServerConfig {
+  return JSON.parse(JSON.stringify({ args: [], env: {}, secretEnv: [], headers: {}, ...c.config, ...(readOnly && c.readOnlyUrl ? { url: c.readOnlyUrl } : {}), enabled: true })) as McpServerConfig
 }

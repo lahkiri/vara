@@ -35,7 +35,7 @@ describe('what is sent to the model', () => {
     const set = { hasSkills: true, canManage: true }
     const { definitions, shelf } = offerTools('build', 'task', set)
     const sent = names(definitions)
-    expect(shelf.map((t) => t.name).sort()).toEqual(['agent_manage', 'connector_manage', 'mcp_manage', 'mode_manage', 'setting_change', 'skill_delete', 'skill_toggle', 'skill_write', 'undo_change'])
+    expect(shelf.map((t) => t.name).sort()).toEqual(['agent_manage', 'connector_manage', 'mcp_manage', 'mode_manage', 'model_use', 'setting_change', 'skill_delete', 'skill_toggle', 'skill_write', 'undo_change'])
     expect(sent).toContain('find_tool')
     expect(sent).toContain('use_tool')
     expect([...sent.filter((n) => n !== 'find_tool' && n !== 'use_tool'), ...shelf.map((t) => t.name)].sort()).toEqual(toolsFor('task', 'build', set).map((t) => t.name).sort())

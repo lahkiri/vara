@@ -584,6 +584,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
       if (b && c === 'approvals' && parts[4] && method === 'POST') {
         const body = await readBody(req)
+        // A key typed on the card: into the vault first, under the name the card asked for and no other, then the yes.
+        const typed = typeof body['secret'] === 'string' ? body['secret'].trim() : ''
+        if (typed && body['approved'] === true) {
+          const waits = host.pending(p)
+          const ask = waits.ok ? waits.value.find((i) => i.sessionId === b && i.event.type === 'approval_request' && i.event.request.id === parts[4]) : undefined
+          const secret = ask?.event.type === 'approval_request' ? ask.event.request.secret : undefined
+          if (p.kind !== 'owner' || !secret || !opts.manager) return json(res, 403, { error: 'this card asks for no key' })
+          const kept = await opts.manager.keepSecret(secret.name, typed)
+          if (!kept.ok) return json(res, kept.status, { error: kept.error })
+        }
         const d = body['decision'] as Record<string, unknown> | undefined
         const decision =
           d && typeof d === 'object'

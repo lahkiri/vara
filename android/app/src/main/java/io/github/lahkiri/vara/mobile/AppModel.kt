@@ -37,6 +37,9 @@ fun decisionJson(d: ApprovalDecision): JSONObject = JSONObject()
     .put("scope", d.scope).put("duration", d.duration).put("ruleKind", d.ruleKind).put("rulePattern", d.rulePattern)
     .apply { if (d.editedDetail != null) put("editedDetail", d.editedDetail) }
 
+/** The answer to a card, as the host takes it. A typed key travels beside the decision, never in it. */
+fun answerJson(approved: Boolean, d: ApprovalDecision): JSONObject = JSONObject().put("approved", approved).put("decision", decisionJson(d)).apply { if (approved && d.secret != null) put("secret", d.secret) }
+
 /** One approval decision for the proof receipt, in the app's language. */
 fun proofDecisionLine(act: MainActivity, d: JSONObject): String {
     val who = when {
@@ -335,7 +338,7 @@ class AppModel(private val act: MainActivity) {
     /** Approve or decline from the inbox. On the phone it is answered here; on the computer, the host records it. */
     fun decide(item: InboxItem, approve: Boolean, decision: ApprovalDecision) {
         val ap = item.approval ?: return
-        val body = JSONObject().put("approved", approve).put("decision", decisionJson(decision))
+        val body = answerJson(approve, decision)
         if (item.sessionKey.startsWith("l:")) {
             val sid = item.sessionKey.removePrefix("l:")
             answer { app.linuxLink.call("POST", "/api/sessions/$sid/approvals/${ap.id}", body) }

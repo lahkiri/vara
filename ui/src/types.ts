@@ -144,6 +144,8 @@ export interface PendingApproval {
   facts?: Array<{ label: 'why' | 'touches' | 'network'; text: string; key?: string }>
   kind?: PermissionKind
   packages?: string[]
+  /** A key the change needs: typed on the card, sent once, kept only in the host's vault. */
+  secret?: { name: string; label: string; help: string }
 }
 
 export interface ApprovalRuleView {

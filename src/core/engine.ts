@@ -384,7 +384,8 @@ export class Engine {
     const whole = wholeValue(req.rulePattern ?? req.detail)
     // A remembered choice (scope/duration/rule from an earlier card) decides without asking again. Never for
     // human-only approvals, never for a guest's turn, never inside a sub-agent.
-    if (!opts.human && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
+    // A card that asks for a key is a form: no earlier choice can fill it in.
+    if (!opts.human && !req.secret && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
       const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue, Date.now(), whole)
       if (rule) {
         const approved = rule.effect === 'allow'
@@ -433,6 +434,7 @@ export class Engine {
       ...(req.kind ? { kind: req.kind } : {}),
       ...(req.packages?.length ? { packages: req.packages.slice(0, 10) } : {}),
       ...this.factsFor(req),
+      ...(req.secret ? { secret: req.secret, alwaysAsk: true } : {}),
       rule: { kind: 'exact', pattern: matchValue, ...(whole ? {} : { partial: true }) },
     }
     this.session.pendingApprovals = [...(this.session.pendingApprovals ?? []), request]

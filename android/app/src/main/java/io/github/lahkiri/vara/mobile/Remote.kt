@@ -107,8 +107,9 @@ fun approvalFromJson(q: JSONObject): Approval {
         editValue = if (q.has("editValue") && !q.isNull("editValue")) q.optString("editValue") else null,
         ruleKind = rule?.optString("kind")?.ifEmpty { null } ?: "exact",
         rulePattern = rule?.optString("pattern") ?: q.optString("detail"),
-        facts = q.optJSONArray("facts")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { f -> ApprovalFact(f.optString("label"), f.optString("text")) } } } ?: emptyList(),
+        facts = q.optJSONArray("facts")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { f -> ApprovalFact(f.optString("label"), f.optString("text"), f.optString("key").ifEmpty { null }) } } } ?: emptyList(),
         rulePartial = rule?.optBoolean("partial") ?: false,
+        secret = q.optJSONObject("secret")?.let { io.github.lahkiri.vara.mobile.ui.ApprovalSecret(it.optString("label"), it.optString("help")) },
     )
 }
 

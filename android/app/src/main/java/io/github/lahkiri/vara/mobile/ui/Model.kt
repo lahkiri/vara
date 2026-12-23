@@ -31,7 +31,10 @@ data class SessionItem(
 )
 
 /** Why an action waits, what it touches and where it connects: said by the host, not by the model. */
-data class ApprovalFact(val label: String, val text: String)
+data class ApprovalFact(val label: String, val text: String, /** Lets the app say it in its own language. */ val key: String? = null)
+
+/** A key the change needs: typed on the card, sent once, kept only in that VARA's vault. */
+data class ApprovalSecret(val label: String, val help: String)
 
 data class Approval(
     val id: String,
@@ -53,6 +56,7 @@ data class Approval(
     val facts: List<ApprovalFact> = emptyList(),
     /** The rule would not cover all of the action, so "always" cannot be offered. */
     val rulePartial: Boolean = false,
+    val secret: ApprovalSecret? = null,
 )
 
 /** The full grammar of an approval card answer: scope, duration, matching rule, and an optional edit. */
@@ -62,6 +66,8 @@ data class ApprovalDecision(
     val ruleKind: String = "exact",
     val rulePattern: String = "",
     val editedDetail: String? = null,
+    /** What was typed for [Approval.secret]. Goes to the host's vault, never into the session. */
+    val secret: String? = null,
 )
 
 /** A waiting time as a counter: 0:07, 12:34, 1:02:03. */

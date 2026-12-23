@@ -269,6 +269,7 @@ function approvalView(r: ApprovalRequest): ApprovalRequest {
     ...(r.kind ? { kind: r.kind } : {}),
     ...(r.packages?.length ? { packages: r.packages.map(scrubAll) } : {}),
     ...(r.facts?.length ? { facts: r.facts.map((f) => ({ label: f.label, text: scrubAll(f.text), ...(f.key ? { key: f.key } : {}) })) } : {}),
+    ...(r.secret ? { secret: r.secret } : {}),
     ...(r.editable ? { editable: true, ...(r.editLabel ? { editLabel: r.editLabel } : {}), ...(r.editValue !== undefined ? { editValue: scrubAll(r.editValue) } : {}) } : {}),
     rule: r.rule ? { kind: r.rule.kind, pattern: scrubAll(r.rule.pattern), ...(r.rule.partial ? { partial: true } : {}) } : { kind: 'exact', pattern: scrubAll(r.detail).slice(0, 500) },
   }
@@ -584,7 +585,8 @@ export class VaraHost {
     const v = this.opts.providerVersion?.() ?? 0
     if (live.pv === v || live.runner.isRunning) return
     const cfg = this.opts.config()
-    const model = modelNow(cfg, live.session.config.model)
+    const model = live.session.nextModel ?? modelNow(cfg, live.session.config.model)
+    live.session.nextModel = undefined
     if (live.session.config.model && model !== live.session.config.model) {
       this.publish(live, { type: 'model_changed', from: live.session.config.model, model, provider: activeProviderName(cfg) })
       live.session.config.model = model
@@ -783,7 +785,7 @@ export class VaraHost {
       ...(p.kind === 'owner' && s.projectOff ? { projectOff: projectInputs(s.config.cwd).map((i) => i.file) } : {}),
       ...(s.taint ? { outside: scrubAll(s.taint.by), outsideKind: s.taint.kind ?? 'web', ...(s.taint.detail ? { outsideDetail: scrubAll(s.taint.detail) } : {}) } : {}),
       // The model the next message goes to: another provider may be in use since the last one.
-      ...(s.config.model ? { model: s.state === 'running' ? s.config.model : modelNow(this.opts.config(), s.config.model) } : {}),
+      ...(s.config.model ? { model: s.state === 'running' ? s.config.model : s.nextModel ?? modelNow(this.opts.config(), s.config.model) } : {}),
       ...(p.kind === 'owner' && s.state === 'running' && this.live.get(s.id)?.waiting ? { waiting: this.live.get(s.id)!.waiting! } : {}),
       ...(s.intent ? { intent: s.intent } : {}),
       shared: s.shared === true,

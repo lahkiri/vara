@@ -857,6 +857,13 @@ export class Manager {
   }
 
   /** Add a connector: store the secrets it needs (values go only into the vault), then add its MCP server. */
+  /** A key typed on an approval card. Only a name of the catalogue: a card can never replace another key of the vault. */
+  async keepSecret(name: string, value: string): Promise<MResult<true>> {
+    if (!CONNECTORS.some((c) => c.secrets.some((s) => s.name === name))) return bad('No connector asks for that key.', 404)
+    if (!value || value.length > 2_000 || /[\r\n]/.test(value)) return bad('A key is one line.')
+    return this.guard(async () => (await this.d.saveKey(name, value), true as const))
+  }
+
   async addConnector(body: Record<string, unknown>): Promise<MResult<unknown>> {
     const c = findConnector(text(body['id'], 40))
     if (!c) return bad('Unknown connector.', 404)

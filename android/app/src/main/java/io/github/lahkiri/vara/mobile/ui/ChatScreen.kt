@@ -60,6 +60,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -514,6 +515,22 @@ private fun NoticeLine(n: ChatItem.Notice) {
     }
 }
 
+/** The question of a card in the app's language where VARA knows the sentence; the host's own words otherwise. */
+@Composable
+private fun askedTitle(ap: Approval): String {
+    if (ap.tool == "model_use") Regex("^Use (.+) from (.+)$").find(ap.title)?.destructured?.let { (m, p) -> return stringResource(R.string.gate_model, apart(m), apart(p)) }
+    if (ap.tool == "connector_add") Regex("^Connect \"(.+)\" to read (only|and write)$").find(ap.title)?.destructured?.let { (p, how) -> return stringResource(if (how == "only") R.string.gate_connect_read else R.string.gate_connect_write, apart(p)) }
+    return stringResource(R.string.ap_question, Md.isolate(ap.title.trimEnd('?', '\u061f', '.')))
+}
+
+@Composable
+private fun factWords(f: ApprovalFact): String = when (f.key) {
+    "model" -> stringResource(R.string.fx_model, apart(f.text.substringAfter("now it is ", "")))
+    "connectRead" -> stringResource(R.string.fx_connect_read)
+    "connectWrite" -> stringResource(R.string.fx_connect_write)
+    else -> f.text
+}
+
 /**
  * The decision card. It shows the exact action — the command or the file and change — in full and scrollable,
  * never cut short, so the choice is made on what will run, not on a summary. The answer carries its scope,
@@ -548,6 +565,8 @@ fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, A
     )
     val covers = ruleCovers(ap, decision)
     val canAnswer = covers && (!editing || edited.isNotBlank())
+    // Not saveable on purpose: a key is never written to the screen's saved state.
+    var secret by remember(ap.id) { mutableStateOf("") }
     val top = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
     Column(
         modifier.fillMaxWidth().clip(top).background(MaterialTheme.colorScheme.surfaceContainer)
@@ -555,17 +574,29 @@ fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, A
             .heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.ap_question, Md.isolate(ap.title.trimEnd('?', '\u061f', '.'))), style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), modifier = Modifier.weight(1f))
+            Text(askedTitle(ap), style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), modifier = Modifier.weight(1f))
             if (more > 0) Text(stringResource(R.string.ap_more, more), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
         }
         if (ap.detail.isNotBlank()) Box(Modifier.padding(top = 10.dp).heightIn(max = 200.dp).verticalScroll(rememberScrollState())) { CodeBlock(ap.detail) }
         for (f in ap.facts) Row(Modifier.padding(top = 8.dp)) {
             val label = when (f.label) { "why" -> stringResource(R.string.ap_why); "touches" -> stringResource(R.string.ap_touches); "network" -> stringResource(R.string.ap_network); else -> f.label }
             Text(label, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.width(78.dp))
-            Text(Md.isolate(f.text), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, modifier = Modifier.weight(1f))
+            Text(Md.isolate(factWords(f)), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, modifier = Modifier.weight(1f))
+        }
+        ap.secret?.let { k ->
+            OutlinedTextField(
+                secret, { secret = it.take(2000) }, singleLine = true, label = { Text(k.label) }, placeholder = { Text(stringResource(R.string.ap_secret)) },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr), modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            )
+            Text(Md.isolate(k.help), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
+            Text(stringResource(R.string.ap_secret_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
         }
         if (!choices) {
-            Button(onClick = { onDecide(true, ApprovalDecision(ruleKind = ap.ruleKind, rulePattern = ap.rulePattern)) }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text(stringResource(R.string.ap_allow_once)) }
+            Button(
+                onClick = { onDecide(true, ApprovalDecision(ruleKind = ap.ruleKind, rulePattern = ap.rulePattern, secret = secret.trim().ifEmpty { null })) },
+                enabled = ap.secret == null || secret.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            ) { Text(stringResource(if (ap.secret != null) R.string.ap_connect else R.string.ap_allow_once)) }
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // One tap for this project from now on: the rule the host proposed, forgotten again in the computer's settings.
                 if (ap.folder != null && !ap.alwaysAsk && !ap.rulePartial) OutlinedButton(

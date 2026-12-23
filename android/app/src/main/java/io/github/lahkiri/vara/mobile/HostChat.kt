@@ -205,7 +205,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
 
     /** The answer to a card. When nobody waits for it any more (its time ran out, or the host was restarted) the card goes too. */
     private fun decide(aid: String, ok: Boolean, decision: ApprovalDecision) {
-        val body = JSONObject().put("approved", ok).put("decision", decisionJson(decision))
+        val body = answerJson(ok, decision)
         act.work({
             try { call("POST", s("/approvals/$aid"), body); true } catch (e: HttpError) { if (e.status == 404 || e.status == 409 || e.status == 410) false else throw e }
         }, { counted ->
