@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG } from '../src/config/config.js'
 import { Engine } from '../src/core/engine.js'
 import { buildSystemPrompt } from '../src/core/prompt.js'
-import { proofOf } from '../src/core/proof.js'
+import { proofOf, staleChecks } from '../src/core/proof.js'
 import { createSession, CreateSessionInput } from '../src/core/session.js'
 import type { Session } from '../src/core/types.js'
 import type { AssistantTurn, Provider, ProviderEvent, ProviderRequest } from '../src/llm/provider.js'
@@ -98,5 +98,39 @@ describe('the agent knows whose work it is', () => {
       expect(p, intent).toContain('made by lahkiri')
       expect(p, intent).toContain('some/model-9')
     }
+  })
+})
+
+describe('two checks in one line are two checks', () => {
+  const ran = (command: string, output: string, check: string): ReturnType<typeof proofOf> => proofOf(done([['write_file', { path: 'a.ts', content: '1' }], ['shell', { command }, output]], check))
+  const state = (command: string, output: string, check: string): string | undefined => ran(command, output, check).points[0]!.check?.state
+  it('each piece has its own result', () => {
+    const line = 'npm test 2>&1 | tail -15 && npm run lint'
+    expect(state(line, '[exit 0]\n Tests  5 passed (5)', 'npm test')).toBe('passed')
+    expect(state(line, '[exit 0]\n Tests  5 passed (5)', 'npm run lint')).toBe('passed')
+    expect(state(line, '[exit 0]\n Tests  1 failed | 4 passed (5)', 'npm test')).toBe('failed')
+    expect(state('cd app && npm run build && npm test', '[exit 0]\nok', 'npm run build')).toBe('passed')
+  })
+  it('an exit code the line prints is read, and only for the command before it', () => {
+    const line = 'npx tsc --noEmit; echo "tsc=$?"; npx vitest run a.test.ts | tail -5'
+    expect(state(line, '[exit 0]\ntsc=0\n Tests  2 passed (2)', 'npx tsc --noEmit')).toBe('passed')
+    expect(state(line, '[exit 0]\ntsc=2\n Tests  2 passed (2)', 'npx tsc --noEmit')).toBe('failed')
+    expect(state(line, '[exit 0]\ntsc=2\n Tests  2 passed (2)', 'npx vitest run a.test.ts')).toBe('passed')
+  })
+  it('what cannot be read is not called passed', () => {
+    // The words "5 passed" belong to the tests, not to the linter behind its own pipe.
+    expect(state('npm test | tail && npm run lint | tail', '[exit 0]\n Tests  5 passed (5)', 'npm run lint')).toBe('reported')
+    expect(state('npm run lint; ls', '[exit 0]\na.ts', 'npm run lint')).toBe('reported')
+    expect(state('npm run lint || echo no; npm test', '[exit 0]\nno', 'npm run lint')).toBe('not-run')
+    expect(state('echo "npm test; all good"; ls', '[exit 0]\n5 passed', 'npm test')).toBe('not-run')
+  })
+  it('then VARA runs it itself, plainly, in the folder it ran in', () => {
+    const s = done([['write_file', { path: 'a.ts', content: '1' }], ['shell', { command: 'cd app && npm test | tail && npm run lint | tail' }, '[exit 0]\n Tests  5 passed (5)']], 'npm run lint')
+    expect(staleChecks(s, s.completionClaim!)).toEqual(['cd app && npm run lint'])
+  })
+  it('a check written into the sentence instead of its place is found, tests first', () => {
+    const s = done([['write_file', { path: 'a.ts', content: '1' }], ['shell', { command: 'npm test 2>&1 | tail -15 && npm run check 2>&1 | tail -5' }, '[exit 0]\n\u2139 pass 12\n\u2139 fail 0']])
+    s.completionClaim!.proof = [{ requirement: '1. The total is right. Command and result: `npm test` 12 pass, `npm run check` exit 0' }]
+    expect(proofOf(s)).toMatchObject({ proven: 1, points: [{ check: { state: 'passed', command: 'npm test' } }] })
   })
 })

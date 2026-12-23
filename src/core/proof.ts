@@ -108,6 +108,64 @@ function passed(command: string, ok: boolean, output: string): boolean | null {
 /** Commands that check something. Only these can be found in an agent's prose: "I looked with ls" proves nothing. */
 const CHECKS = /\b(?:test|tests|spec|vitest|jest|mocha|pytest|unittest|tsc|typecheck|lint|eslint|check|verify|build|clippy|ctest|phpunit|rspec)\b/i
 
+const TESTS = /\b(?:tests?|spec|vitest|jest|mocha|pytest|unittest|ctest|phpunit|rspec)\b/i
+/** The pieces of `a && b; c`, each with what follows it. Empty when the line is one command, or more than a plain list. */
+function pieces(command: string): Array<{ text: string; then: '&&' | ';' | '' }> {
+  if (/<<|\|\||(?:^|[;&|]\s*)(?:for|while|until|if|case|function)\b|\n/.test(command.trim())) return []
+  const out: Array<{ text: string; then: '&&' | ';' | '' }> = []
+  let quote = ''
+  let depth = 0
+  let from = 0
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!
+    if (c === '\\' && quote !== "'") i++
+    else if (quote) quote = c === quote ? '' : quote
+    else if (c === '"' || c === "'" || c === '`') quote = c
+    else if (c === '(' || c === '{') depth++
+    else if (c === ')' || c === '}') depth--
+    else if (!depth && (c === ';' || (c === '&' && command[i + 1] === '&'))) {
+      out.push({ text: command.slice(from, i).trim(), then: c === ';' ? ';' : '&&' })
+      from = i + (c === ';' ? 1 : 2)
+      i = from - 1
+    }
+  }
+  if (quote || depth) return []
+  out.push({ text: command.slice(from).trim(), then: '' })
+  return out.filter((p) => p.text).length > 1 ? out.filter((p) => p.text) : []
+}
+
+/**
+ * `npm test | tail && npm run lint; echo "lint=$?"` is two checks in one line, and an agent names them one by one. Each
+ * gets its own result, and null where the line does not tell: what one piece printed is never credited to another.
+ */
+function partsOf(command: string, ok: boolean, output: string): Array<{ command: string; ok: boolean | null }> {
+  const all = pieces(command)
+  const out: Array<{ command: string; ok: boolean | null }> = []
+  const tests = all.filter((p) => TESTS.test(p.text) && !/^(?:echo|cat|ls|grep|cd)\b/.test(p.text)).length
+  let folder = ''
+  all.forEach((p, i) => {
+    if (/^cd\s/.test(p.text)) {
+      folder += `${p.text} && `
+      return
+    }
+    if (!CHECKS.test(p.text) || /^(?:echo|cat|ls|grep|sed|head|tail)\b/.test(p.text)) return
+    const piped = bare(p.text) !== same(p.text).replace(/\s*2>&1\s*$/, '')
+    // Everything after it hangs on it: with `&&` to the end and a line that worked, it worked.
+    const reached = ok && all.slice(i, -1).every((x) => x.then === '&&')
+    const said = /^echo\s+["']?([^"'$]*)\$\?/.exec(all[i + 1]?.text ?? '')?.[1]
+    const code = p.then === ';' && said ? new RegExp(`${said.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)`).exec(output)?.[1] : undefined
+    let result: boolean | null = null
+    if (!piped && code !== undefined) result = code === '0'
+    else if (!piped && reached) result = true
+    if (TESTS.test(p.text) && tests === 1) {
+      if (ranNothing(output)) result = null
+      else if (result === null) result = FAILED.test(output) ? false : PASSED.test(output) ? true : null
+    }
+    out.push({ command: same(folder + p.text), ok: result })
+  })
+  return out
+}
+
 /** Commands that really ran, and when files last changed, read from the transcript and the evidence. */
 export function runsOf(s: Pick<Session, 'transcript' | 'evidence'>): { runs: Run[]; firstChange?: string; lastChange?: string } {
   const results = new Map<string, { ok: boolean; at: string; output: string }>()
@@ -123,7 +181,9 @@ export function runsOf(s: Pick<Session, 'transcript' | 'evidence'>): { runs: Run
       if (c.name !== 'shell') continue
       try {
         const command = (JSON.parse(c.arguments) as { command?: unknown }).command
-        if (typeof command === 'string') runs.push({ command: same(command), ok: passed(command, r.ok, r.output), at: r.at })
+        if (typeof command !== 'string') continue
+        runs.push({ command: same(command), ok: passed(command, r.ok, r.output), at: r.at })
+        for (const p of partsOf(command, r.ok, r.output)) if (bare(p.command) !== bare(command)) runs.push({ ...p, at: r.at })
       } catch {
         /* unreadable arguments prove nothing */
       }
@@ -135,11 +195,11 @@ export function runsOf(s: Pick<Session, 'transcript' | 'evidence'>): { runs: Run
 }
 
 /**
- * The checks to run once more at the end: they passed, and then files changed. VARA runs them itself, which costs no
- * model request. Only a plain check that ran here before: one program, no second command, no redirect, nothing expanded.
+ * The checks to run once more at the end: files changed after them, or how they ended could not be read. VARA runs them
+ * itself, which costs no model request. Only a plain check that ran here before: one program, no second command, no redirect, nothing expanded.
  */
 export function staleChecks(s: Pick<Session, 'transcript' | 'evidence' | 'activeRequirements'>, claim: Omit<NonNullable<Session['completionClaim']>, 'at' | 'checkedBy'>, most = 3): string[] {
-  const stale = proofOf({ ...s, completionClaim: { ...claim, at: '', checkedBy: null }, state: 'completed' }).points.filter((p) => p.check?.state === 'before-last-change').map((p) => bare(p.check!.command ?? ''))
+  const stale = proofOf({ ...s, completionClaim: { ...claim, at: '', checkedBy: null }, state: 'completed' }).points.filter((p) => p.check?.command && (p.check.state === 'before-last-change' || p.check.state === 'reported')).map((p) => bare(p.check!.command ?? ''))
   const { runs } = runsOf(s)
   const out: string[] = []
   for (const want of new Set(stale)) {
@@ -254,9 +314,12 @@ export function proofOf(s: Pick<Session, 'transcript' | 'evidence' | 'activeRequ
   /** The check an agent wrote down in words instead of in its place: a command from VARA's record that the words name. */
   const named = (words: string): string | undefined => {
     const text = same(words)
-    const found = runs.filter((r) => CHECKS.test(r.command) && bare(r.command).length > 3 && text.includes(bare(r.command)))
-    // The longest name is the most exact one; of the same command, the last run counts (see judge).
-    return found.sort((a, b) => bare(b.command).length - bare(a.command).length)[0]?.command
+    const names = [...new Set(runs.map((r) => bare(r.command)).filter((c) => c.length > 3 && CHECKS.test(c) && text.includes(c)))]
+    // `npm test` inside `npm test -- a.test.ts` was not named itself.
+    const own = names.filter((c) => !names.some((d) => d !== c && d.includes(c)))
+    // One that failed is not passed over for one that did not; then tests say more than a linter.
+    const rank = (c: string): number => (judge(c).state === 'failed' ? 0 : TESTS.test(c) ? 1 : 2)
+    return own.sort((x, y) => rank(x) - rank(y) || y.length - x.length)[0]
   }
   const all = s.activeRequirements ?? []
   const points = all.map((text, i): ProofPoint => {
