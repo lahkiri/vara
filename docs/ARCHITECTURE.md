@@ -53,15 +53,15 @@ Design rule: **the interfaces hold no business logic**, and the engine knows not
 
 ### 1.1 What is actually in the tree
 
-The table above is the shape; this is the weight. Counts are a snapshot of v0.9.0 on 2026-12-22 (`node scripts/size.mjs` prints them), and they are here so a reader can size the project instead of guessing from the README's feature list:
+The table above is the shape; this is the weight. Counts are a snapshot of v0.9.1 on 2026-12-23 (`node scripts/size.mjs` prints them), and they are here so a reader can size the project instead of guessing from the README's feature list:
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
-| `src/core/` | 43 | 10,124 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
+| `src/core/` | 43 | 10,230 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
 | `src/tools/` | 27 | 3,899 | 34 built-in tools, `authorize()`, the file guard and checkpoints |
 | `src/tui/` | 30 | 6,606 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
 | `src/server/` | 19 | 7,005 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
-| `src/llm/` | 12 | 1,864 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
+| `src/llm/` | 12 | 1,946 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
 | `src/mcp/` | 6 | 1,503 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
 | `src/eval/` | 6 | 1,054 | the measuring harness: 19 tasks, scripted and real providers, report |
@@ -74,10 +74,10 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 | `src/security/` | 11 | 1,123 | the vault (AES-256-GCM) and the scrubber |
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
-| **`src/` total** | **191** | **38,988** | |
+| **`src/` total** | **191** | **39,176** | |
 | `ui/src/` | 84 | 15,818 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 82 Kotlin files | 19,732 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,284 lines |
-| `tests/` | 166 test files | 23,459 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `android/app/` | 82 Kotlin files | 19,771 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,313 lines |
+| `tests/` | 167 test files | 23,659 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 
@@ -204,6 +204,7 @@ Interfaces show `unknown` honestly (with a `+` when part of the cost is unpriced
 - **Provider construction:** `provider.ts` builds the provider from config; `runtime.ts` resolves the key (vault first, environment variable as fallback) and refuses to build the provider if `apiKeySecret`/`apiKeyEnv` hold a key instead of a name (`config/refs.ts`).
 - **Providers and discovery** (`config/providers.ts`, `llm/presets.ts`, `llm/discovery.ts`): `providers` in the config holds each provider (protocol, URL, secret name, models); `provider` stays the active one, so the rest of the code is unchanged. Models are listed from the provider's own `/models`, and a model is proven with a tiny real request (green = answered, red = failed with the reason, 429 = unknown). Nothing is tested automatically (it costs money).
 - **Model registry** (`registry.ts`): context window and pricing per known model. An unregistered model means unknown pricing, hence cost `null` — correct, not a guess. Its window is taken as 128K until it is known.
+- **A model's thinking goes back to it** (`openThinking` in `provider.ts`, `openai.ts`): OpenAI-compatible servers that show it (`reasoning_content`, OpenRouter's `reasoning`) get it back in the same field, never another model's. Without it such a model starts over at every step, and DeepSeek refuses the request. A server that knows no such field gets the request again without it. It counts in the context, and old thinking is shortened together with old tool output.
 - **Context per model:** manual → reported by the API → built-in registry → marked "assumed"; the output reserve is capped at a quarter of the window. A provider that refuses a request as too long teaches the session its real limit: the conversation is shortened and sent again.
 - **A lost connection does not end the work** (`runTurn` in the engine): a request that broke off, or met a busy provider, is sent again up to three times, after 2, 8 and 20 seconds.
 - **Usage normalisation** (`usage.ts`): unifies the providers' formats and honestly distinguishes "the provider reported" from "we estimated".
