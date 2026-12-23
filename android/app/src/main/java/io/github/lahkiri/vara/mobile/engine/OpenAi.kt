@@ -20,6 +20,23 @@ class OpenAiClient(
     /** Whether the provider's own list says the model reasons. */
     private val reasons: Boolean? = null,
 ) : ModelClient {
+    /**
+     * Models behind these services that think (DeepSeek, Kimi, GLM, everything on OpenRouter) want their thinking back with
+     * the conversation, in the field it came in; DeepSeek refuses the request without it. A service that knows no such field
+     * says so once. The same rules as src/llm/openai.ts.
+     */
+    private enum class Back { AS_SENT, ALWAYS, NEVER }
+    @Volatile private var back = Back.AS_SENT
+
+    private fun thinkingOf(m: Msg.Assistant): Pair<String, Any>? {
+        if (back == Back.NEVER) return null
+        val t = m.raw?.takeIf { m.rawProvider == provider }?.optJSONObject(0)?.takeIf { it.optString("type") == THINKING && it.optString("model") == model }
+        return when {
+            t != null -> t.getString("field") to t.get("value")
+            back == Back.ALWAYS -> "reasoning_content" to " "
+            else -> null
+        }
+    }
 
     fun requestBody(system: String, history: List<Msg>, tools: List<ToolSpec>): JSONObject {
         val messages = JSONArray().put(Json.obj("role" to "system", "content" to system))
@@ -36,6 +53,7 @@ class OpenAiClient(
                 if (m.calls.isNotEmpty()) put("tool_calls", Json.arr(m.calls.map {
                     Json.obj("id" to it.id, "type" to "function", "function" to Json.obj("name" to it.name, "arguments" to it.input.toString()))
                 }))
+                thinkingOf(m)?.let { (field, value) -> put(field, value) }
             })
             is Msg.Results -> for (r in m.results) messages.put(Json.obj("role" to "tool", "tool_call_id" to r.id, "content" to (if (r.isError) "ERROR: " else "") + r.content))
         }
@@ -50,12 +68,24 @@ class OpenAiClient(
     }
 
     override fun turn(system: String, history: List<Msg>, tools: List<ToolSpec>, onText: (String) -> Unit, cancelled: () -> Boolean): ModelTurn {
-        val acc = StreamAccumulator(onText)
-        Http.streamPost(baseUrl.trimEnd('/') + "/chat/completions", mapOf("authorization" to "Bearer ${key()}"), requestBody(system, history, tools).toString(), cancelled) { _, data -> acc.feed(data) }
+        val acc = StreamAccumulator(model, onText)
+        fun send() = Http.streamPost(baseUrl.trimEnd('/') + "/chat/completions", mapOf("authorization" to "Bearer ${key()}"), requestBody(system, history, tools).toString(), cancelled) { _, data -> acc.feed(data) }
+        try {
+            send()
+        } catch (e: ModelError) {
+            val said = e.message.orEmpty()
+            if (e.status !in listOf(400, 422) || back != Back.AS_SENT || !Regex("reasoning|thinking", RegexOption.IGNORE_CASE).containsMatchIn(said)) throw e
+            back = if (Regex("must|missing|required|pass(ed)? back", RegexOption.IGNORE_CASE).containsMatchIn(said)) Back.ALWAYS else Back.NEVER
+            send()
+        }
         return acc.result()
     }
 
-    class StreamAccumulator(private val onText: (String) -> Unit) {
+    private companion object { const val THINKING = "open_thinking" }
+
+    class StreamAccumulator(private val model: String, private val onText: (String) -> Unit) {
+        private val thought = StringBuilder()
+        private var field = "reasoning_content"
         private val text = StringBuilder()
         private val ids = sortedMapOf<Int, String>()
         private val names = HashMap<Int, String>()
@@ -67,7 +97,7 @@ class OpenAiClient(
             if (data.trim() == "[DONE]") return
             val e = try { JSONObject(data) } catch (_: Exception) { return }
             e.optJSONObject("error")?.let { throw ModelError(0, "the provider stopped the answer: ${it.optString("message")}") }
-            e.optJSONObject("usage")?.let { u -> usage = Usage(u.optLong("prompt_tokens"), u.optLong("completion_tokens"), u.optJSONObject("prompt_tokens_details")?.optLong("cached_tokens") ?: 0) }
+            e.optJSONObject("usage")?.let { u -> usage = Usage(u.optLong("prompt_tokens"), u.optLong("completion_tokens"), u.optJSONObject("prompt_tokens_details")?.optLong("cached_tokens") ?: u.optLong("prompt_cache_hit_tokens")) }
             val ch = e.optJSONArray("choices")?.optJSONObject(0) ?: return
             if (!ch.isNull("finish_reason") && ch.optString("finish_reason").isNotEmpty()) finish = ch.getString("finish_reason")
             val d = ch.optJSONObject("delta") ?: return
@@ -75,6 +105,13 @@ class OpenAiClient(
                 val t = d.getString("content")
                 text.append(t)
                 onText(t)
+            }
+            for (f in listOf("reasoning_content", "reasoning")) {
+                val t = if (d.isNull(f)) "" else d.optString(f)
+                if (t.isEmpty()) continue
+                field = f
+                thought.append(t)
+                break
             }
             val tc = d.optJSONArray("tool_calls") ?: return
             for (k in 0 until tc.length()) {
@@ -100,7 +137,8 @@ class OpenAiClient(
                 "content_filter" -> "refusal"
                 else -> if (calls.isNotEmpty()) "tool_use" else "end_turn"
             }
-            return ModelTurn(text.toString(), calls, stop, usage)
+            val raw = if (thought.isEmpty()) null else JSONArray().put(Json.obj("type" to THINKING, "model" to model, "field" to field, "value" to thought.toString()))
+            return ModelTurn(text.toString(), calls, stop, usage, raw)
         }
     }
 }
