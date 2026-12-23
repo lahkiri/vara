@@ -4,7 +4,7 @@
 // The meter must be running on 127.0.0.1:18991. The tasks, their issues and their hidden tests are those of
 // ../2026-12-claude-code: the repository just before a real fix, without its history.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { FOOTER, TASKS } from '../2026-12-claude-code/tasks.mjs'
@@ -63,7 +63,9 @@ if (agent === 'vara') {
   const sid = existsSync(sdir) && readdirSync(sdir).find((d) => existsSync(join(sdir, d, 'state.json')))
   if (sid) {
     const s = JSON.parse(readFileSync(join(sdir, sid, 'state.json'), 'utf8'))
-    said = { state: s.state, reason: s.stateReason ?? null, proof: s.proof ? { proven: s.proof.proven, total: s.proof.total } : null }
+    said = { state: s.state, reason: s.stateReason ?? null }
+    // The whole record of the run, so that anyone can read what it claimed and what it had.
+    copyFileSync(join(sdir, sid, 'state.json'), join(OUT, `vara-${id}-r${rep}.session.json`))
   }
 } else {
   const cfg = join(home, '.config', 'opencode'); mkdirSync(cfg, { recursive: true })
@@ -79,7 +81,7 @@ const ms = Date.now() - began
 // An agent that never reached the model did not fail the task: the setup is broken, and the run counts for nobody.
 if (!existsSync(LEDGER) || !readFileSync(LEDGER, 'utf8').trim()) { console.error('no request reached the model:', (r.stdout + r.stderr).slice(-1500)); process.exit(1) }
 const name = `${agent}-${id}-r${rep}`
-sh('sh', ['-c', 'git add -A && git diff --cached HEAD > ../patch.diff'], { cwd: dir })
+sh('sh', ['-c', 'git add -A && git diff --cached $(git rev-list --max-parents=0 HEAD | tail -1) > ../patch.diff'], { cwd: dir })
 writeFileSync(join(OUT, `${name}.patch`), readFileSync(join(base, 'patch.diff')))
 writeFileSync(join(OUT, `${name}.log`), (r.stdout + '\n' + r.stderr).slice(-400_000))
 let verdict = judge(dir)
