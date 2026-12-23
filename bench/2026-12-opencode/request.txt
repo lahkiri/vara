@@ -1,3 +1,3 @@
-3: vara
-batch/prove-any-project
-the agent keeps what it read
+4: vara opencode
+13b00c5a543b5986f96d4d1f859d85d48fb0d5be
+both agents again, with the code of the coming release
