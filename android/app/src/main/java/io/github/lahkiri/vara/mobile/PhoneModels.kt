@@ -4,6 +4,7 @@ import io.github.lahkiri.vara.mobile.engine.AnthropicClient
 import io.github.lahkiri.vara.mobile.engine.Http
 import io.github.lahkiri.vara.mobile.engine.ModelClient
 import io.github.lahkiri.vara.mobile.engine.ModelError
+import io.github.lahkiri.vara.mobile.engine.ModelNames
 import io.github.lahkiri.vara.mobile.engine.Msg
 import io.github.lahkiri.vara.mobile.engine.OpenAiClient
 import io.github.lahkiri.vara.mobile.engine.Thinking
@@ -31,7 +32,8 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         override fun ping(client: ModelClient) {
             // Enough to see that the key and the model work: the answer is cut at its first words.
             var heard = false
-            client.turn("Answer with one word.", listOf(Msg.User("ping")), emptyList(), { heard = true }, { heard })
+            Http.silenceMs.set(45_000)
+            try { client.turn("Answer with one word.", listOf(Msg.User("ping")), emptyList(), { heard = true }, { heard }) } finally { Http.silenceMs.remove() }
         }
     }
 
@@ -73,10 +75,20 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
     fun choices(): List<Choice> {
         val o = read()
         val on = o.optJSONObject("active")?.optString("name")
-        return rows(o).filter(::usable).sortedByDescending { it.optString("name") == on }.flatMap { p -> models(p).filter { it.optString("status") != "fail" }.map { choice(p, it.optString("id")) } }
+        return rows(o).filter(::usable).sortedByDescending { it.optString("name") == on }.flatMap { p -> models(p).filter { it.optString("status") != "fail" && ModelNames.isChat(it.optString("id")) }.map { choice(p, it.optString("id")) } }
     }
 
     private fun choice(p: JSONObject, model: String) = Choice(p.optString("name"), p.optString("label"), p.optString("type"), p.optString("baseUrl"), model)
+
+    /** What is in use, with its key as it is kept (sealed): different after any change that new sessions must follow. */
+    fun inUse(): String {
+        val o = read()
+        val a = o.optJSONObject("active") ?: return ""
+        val p = rows(o).firstOrNull { it.optString("name") == a.optString("name") } ?: return ""
+        return listOf(p.optString("name"), a.optString("model"), p.optString("baseUrl"), p.optString("sealed")).joinToString("\n")
+    }
+
+    fun keyless(provider: String): Boolean = rows(read()).firstOrNull { it.optString("name") == provider }?.optBoolean("keyless") == true
 
     fun key(provider: String): String? = rows(read()).firstOrNull { it.optString("name") == provider && usable(it) }?.optString("sealed")?.ifEmpty { null }?.let(open)
 
@@ -87,12 +99,16 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         val p = rows(read()).firstOrNull { it.optString("name") == c.provider } ?: throw IllegalStateException("this provider is no longer on this phone")
         if (!usable(p)) throw IllegalStateException("the saved key was for another provider or address: add the key again in Settings")
         if (!p.optBoolean("keyless") && !c.baseUrl.startsWith("https://")) throw IllegalStateException("the model address must use https://")
-        val m = models(p).firstOrNull { it.optString("id") == c.model }
-        val secret = { key(c.provider) ?: "" }
+        return speaker(c.type, c.provider, c.baseUrl, c.model, null, models(p).firstOrNull { it.optString("id") == c.model })
+    }
+
+    /** [fresh] is a key that is not kept yet (a check); without it the kept one is read at each call. */
+    private fun speaker(type: String, name: String, base: String, model: String, fresh: String?, m: JSONObject?): ModelClient {
+        val secret = { fresh ?: key(name) ?: "" }
         val level = m?.optString("thinking")?.ifEmpty { null }
         val out = m?.optInt("maxOutputTokens")?.takeIf { it > 0 }
-        return if (c.type == "anthropic") AnthropicClient(c.model, secret, c.baseUrl, out ?: 64_000, level)
-        else OpenAiClient(c.model, secret, c.baseUrl, c.provider, out, level, if (m != null && m.has("reasons")) m.optBoolean("reasons") else null)
+        return if (type == "anthropic") AnthropicClient(model, secret, base, out ?: 64_000, level)
+        else OpenAiClient(model, secret, base, name, out, level, if (m != null && m.has("reasons")) m.optBoolean("reasons") else null)
     }
 
     // ---- the host's routes, answered here ----
@@ -107,13 +123,13 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
             name == null -> add(b)
             name == "activate" -> activate(b.optString("name"), b.optString("model"))
             method == "DELETE" && parts.size == 2 -> remove(name)
-            parts.getOrNull(2) == "key" -> if (method == "DELETE") dropKey(name) else setKey(name, b.optString("apiKey"))
+            parts.getOrNull(2) == "key" -> if (method == "DELETE") dropKey(name) else setKey(name, b)
             parts.getOrNull(2) == "refresh" -> refresh(name)
             parts.getOrNull(2) == "test" -> test(name, b.optString("model").ifEmpty { null })
             parts.getOrNull(2) == "model" -> model(name, b)
             else -> throw HttpError(404, "not found", "gone")
         }
-        return state().apply { if (found is Int) put("found", found) }.toString()
+        return state().apply { if (found is Int) put("found", found); if (found is Proof) put("proven", found.json(name ?: found.name)) }.toString()
     }
 
     private fun refuse(message: String): Nothing = throw HttpError(400, message, "invalid")
@@ -122,10 +138,88 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
     private fun change(fn: (JSONObject) -> Unit) = synchronized(lock) { val o = read(); fn(o); write(o) }
     private fun row(o: JSONObject, name: String) = rows(o).firstOrNull { it.optString("name") == name } ?: throw HttpError(404, "No such provider.", "gone")
 
+    // ---- proof: nothing is kept that does not work (the host's rules, src/llm/prove.ts) ----
+
+    /** What the provider answered: its list (null when it has none), the model that spoke, and what still stands in the way. */
+    private class Proof(val name: String, val base: String, val list: List<JSONObject>?, val model: String?, val status: String, val detail: String?, val note: String?) {
+        fun json(name: String): JSONObject = JSONObject().put("name", name).put("model", model ?: "").put("note", note ?: "").put("baseUrl", base)
+    }
+
+    private fun refusal(code: String, message: String, provider: String? = null): Nothing = throw HttpError(400, message, code, provider)
+
+    /** An answer that is no AI service's: a web page, or nothing under this path. */
+    private fun nowhere(e: Throwable): Boolean = e is org.json.JSONException || e is ModelError && (e.status == 404 || e.status == 405) || e is java.net.UnknownHostException
+
+    private fun list(type: String, base: String, key: String?): List<JSONObject> {
+        val answer = if (type == "anthropic") net.get("$base/v1/models?limit=100", mapOf("x-api-key" to key.orEmpty(), "anthropic-version" to "2023-06-01"))
+        else net.get("$base/models", if (key == null) emptyMap() else mapOf("authorization" to "Bearer $key"))
+        val a = answer.optJSONArray("data") ?: JSONArray()
+        return List(a.length()) { a.getJSONObject(it) }.filter { it.optString("id").isNotEmpty() }
+    }
+
+    private fun prove(name: String, preset: Preset?, type: String, typed: String, key: String?, model: String?): Proof {
+        val owner = key?.let(ModelNames::keyOwner)
+        if (preset != null && owner != null && owner != preset.name) refusal("wrong_provider", "This key looks like one from ${PRESETS.firstOrNull { it.name == owner }?.label ?: owner}, not ${preset.label}.", owner)
+        var base = typed
+        var why: Throwable? = null
+        var found = try { list(type, base, key) } catch (e: Exception) { why = e; null }
+        // The most common slip in an address: the /v1 at its end.
+        if (found == null && preset == null && type == "openai" && nowhere(why!!) && !Regex("/v\\d").containsMatchIn(base)) {
+            found = runCatching { list(type, "$base/v1", key) }.getOrNull()?.also { base = "$base/v1" }
+        }
+        val ids = found?.map { it.optString("id") }
+        // Out of hundreds none is chosen for the person: the first in the list is as likely the dearest.
+        val few = ids != null && ids.size <= FEW
+        val ask = model ?: preset?.models?.firstOrNull { ids == null || it in ids } ?: if (few) ids?.firstOrNull(ModelNames::isChat) else preset?.models?.firstOrNull()
+        fun code(e: Throwable): String = if (e is java.net.SocketTimeoutException) "provider_silent" else if (e is ModelError) codeOf(e) else "provider_down"
+        if (ask == null) {
+            if (found != null) return Proof(name, base, found, null, "unknown", null, null)
+            val e = why!!
+            refusal(if (preset == null && nowhere(e)) "wrong_address" else code(e), e.message ?: "no answer")
+        }
+        val e = runCatching { net.ping(speaker(type, name, base, ask, key, null)) }.exceptionOrNull() ?: return Proof(name, base, found, ask, "ok", null, null)
+        val kind = code(e)
+        val said = e.message ?: "no answer"
+        return when {
+            // Busy, slow or out of credit is not a refusal: the key was taken.
+            kind == "no_credit" || kind == "provider_busy" -> Proof(name, base, found, ask, if (kind == "no_credit") "fail" else "unknown", said, kind)
+            kind == "key_refused" -> refusal(kind, said)
+            kind == "model_gone" && model != null -> refusal(if (found == null && preset == null && nowhere(why!!)) "wrong_address" else kind, said)
+            found != null -> Proof(name, base, found, ask.takeIf { kind != "model_gone" }, if (kind == "provider_silent") "unknown" else "fail", said, kind)
+            else -> refusal(if (preset == null && nowhere(e)) "wrong_address" else kind, said)
+        }
+    }
+
+    /** What the proof found goes in with the provider, and is used at once when that was asked. */
+    private fun keepProof(name: String, p: Proof, use: Boolean) {
+        p.list?.let { merge(name, it) }
+        p.model?.let { id ->
+            change { o ->
+                val r = row(o, name)
+                val m = models(r).firstOrNull { it.optString("id") == id } ?: JSONObject().put("id", id).put("mine", true).also { r.getJSONArray("models").put(it) }
+                m.put("status", p.status)
+                if (p.detail == null) { m.remove("statusDetail"); m.remove("problem") } else m.put("statusDetail", p.detail).put("problem", p.note ?: "unknown")
+            }
+            if (use) activate(name, id)
+        }
+    }
+
     private fun add(b: JSONObject): Any? {
         val preset = b.optString("preset").ifEmpty { null }
         val custom = b.optJSONObject("custom")
         val name = preset ?: custom?.optString("name")?.trim()?.lowercase().orEmpty()
+        val key = b.optString("apiKey").trim().ifEmpty { null }
+        val known = preset?.let { p -> PRESETS.firstOrNull { it.name == p } }
+        var proof: Proof? = null
+        if (b.optBoolean("check") && (key != null || custom?.optBoolean("keyless") == true) && rows(read()).none { it.optString("name") == name && (preset != null || PRESETS.any { p -> p.name == name }) }) {
+            val base = known?.baseUrl ?: custom?.optString("baseUrl").orEmpty().trim().trimEnd('/')
+            val safe = base.startsWith("https://") || key == null && base.startsWith("http://")
+            // A name or an address that will not do is refused below, in its own words; nothing is sent there.
+            if (safe && Regex("^[a-z0-9][a-z0-9_-]{0,31}$").matches(name)) {
+                proof = prove(name, known, known?.type ?: if (custom?.optString("type") == "anthropic") "anthropic" else "openai", base, key, b.optString("model").trim().ifEmpty { null })
+                custom?.put("baseUrl", proof.base)
+            }
+        }
         change { o ->
             // There already: a second try, with a better address or key. Its models stay.
             val had = rows(o).firstOrNull { it.optString("name") == name }
@@ -143,11 +237,17 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
             // The stored key stays with it, bound to the address it was typed for (keyFor).
             if (had != null) { for (k in listOf("type", "baseUrl", "keyless")) had.put(k, row.get(k)) } else o.getJSONArray("providers").put(row)
         }
-        b.optString("apiKey").trim().ifEmpty { null }?.let { keep(name, it) }
+        key?.let { keep(name, it) }
+        if (proof != null) {
+            keepProof(name, proof, b.optBoolean("use"))
+            begin(name)
+            return proof
+        }
         // The first provider is the one to use: with a key (or none needed) its models are asked for at once.
         val p = row(read(), name)
         if (usable(p)) runCatching { refresh(name) }
         begin(name)
+        if (b.optBoolean("use") && usable(row(read(), name)) && (b.optString("model").isNotBlank() || models(row(read(), name)).size in 1..FEW)) activate(name, b.optString("model").trim())
         return null
     }
 
@@ -165,12 +265,16 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         change { o -> row(o, name).apply { put("sealed", sealed).put("hint", key.takeLast(4)).put("keyFor", optString("baseUrl")) } }
     }
 
-    private fun setKey(name: String, key: String): Any? {
-        keep(name, key.trim().ifEmpty { refuse("Paste the key first.") })
+    private fun setKey(name: String, b: JSONObject): Any? {
+        val key = b.optString("apiKey").trim().ifEmpty { refuse("Paste the key first.") }
         val p = row(read(), name)
-        if (models(p).isEmpty()) runCatching { refresh(name) }
+        // A new key that is refused leaves the old one where it is.
+        val proof = if (b.optBoolean("check")) prove(name, PRESETS.firstOrNull { it.name == name && it.baseUrl == p.optString("baseUrl") }, p.optString("type"), p.optString("baseUrl"), key, null) else null
+        keep(name, key)
+        if (proof != null) keepProof(name, proof, b.optBoolean("use"))
+        else if (models(p).isEmpty()) runCatching { refresh(name) }
         begin(name)
-        return null
+        return proof
     }
 
     private fun dropKey(name: String): Any? { change { o -> row(o, name).apply { remove("sealed"); remove("hint"); remove("keyFor") } }; return null }
@@ -188,7 +292,8 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
     private fun activate(name: String, model: String): Any? {
         change { o ->
             val p = row(o, name)
-            val id = model.ifEmpty { null } ?: (models(p).firstOrNull { it.optString("status") == "ok" } ?: models(p).firstOrNull())?.optString("id") ?: refuse("Pick a model, or fetch the list first.")
+            val talk = models(p).filter { ModelNames.isChat(it.optString("id")) }.ifEmpty { models(p) }
+            val id = model.ifEmpty { null } ?: (talk.firstOrNull { it.optString("status") == "ok" } ?: talk.firstOrNull())?.optString("id") ?: refuse("Pick a model, or fetch the list first.")
             if (models(p).none { it.optString("id") == id }) p.getJSONArray("models").put(JSONObject().put("id", id).put("status", "unknown"))
             o.put("active", JSONObject().put("name", name).put("model", id))
         }
@@ -200,13 +305,13 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         val p = row(read(), name)
         if (!usable(p)) refuse("Save a key first.")
         val key = p.optString("sealed").ifEmpty { null }?.let(open)
-        val base = p.optString("baseUrl")
-        val answer = try {
-            if (p.optString("type") == "anthropic") net.get("$base/v1/models?limit=100", mapOf("x-api-key" to key.orEmpty(), "anthropic-version" to "2023-06-01"))
-            else net.get("$base/models", if (key == null) emptyMap() else mapOf("authorization" to "Bearer $key"))
-        } catch (e: ModelError) { throw HttpError(e.status.takeIf { it > 0 } ?: 502, e.message ?: "no answer", codeOf(e)) }
-        val list = answer.optJSONArray("data") ?: JSONArray()
-        val ids = List(list.length()) { list.getJSONObject(it) }.filter { it.optString("id").isNotEmpty() }
+        val ids = try { list(p.optString("type"), p.optString("baseUrl"), key) } catch (e: ModelError) { throw HttpError(e.status.takeIf { it > 0 } ?: 502, e.message ?: "no answer", codeOf(e)) }
+        merge(name, ids)
+        return ids.size
+    }
+
+    /** The provider's own list, with what was set on a model by hand. */
+    private fun merge(name: String, ids: List<JSONObject>) {
         change { o ->
             val r = row(o, name)
             val old = models(r).associateBy { it.optString("id") }
@@ -222,7 +327,6 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
             // A model in use or set by hand is kept even when the provider's list leaves it out.
             r.put("models", JSONArray(next + old.values.filter { it.optString("id") !in seen && (it.optString("id") == on || it.optBoolean("mine")) }))
         }
-        return ids.size
     }
 
     private fun test(name: String, only: String?): Any? {
@@ -276,6 +380,7 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
                         val window = m.optLong("contextWindow").takeIf { it > 0 }
                         JSONObject().put("id", id).put("status", m.optString("status", "unknown")).put("active", active && id == on.optString("model"))
                             .put("statusDetail", m.optString("statusDetail")).put("problem", m.optString("problem"))
+                            .apply { if (!ModelNames.isChat(id)) put("chat", false) }
                             .put("contextTokens", window ?: m.optLong("listed")).put("contextOrigin", if (window != null) "manual" else "known").put("maxOutputTokens", m.optLong("maxOutputTokens"))
                             .apply { if (levels.isNotEmpty()) put("thinking", JSONObject().put("levels", JSONArray(levels)).put("level", m.optString("thinking").ifEmpty { "medium" })) }
                     }))
@@ -285,6 +390,9 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
 
     companion object {
         private const val KEY = "phoneModels"
+
+        /** A list this short may be tried from the top; the same number as the host's (src/llm/prove.ts). */
+        const val FEW = 20
 
         fun codeOf(e: ModelError): String = when (e.status) {
             401, 403 -> "key_refused"
@@ -299,7 +407,7 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         val PRESETS = listOf(
             Preset("anthropic", "Anthropic", "anthropic", "https://api.anthropic.com", "console.anthropic.com/settings/keys", listOf("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5")),
             Preset("openai", "OpenAI", "openai", "https://api.openai.com/v1", "platform.openai.com/api-keys", listOf("gpt-4o", "gpt-4o-mini", "gpt-4.1")),
-            Preset("openrouter", "OpenRouter", "openai", "https://openrouter.ai/api/v1", "openrouter.ai/keys"),
+            Preset("openrouter", "OpenRouter", "openai", "https://openrouter.ai/api/v1", "openrouter.ai/keys", listOf("openrouter/free")),
             Preset("deepseek", "DeepSeek", "openai", "https://api.deepseek.com/v1", "platform.deepseek.com/api_keys", listOf("deepseek-chat", "deepseek-reasoner")),
             Preset("groq", "Groq", "openai", "https://api.groq.com/openai/v1", "console.groq.com/keys", listOf("llama-3.3-70b-versatile")),
             Preset("gemini", "Google Gemini", "openai", "https://generativelanguage.googleapis.com/v1beta/openai", "aistudio.google.com/apikey", listOf("gemini-2.5-flash", "gemini-2.5-pro")),

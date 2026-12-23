@@ -2,6 +2,7 @@ import type { VaraConfig, ProviderEntry, ModelEntry } from './config.js'
 import type { ProviderPreset } from '../llm/presets.js'
 import { FALLBACK_WINDOW_TOKENS, contextWindowFromPattern, type ContextSettings } from '../core/context.js'
 import { findModel } from '../llm/registry.js'
+import { isChatModel } from '../llm/prove.js'
 import { effectiveLevel, thinkingSupport, visionSupport, type ThinkLevel, type ThinkSupport } from '../llm/capabilities.js'
 
 /**
@@ -257,9 +258,23 @@ export function activate(config: VaraConfig, name: string, modelId: string): Var
   }
 }
 
+/**
+ * The model a chat goes on with after the provider changed: its own, unless that one belongs to another provider and
+ * the one in use now does not have it. Then the model in use: asking the new provider for the old one's model only fails.
+ */
+export function modelNow(config: VaraConfig, model: string | undefined): string {
+  const inUse = config.provider.model
+  if (!model || model === inUse) return inUse
+  const name = activeProviderName(config)
+  if (config.providers[name]?.models[model]) return model
+  return Object.entries(config.providers).some(([n, p]) => n !== name && p.models[model]) ? inUse : model
+}
+
 /** First model worth selecting for a provider: a healthy one, else any. */
 export function defaultModelFor(entry: ProviderEntry): string | undefined {
-  const all = Object.entries(entry.models)
+  const every = Object.entries(entry.models)
+  const talk = every.filter(([id]) => isChatModel(id))
+  const all = talk.length ? talk : every
   return (all.find(([, m]) => m.status === 'ok') ?? all[0])?.[0]
 }
 

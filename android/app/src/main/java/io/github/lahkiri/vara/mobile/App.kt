@@ -60,11 +60,13 @@ class App : Application() {
             override fun get(): String? = try { prefs.linuxToken?.let { SecretBox.open(it, SecretBox.LINUX) } } catch (_: Exception) { null }
             override fun put(token: String) { prefs.linuxToken = SecretBox.seal(token, SecretBox.LINUX) }
         }) { pid, gently -> runCatching { android.system.Os.kill(pid, if (gently) android.system.OsConstants.SIGTERM else android.system.OsConstants.SIGKILL) } }
-        linuxLink = LinuxLink(LinuxEnv.PORT, { linux.token() }) { m, url, body, bearer -> client.raw(m, url, body, bearer, 15_000) }
+        linuxLink = LinuxLink(LinuxEnv.PORT, { linux.token() }) { m, url, body, bearer -> client.raw(m, url, body, bearer, patience(m, url.substringAfter("127.0.0.1").let { "/" + it.substringAfter('/') }, 15_000)) }
         var wasRunning = false
         linux.listen { st ->
             val now = st.phase == LinuxEnv.Phase.RUNNING
-            if (now && !wasRunning) App.io.execute { shareModelWithLinux() }
+            if (now && !wasRunning) App.io.execute {
+                if (prefs.linuxModelDue) passModelToLinux() else if (shareModelWithLinux()) main.post { onModels?.invoke() }
+            }
             wasRunning = now
         }
         App.io.execute { linux.find() }
@@ -78,6 +80,9 @@ class App : Application() {
         // in the background too, when the system restarts the process, and Android refuses a foreground service
         // started from the background, which would crash the app.
     }
+
+    /** Told when the phone's Linux was given a model, so lists of models read before that are read again. */
+    @Volatile var onModels: (() -> Unit)? = null
 
     /** The session the person is looking at now, or null. */
     @Volatile var watching: String? = null
@@ -117,11 +122,31 @@ class App : Application() {
     fun shareModelWithLinux(): Boolean = try {
         val c = models.active()
         val key = c?.let { models.key(it.provider) }
-        if (c == null || key == null || linuxLink.hasModel()) false
+        if (c == null || key == null && !models.keyless(c.provider) || linuxLink.hasModel()) false
         else { linuxLink.useThisPhonesModel(c, key); true }
     } catch (e: Exception) {
         android.util.Log.w("vara", "sharing the model with Linux failed: ${e.javaClass.simpleName}")
         false
+    }
+
+    /**
+     * The model chosen in this phone's settings, given to the full agent here as well: they are one list to the person.
+     * While Linux is off it is kept as due and passed when it starts. Background thread.
+     */
+    fun passModelToLinux() {
+        if (linux.installed() == null) return
+        val c = models.active() ?: return
+        val key = models.key(c.provider)
+        if (key == null && !models.keyless(c.provider)) return
+        prefs.linuxModelDue = true
+        if (!linux.running) return
+        try {
+            linuxLink.useThisPhonesModel(c, key)
+            prefs.linuxModelDue = false
+            main.post { onModels?.invoke() }
+        } catch (e: Exception) {
+            android.util.Log.w("vara", "passing the model to Linux failed: ${e.javaClass.simpleName}")
+        }
     }
 
     /**

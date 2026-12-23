@@ -1,6 +1,6 @@
 import { ErrorNote } from './ErrorNote'
 import { useState } from 'react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { useResource } from '../hooks'
 import { useT } from '../i18n'
 import type { ProvidersState } from '../types'
@@ -36,8 +36,15 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
     const url = `${BASE}/${encodeURIComponent(name)}`
     try {
       let s = state
-      if (!s.providers.some((p) => p.name === name)) s = await api<ProvidersState>('POST', BASE, { preset: name, ...(apiKey ? { apiKey } : {}) })
-      else if (apiKey) s = await api<ProvidersState>('PUT', `${url}/key`, { apiKey })
+      // With a key the host proves it before it keeps anything (llm/prove.ts) and uses the model that answered.
+      if (apiKey) {
+        const body = { apiKey, check: true, use: true }
+        s = s.providers.some((p) => p.name === name) ? await api<ProvidersState>('PUT', `${url}/key`, body) : await api<ProvidersState>('POST', BASE, { preset: name, ...body })
+        if (s.proven?.note) return setError({ code: s.proven.note })
+        set(s)
+        return onDone()
+      }
+      if (!s.providers.some((p) => p.name === name)) s = await api<ProvidersState>('POST', BASE, { preset: name })
       s = await api<ProvidersState>('POST', `${url}/refresh`, {}).catch(() => s)
       s = await api<ProvidersState>('POST', `${BASE}/activate`, { name })
       s = await api<ProvidersState>('POST', `${url}/test`, { model: s.active.model })
@@ -69,7 +76,9 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
             <Field label={t('p_keyLabel')} hint={<bdi dir="ltr">{pick.note}</bdi>}>
               <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" autoFocus placeholder={t('p_keyPlaceholder')} />
             </Field>
-            <ErrorNote error={error} />
+            <ErrorNote error={error} provider={pick.label}>
+              {error instanceof ApiError && (error.code === 'key_refused' || error.code === 'wrong_provider') ? <Button onClick={() => setOther(true)}>{t('p_asOwn')}</Button> : null}
+            </ErrorNote>
             <div className="bar">
               <Button type="submit" kind="primary" disabled={!key.trim() || busy}>{busy ? t('su_checking') : t('su_use')}</Button>
               <Button kind="ghost" onClick={() => (setPick(null), setKey(''), setError(null))}>{t('back')}</Button>
@@ -90,7 +99,7 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
           </>
         )}
       </div>
-      {other ? <AddProviderDialog state={state} onClose={() => setOther(false)} onAdded={(s, name) => (set(s), void use(name))} /> : null}
+      {other ? <AddProviderDialog state={state} onClose={() => setOther(false)} initialKey={key} onAdded={(s, name) => (set(s), s.proven && !s.proven.note ? onDone() : void use(name))} /> : null}
     </main>
   )
 }

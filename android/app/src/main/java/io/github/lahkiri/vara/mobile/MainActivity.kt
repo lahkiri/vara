@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity(), Nav {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         model = AppModel(this)
+        app.onModels = ::modelsChanged
         val prefs = app.prefs
         stack += Screen.Tabs(Tab.SESSIONS)
         if (!prefs.onboarded && !prefs.paired && app.local.store.list().isEmpty()) stack += Screen.Welcome
@@ -373,8 +374,8 @@ class MainActivity : ComponentActivity(), Nav {
         if (app.models.choices().isEmpty()) push(Screen.Host(HostTarget.PHONE, HostPage.AddProvider))
     }
 
-    /** A provider, key or model of this phone changed: the screens and new sessions follow. */
-    fun phoneModelsChanged() {
+    /** A provider, key or model changed somewhere: the screens and new sessions follow now, not after a restart. */
+    fun modelsChanged() {
         model.startsChanged()
         model.touch()
     }
@@ -734,7 +735,14 @@ class MainActivity : ComponentActivity(), Nav {
         val call: (String, String, JSONObject?) -> String = when (t) {
             HostTarget.COMPUTER -> { m, p, b -> app.client.call(m, p, b) }
             HostTarget.LINUX -> { m, p, b -> app.linuxLink.call(m, p, b) }
-            HostTarget.PHONE -> { m, p, b -> app.models.call(m, p, b).also { logModels(m, p, b) } }
+            HostTarget.PHONE -> { m, p, b ->
+                val was = app.models.inUse()
+                app.models.call(m, p, b).also {
+                    logModels(m, p, b)
+                    // The full agent on this phone has its own list: what is chosen here is chosen there too.
+                    if (m != "GET" && app.models.inUse() != was) app.passModelToLinux()
+                }
+            }
         }
         HostSettings(this, t, ManageApi(t, call), ::computerName)
     }

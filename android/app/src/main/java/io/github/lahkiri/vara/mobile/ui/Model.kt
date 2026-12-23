@@ -151,10 +151,20 @@ data class ChatState(
     val provider: String? = null,
     /** How hard the model thinks, when it lets you choose ("medium"). */
     val thinking: String? = null,
+    /** What the work waits for at this moment, on hosts that say it. */
+    val waiting: ModelWait? = null,
     /** Every run of sub-agents, oldest first. */
     val agentRuns: List<AgentRun> = emptyList(),
     /** The agent's own plan: each point and whether it is pending, in_progress or done. */
     val plan: List<PlanPoint> = emptyList(),
+)
+
+/** The model was asked and has not answered ([again] false), or the request goes out again by itself, and why. */
+data class ModelWait(
+    val again: Boolean, val model: String, val since: Long,
+    val code: String? = null, val detail: String? = null, val attempt: Int = 1, val of: Int = 1, val inMs: Long = 0,
+    /** It has begun to think: it is slow, not gone. */
+    val heard: Boolean = false,
 )
 
 data class PlanPoint(val text: String, val status: String)

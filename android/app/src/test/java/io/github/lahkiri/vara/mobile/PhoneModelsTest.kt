@@ -135,4 +135,70 @@ class PhoneModelsTest {
 
     /** The host's list and the phone's are one list: tests/presets-app.test.ts compares the names; this one, that all are secure. */
     @Test fun everyPresetIsSecure() = PhoneModels.PRESETS.forEach { assertTrue(it.name, it.baseUrl.startsWith("https://")); JSONArray(it.models) }
+
+    // ---- a provider is asked before it is kept (the first person who tried the app was told nothing) ----
+
+    private fun PhoneModels.refused(body: String): HttpError = assertThrows(HttpError::class.java) { post("/providers", body) }
+
+    @Test fun aRefusedKeyIsNotKeptAndTheSameKeyWorksAtItsOwnAddress() {
+        val p = phone()
+        list = """{"data":[{"id":"deepseek-chat"}]}"""
+        fails = ModelError(401, "the provider refused the key: Authentication Fails")
+        val e = p.refused("""{"preset":"deepseek","apiKey":"sk-0123","check":true,"use":true}""")
+        assertEquals("key_refused", e.code)
+        assertTrue(ManageParse.providers(JSONObject(p.call("GET", "/api/manage/providers", null))).providers.isEmpty())
+        assertFalse(kept.values.any { "3210-ks" in it })
+        fails = null
+        list = """{"data":[{"id":"text-embedding-3"},{"id":"free-coder"}]}"""
+        val s = p.post("/providers", """{"custom":{"name":"freebuff","type":"openai","baseUrl":"https://api.example.com/v1"},"apiKey":"sk-0123","check":true,"use":true}""")
+        assertEquals("free-coder", s.proven!!.model)
+        assertEquals("used at once, and never the embedding", "free-coder", p.active()!!.model)
+        assertEquals(listOf("free-coder"), p.choices().map { it.model })
+        assertFalse(s.providers.single().models.first { it.id == "text-embedding-3" }.chat)
+    }
+
+    @Test fun anotherCompanysKeyIsNotEvenSent() {
+        val p = phone()
+        val e = p.refused("""{"preset":"deepseek","apiKey":"sk-or-v1-9","check":true}""")
+        assertEquals("wrong_provider" to "openrouter", e.code to e.provider)
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test fun aNewProviderTakesOverAtOnce() {
+        val p = phone()
+        list = """{"data":[{"id":"claude-sonnet-5-5"}]}"""
+        p.post("/providers", """{"preset":"anthropic","apiKey":"k1","check":true,"use":true}""")
+        val was = p.inUse()
+        list = """{"data":[{"id":"deepseek-chat"}]}"""
+        p.post("/providers", """{"preset":"deepseek","apiKey":"k2","check":true,"use":true}""")
+        assertEquals("deepseek" to "deepseek-chat", p.active()!!.provider to p.active()!!.model)
+        assertFalse(was == p.inUse())
+    }
+
+    @Test fun anEmptyAccountIsAGoodKeyAndHundredsOfModelsAreLeftToThePerson() {
+        val p = phone()
+        list = """{"data":[{"id":"deepseek-chat"}]}"""
+        fails = ModelError(402, "Insufficient Balance")
+        assertEquals("no_credit", p.post("/providers", """{"preset":"deepseek","apiKey":"k","check":true,"use":true}""").proven!!.note)
+        fails = null
+        list = JSONObject().put("data", JSONArray((1..300).map { JSONObject().put("id", "m-$it") })).toString()
+        val s = p.post("/providers", """{"custom":{"name":"big","type":"openai","baseUrl":"https://big.example.com/v1"},"apiKey":"k","check":true,"use":true}""")
+        assertNull(s.proven!!.model)
+        assertEquals("deepseek", p.active()!!.provider)
+    }
+
+    @Test fun aNewKeyThatIsRefusedLeavesTheOldOne() {
+        val p = phone()
+        list = """{"data":[{"id":"deepseek-chat"}]}"""
+        p.post("/providers", """{"preset":"deepseek","apiKey":"old","check":true}""")
+        fails = ModelError(401, "no")
+        assertThrows(HttpError::class.java) { p.call("PUT", "/api/manage/providers/deepseek/key", JSONObject("""{"apiKey":"new","check":true}""")) }
+        assertEquals("old", p.key("deepseek"))
+    }
+
+    @Test fun aSlowProviderIsNotAHostThatIsGone() {
+        assertEquals(120_000, patience("POST", "/api/manage/providers/deepseek/test"))
+        assertEquals(8_000, patience("GET", "/api/manage/providers"))
+        assertEquals(15_000, patience("POST", "/api/sessions", 15_000))
+    }
 }

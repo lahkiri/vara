@@ -287,7 +287,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         val state = providers ?: return
         val on = active()
         val options = state.providers.filter { it.active || it.keyless || it.key != "none" }.sortedByDescending { it.active }
-            .flatMap { p -> p.models.filter { it.status != "failed" || it.id == rc.model }.map { p to it } }
+            .flatMap { p -> p.models.filter { it.status != "failed" && it.chat || it.id == rc.model }.map { p to it } }
         val many = options.map { it.first.name }.distinct().size > 1
         val labels = options.map { (p, m) -> apart(shortModel(m.id)) + if (many) ", " + apart(p.label) else "" } + act.getString(R.string.models_more)
         act.showDialog(DialogSpec.Choice(act.getString(R.string.pv_model), labels, options.indexOfFirst { (p, m) -> p.name == on?.name && m.id == rc.model }, { i ->
@@ -296,7 +296,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
                 val next = if (p.name != on?.name) api.activate(p.name, m.id) else null
                 call("POST", s("/model"), JSONObject().put("model", m.id))
                 next
-            }, { next -> if (next != null) providers = next; rc.model = m.id; rc.problem = null; publish() })
+            }, { next -> if (next != null) { providers = next; act.modelsChanged() }; rc.model = m.id; rc.problem = null; publish() })
         }, if (many) act.getString(R.string.models_switch) else null))
     }
 

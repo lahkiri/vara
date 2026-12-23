@@ -67,6 +67,8 @@ export type ProviderEvent =
    * never as zero. Providers that never emit it are simply not measured.
    */
   | { type: 'done'; result: AssistantTurn; modelCalls?: number; usage?: NormalizedUsage }
+  /** The request did not get through and goes out again by itself after `inMs`: said, so that a wait is never a riddle. */
+  | { type: 'retry'; reason: string; attempt: number; of: number; inMs: number }
   /** `usage`: what a failed call still consumed, when the provider reported it (a refusal is billed). */
   | { type: 'error'; message: string; usage?: NormalizedUsage }
 
@@ -81,6 +83,8 @@ export interface ProviderConfig {
   apiKey: string
   model: string
   maxTokens?: number
+  /** How long it may say nothing (tests; the default is in patience.ts). */
+  silenceMs?: number
 }
 
 export function createProvider(config: ProviderConfig): Provider {

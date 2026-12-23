@@ -7,12 +7,15 @@ import java.net.URL
 
 /** A streamed JSON POST: the response's server-sent events go to [onEvent] until the stream ends or is cancelled. */
 object Http {
+    /** How long a provider may stay silent while it is read, in ms. A check asks for less than a real answer ([PhoneModels]). */
+    val silenceMs: ThreadLocal<Int> = ThreadLocal.withInitial { 180_000 }
+
     fun streamPost(url: String, headers: Map<String, String>, body: String, cancelled: () -> Boolean, onEvent: (event: String, data: String) -> Unit) {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 15_000
-            c.readTimeout = 180_000
+            c.readTimeout = silenceMs.get() ?: 180_000
             c.doOutput = true
             c.setRequestProperty("content-type", "application/json")
             c.setRequestProperty("accept", "text/event-stream")

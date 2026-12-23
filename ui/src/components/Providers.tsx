@@ -1,10 +1,11 @@
-import { useState } from 'react'
-import { api } from '../api'
+import { useEffect, useState } from 'react'
+import { api, ApiError } from '../api'
 import { useResource } from '../hooks'
 import { useT, type Key } from '../i18n'
 import { formatTokens } from '../transcript'
 import type { CostView, ModelRow, ProblemCode, PresetRow, ProviderRow, ProvidersState } from '../types'
 import { Page, Part, Row, Rows, Seg, Toggle } from './rows'
+import { describe, ErrorNote } from './ErrorNote'
 import { useAct, useToast } from './toast'
 import { Button, Dialog, Field, Icon, Menu, MenuItem, Switch } from './ui'
 import { Picker, type PickerOption } from './Picker'
@@ -51,42 +52,59 @@ function ContextDialog({ provider, model, onClose, onSaved }: { provider: string
   )
 }
 
-export function AddProviderDialog({ state, onClose, onAdded }: { state: ProvidersState; onClose: () => void; onAdded: (s: ProvidersState, name: string) => void }) {
+export function AddProviderDialog({ state, initialKey, onClose, onAdded }: { state: ProvidersState; /** Typed already, for a service that turned out not to be its own: the form opens on a custom address. */ initialKey?: string; onClose: () => void; onAdded: (s: ProvidersState, name: string) => void }) {
   const t = useT()
-  const { busy, act } = useAct()
-  const [tab, setTab] = useState<'preset' | 'custom'>('preset')
+  const [asking, setAsking] = useState(false)
+  const [tab, setTab] = useState<'preset' | 'custom'>(initialKey ? 'custom' : 'preset')
   const [pick, setPick] = useState<PresetRow | null>(null)
-  const [key, setKey] = useState('')
+  const [key, setKey] = useState(initialKey ?? '')
   const [name, setName] = useState('')
   const [type, setType] = useState<'openai' | 'anthropic'>('openai')
   const [url, setUrl] = useState('')
   const [keyless, setKeyless] = useState(false)
 
+  const [model, setModel] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const toast = useToast()
+
   // A name that is there already: this corrects that provider, so a first try with a wrong key is not a dead end.
   const again = tab === 'custom' ? state.providers.find((p) => p.name === name.trim().toLowerCase()) : undefined
+  const about = tab === 'preset' ? pick?.label : name.trim() || undefined
+  const code = error instanceof ApiError ? error.code : null
+  const owner = error instanceof ApiError ? state.presets.find((p) => p.name === error.provider && !p.added) : undefined
 
-  const submit = async (): Promise<void> => {
-    const body = tab === 'preset' && pick ? { preset: pick.name, apiKey: key } : { custom: { name: name.trim().toLowerCase(), type, baseUrl: url.trim(), keyless }, apiKey: key }
-    const added = tab === 'preset' && pick ? pick.name : name.trim().toLowerCase()
-    const r = await act('add', () => api<ProvidersState>('POST', BASE, body), t(again ? 'saved' : 'p_added'))
-    if (!r) return
-    onAdded(r, added)
-    // Fetch the real model list right away: that is what the user wants next, and it proves the key.
-    if (key || (tab === 'preset' ? pick?.keyless : keyless)) {
-      const f = await act('fetch', () => api<ProvidersState>('POST', `${BASE}/${encodeURIComponent(added)}/refresh`, {}))
-      if (f) onAdded(f, added)
+  /** The host asks the provider first and keeps nothing that does not work (`check`); what works is used at once (`use`). */
+  const submit = async (check = true, to: PresetRow | null = pick): Promise<void> => {
+    setError(null)
+    const preset = tab === 'preset' ? to : null
+    const body = { ...(preset ? { preset: preset.name } : { custom: { name: name.trim().toLowerCase(), type, baseUrl: url.trim(), keyless } }), apiKey: key.trim(), ...(model.trim() ? { model: model.trim() } : {}), check, use: true }
+    const added = preset ? preset.name : name.trim().toLowerCase()
+    setAsking(true)
+    try {
+      const r = await api<ProvidersState>('POST', BASE, body)
+      onAdded(r, added)
+      const label = r.providers.find((p) => p.name === added)?.label ?? added
+      const note = r.proven?.note
+      if (note) toast(describe({ code: note }, t, label).title, 'err')
+      else toast(r.proven?.model ? t('p_proven', { p: label, m: r.proven.model }) : t(again ? 'saved' : 'p_added'), 'ok')
+      onClose()
+    } catch (e) {
+      setError(e)
+    } finally {
+      setAsking(false)
     }
-    onClose()
   }
+  /** The same key as a service of its own: only the address is left to fill in. */
+  const asOwn = (): void => (setTab('custom'), setError(null))
   const needsKey = tab === 'preset' ? pick && !pick.keyless : !keyless
   const ready = tab === 'preset' ? !!pick : name.trim() && /^https?:\/\//i.test(url.trim())
   return (
     <Dialog title={t('p_add')} onClose={onClose} wide>
-      <Seg value={tab} label={t('p_add')} options={[{ value: 'preset', label: t('p_presets') }, { value: 'custom', label: t('p_custom') }]} onChange={setTab} />
+      <Seg value={tab} label={t('p_add')} options={[{ value: 'preset', label: t('p_presets') }, { value: 'custom', label: t('p_custom') }]} onChange={(v) => (setTab(v), setError(null))} />
       {tab === 'preset' ? (
         <div className="g3">
           {state.presets.map((p) => (
-            <button key={p.name} className={`pc${pick?.name === p.name ? ' on' : ''}`} disabled={p.added} onClick={() => setPick(p)} aria-pressed={pick?.name === p.name}>
+            <button key={p.name} className={`pc${pick?.name === p.name ? ' on' : ''}`} disabled={p.added} onClick={() => (setPick(p), setError(null))} aria-pressed={pick?.name === p.name}>
               <b>{p.label}</b>
               <span className="t3">{p.added ? t('p_addedAlready') : p.note}</span>
             </button>
@@ -114,12 +132,32 @@ export function AddProviderDialog({ state, onClose, onAdded }: { state: Provider
           <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" placeholder={t('p_keyPlaceholder')} />
         </Field>
       ) : null}
+      {tab === 'custom' ? (
+        <Field label={t('p_modelOpt')} hint={t('p_modelHint')}>
+          <input value={model} onChange={(e) => setModel(e.target.value)} dir="ltr" spellCheck={false} maxLength={200} />
+        </Field>
+      ) : null}
+      {code === 'key_refused' && tab === 'preset' ? (
+        <div className="err" role="alert">
+          <Icon name="alert" size={16} />
+          <div className="err-body">
+            <strong>{t('p_refusedKey', { p: about ?? t('provider') })}</strong>
+            <p>{t('p_refusedKeyHelp')}</p>
+            <div className="bar"><Button onClick={asOwn}>{t('p_asOwn')}</Button></div>
+          </div>
+        </div>
+      ) : (
+        <ErrorNote error={error} {...(about ? { provider: about } : {})}>
+          {code === 'wrong_provider' && owner ? <Button onClick={() => (setPick(owner), void submit(true, owner))}>{t('p_moveTo', { p: owner.label })}</Button> : null}
+          {code && !['key_refused', 'wrong_provider', 'invalid'].includes(code) ? <Button onClick={() => void submit(false)}>{t('p_anyway')}</Button> : null}
+        </ErrorNote>
+      )}
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>
           {t('cancel')}
         </Button>
-        <Button kind="primary" onClick={() => void submit()} disabled={!ready || !!busy}>
-          {busy ? t('working') : t(again ? 'save' : 'p_add')}
+        <Button kind="primary" onClick={() => void submit(!(needsKey && !key.trim()))} disabled={!ready || asking}>
+          {asking ? t('p_checking') : t(needsKey && !key.trim() ? 'p_add' : 'p_check')}
         </Button>
       </div>
     </Dialog>
@@ -168,6 +206,7 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
                       <i className={`dot st-${m.status === 'ok' ? 'ok' : m.status === 'fail' ? 'bad' : 'idle'}`} title={m.status === 'ok' ? t('p_works') : m.status === 'fail' ? m.statusDetail : t('p_untested')} />
                       <bdi dir="ltr" className="m">{m.id}</bdi>
                     </span>
+                    {m.chat === false ? <div className="t3 small">{t('mo_notChat')}</div> : null}
                     {m.status === 'fail' ? <div className="bad small" title={m.statusDetail}>{t(errorWords(m))}</div> : null}
                   </td>
                   <td><button className="link num" onClick={() => setCtx(m)} title={t('p_editContext')}>{formatTokens(m.contextTokens)}</button></td>
@@ -221,16 +260,35 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
 /** Paste a key for a provider that has none, or replace the one it has. The value goes one way: into the vault. */
 export function KeyDialog({ p, onClose, onSaved }: { p: ProviderRow; onClose: () => void; onSaved: (s: ProvidersState) => void }) {
   const t = useT()
-  const { busy, act } = useAct()
+  const [busy, setBusy] = useState(false)
   const [key, setKey] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const toast = useToast()
+  const save = async (check: boolean): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      onSaved(await api<ProvidersState>('PUT', `${BASE}/${encodeURIComponent(p.name)}/key`, { apiKey: key.trim(), check }))
+      toast(t('p_keySaved'), 'ok')
+      onClose()
+    } catch (e) {
+      setError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const code = error instanceof ApiError ? error.code : null
   return (
     <Dialog title={t('mo_keyFor', { p: p.label })} onClose={onClose}>
       <Field label={t('p_keyLabel')} hint={t('p_keyHint')}>
         <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" placeholder={t('p_keyPlaceholder')} autoFocus />
       </Field>
+      <ErrorNote error={error} provider={p.label}>
+        {code && !['key_refused', 'wrong_provider'].includes(code) ? <Button onClick={() => void save(false)}>{t('p_anyway')}</Button> : null}
+      </ErrorNote>
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>{t('cancel')}</Button>
-        <Button kind="primary" disabled={!key.trim() || !!busy} onClick={() => void act('key', () => api<ProvidersState>('PUT', `${BASE}/${encodeURIComponent(p.name)}/key`, { apiKey: key.trim() }), t('p_keySaved')).then((r) => r && (onSaved(r), onClose()))}>{t('p_saveKey')}</Button>
+        <Button kind="primary" disabled={!key.trim() || busy} onClick={() => void save(true)}>{busy ? t('p_checking') : t('p_saveKey')}</Button>
       </div>
     </Dialog>
   )
@@ -245,11 +303,16 @@ export function ModelsPage() {
   const [sel, setSel] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [keying, setKeying] = useState<ProviderRow | null>(null)
+  const inUse = res.data ? `${res.data.active.name}\n${res.data.active.model}\n${res.data.providers.find((p) => p.active)?.models.length ?? 0}` : null
+  // The other pages keep the list of models they were given: say that it changed, so a new chat starts with this one.
+  useEffect(() => {
+    if (inUse) window.dispatchEvent(new Event('vara:models-changed'))
+  }, [inUse])
   const state = res.data
   if (!state) return <Page title={t('t_models')}><p className="t3">{res.error ?? t('loading')}</p></Page>
   const current = state.providers.find((p) => p.name === (sel ?? state.active.name)) ?? state.providers[0]
   const routing = cost.data?.routing
-  const all: PickerOption[] = state.providers.filter((p) => p.key !== 'none').flatMap((p) => p.models.map((m) => ({ value: `${p.name}\n${m.id}`, label: m.id, group: p.label, ...(p.keyless ? { hint: t('mo_local') } : {}) })))
+  const all: PickerOption[] = state.providers.filter((p) => p.key !== 'none').flatMap((p) => p.models.filter((m) => m.chat !== false).map((m) => ({ value: `${p.name}\n${m.id}`, label: m.id, group: p.label, ...(p.keyless ? { hint: t('mo_local') } : {}) })))
   const patch = (body: unknown): void => void act('save', () => api<CostView>('PATCH', '/api/manage/cost', { routing: body })).then((r) => r && cost.set(r))
   const tier = (k: 'strong' | 'standard' | 'cheap') => {
     const set = routing?.tiers[k]

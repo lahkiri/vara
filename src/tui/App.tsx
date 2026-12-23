@@ -284,6 +284,9 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         case 'approval_resolved':
           push({ kind: 'note', text: event.approved ? `You allowed it${event.autoRule ? ' (a choice you saved)' : ''}` : event.expired ? 'Nobody answered, so it was declined' : 'You declined it', color: event.approved ? 'gray' : 'yellow', group: `approval-${event.id}` })
           break
+        case 'model_wait':
+          if (event.phase === 'again') push({ kind: 'note', text: `The model did not get the request (${event.reason ?? 'no reason given'}). Trying again in ${Math.max(1, Math.round((event.inMs ?? 0) / 1000))} s, ${event.attempt} of ${event.of}. Esc stops it.`, color: 'yellow', group: 'model-wait' })
+          break
         case 'thinking':
           thinkingRef.current = (thinkingRef.current + event.text).slice(-400)
           scheduleLive()

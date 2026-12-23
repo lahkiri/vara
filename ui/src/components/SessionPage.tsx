@@ -395,11 +395,14 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
               view={view}
               stream={live.stream}
               thinking={live.thinking}
+              waiting={live.waiting}
+              {...(activeProv ? { provider: activeProv.label } : {})}
               activeTool={live.activeTool}
               swarm={runs}
               isOwner={isOwner}
               tail={tail}
               actions={{
+                onPause: () => void run(() => post('/pause')),
                 onAgents: () => openWork('agents'),
                 onChange: (path) => (setFocusFile((f) => ({ path, n: (f?.n ?? 0) + 1 })), openWork('changes')),
                 onCommand: (cid) => (setFocusCommand((f) => ({ id: cid, n: (f?.n ?? 0) + 1 })), openWork('terminal')),

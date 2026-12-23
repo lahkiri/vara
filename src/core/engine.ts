@@ -64,6 +64,7 @@ import { compressToolOutput, contentHash, OutputStore, shrinkForCompaction } fro
 import { planSummary, renderForSummary, SUMMARY_SYSTEM, summaryMessage } from './summarize.js'
 import { naiveInputTokens, recordFromCall, type LimitsConfig, type UsageMeter, DEFAULT_LIMITS, windowStart } from './usage-meter.js'
 import { sleep } from '../llm/retry.js'
+import { providerProblem } from './problem.js'
 import { invalidateRepoMap } from './repomap.js'
 import { wrapFollowUp } from './follow-up.js'
 import { sessionDir } from '../config/paths.js'
@@ -896,9 +897,16 @@ export class Engine {
     }
   }
 
+  /** The request goes out again by itself: say why and when, instead of a silence nobody can read. */
+  private sayAgain(model: string, reason: string, attempt: number, of: number, inMs: number): void {
+    this.emit({ type: 'model_wait', phase: 'again', model, code: providerProblem(reason), reason: scrubAll(reason).slice(0, 300), attempt, of, inMs })
+  }
+
   /** Worth sending the same request again: the connection broke, the provider is busy, or the request was too long. */
   private canSendAgain(message: string, attempt: number, shrunk: number): boolean {
     if (TOO_LONG.test(message)) return shrunk < 2
+    // Silence was already waited out once in full: one more try, not four.
+    if (providerProblem(message) === 'provider_silent') return attempt - shrunk < 1
     return attempt - shrunk < RECONNECT_MS.length && LOST.test(message)
   }
 
@@ -1282,6 +1290,7 @@ export class Engine {
     let shrunk = 0
     for (let attempt = 0; ; attempt++) {
       let trouble = ''
+      this.emit({ type: 'model_wait', phase: 'asking', model })
       try {
         for await (const event of provider.chat({
           system: systemPrompt,
@@ -1299,6 +1308,8 @@ export class Engine {
             // Reasoning stream: display-only, scrubbed like any model output,
             // and never persisted to the audit log (see this.emit).
             this.emit({ type: 'thinking', text: scrubAll(event.text) })
+          } else if (event.type === 'retry') {
+            this.sayAgain(model, event.reason, event.attempt, event.of, event.inMs)
           } else if (event.type === 'error') {
             // An intentional abort (Esc / pause) is not a model failure.
             if (this.abort.signal.aborted) {
@@ -1355,7 +1366,9 @@ export class Engine {
           this.addMessage({ role: 'user', content: '[SYSTEM] The connection was lost in the middle of your reply. What arrived is above. Go on from there; do not repeat it.' })
           this.emit({ type: 'turn', turn: this.session.usage.turns + 1 })
         }
-        await sleep(this.options.reconnectMs ?? RECONNECT_MS[Math.min(attempt, RECONNECT_MS.length - 1)]!, this.abort.signal).catch(() => undefined)
+        const pause = this.options.reconnectMs ?? RECONNECT_MS[Math.min(attempt, RECONNECT_MS.length - 1)]!
+        this.sayAgain(model, trouble, attempt + 1, RECONNECT_MS.length, pause)
+        await sleep(pause, this.abort.signal).catch(() => undefined)
       }
       assistantText = ''
       if (this.abort.signal.aborted || this.stopped) {

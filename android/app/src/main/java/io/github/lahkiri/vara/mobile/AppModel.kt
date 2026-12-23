@@ -157,11 +157,12 @@ class AppModel(private val act: MainActivity) {
         if (System.currentTimeMillis() - startAt < 60_000) return
         startAt = System.currentTimeMillis()
         if (prefs.paired) App.io.execute { startSet { m, p -> app.client.call(m, p) }?.let { s -> App.main.post { hostStart = s } } }
-        if (app.linux.running) App.io.execute { startSet { m, p -> app.linuxLink.call(m, p) }?.let { s -> App.main.post { linuxStart = s } } }
+        // Without a usable model there its list is only a default nobody chose (gpt-4o): this phone's own models show instead.
+        if (app.linux.running) App.io.execute { (if (runCatching { app.linuxLink.hasModel() }.getOrDefault(true)) startSet { m, p -> app.linuxLink.call(m, p) } else StartSet())?.let { s -> App.main.post { linuxStart = s } } }
     }
 
-    /** The next look reads them again: a model or folder was changed from here. */
-    fun startsChanged() { startAt = 0 }
+    /** A model or folder was changed from here: read again now, so the next session starts with it. */
+    fun startsChanged() { startAt = 0; loadStarts() }
 
     private fun startSet(call: (String, String) -> String): StartSet? {
         val m = runCatching { JSONObject(call("GET", "/api/models")) }.getOrNull() ?: return null

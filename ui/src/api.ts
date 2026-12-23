@@ -42,7 +42,7 @@ export const auth = {
 let memory = ''
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string, /** The kind of failure (core/problem.ts on the host); the words are in i18n. */ readonly code: ProblemCode = 'unknown') {
+  constructor(readonly status: number, message: string, /** The kind of failure (core/problem.ts on the host); the words are in i18n. */ readonly code: ProblemCode = 'unknown', /** Whose key it was, when a provider was being added and the key says so. */ readonly provider?: string) {
     super(message)
   }
 }
@@ -109,7 +109,8 @@ export async function api<T>(method: string, path: string, body?: unknown, opts:
   if (!res.ok) {
     if (res.status === 401 && !opts.anonymous) for (const l of unauthorizedListeners) l()
     const msg = typeof data === 'object' && data && 'error' in data ? String((data as { error: unknown }).error) : `HTTP ${res.status}`
-    throw new ApiError(res.status, msg, (data as { code?: ProblemCode } | null)?.code)
+    const more = data as { code?: ProblemCode; provider?: string } | null
+    throw new ApiError(res.status, msg, more?.code, more?.provider)
   }
   return data as T
 }

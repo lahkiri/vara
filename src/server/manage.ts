@@ -31,6 +31,8 @@ import {
 } from '../config/providers.js'
 import { PRESETS, findPreset } from '../llm/presets.js'
 import type { CheckResult, Endpoint } from '../llm/discovery.js'
+import { isChatModel, keyOwner, proveProvider, type Proof } from '../llm/prove.js'
+import type { ProblemCode } from '../core/problem.js'
 import type { FoundModel } from '../config/providers.js'
 import { sessionDir } from '../config/paths.js'
 import { isSessionId, memoryFile, readNotes, writeNotes, type MemoryScope } from '../core/memory.js'
@@ -52,7 +54,8 @@ import { parseSpec } from '../schedule/spec.js'
 import { tooWide } from '../security/wide-folders.js'
 import { resolve } from 'node:path'
 
-export type MResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 409 | 502; error: string }
+/** `code` and `provider`: what kind of refusal it is and whose key it was, when that is known (llm/prove.ts). */
+export type MResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 409 | 502; error: string; code?: ProblemCode; provider?: string }
 const bad = (error: string, status: 400 | 404 | 409 | 502 = 400): { ok: false; status: 400 | 404 | 409 | 502; error: string } => ({ ok: false, status, error })
 const good = <T>(value: T): { ok: true; value: T } => ({ ok: true, value })
 
@@ -172,6 +175,8 @@ export class Manager {
           return {
             id,
             status: m.status,
+            // Said only when it is so: a model that answers with vectors, sound or pictures cannot do this work.
+            ...(isChatModel(id) ? {} : { chat: false }),
             ...(m.statusDetail ? { statusDetail: scrubAll(m.statusDetail) } : {}),
             ...(m.status === 'fail' ? { problem: providerProblem(m.statusDetail ?? '') } : {}),
             ...(m.checkedAt ? { checkedAt: m.checkedAt } : {}),
@@ -192,8 +197,53 @@ export class Manager {
     }
   }
 
+  /**
+   * Ask the provider before anything is kept (`check: true`, what the forms send): a key that is refused, an address
+   * with nothing behind it or a model that is not there is said now, not at the first message. Null: nothing to ask.
+   */
+  private async prove(ep: Endpoint, keyless: boolean, body: Record<string, unknown>, preset?: string, suggested?: string[]): Promise<Proof | null> {
+    if (body['check'] !== true || (!ep.apiKey && !keyless)) return null
+    // Not sent to the wrong company at all: the key says whose it is.
+    const owner = keyOwner(ep.apiKey)
+    if (preset && owner && owner !== preset) return { ok: false, code: 'wrong_provider', provider: owner, detail: `This key looks like one from ${findPreset(owner)?.label ?? owner}, not ${findPreset(preset)?.label ?? preset}.` }
+    const model = text(body['model'], 200)
+    return proveProvider(ep, { ...(model ? { model } : {}), ...(suggested ? { suggested } : {}) }, this.d)
+  }
+
+  private refused(p: Proof & { ok: false }): MResult<never> {
+    return { ok: false, status: 400, error: scrubAll(p.detail), code: p.code, ...(p.provider ? { provider: p.provider } : {}) }
+  }
+
+  /** What the proof found goes in with the provider: its models, the one that answered, and that one in use when asked for. */
+  private async keep(name: string, p: Proof & { ok: true }, body: Record<string, unknown>): Promise<void> {
+    await this.update((c) => {
+      let next = p.found ? mergeDiscovered(c, name, p.found) : c
+      if (p.model) {
+        next = addModel(next, name, p.model)
+        if (p.check) next = setModelStatus(next, name, p.model, p.check.status, scrubAll(p.check.detail))
+      }
+      return body['use'] === true && p.model ? activate(next, name, p.model) : next
+    })
+  }
+
+  private async added(name: string, p: Proof | null): Promise<unknown> {
+    const now = (await this.providers()) as object
+    return p?.ok ? { ...now, proven: { name, ...(p.model ? { model: p.model } : {}), ...(p.note ? { note: p.note } : {}), ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}) } } : now
+  }
+
   async addProvider(body: Record<string, unknown>): Promise<MResult<unknown>> {
     const apiKey = text(body['apiKey'], 4_000)
+    const wanted = findPreset(text(body['preset'], 40))
+    const own = (body['custom'] ?? null) as Record<string, unknown> | null
+    let proof: Proof | null = null
+    // Nothing to ask about a name that is taken or an address that is not one: those are refused below, in their own words.
+    if (wanted && !this.d.config().providers[wanted.name]) {
+      proof = await this.prove({ type: wanted.type, baseUrl: wanted.baseUrl, apiKey, ...(wanted.flavor ? { flavor: wanted.flavor } : {}) }, wanted.keyless === true, body, wanted.name, wanted.suggestedModels)
+    } else if (own && !body['preset'] && validProviderName(text(own['name'], 40).toLowerCase()) && /^https?:\/\//i.test(text(own['baseUrl'], 300))) {
+      proof = await this.prove({ type: own['type'] === 'anthropic' ? 'anthropic' : 'openai', baseUrl: text(own['baseUrl'], 300).replace(/\/+$/, ''), apiKey: own['keyless'] === true ? '' : apiKey }, own['keyless'] === true, body)
+      if (proof?.ok && proof.baseUrl) body = { ...body, custom: { ...own, baseUrl: proof.baseUrl } }
+    }
+    if (proof && !proof.ok) return this.refused(proof)
     let name = ''
     const res = await this.guard(async () => {
       // There already: this is a second try, with a better key or address.
@@ -215,7 +265,17 @@ export class Manager {
       })
       if (apiKey) await this.setKey(name, apiKey)
     })
-    return res.ok ? good(await this.providers()) : res
+    if (!res.ok) return res
+    if (!name) name = text(own?.['name'], 40).toLowerCase()
+    if (proof?.ok) {
+      const kept = await this.guard(() => this.keep(name, proof as Proof & { ok: true }, body))
+      if (!kept.ok) return kept
+    } else if (body['use'] === true && (apiKey || own?.['keyless'] === true)) {
+      // Kept without a check, as the person asked: still the one they want to use.
+      const id = text(body['model'], 200) || defaultModelFor(this.d.config().providers[name]!)
+      if (id) await this.guard(() => this.update((c) => activate(c, name, id)))
+    }
+    return good(await this.added(name, proof))
   }
 
   private async correctProvider(name: string, custom: Record<string, unknown>, apiKey: string): Promise<void> {
@@ -244,8 +304,15 @@ export class Manager {
   async putKey(name: string, body: Record<string, unknown>): Promise<MResult<unknown>> {
     const key = text(body['apiKey'], 4_000)
     if (!key) return bad('Paste the API key first.')
-    const r = await this.guard(() => this.setKey(name, key))
-    return r.ok ? good(await this.providers()) : r
+    const entry = this.d.config().providers[name]
+    const known = findPreset(name)
+    const proof = entry && !entry.keyless ? await this.prove({ type: entry.type, baseUrl: entry.baseUrl, apiKey: key, ...(entry.flavor ? { flavor: entry.flavor } : {}) }, false, body, known && known.baseUrl === entry.baseUrl ? name : undefined, known?.suggestedModels) : null
+    if (proof && !proof.ok) return this.refused(proof)
+    const r = await this.guard(async () => {
+      await this.setKey(name, key)
+      if (proof?.ok) await this.keep(name, proof, body)
+    })
+    return r.ok ? good(await this.added(name, proof)) : r
   }
 
   async deleteProviderKey(name: string): Promise<MResult<unknown>> {

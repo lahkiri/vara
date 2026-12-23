@@ -155,7 +155,9 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
                     val chat = s.items.none { it is ChatItem.Tool }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(standingText(state, proof?.proven ?: 0, proof?.total ?: 0, chat), style = MaterialTheme.typography.bodySmall, color = toneColor(toneOf(state, proof?.proven ?: 0, proof?.total ?: 0)), maxLines = 1)
-                        Text(placeName(s.place), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+                        Text(placeName(s.place), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 10.dp))
+                        // The model at work is always in sight, and a tap changes it.
+                        if (s.model != null) Text(apart(shortModel(s.model)), style = MaterialTheme.typography.bodySmall, color = Vara.colors.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp).then(a.pickModel?.let { Modifier.clickable(onClick = it) } ?: Modifier))
                     }
                 },
                 actions = {
@@ -278,7 +280,7 @@ private fun Conversation(s: ChatState, a: ChatActions, modifier: Modifier) {
                 }
             }
             if (s.problem != null && a.goOn != null) item(key = "problem") { ProblemCard(s, s.problem, a) }
-            if (thinking) item(key = "thinking") { ThinkingDots(stringResource(R.string.thinking)) }
+            if (thinking) item(key = "thinking") { Waiting(s, a) }
             item(key = "end") { Spacer(Modifier.height(1.dp)) }
         }
         if (!follow && list.canScrollForward) Row(
@@ -290,6 +292,44 @@ private fun Conversation(s: ChatState, a: ChatActions, modifier: Modifier) {
             Text(stringResource(R.string.chat_newest), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 7.dp))
         }
     }
+}
+
+/**
+ * The work is quiet: who was asked, how long ago, and what happens if they stay quiet. Without it a person cannot tell
+ * thinking from broken. The first seconds are the usual dots; a request that goes out again says why at once.
+ */
+@Composable
+private fun Waiting(s: ChatState, a: ChatActions) {
+    val w = s.waiting
+    // A host that does not say it, or the light agent: the time since the last thing that happened here.
+    val from = remember(w, s.items.size) { w?.since ?: System.currentTimeMillis() }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(from) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+    val secs = ((now - from) / 1000).coerceAtLeast(0)
+    val who = s.provider ?: stringResource(R.string.pb_provider)
+    // A command at work says so in its own line: only the model's silence is counted.
+    val tool = (s.items.lastOrNull() as? ChatItem.Tool)?.status == "running"
+    Column(Modifier.fillMaxWidth()) {
+        if (w?.again == true) {
+            val left = (w.inMs + 999) / 1000 - secs
+            ThinkingDots(Problems.say(LocalContext.current, Problem(w.code ?: "unknown"), who).title)
+            WaitDetail(if (left > 0) stringResource(R.string.wt_again, left.toInt(), w.attempt, w.of) else stringResource(R.string.wt_again_now, w.attempt, w.of), a.pause)
+        } else if (tool || secs < 5) ThinkingDots(stringResource(R.string.thinking))
+        else {
+            // "Waiting for" is said only when the host said that nothing came yet.
+            val silent = w != null && !w.heard
+            ThinkingDots(if (silent) stringResource(R.string.wt_asking, who) else stringResource(R.string.thinking))
+            val clock = "\u2066%d:%02d\u2069".format(java.util.Locale.ROOT, secs / 60, secs % 60)
+            WaitDetail(listOfNotNull((w?.model?.ifEmpty { null } ?: s.model)?.let { apart(shortModel(it)) }, clock).joinToString(stringResource(R.string.comma)), a.pause)
+            if (silent && secs >= 30) Text(stringResource(R.string.wt_long), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun WaitDetail(text: String, stop: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.weight(1f, fill = false))
+    TextButton(onClick = stop) { Text(stringResource(R.string.wt_stop)) }
 }
 
 /** The work stopped before it was done: what happened, that nothing is lost, and the way on. */

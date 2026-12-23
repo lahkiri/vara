@@ -3,6 +3,7 @@ import { readSSE } from './sse.js'
 import { anthropicThinkingPlan } from './capabilities.js'
 import { normalizeUsage, emptyUsage } from './usage.js'
 import { isRetryable, retryDelay, parseRetryAfter, sleep } from './retry.js'
+import { withPatience, again } from './patience.js'
 import { placeMessageBreakpoints } from './cache.js'
 
 const MAX_RETRIES = 3
@@ -35,7 +36,7 @@ interface OpenAiStyleTool {
 export function anthropicProvider(config: ProviderConfig): Provider {
   return {
     id: 'anthropic',
-    async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
+    chat: (req: ProviderRequest): AsyncIterable<ProviderEvent> => withPatience(req, config, async function* (patience): AsyncGenerator<ProviderEvent> {
       const url = config.baseUrl.replace(/\/$/, '') + '/v1/messages'
       const tools = (req.tools as OpenAiStyleTool[])
         .filter((t) => t.function?.name)
@@ -169,6 +170,7 @@ export function anthropicProvider(config: ProviderConfig): Provider {
       let lastError = ''
 
       for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        patience.heard()
         try {
           response = await fetch(url, {
             method: 'POST',
@@ -179,16 +181,20 @@ export function anthropicProvider(config: ProviderConfig): Provider {
               ...(plan.betas.length ? { 'anthropic-beta': plan.betas.join(',') } : {}),
             },
             body: JSON.stringify(body),
-            signal: req.signal,
+            signal: patience.signal,
           })
         } catch (err) {
           if (req.signal?.aborted) {
             yield { type: 'error', message: 'Request cancelled.' }
             return
           }
+          // Our own limit: it waited long enough once. The engine decides whether the whole request goes out again.
+          if (patience.ranOut()) throw err
           lastError = (err as Error).message
           if (attempt < MAX_RETRIES) {
             const delay = retryDelay(attempt, { baseDelayMs: BASE_DELAY_MS, maxDelayMs: MAX_DELAY_MS })
+            patience.rest()
+            yield again(lastError, attempt + 1, MAX_RETRIES, delay)
             try { await sleep(delay, req.signal) } catch { break }
             continue
           }
@@ -205,6 +211,8 @@ export function anthropicProvider(config: ProviderConfig): Provider {
           const retryAfter = parseRetryAfter(response)
           const delay = retryAfter ?? retryDelay(attempt, { baseDelayMs: BASE_DELAY_MS, maxDelayMs: MAX_DELAY_MS })
           lastError = `${status}: ${text.slice(0, 500)}`
+          patience.rest()
+          yield again(lastError, attempt + 1, MAX_RETRIES, delay)
           try { await sleep(delay, req.signal) } catch { break }
           continue
         }
@@ -235,7 +243,7 @@ export function anthropicProvider(config: ProviderConfig): Provider {
       let stopReason = ''
       let refusalCategory: string | undefined
 
-      for await (const payload of readSSE(response)) {
+      for await (const payload of readSSE(response, patience.heard)) {
         let event: {
           type?: string
           index?: number
@@ -360,7 +368,7 @@ export function anthropicProvider(config: ProviderConfig): Provider {
           })
         : emptyUsage('provider')
       yield { type: 'done', result, usage }
-    },
+    }),
   }
 }
 

@@ -3,6 +3,7 @@ import { readSSE } from './sse.js'
 import { openaiThinkingParams } from './capabilities.js'
 import { normalizeUsage, emptyUsage, type NormalizedUsage } from './usage.js'
 import { isRetryable, retryDelay, parseRetryAfter, sleep } from './retry.js'
+import { withPatience, again } from './patience.js'
 
 const MAX_RETRIES = 3
 const BASE_DELAY_MS = 1000
@@ -46,7 +47,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
   let room = NORMAL_ROOM
   return {
     id: 'openai',
-    async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
+    chat: (req: ProviderRequest): AsyncIterable<ProviderEvent> => withPatience(req, config, async function* (patience): AsyncGenerator<ProviderEvent> {
       const url = config.baseUrl.replace(/\/$/, '') + '/chat/completions'
       const modelId = (req.model || config.model).toLowerCase()
 
@@ -114,6 +115,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
       let lastError = ''
 
       for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        patience.heard()
         try {
           response = await fetch(url, {
             method: 'POST',
@@ -122,16 +124,20 @@ export function openaiProvider(config: ProviderConfig): Provider {
               ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
             },
             body: JSON.stringify(body),
-            signal: req.signal,
+            signal: patience.signal,
           })
         } catch (err) {
           if (req.signal?.aborted) {
             yield { type: 'error', message: 'Request cancelled.' }
             return
           }
+          // Our own limit: it waited long enough once. The engine decides whether the whole request goes out again.
+          if (patience.ranOut()) throw err
           lastError = (err as Error).message
           if (attempt < MAX_RETRIES) {
             const delay = retryDelay(attempt, { baseDelayMs: BASE_DELAY_MS, maxDelayMs: MAX_DELAY_MS })
+            patience.rest()
+            yield again(lastError, attempt + 1, MAX_RETRIES, delay)
             try { await sleep(delay, req.signal) } catch { break }
             continue
           }
@@ -148,6 +154,8 @@ export function openaiProvider(config: ProviderConfig): Provider {
           const retryAfter = parseRetryAfter(response)
           const delay = retryAfter ?? retryDelay(attempt, { baseDelayMs: BASE_DELAY_MS, maxDelayMs: MAX_DELAY_MS })
           lastError = `${status}: ${text.slice(0, 500)}`
+          patience.rest()
+          yield again(lastError, attempt + 1, MAX_RETRIES, delay)
           try { await sleep(delay, req.signal) } catch { break }
           continue
         }
@@ -188,7 +196,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
       const calls = new Map<string, { id: string; name: string; arguments: string }>()
       let lastCallKey: string | undefined
 
-      for await (const payload of readSSE(response)) {
+      for await (const payload of readSSE(response, patience.heard)) {
         let chunk: {
           choices?: Array<{
             delta?: {
@@ -277,7 +285,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
       }
       if (cut && thought && room === NORMAL_ROOM) room = MORE_ROOM
       yield { type: 'done', result, usage: usage ?? emptyUsage('provider') }
-    },
+    }),
   }
 }
 

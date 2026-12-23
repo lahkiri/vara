@@ -469,6 +469,12 @@ export type EngineEvent =
   | { type: 'state'; state: SessionState; reason?: string }
   | { type: 'text'; delta: string }
   | { type: 'thinking'; text: string }
+  /**
+   * What the run waits for when nothing else is said: the model was asked (`asking`), or the request did not get
+   * through and goes out again after `inMs` (`again`, with the kind and the words of the failure). Live only, like
+   * `thinking`: the session view carries the current one (`waiting`), the log does not keep them.
+   */
+  | { type: 'model_wait'; phase: 'asking' | 'again'; model: string; code?: string; reason?: string; attempt?: number; of?: number; inMs?: number }
   | { type: 'tool_start'; name: string; args: string; id: string }
   | { type: 'tool_end'; id: string; name: string; ok: boolean; output: string; truncated?: boolean }
   | { type: 'turn'; turn: number }

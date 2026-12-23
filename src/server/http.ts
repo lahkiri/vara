@@ -670,7 +670,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const body = method === 'GET' || method === 'DELETE' ? {} : await readBody(req)
       const r = await opts.manager.route(method, parts.slice(2), body)
       const value = r.ok && parts[2] === 'skills' && Array.isArray(r.value) ? describedIn(clientOf(req).client?.lang, r.value as Array<{ name: string; description: string; source: string }>) : r.ok ? r.value : undefined
-      return r.ok ? json(res, 200, value) : json(res, r.status, { error: r.error })
+      return r.ok ? json(res, 200, value) : json(res, r.status, { error: r.error, ...(r.code ? { code: r.code } : {}), ...(r.provider ? { provider: r.provider } : {}) })
     }
 
     /* ---- owner administration ---- */

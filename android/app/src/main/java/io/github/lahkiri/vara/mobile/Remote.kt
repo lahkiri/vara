@@ -13,6 +13,7 @@ import io.github.lahkiri.vara.mobile.ui.Conn
 import io.github.lahkiri.vara.mobile.ui.InboxItem
 import io.github.lahkiri.vara.mobile.ui.Place
 import io.github.lahkiri.vara.mobile.ui.PlanPoint
+import io.github.lahkiri.vara.mobile.ui.ModelWait
 import io.github.lahkiri.vara.mobile.ui.Question
 import io.github.lahkiri.vara.mobile.ui.SessionItem
 import org.json.JSONArray
@@ -297,6 +298,7 @@ class RemoteTranscript(
 
     /** What stopped it and what it plans, as the host says now. */
     private fun standing(view: JSONObject) {
+        waiting = view.optJSONObject("waiting")?.let { w -> wait(w, runCatching { Instant.parse(w.optString("since")).toEpochMilli() }.getOrDefault(0).coerceIn(System.currentTimeMillis() - 3_600_000, System.currentTimeMillis())) } ?: waiting?.takeIf { view.optString("state") == "running" }
         problem = view.optJSONObject("problem")?.let { Problem(it.optString("code"), it.optString("detail").ifEmpty { null }) }
         plan = view.optJSONArray("plan")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { PlanPoint(it.optString("text"), it.optString("status")) } } } ?: emptyList()
     }
@@ -337,9 +339,23 @@ class RemoteTranscript(
 
     private fun at(e: JSONObject): Long = runCatching { Instant.parse(e.optString("at")).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
 
+    /** What the run waits for (host.ts `waiting`, the `model_wait` event). Counted on this phone's clock. */
+    private var waiting: ModelWait? = null
+    private fun wait(w: JSONObject, since: Long) = ModelWait(
+        w.optString("phase") == "again", w.optString("model"), since,
+        w.optString("code").ifEmpty { null }, w.optString("reason").ifEmpty { null }, w.optInt("attempt", 1), w.optInt("of", 1), w.optLong("inMs"),
+    )
+
     /** Applies one live event. Returns true when the screen should re-read the session (cost, resync). */
     fun event(e: JSONObject): Boolean {
         when (e.optString("type")) {
+            "model_wait" -> waiting = wait(e, System.currentTimeMillis())
+            "thinking" -> if (waiting?.heard != true) waiting = ModelWait(false, waiting?.model ?: model.orEmpty(), waiting?.since ?: System.currentTimeMillis(), heard = true)
+            "text", "tool_start", "state", "completed" -> waiting = null
+        }
+        when (e.optString("type")) {
+            // Another provider is in use now: this chat goes on with its model.
+            "model_changed" -> { model = e.optString("model").ifEmpty { model }; return true }
             "permissions" -> permissions = e.optString("permissions").ifEmpty { permissions }
             "project_untrusted" -> projectOff = files(e.optJSONArray("files")).ifEmpty { projectOff }
             "outside_read" -> outside = outside ?: e.optString("by").ifEmpty { null }?.let { Outside(e.optString("kind"), e.optString("detail").ifEmpty { null }, it) }
@@ -451,6 +467,7 @@ class RemoteTranscript(
             folder = folder,
             folderRefused = folderRefused,
             problem = problem?.takeIf { state != "running" },
+            waiting = waiting?.takeIf { state == "running" },
             agentRuns = agentRuns,
             plan = plan,
         )

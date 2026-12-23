@@ -24,6 +24,9 @@ object Problems {
         "model_gone" to (R.string.pb_model_gone to R.string.pb_model_gone_h),
         "provider_busy" to (R.string.pb_provider_busy to R.string.pb_provider_busy_h),
         "provider_down" to (R.string.pb_provider_down to R.string.pb_provider_down_h),
+        "provider_silent" to (R.string.pb_provider_silent to R.string.pb_provider_silent_h),
+        "wrong_provider" to (R.string.pb_wrong_provider to R.string.pb_wrong_provider_h),
+        "wrong_address" to (R.string.pb_wrong_address to R.string.pb_wrong_address_h),
         "context_full" to (R.string.pb_context_full to R.string.pb_context_full_h),
         "declined" to (R.string.pb_declined to R.string.pb_declined_h),
         "you_paused" to (R.string.pb_you_paused to null),
@@ -82,6 +85,9 @@ object Problems {
         e is java.net.SocketTimeoutException || e is java.net.ConnectException || e is java.net.UnknownHostException -> Said(c.getString(R.string.err_unreachable))
         else -> Said(e.message?.ifBlank { null } ?: c.getString(R.string.err_generic))
     }
+
+    /** The provider a refused key belongs to, when the host could tell. */
+    fun provider(body: String): String? = runCatching { JSONObject(body) }.getOrNull()?.optString("provider")?.ifBlank { null }
 
     /** The host's answer to a refused call: its message and, on newer hosts, the kind. */
     fun read(status: Int, body: String): Pair<String, String?> {

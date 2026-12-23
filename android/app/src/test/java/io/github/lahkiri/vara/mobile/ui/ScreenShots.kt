@@ -185,6 +185,10 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         HomeScreen(HomeState(emptyList(), host = Fixtures.host, phoneReady = true), home)
     }
 
+    /** The model was asked 42 seconds ago and said nothing: who, for how long, and how to stop. */
+    @Test fun chatWaiting() = shot { ChatScreen(hostChat(running = true).copy(state = "running", waiting = ModelWait(false, "deepseek/deepseek-chat", System.currentTimeMillis() - 42_000)), host.copy(pickModel = {})) }
+    @Test fun chatAskingAgain() = shot { ChatScreen(hostChat(running = true).copy(state = "running", waiting = ModelWait(true, "deepseek/deepseek-chat", System.currentTimeMillis(), code = "provider_busy", attempt = 2, of = 3, inMs = 8_000)), host.copy(pickModel = {})) }
+
     @Test fun chatThinking() = shot {
         ChatScreen(Fixtures.phoneChat(ar).copy(running = true, approvals = emptyList(), items = listOf(ChatItem.User("u", if (ar) "مرحبا" else "Hello")), budgetUsd = -1.0), ChatActions({}, { _, _ -> }, { _, _, _ -> }, {}, {}, setLimit = {}, pickModel = {}))
     }
@@ -372,7 +376,17 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         )
     }
 
-    @Test fun hostAddProvider() = shot { HostAddProviderScreen(provState, HostAddActions({}, { _, _ -> }, { _, _, _, _, _ -> })) }
+    @Test fun hostAddProvider() = shot { HostAddProviderScreen(provState, HostAddActions({}, { _, _ -> })) }
+
+    /** A key of another service in a ready-made provider: nothing was saved, and the way on is one tap. */
+    @Test fun hostAddRefused() = shot {
+        val said = io.github.lahkiri.vara.mobile.Said("DeepSeek refused the key", null, "401: Authentication Fails, Your api key is invalid")
+        HostAddProviderScreen(provState.copy(refused = ProviderRefusal("key_refused", said)), HostAddActions({}, { _, _ -> }))
+    }
+    @Test fun hostAddNoAnswer() = shot {
+        val said = if (ar) io.github.lahkiri.vara.mobile.Said("لم يُجب DeepSeek", "انقطع الاتصال أو الخدمة متوقفة. إعادة المحاولة تنجح غالبًا.", "timeout") else io.github.lahkiri.vara.mobile.Said("DeepSeek did not answer", "The connection dropped or the service is down. Trying again usually works.", "timeout")
+        HostAddProviderScreen(provState.copy(refused = ProviderRefusal("provider_down", said)), HostAddActions({}, { _, _ -> }))
+    }
 
     /* ---- skills, proposals and MCP servers, native ---- */
 

@@ -172,11 +172,14 @@ private fun StartBar(s: HomeState, a: HomeActions) {
     var picks by remember { mutableStateOf<List<PickedFile>>(emptyList()) }
     var place by rememberSaveable { mutableStateOf(s.startPlace) }
     var mode by rememberSaveable { mutableStateOf("build") }
-    var model by rememberSaveable(place) { mutableStateOf<String?>(null) }
     var folder by rememberSaveable(place) { mutableStateOf<String?>(null) }
     var workspace by rememberSaveable(place) { mutableStateOf<String?>(null) }
     var sheet by rememberSaveable { mutableStateOf(false) }
     val set = if (place == Place.PHONE) s.phoneStart else s.hostStart
+    // A model picked for one message is forgotten when another becomes the one in use, or when it is no longer offered:
+    // kept, it went to the new provider until the app was closed.
+    var picked by rememberSaveable(place, set.model) { mutableStateOf<String?>(null) }
+    val model = picked?.takeIf { p -> set.models.any { it.id == p } }
     val choice = StartChoice(mode, model, folder, workspace)
     val ready = (draft.isNotBlank() || picks.isNotEmpty()) && !s.starting
     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
@@ -193,7 +196,7 @@ private fun StartBar(s: HomeState, a: HomeActions) {
             StartSheetState(place, s.host?.name, set, choice, s.linux, s.workspaces, s.browse),
             StartSheetActions(
                 place = { place = it }, connect = { sheet = false; a.connect() },
-                choose = { mode = it.mode; model = it.model; folder = it.folder; workspace = it.workspace },
+                choose = { mode = it.mode; picked = it.model; folder = it.folder; workspace = it.workspace },
                 models = { sheet = false; a.models(place) }, browse = { a.browse(place, it) }, installLinux = a.installLinux,
             ),
         )

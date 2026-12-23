@@ -59,6 +59,7 @@ import io.github.lahkiri.vara.mobile.ui.HostSkillActions
 import io.github.lahkiri.vara.mobile.ui.HostSkillsActions
 import io.github.lahkiri.vara.mobile.ui.HostSkillsState
 import io.github.lahkiri.vara.mobile.ui.HostView
+import io.github.lahkiri.vara.mobile.ui.ProviderRefusal
 import io.github.lahkiri.vara.mobile.ui.HostWorkspaceEditActions
 import io.github.lahkiri.vara.mobile.ui.HostWorkspaceEditState
 import io.github.lahkiri.vara.mobile.ui.HostWorkspacesActions
@@ -101,6 +102,9 @@ sealed interface HostPage {
     data object Limits : HostPage
     data object About : HostPage
 }
+
+/** Kinds of refusal that come from the provider being added, not from the host. */
+private val ASKED = setOf("key_refused", "wrong_provider", "wrong_address", "model_gone", "provider_down", "provider_silent", "declined", "unknown")
 
 /**
  * The native settings of one VARA host (the computer or the phone's Linux). Holds what the screens show and makes
@@ -157,6 +161,9 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         private set
     var error by mutableStateOf<Said?>(null)
         private set
+    /** Why the provider being added was refused, and whose key it was when that is known. */
+    var refused by mutableStateOf<ProviderRefusal?>(null)
+        private set
 
     val view: HostView get() = HostView(target, name())
     private val shownName: String get() = when (target) { HostTarget.LINUX -> act.getString(R.string.hs_linux_name); HostTarget.PHONE -> act.getString(R.string.place_phone); HostTarget.COMPUTER -> name() }
@@ -184,7 +191,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
             val r = runCatching(job)
             App.main.post {
                 busy = false
-                r.fold({ done(it); if (target == HostTarget.PHONE) act.phoneModelsChanged() }) { e -> error = problemOf(e) }
+                r.fold({ done(it); if (it is HostProviders) act.modelsChanged() }) { e -> error = problemOf(e) }
             }
         }
     }
@@ -222,7 +229,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     }
 
     fun hubState() = HostHubState(view, providers?.activeModel?.ifBlank { null }, busy, error, proposals.size)
-    fun providersState() = HostProvidersState(view, providers, cheap, busy, error)
+    fun providersState() = HostProvidersState(view, providers, cheap, busy, error, refused)
 
     fun hubActions(nav: (HostPage?) -> Unit) = HostHubActions(
         back = { nav(null) },
@@ -283,13 +290,48 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
 
     fun agentActions(nav: (HostPage?) -> Unit) = HostAgentActions({ nav(null) }, ::patchAgent, ::loadAgent)
 
-    fun providersActions(nav: (HostPage?) -> Unit) = HostProvidersActions({ nav(null) }, { nav(HostPage.Provider(it)) }, { error = null; nav(HostPage.AddProvider) }, ::load)
+    fun providersActions(nav: (HostPage?) -> Unit) = HostProvidersActions({ nav(null) }, { nav(HostPage.Provider(it)) }, { error = null; refused = null; nav(HostPage.AddProvider) }, ::load)
 
     fun addActions(nav: (HostPage?) -> Unit) = HostAddActions(
         back = { nav(null) },
-        preset = { p, key -> run({ api.addPreset(p.name, key) }) { providers = it; act.toast(act.getString(R.string.pr_added, p.label)); nav(null); nav(HostPage.Provider(p.name)) } },
-        custom = { n, type, base, keyless, key -> run({ api.addCustom(n, type, base, keyless, key) }) { providers = it; act.toast(act.getString(R.string.pr_added, n)); nav(null); nav(HostPage.Provider(n)) } },
+        add = { p, check -> addProvider(p, check, nav) },
+        edited = { refused = null; error = null },
     )
+
+    /** The provider is asked before it is kept ([check]); what works is in use at once, and the screen says with which model. */
+    private fun addProvider(p: NewProvider, check: Boolean, nav: (HostPage?) -> Unit) {
+        busy = true
+        error = null
+        refused = null
+        App.io.execute {
+            val r = runCatching { api.add(p, check) }
+            App.main.post {
+                busy = false
+                r.onSuccess { now ->
+                    providers = now
+                    act.modelsChanged()
+                    val label = now.providers.firstOrNull { it.name == p.name }?.label ?: p.name
+                    val works = now.proven
+                    act.toast(when {
+                        works?.note != null -> Problems.say(act, Problem(works.note), label).title
+                        works?.model != null -> act.getString(R.string.pr_works, label, works.model)
+                        works != null -> act.getString(R.string.pr_works_pick, label)
+                        else -> act.getString(R.string.pr_added, label)
+                    })
+                    nav(null)
+                    nav(HostPage.Provider(p.name))
+                }.onFailure { e ->
+                    val (code, owner) = when (e) {
+                        is HttpError -> e.code to e.provider
+                        is io.github.lahkiri.vara.mobile.linux.LinuxLink.Refused -> e.code to e.provider
+                        else -> null to null
+                    }
+                    val label = p.preset?.let { n -> providers?.presets?.firstOrNull { it.name == n }?.label } ?: p.name
+                    if (code in ASKED) refused = ProviderRefusal(code!!, Problems.say(act, Problem(code, e.message), label), owner) else error = problemOf(e)
+                }
+            }
+        }
+    }
 
     fun providerActions(name: String, nav: (HostPage?) -> Unit): HostProviderActions {
         val label = providers?.providers?.firstOrNull { it.name == name }?.label ?: name

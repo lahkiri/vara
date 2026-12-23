@@ -44,13 +44,16 @@ class LinuxLinkTest {
     }
 
     @Test fun anAddedProviderGetsItsKeyReplacedAndACompatibleOneIsCustom() {
-        val state = JSONObject("""{"active":{"name":"openai"},"providers":[{"name":"openai","key":"none"},{"name":"openrouter","key":"vault"}]}""")
+        val state = JSONObject("""{"active":{"name":"openai"},"providers":[{"name":"openai","key":"none"},{"name":"openrouter","key":"vault"}],"presets":[{"name":"openai"},{"name":"openrouter"}]}""")
         val p1 = LinuxLink.plan("openrouter", "openai", "deepseek/x", "https://openrouter.ai/api/v1", state)
         assertEquals("PUT" to "/api/manage/providers/openrouter/key", p1[0].method to p1[0].path)
         val p2 = LinuxLink.plan("my-server", "openai", "m", "https://llm.example.com/v1", state)
         assertEquals("https://llm.example.com/v1", p2[0].body!!.getJSONObject("custom").getString("baseUrl"))
         assertEquals("my-server", p2[2].body!!.getString("name"))
         assertTrue(p2[1].optional)
+        // Corrected on the phone while it is there already: the address goes with the key, which must not reach the old one.
+        val again = LinuxLink.plan("mine", "openai", "m", "https://new.example.com/v1", JSONObject("""{"active":{"name":"mine"},"providers":[{"name":"mine","key":"vault"}],"presets":[{"name":"openrouter"}]}"""))
+        assertEquals("POST" to "https://new.example.com/v1", again[0].method to again[0].body!!.getJSONObject("custom").getString("baseUrl"))
     }
 
     @Test fun refusesPathsThatLeaveTheApi() {
