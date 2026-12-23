@@ -76,8 +76,8 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
 | **`src/` total** | **191** | **39,176** | |
 | `ui/src/` | 84 | 16,065 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 83 Kotlin files | 20,180 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
-| `tests/` | 170 test files | 24,155 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `android/app/` | 85 Kotlin files | 20,266 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
+| `tests/` | 171 test files | 24,215 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 

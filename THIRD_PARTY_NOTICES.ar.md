@@ -71,14 +71,14 @@
 
 | ماذا | أين | الرخصة |
 | --- | --- | --- |
-| [proot](https://github.com/termux/proot) ومحمّله، من Termux، بلا تغيير في كوده | تطبيق أندرويد: يشغّل لينكس بلا root | GPL-2.0 |
-| [talloc](https://talloc.samba.org)، مكتبة الذاكرة التي يستعملها proot | تطبيق أندرويد | LGPL-3.0 |
-| بقية ملفات التطبيق الأصلية، بإصداراتها وكيف يُعاد بناء كل منها | [android/native/README.md](android/native/README.md) | كما هو مذكور هناك |
-| AndroidX وJetpack Compose | تطبيق أندرويد | Apache-2.0 |
+| [proot](https://github.com/termux/proot) ومحمّله، من Termux، بلا تغيير في كوده | تطبيق أندرويد: يشغّل لينكس بلا root | GPL-2.0-or-later |
+| [talloc](https://talloc.samba.org)، مكتبة الذاكرة التي يستعملها proot | تطبيق أندرويد | LGPL-3.0-or-later |
+| [libandroid-shmem](https://github.com/termux/libandroid-shmem)، ذاكرة مشتركة لـ proot | تطبيق أندرويد | BSD-3-Clause |
+| AndroidX وJetpack Compose وKotlin وkotlinx.coroutines | تطبيق أندرويد | Apache-2.0 |
 | خطوط IBM Plex Sans وPlex Mono وPlex Sans Arabic وBricolage Grotesque | واجهة المتصفح والتطبيق | SIL Open Font License، والنصوص في [ui/fonts](ui/fonts) |
 | [Node.js](https://github.com/nodejs/node/blob/main/LICENSE) | حزم ويندوز وماك ولينكس | MIT، مع رخص أجزائه |
 
-يعمل proot برنامجًا مستقلًا، وVARA غير مربوط به برمجيًا. وأنظمة لينكس التي يستطيع الهاتف تثبيتها (Alpine وUbuntu) ليست في التطبيق: ينزّلها من خوادمها.
+يعمل proot برنامجًا مستقلًا، وVARA غير مربوط به برمجيًا. والمصدر الكامل لـ proot وtalloc وlibandroid-shmem بالإصدارات المنشورة نفسها في [android/native/sources](android/native/sources/README.md) وفي صفحة كل إصدار باسم `vara-native-sources.tar.gz`. ويعرض التطبيق نص كل رخصة في الإعدادات ← التراخيص، وتحملها حزم ويندوز وماك ولينكس في `THIRD_PARTY_LICENSES.txt`، ويحملها `vara.mjs` في آخره. وأنظمة لينكس التي يستطيع الهاتف تثبيتها (Alpine وUbuntu) ليست في التطبيق: ينزّلها من خوادمها.
 
 ---
 

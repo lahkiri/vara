@@ -563,6 +563,9 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
 
     @Test fun devicesUnpaired() = shot { DevicesScreen(DevicesState(null), DevicesActions({}, {}, {}, {}, {})) }
 
+    @Test fun licences() = shot { LicencesScreen({}, {}, {}) }
+    @Test fun licenceText() = shot { io.github.lahkiri.vara.mobile.Licences.ALL[1].let { l -> LicenceTextScreen(l, java.io.File("src/main/assets/licenses/${l.files[0]}").readText()) {} } }
+
     @Test fun settings() = shot { SettingsScreen(SettingsState(lang, "system", true, Fixtures.provider, 0.5, 48_000, "0.7.0", 1, linux = if (ar) "يعمل (Alpine)" else "Running (Alpine)", computerName = "studio-pc", computerConn = Conn.LIVE), SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, computer = {}, linuxSettings = {})) }
 
     private val own get() = HostOwnState(

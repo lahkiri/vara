@@ -124,6 +124,11 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "../release/out/vara-mobile-$V.apk"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "../release/out/vara-mobile-$V.apk" | head -3
           rm -f "$RUNNER_TEMP/release.jks"
+          # The licences ask for it: every text inside the app, and the source of what it carries beside it.
+          cd ..
+          (cd android/native/sources && sha256sum -c SHA256SUMS)
+          for f in android/app/src/main/assets/licenses/*.txt; do unzip -p "release/out/vara-mobile-$V.apk" "assets/licenses/$(basename "$f")" | cmp - "$f"; done
+          tar -czf release/out/vara-native-sources.tar.gz -C android native
       - uses: actions/upload-artifact@v4
         with:
           name: package-android

@@ -85,6 +85,12 @@
     <string name="s_unpair_go">فك الربط</string>
     <string name="s_unpair_confirm">فك الربط؟ ستحتاج إلى الربط من جديد برمز جديد.</string>
     <string name="s_version">التطبيق %1$s، البروتوكول %2$d</string>
+    <string name="lic_title">التراخيص</string>
+    <string name="lic_row">ما بُني به VARA، ومصدره</string>
+    <string name="lic_intro">VARA برنامج حر برخصة MIT. ويحمل معه هذه البرامج والمكتبات والخطوط من آخرين. اضغط على أي منها لقراءة رخصته.</string>
+    <string name="lic_source">الكود المصدري</string>
+    <string name="lic_source_open">افتح صفحة هذا الإصدار</string>
+    <string name="lic_source_body">فيها المصدر الكامل لـ proot وtalloc وlibandroid-shmem باسم ⁦vara-native-sources.tar.gz⁩</string>
     <string name="cost_unknown">التكلفة غير معروفة</string>
     <string name="cost_at_least">على الأقل $%1$s</string>
     <string name="cost_is">$%1$s</string>

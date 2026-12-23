@@ -14,7 +14,7 @@
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -74,11 +74,20 @@ for (const dir of [...pkgDirs].sort()) {
   const text = licenseOf(dir) ?? `(no license file shipped by the package; declared license: ${typeof info.license === 'string' ? info.license : JSON.stringify(info.license)})`
   notices.push(`${'='.repeat(78)}\n${info.name}@${info.version}  -  ${typeof info.license === 'string' ? info.license : 'see below'}\n${info.repository?.url ?? info.homepage ?? ''}\n${'='.repeat(78)}\n${text}\n`)
 }
-writeFileSync(
-  join(app, 'THIRD_PARTY_LICENSES.txt'),
-  `VARA is MIT licensed (see LICENSE). This package bundles the following open-source components,\nand the Node.js runtime (node / node.exe; license: https://github.com/nodejs/node/blob/main/LICENSE).\n\n${notices.join('\n')}`,
-)
-console.log(`licenses: ${pkgDirs.size} bundled packages listed`)
+// The browser interface carries its fonts, so their licence travels with it as well.
+const section = (title, text) => `${'='.repeat(78)}\n${title}\n${'='.repeat(78)}\n${text.trim()}\n`
+const fonts = readdirSync(join(root, 'ui', 'fonts')).filter((f) => /^OFL-.*\.txt$/.test(f)).sort()
+if (!fonts.length) throw new Error('the font licences are missing (ui/fonts/OFL-*.txt)')
+for (const f of fonts) notices.push(section(`${f.slice(4, -4).replaceAll('-', ' ')} (font)  -  SIL Open Font License 1.1`, readFileSync(join(root, 'ui', 'fonts', f), 'utf8')))
+// Node.js ships its licence beside the program: ../LICENSE on Linux and macOS, ./LICENSE on Windows.
+const nodeLicence = [join(dirname(process.execPath), '..', 'LICENSE'), join(dirname(process.execPath), 'LICENSE')].find((f) => existsSync(f) && /Node\.js/.test(readFileSync(f, 'utf8')))
+if (!nodeLicence && process.env.CI) throw new Error('the licence of the Node.js in this package was not found beside it')
+const nodeText = nodeLicence ? section(`Node.js ${process.version}  -  MIT, with the licences of its own parts`, readFileSync(nodeLicence, 'utf8')) : 'Node.js: https://github.com/nodejs/node/blob/main/LICENSE\n'
+const head = 'VARA is MIT licensed (see LICENSE). '
+writeFileSync(join(app, 'THIRD_PARTY_LICENSES.txt'), `${head}This package also contains these open-source components and the Node.js runtime.\n\n${notices.join('\n')}\n${nodeText}`)
+// vara.mjs is also published alone (the phone's Linux and Docker fetch it): it carries the same texts itself.
+appendFileSync(join(app, 'vara.mjs'), `\n/*\n${`${head}\n\n${readFileSync(join(root, 'LICENSE'), 'utf8').trim()}\n\nThis file also contains these open-source components.\n\n${notices.join('\n')}`.replaceAll('*/', '* /')}\n*/\n`)
+console.log(`licenses: ${pkgDirs.size} bundled packages, ${fonts.length} fonts, Node.js ${nodeLicence ? 'with its text' : 'by link only (not a release)'}`)
 
 // 2. The runtime and launchers.
 const nodeName = process.platform === 'win32' ? 'node.exe' : 'node'

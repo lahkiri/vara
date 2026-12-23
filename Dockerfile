@@ -32,6 +32,8 @@ WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
+COPY ui/fonts/OFL-*.txt ./licenses/
 # `docker exec vara vara doctor`: the same command as everywhere else.
 RUN printf '#!/bin/sh\nexec node /app/dist/cli.js "$@"\n' > /usr/local/bin/vara && chmod 755 /usr/local/bin/vara
 # Not root: the `node` user (uid 1000) owns the data and the working folder.
