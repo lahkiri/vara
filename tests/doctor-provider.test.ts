@@ -25,4 +25,12 @@ describe('doctor asks the provider instead of trusting that a key exists', () =>
     const r = await checkModel(ep, 'm', reply(429, { error: { message: 'rate limited' } }))
     expect(providerVerdict('p · m', r)).toMatchObject({ ok: false, optional: true })
   })
+
+  it('does not blame the key when the provider only says nothing', async () => {
+    const silent = (async () => { throw Object.assign(new Error('aborted'), { name: 'TimeoutError' }) }) as unknown as typeof fetch
+    const v = providerVerdict('p · m', await checkModel(ep, 'm', silent))
+    expect(v).toMatchObject({ ok: false, optional: true })
+    expect(v.detail).toMatch(/no answer within \d+ seconds/)
+    expect(v.detail).not.toMatch(/key/)
+  })
 })

@@ -9,7 +9,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ## Unreleased (on dev)
 **In short:** proof the agent asks itself for, long work that costs less, and files up to 500 MB
 
-- **Fixed: finished and tested work could read "nothing was proven".** Real models name the check in a sentence, shorten its output with `| tail`, or write one more file after the tests. VARA now recognises the check in its own record, and when files changed after it, runs it again itself on the final files, without another model request. If it fails there, the work is not accepted.
+- **Fixed: finished and tested work could read "nothing was proven".** Real models name the check in a sentence, shorten its output with `| tail`, or write one more file after the tests. VARA now recognises the check in its own record, and when files changed after it, runs it again itself on the final files, without another model request. If it fails there, the work is not accepted. Two checks in one line (`npm test | tail && npm run lint`) are read as two.
 - **Fixed: failed tests behind a pipe could count as passed.** `npm test | tail` succeeds whatever the tests did. VARA now reads the result in the output, and says "only VARA says so" when the output does not tell.
 - **Fixed: pages in the app's preview were laid out with no height,** so full-page backgrounds and games that fill the screen looked broken.
 - **The agent asks itself for proof.** When files changed and nothing it did could have shown a mistake, VARA asks it once for a real check before it accepts the work. And a green result that is weaker than it looks says so under "Worth a look": tests changed in the same session, tests switched off, or a run in which no test ran.
@@ -18,6 +18,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 - **A lost connection no longer ends the work.** The request is sent again after 2, 8 and 20 seconds. A provider that says a request is too long teaches VARA its real limit, and the work goes on.
 - **Files up to 500 MB, 20 in a message** (50 MB each from a guest), instead of 8 MB and 6. They are sent from the disk piece by piece, from the app, the browser and the terminal.
 - **Fixed: an approval card stayed after its time ran out,** and answering it said "no such request". The card now goes away by itself and says that the time ran out and nothing was run, also after VARA was restarted.
+- **Fixed: a slow provider was reported as broken.** `vara doctor` and the model check now wait 45 seconds, and call silence "not sure" instead of blaming the key.
 - **Copy and share any message.** Small buttons under each one, yours and the agent's. In the app a long press opens the choices; in the browser it copies at once.
 - **Fixed: mixed Arabic and English lines were in the wrong order** when they started with a file name or code, and code inside bold text lost its look.
 - **The agent knows what it is.** Asked who made it, it tells VARA (open source, with the address of its code) apart from the model you chose.
