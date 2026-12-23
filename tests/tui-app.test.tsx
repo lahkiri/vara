@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import React from 'react'
 import { render, cleanup } from 'ink-testing-library'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import type { Provider, ProviderRequest, ProviderEvent, AssistantTurn } from '../src/llm/provider.js'
 import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
 import { App } from '../src/tui/App.js'
@@ -22,6 +25,14 @@ const CTRL_W = '\x17'
 const CTRL_G = '\x07'
 const CTRL_O = '\x0f'
 const RIGHT = '\x1b[C'
+
+// A folder of its own: this repository has an AGENTS.md, so VARA would first ask whether to trust it.
+const folder = mkdtempSync(join(tmpdir(), 'vara-tui-'))
+vi.spyOn(process, 'cwd').mockReturnValue(folder)
+afterAll(() => {
+  vi.restoreAllMocks()
+  rmSync(folder, { recursive: true, force: true })
+})
 
 afterEach(() => {
   cleanup()

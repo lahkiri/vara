@@ -57,7 +57,7 @@ export const completeTool: Tool<{
         .describe('Numbers (as strings) of ALL active requirements covered, e.g. ["1","2"]'),
       changedFiles: z.array(z.string()).optional().describe('Files you created or modified'),
       proof: z
-        .array(z.object({ requirement: z.string().max(4), files: z.array(z.string().max(300)).max(12).optional(), check: z.string().max(500).optional() }))
+        .array(z.object({ requirement: z.string().max(4).describe('Its number only: "1"'), files: z.array(z.string().max(300)).max(12).optional(), check: z.string().max(500).optional().describe('The exact command, as you ran it in this session') }))
         .max(40)
         .optional()
         .describe('Per requirement: files changed ("a.ts:18-19") and the exact command you ran that checks it'),

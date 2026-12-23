@@ -27,6 +27,22 @@ export interface ProofPoint {
   check?: { state: CheckState; command?: string; at?: string; /** The same command failed before the files were changed, and passes now. */ failedBefore?: true }
 }
 
+/**
+ * What makes a green check worth less, seen by VARA itself in what the agent did. Never hidden, never a verdict: the
+ * person decides whether changing that test was right.
+ */
+export interface ProofDoubt {
+  kind:
+    /** Lines that asserted something were taken out of tests that were there, or changed. */
+    | 'tests-changed'
+    /** Tests were switched off, or a failure was told to be ignored. */
+    | 'tests-off'
+    /** The command ended well and ran no test at all. */
+    | 'nothing-ran'
+  files?: string[]
+  command?: string
+}
+
 export interface Proof {
   points: ProofPoint[]
   proven: number
@@ -34,6 +50,8 @@ export interface Proof {
   notChecked: string[]
   outside: Array<{ what: string; files: string[] }>
   example?: { title: string; before: string; after: string }
+  /** Absent when there is nothing to doubt. */
+  doubts?: ProofDoubt[]
 }
 
 /** The one requirement a session starts with when nobody listed any: the request itself. */
@@ -73,11 +91,16 @@ export function bare(command: string): string {
 
 const FAILED = /\b[1-9]\d* (?:failed|failing|failures?|errors?)\b|^\W*fail(?:ed)?:? [1-9]|^not ok\b|\berror TS\d+|\bFAIL\b|\bAssertionError\b|^✖ /m
 const PASSED = /\b[1-9]\d* (?:passed|passing|pass)\b|^\W*pass(?:ed)?:? [1-9]|^ok \d+|\btest result: ok\b|^OK\b/m
+const ranNothing = (output: string): boolean => /^\W*tests?:? +0\b|\bno tests? (?:found|ran|to run)\b|\bcollected 0 items\b|\b0 (?:tests|passing)\b/im.test(output) && !PASSED.test(output)
 /**
  * Did it pass? The exit code says so, except behind a pipe or an `echo`, where it is the code of the last program and
  * `npm test | tail` succeeds whatever the tests did. There the output has to show tests that passed and none that failed.
  */
 function passed(command: string, ok: boolean, output: string): boolean | null {
+  // "0 tests", all of them green.
+  if (ok && ranNothing(output)) return null
+  // `curl … | grep -q Total`: here the last program IS the check. Not behind a test run, whose words for failure match too.
+  if (ok && /\|\s*grep\s+(?:-\w+\s+)*-\w*q/.test(command) && !CHECKS.test(bare(command))) return true
   if (!ok || bare(command) === same(command).replace(/\s*2>&1\s*$/, '').replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*)+/, '') || /pipefail/.test(command)) return ok
   return FAILED.test(output) ? false : PASSED.test(output) ? true : null
 }
@@ -129,6 +152,91 @@ export function staleChecks(s: Pick<Session, 'transcript' | 'evidence' | 'active
   return out.slice(0, most)
 }
 
+const TEST_FILE = /(?:^|[\\/])(?:tests?|__tests__|spec|specs)[\\/]|[._-](?:test|spec)\.\w+$|(?:^|[\\/])test_[^\\/]+$|_test\.\w+$/i
+const ASSERTS = /\b(?:expect|assert\w*|should|require\.\w+|EXPECT_\w+|ASSERT_\w+)\b/
+const OFF = /\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|test)\(|@pytest\.mark\.(?:skip|xfail)|@unittest\.skip|\bt\.Skip\(|#\[ignore\]|@(?:Ignore|Disabled)\b|--passWithNoTests|\|\| *true\b|continue-on-error: *true/
+
+/** Reads the agent's own changes for what would make a passing check mean less. */
+export function doubtsOf(s: Pick<Session, 'transcript' | 'evidence'>, checks: string[]): ProofDoubt[] {
+  const ok = new Set(s.transcript.filter((m) => m.role === 'tool' && m.toolCallId && m.content.startsWith('[OK]')).map((m) => m.toolCallId))
+  const mine = new Set<string>()
+  const read = new Set<string>()
+  const changed = new Set<string>()
+  const off = new Set<string>()
+  for (const m of s.transcript)
+    for (const c of m.toolCalls ?? []) {
+      if (!ok.has(c.id) || !/^(?:read_file|write_file|edit_file)$/.test(c.name)) continue
+      let a: { path?: unknown; content?: unknown; oldString?: unknown; newString?: unknown }
+      try {
+        a = JSON.parse(c.arguments) as typeof a
+      } catch {
+        continue
+      }
+      const path = typeof a.path === 'string' ? a.path : ''
+      if (!path) continue
+      if (c.name === 'read_file') {
+        read.add(path)
+        continue
+      }
+      const before = typeof a.oldString === 'string' ? a.oldString : ''
+      const after = String((c.name === 'write_file' ? a.content : a.newString) ?? '')
+      if (c.name === 'write_file' && !read.has(path)) mine.add(path)
+      const tests = TEST_FILE.test(path)
+      if ((tests || /package\.json$|\.ya?ml$|(?:^|[\\/])Makefile$/.test(path)) && OFF.test(after) && !OFF.test(before)) off.add(path)
+      // A test it wrote itself in this session may change as often as it likes.
+      if (tests && !mine.has(path) && c.name === 'edit_file') {
+        const kept = new Set(after.split('\n').map((l) => l.trim()))
+        if (before.split('\n').some((l) => ASSERTS.test(l) && !kept.has(l.trim()))) changed.add(path)
+      }
+    }
+  const out: ProofDoubt[] = []
+  if (off.size) out.push({ kind: 'tests-off', files: [...off].slice(0, 5) })
+  if (changed.size) out.push({ kind: 'tests-changed', files: [...changed].slice(0, 5) })
+  const outputs = new Map(s.transcript.filter((m) => m.role === 'tool' && m.toolCallId).map((m) => [m.toolCallId!, m.content]))
+  for (const want of new Set(checks.map(bare))) {
+    let last = ''
+    for (const m of s.transcript)
+      for (const c of m.toolCalls ?? []) {
+        if (c.name !== 'shell') continue
+        try {
+          const command = (JSON.parse(c.arguments) as { command?: unknown }).command
+          if (typeof command === 'string' && bare(command) === want) last = outputs.get(c.id) ?? ''
+        } catch {
+          /* unreadable arguments say nothing */
+        }
+      }
+    if (last && ranNothing(last)) out.push({ kind: 'nothing-ran', command: want })
+  }
+  return out
+}
+
+/**
+ * What to tell an agent that claims more than VARA's record shows: point by point, what is missing and what would do.
+ * Empty when every point has its check.
+ */
+export function weakPoints(p: Proof): string[] {
+  const out: string[] = []
+  for (const x of p.points) {
+    if (x.proven) continue
+    const c = x.check
+    const why =
+      c?.state === 'failed'
+        ? `\`${c.command}\` failed the last time it ran.`
+        : c?.state === 'not-run'
+          ? `you name \`${c.command}\`, and it never ran in this session.`
+          : c?.state === 'before-last-change'
+            ? `\`${c.command}\` passed before your last change, not after it.`
+            : c?.command
+              ? `the result of \`${c.command}\` cannot be read: run it plainly, without a pipe, so its exit code counts.`
+              : 'no command in the record checks it.'
+    out.push(`${x.n}. "${x.text.slice(0, 160)}": ${why}`)
+  }
+  for (const d of p.doubts ?? [])
+    if (d.kind === 'tests-off') out.push(`Tests were switched off, or a failure is ignored, in ${d.files!.join(', ')}. Put that back, or say in outsideRequest why it had to be.`)
+    else if (d.kind === 'nothing-ran') out.push(`\`${d.command}\` ran no test at all: it proves nothing.`)
+  return out
+}
+
 export function proofOf(s: Pick<Session, 'transcript' | 'evidence' | 'activeRequirements' | 'completionClaim' | 'state'>): Proof {
   const claim = s.completionClaim
   const { runs, firstChange, lastChange } = runsOf(s)
@@ -165,6 +273,7 @@ export function proofOf(s: Pick<Session, 'transcript' | 'evidence' | 'activeRequ
     if (!check && claimed.has(String(n))) check = { state: 'reported' }
     return { n, text: pointText(text), claimed: claimed.has(String(n)), proven: s.state === 'completed' && claimed.has(String(n)) && check?.state === 'passed', files: mine?.files ?? [], ...(check ? { check } : {}) }
   })
+  const doubts = claim ? doubtsOf(s, points.flatMap((p) => (p.check?.command ? [p.check.command] : []))) : []
   return {
     points,
     proven: points.filter((p) => p.proven).length,
@@ -172,5 +281,6 @@ export function proofOf(s: Pick<Session, 'transcript' | 'evidence' | 'activeRequ
     notChecked: claim?.notChecked ?? [],
     outside: (claim?.outside ?? []).map((o) => ({ what: o.what, files: o.files ?? [] })),
     ...(claim?.example ? { example: claim.example } : {}),
+    ...(doubts.length ? { doubts } : {}),
   }
 }

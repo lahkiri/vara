@@ -1,3 +1,4 @@
+import { dirOf } from '../ui/src/md.js'
 import { describe, expect, it } from 'vitest'
 import { parseBlocks, parseInline, safeHref, type Block, type Inline } from '../ui/src/md'
 import { buildItems, changedFiles, formatCost, formatTokens, relativeTime, toolSummary, until } from '../ui/src/transcript'
@@ -210,5 +211,17 @@ describe('approval card model', () => {
     expect(ruleCovers(req, d({ ruleKind: 'prefix', editedDetail: 'npm testify' }))).toBe(false)
     expect(ruleCovers(req, d({ ruleKind: 'action', rulePattern: 'shell', editedDetail: 'anything' }))).toBe(true)
     expect(ruleCovers(req, d({ scope: 'action', duration: 'once', rulePattern: 'x' }))).toBe(true)
+  })
+})
+
+describe('the side a paragraph starts from', () => {
+  // The same cases as MdTest.kt in the app.
+  it('is the language of the words, not the first letter', () => {
+    expect(dirOf('`README.md:1` — «VARA — فيديو تعريفي 5 ثوانٍ»، ينتج `out/vara-ident.mp4`')).toBe('rtl')
+    expect(dirOf('package.json:13 هو الاعتماد الوحيد لهذه السكربتات')).toBe('rtl')
+    expect(dirOf('The word سلام means peace in Arabic')).toBe('ltr')
+    expect(dirOf('Run `npm test` again')).toBe('ltr')
+    expect(dirOf('`src/a.ts`')).toBe('auto')
+    expect(dirOf('شوف https://github.com/lahkiri/vara')).toBe('rtl')
   })
 })

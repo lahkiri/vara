@@ -534,6 +534,8 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
     override fun actions(nav: Nav) = ChatActions(
         back = nav::back,
         send = { text, picks -> send(text, picks, nav) },
+        copy = act::copyPlain,
+        share = act::shareText,
         decide = { aid, ok, decision -> rt.decide(aid, ok, decision) }, // the engine records the decision in the activity log
         pause = { rt.stop(id) },
         stop = { rt.stop(id) },

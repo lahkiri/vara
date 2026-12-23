@@ -18,6 +18,8 @@ import io.github.lahkiri.vara.mobile.AgentHint
 import io.github.lahkiri.vara.mobile.Mentions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +94,8 @@ data class ChatActions(
     val back: () -> Unit,
     val send: (String, List<PickedFile>) -> Unit,
     val decide: (approvalId: String, approve: Boolean, decision: ApprovalDecision) -> Unit,
+    val copy: (String) -> Unit = {},
+    val share: (String) -> Unit = {},
     /** The time of a request ran out while its card was on screen. */
     val expired: (approvalId: String) -> Unit = {},
     val pause: () -> Unit,
@@ -252,6 +256,8 @@ private fun Conversation(s: ChatState, a: ChatActions, modifier: Modifier) {
     LaunchedEffect(end, written) { if (follow) list.scrollToItem(end) }
     // Your own message always comes into view.
     LaunchedEffect(s.items.count { it is ChatItem.User }) { list.scrollToItem(end); follow = true }
+    var picked by remember { mutableStateOf<String?>(null) }
+    picked?.let { text -> MessageSheet(text, a) { picked = null } }
     Box(modifier.fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
             itemsIndexed(thread, key = { _, it -> it.key }) { i, shown ->
@@ -261,8 +267,8 @@ private fun Conversation(s: ChatState, a: ChatActions, modifier: Modifier) {
                     is Steps.Shown.Row -> StepRow(shown.step, joined)
                     is Steps.Shown.Folded -> FoldedSteps(shown, joined)
                     is Steps.Shown.One -> when (val item = shown.item) {
-                        is ChatItem.User -> UserMessage(item, s.agents)
-                        is ChatItem.Assistant -> AssistantText(item)
+                        is ChatItem.User -> UserMessage(item, s.agents, a) { picked = item.text }
+                        is ChatItem.Assistant -> AssistantText(item, a) { picked = item.text }
                         is ChatItem.Tool -> Unit // always a step (Steps.build)
                         is ChatItem.Notice -> NoticeLine(item)
                         is ChatItem.Proof -> if (item.view != null) Box(Modifier.padding(vertical = 12.dp)) {
@@ -308,19 +314,57 @@ private fun ProblemCard(s: ChatState, p: Problem, a: ChatActions) {
 }
 
 /** What the person asked: a quiet card across the thread. */
+/** What can be done with one message, small and quiet under it. Holding the message opens the same and more. */
 @Composable
-private fun UserMessage(m: ChatItem.User, agents: List<AgentHint> = emptyList()) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.medium).padding(horizontal = 14.dp, vertical = 11.dp)) {
-        if (m.author != null) Text(m.author, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 2.dp))
-        SelectionContainer { Text(withAgentTags(Md.isolate(m.text), agents), style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = if (m.queued) Vara.colors.soft else MaterialTheme.colorScheme.onSurface) }
-        if (m.queued) Text(stringResource(R.string.queued), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
+private fun MessageTools(text: String, a: ChatActions, modifier: Modifier = Modifier) {
+    Row(modifier) {
+        for ((icon, label, act) in listOf(Triple(VIcons.Copy, R.string.copy, a.copy), Triple(VIcons.Share, R.string.ms_share, a.share)))
+            Box(Modifier.size(width = 40.dp, height = 34.dp).clip(MaterialTheme.shapes.small).clickable(role = androidx.compose.ui.semantics.Role.Button) { act(text) }, contentAlignment = Alignment.Center) {
+                Icon(icon, stringResource(label), tint = Vara.colors.muted, modifier = Modifier.size(16.dp))
+            }
+    }
+}
+
+/** Held: copy, share, or the words on their own to pick a part of them. */
+@Composable
+private fun MessageSheet(text: String, a: ChatActions, close: () -> Unit) {
+    var part by remember { mutableStateOf(false) }
+    VaraSheet(close) {
+        if (part) SelectionContainer(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = Md.direction(text)), modifier = Modifier.fillMaxWidth())
+        } else {
+            ListRow(stringResource(R.string.copy), icon = VIcons.Copy, onClick = { a.copy(text); close() })
+            ListRow(stringResource(R.string.ms_share), icon = VIcons.Share, onClick = { a.share(text); close() })
+            ListRow(stringResource(R.string.ms_part), icon = VIcons.Pencil, onClick = { part = true })
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.held(open: () -> Unit): Modifier = combinedClickable(
+    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+    onLongClickLabel = stringResource(R.string.ms_more), onLongClick = open, onClick = {},
+)
+
+@Composable
+private fun UserMessage(m: ChatItem.User, agents: List<AgentHint>, a: ChatActions, held: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp)) {
+        Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).held(held).padding(horizontal = 14.dp, vertical = 11.dp)) {
+            if (m.author != null) Text(m.author, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(bottom = 2.dp))
+            Text(withAgentTags(Md.isolate(m.text), agents), style = MaterialTheme.typography.bodyLarge.copy(textDirection = Md.direction(m.text)), color = if (m.queued) Vara.colors.soft else MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
+            if (m.queued) Text(stringResource(R.string.queued), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 2.dp))
+        }
+        MessageTools(m.text, a, Modifier.padding(start = 4.dp))
     }
 }
 
 @Composable
-private fun AssistantText(m: ChatItem.Assistant) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Markdown(m.text + if (m.streaming) " ▍" else "")
+private fun AssistantText(m: ChatItem.Assistant, a: ChatActions, held: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp)) {
+        Markdown(m.text + if (m.streaming) " \u258d" else "", Modifier.fillMaxWidth().held(held), selectable = false)
+        // Lined up with the words: the first icon's own space is outside.
+        if (!m.streaming && m.text.isNotBlank()) MessageTools(m.text, a, Modifier.offset(x = (-12).dp))
     }
 }
 

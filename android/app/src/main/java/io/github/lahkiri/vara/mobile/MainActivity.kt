@@ -1149,7 +1149,7 @@ class MainActivity : ComponentActivity(), Nav {
         try { startActivity(Intent.createChooser(i, name)) } catch (_: Exception) { toast(getString(R.string.files_no_app)) }
     })
 
-    private fun copyPlain(text: String) {
+    fun copyPlain(text: String) {
         if (text.isEmpty()) return
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("VARA", text))
         if (Build.VERSION.SDK_INT < 33) toast(getString(R.string.copied)) // newer phones say it themselves

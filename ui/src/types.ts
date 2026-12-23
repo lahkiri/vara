@@ -201,6 +201,8 @@ export interface Proof {
   notChecked: string[]
   outside: Array<{ what: string; files: string[] }>
   example?: { title: string; before: string; after: string }
+  /** What makes a green check worth less (core/proof.ts). */
+  doubts?: Array<{ kind: 'tests-changed' | 'tests-off' | 'nothing-ran'; files?: string[]; command?: string }>
 }
 export interface DiffLine { t: ' ' | '-' | '+'; a?: number; b?: number; s: string }
 export interface ChangedFile {

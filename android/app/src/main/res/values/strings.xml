@@ -1248,4 +1248,13 @@
 
     <!-- The thread, proof, changes and permissions -->
     <string name="ap_over">This request is over and nothing was run. Ask it to go on, and it will ask again.</string>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="ms_share">Share</string>
+    <string name="ms_part">Select a part</string>
+    <string name="ms_more">Message options</string>
+    <string name="pv_look">Worth a look</string>
+    <string name="pv_tests_off">Tests were switched off, or a failure is ignored</string>
+    <string name="pv_tests_changed">Checks in tests that were already there were changed or removed</string>
+    <string name="pv_nothing_ran">This command ran no test at all</string>
 </resources>

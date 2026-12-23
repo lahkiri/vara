@@ -1265,4 +1265,13 @@
 
     <!-- The thread, proof, changes and permissions -->
     <string name="ap_over">انتهى هذا الطلب ولم يُشغَّل شيء. اطلب منه أن يكمل ليسأل من جديد.</string>
+
+    <!-- The thread, proof, changes and permissions -->
+    <string name="ms_share">مشاركة</string>
+    <string name="ms_part">حدّد جزءًا</string>
+    <string name="ms_more">خيارات الرسالة</string>
+    <string name="pv_look">يستحق نظرة</string>
+    <string name="pv_tests_off">عُطّلت اختبارات، أو يُتجاهل فشل</string>
+    <string name="pv_tests_changed">غُيّرت أو أُزيلت فحوص من اختبارات كانت موجودة</string>
+    <string name="pv_nothing_ran">هذا الأمر لم يشغّل أي اختبار</string>
 </resources>

@@ -226,6 +226,8 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         back = nav::back,
         send = { text, picks -> send(text, picks) },
         decide = ::decide,
+        copy = act::copyPlain,
+        share = act::shareText,
         expired = { aid -> rc.drop(aid); publish(); refresh() },
         pause = { post("/pause") { act.toast(act.getString(R.string.paused_done)) } },
         stop = { post("/stop") { act.toast(act.getString(R.string.stopped_done)) } },

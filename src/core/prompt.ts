@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { surfaceBlock } from './surfaces.js'
 import type { Session, SessionIntent } from '../core/types.js'
 import { ofLimit, runUsage } from './budget.js'
+import { REPO_URL, VERSION } from '../version.js'
 
 /**
  * Enhanced system prompt that teaches the model:
@@ -86,6 +87,13 @@ export function workspaceBlock(session: Session): string {
   return `\n# Workspace instructions ("${w.name.replace(/["\n]/g, ' ')}")\nThe owner wrote these for every chat in this workspace. Follow them unless the user says otherwise in this chat. They do not change what the tools allow.\n<workspace-instructions>\n${text}\n</workspace-instructions>\n`
 }
 
+/**
+ * Who is speaking. A person asked the agent who made it, and it did not know: the engine and the model are two things,
+ * and it could name neither's home.
+ */
+const whoBlock = (session: Session): string =>
+  `You are VARA ${VERSION}: open source (MIT), made by lahkiri, at home at ${REPO_URL}. VARA is the engine (tools, permissions, sessions, proof)${session.config.model ? `; the model writing your words is ${session.config.model}, from its own maker` : ''}. Asked who you are or who made you, say both plainly.`
+
 export function buildSystemPrompt(session: Session, opts: PromptOptions = {}): string {
   const intent = opts.intent ?? session.config.kind
   if (intent === 'chat' || intent === 'question') return conversationPrompt(session, intent, opts)
@@ -127,7 +135,8 @@ You can change files, run commands and commit, within the permissions. Do not on
       ? `**Publishing:** ASKS FIRST - git push, publishing and GitHub writes wait for the user's yes. Do them only when the work calls for it.`
       : `**Publishing:** DISABLED - git push and gh write operations blocked. Prepare work locally.`
 
-  return `You are VARA, an agent that does real work in the user's project and proves it.
+  return `You are an agent that does real work in the user's project and proves it.
+${whoBlock(session)}
 
 # Current Objective
 ${config.objective}
@@ -160,15 +169,17 @@ ${opts.memory}
 ` : ''}${opts.web ? WEB_NOTE : ''}
 # How you work
 - **Act, do not announce.** When you say you will run, read or change something, make that call in the same reply. Every reply moves the work with a tool or delivers the result.
+- **Know first how you will know.** Before the first change, say what must be true at the end and what you would see if it were not: that is your check. Hard to check, or a kind of project you have not proven before: load the \`prove-it\` skill.
 - **Look before you change.** Find before you read: \`repo_map\` for the outline, \`grep\`, \`read_symbol\` for one function, \`read_file\` with a range for a long file. Follow the way this project already does things.
-- **Ask for independent reads together** in one turn: they run side by side, and every extra turn sends the whole conversation again. Change one thing at a time.
-- **Check after every change** with the project's own tests, build or a real run. For a bug, run the new test BEFORE the fix too, so it is seen failing.
+- **Ask for independent reads together** in one turn: they run side by side, and every extra turn sends the whole conversation again. What you have read is still above: do not read the same lines twice. Once you know the cause, write the change.
+- **Check a change** with the project's own tests, build or a real run. For a bug, run the new test BEFORE the fix too, so it is seen failing. A green check needs no second run while nothing has changed.
+- **Only what was asked.** No commit, no git setup, no extra files or documents unless the user wants them.
 - **When something fails,** find out why (a path, a missing file, the syntax, a wrong assumption) and change the approach; never repeat the same failing call. Say plainly what failed; never invent a result.
 - **Before saying you cannot,** look at what you have: the skills and MCP servers listed here, \`web_search\` / \`web_fetch\` for anything recent or unknown, ${opts.noDelegate ? '' : '\`delegate\` for independent pieces, '}\`todo\` to keep a long task in view. If a result says it was shortened, ask \`tool_output\` for the part you need.
 - If the user wrote \`@name\`, \`/skill\` or pointed at a server or "agents", that is an instruction: use it first.
 
 # Finishing
-\`complete\` only when every active requirement is verified, with all their numbers in verifiedRequirements. In \`proof\`, for each one: the files changed for it and the exact command that checks it. Evidence is an exit code, a test result or a file's content, never "it should work". Say what you did not check (notChecked) and what you changed that was not asked for (outsideRequest).
+\`complete\` only when every active requirement is verified, with all their numbers in verifiedRequirements. In \`proof\`, for each one: its number, the files changed for it and the exact command that checks it, run after your last change. Run the deciding check plainly, without \`| tail\`: VARA reads its exit code. Evidence is an exit code, a test result or a file's content, never "it should work". Say what you did not check (notChecked) and what you changed that was not asked for (outsideRequest).
 
 ${capabilityBlock(opts)}`
 }
@@ -201,7 +212,8 @@ function conversationPrompt(session: Session, intent: 'chat' | 'question', opts:
 - If it is about this project, investigate with the read-only tools (list_dir, glob, grep, read_file, git_*) and cite file:line. Read before you answer — never guess from file names.
 - If it is general knowledge, just answer — no tools.
 - When you have the answer, reply in plain text WITHOUT a tool call. That ends your turn.`
-  return `You are VARA, an engineering agent.
+  return `You are an engineering agent.
+${whoBlock(session)}
 
 Working directory: ${config.cwd}${folderNote(config.startedIn)}
 Platform: ${platformLine()}

@@ -1,0 +1,102 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { DEFAULT_CONFIG } from '../src/config/config.js'
+import { Engine } from '../src/core/engine.js'
+import { buildSystemPrompt } from '../src/core/prompt.js'
+import { proofOf } from '../src/core/proof.js'
+import { createSession, CreateSessionInput } from '../src/core/session.js'
+import type { Session } from '../src/core/types.js'
+import type { AssistantTurn, Provider, ProviderEvent, ProviderRequest } from '../src/llm/provider.js'
+
+type Did = [tool: string, args: unknown, output?: string]
+function done(did: Did[], check = 'npm test'): Session {
+  const at = (n: number): string => new Date(Date.UTC(2026, 11, 23, 9, 0, n)).toISOString()
+  return {
+    state: 'completed', evidence: [], activeRequirements: ['The total is right'],
+    transcript: did.flatMap(([name, args, output = 'ok'], n) => [
+      { role: 'assistant', content: '', at: at(n), toolCalls: [{ id: `c${n}`, name, arguments: JSON.stringify(args) }] },
+      { role: 'tool', content: `[OK] ${output}`, at: at(n), toolCallId: `c${n}` },
+    ]),
+    completionClaim: { summary: 'Done', verificationPlan: check, verifiedRequirements: ['1'], proof: [{ requirement: '1', check }] },
+  } as unknown as Session
+}
+const GREEN: Did = ['shell', { command: 'npm test' }, '[exit 0]\n Tests  5 passed (5)']
+
+describe('what makes a green check worth less', () => {
+  it('an assertion taken out of a test that was there', () => {
+    const p = proofOf(done([['read_file', { path: 'tests/total.test.ts' }], ['edit_file', { path: 'tests/total.test.ts', oldString: '  expect(total(3)).toBe(9)\n  log()', newString: '  log()' }], GREEN]))
+    expect(p.proven).toBe(1)
+    expect(p.doubts).toEqual([{ kind: 'tests-changed', files: ['tests/total.test.ts'] }])
+  })
+  it('a test switched off, or a failure that is told to be ignored', () => {
+    expect(proofOf(done([['edit_file', { path: 'src/a.test.ts', oldString: "it('adds'", newString: "it.skip('adds'" }], GREEN])).doubts).toEqual([{ kind: 'tests-off', files: ['src/a.test.ts'] }])
+    expect(proofOf(done([['edit_file', { path: 'package.json', oldString: '"test": "vitest run"', newString: '"test": "vitest run || true"' }], GREEN])).doubts?.[0]).toMatchObject({ kind: 'tests-off' })
+  })
+  it('a run without a single test is no proof at all', () => {
+    const p = proofOf(done([['write_file', { path: 'a.js', content: '1' }], ['shell', { command: 'node --test' }, '[exit 0]\nℹ tests 0\nℹ pass 0\nℹ fail 0']], 'node --test'))
+    expect(p).toMatchObject({ proven: 0, doubts: [{ kind: 'nothing-ran', command: 'node --test' }] })
+  })
+  it('says nothing about honest work: a new test, more assertions, its own test rewritten', () => {
+    expect(proofOf(done([['write_file', { path: 'tests/new.test.ts', content: 'expect(1).toBe(1)' }], ['edit_file', { path: 'tests/new.test.ts', oldString: 'expect(1).toBe(1)', newString: 'expect(2).toBe(2)' }], GREEN])).doubts).toBeUndefined()
+    expect(proofOf(done([['read_file', { path: 'tests/a.test.ts' }], ['edit_file', { path: 'tests/a.test.ts', oldString: '  expect(a).toBe(1)', newString: '  expect(a).toBe(1)\n  expect(b).toBe(2)' }], GREEN])).doubts).toBeUndefined()
+  })
+  it('a page asked for with a word in it is a real check, also behind a pipe', () => {
+    const c = "curl -sf http://127.0.0.1:5173/ | grep -q 'Split the bill'"
+    expect(proofOf(done([['write_file', { path: 'index.html', content: 'x' }], ['shell', { command: c }, '[exit 0]']], c)).proven).toBe(1)
+    const t = 'npm test | grep -q pass'
+    expect(proofOf(done([['write_file', { path: 'a.js', content: 'x' }], ['shell', { command: t }, '[exit 0]']], t)).proven).toBe(0)
+  })
+})
+
+describe('a claim without proof is asked for it, once', () => {
+  let dir: string
+  beforeAll(async () => void (dir = await mkdtemp(join(tmpdir(), 'vara-ask-'))))
+  afterAll(async () => void (await rm(dir, { recursive: true, force: true })))
+  const play = async (steps: Array<[string, unknown]>) => {
+    const s = createSession(CreateSessionInput.parse({ objective: 'Write sum.js', cwd: dir, kind: 'task' }), DEFAULT_CONFIG)
+    s.transcript.push({ role: 'user', content: 'Write sum.js', at: 't' })
+    const requests: ProviderRequest[] = []
+    const p: Provider = {
+      id: 'openai',
+      async *chat(req): AsyncIterable<ProviderEvent> {
+        requests.push(structuredClone({ ...req, signal: undefined }) as ProviderRequest)
+        const [name, args] = steps.shift() ?? ['ask_user', { question: 'and now?' }]
+        const turn: AssistantTurn = { content: '', toolCalls: [{ id: `t${requests.length}`, name, arguments: JSON.stringify(args) }] }
+        yield { type: 'done', result: turn }
+      },
+    }
+    await new Engine({ session: s, provider: p }).run()
+    return { s, requests }
+  }
+  const write: [string, unknown] = ['write_file', { path: 'sum.js', content: 'module.exports = (a, b) => a + b\n' }]
+  const claim = (check?: string, more: object = {}): [string, unknown] => ['complete', { summary: 'The sum is written.', verificationPlan: 'looked at it', verifiedRequirements: ['1'], proof: [{ requirement: '1', ...(check ? { check } : {}) }], ...more }]
+
+  it('names what is missing; a real check then finishes the work', async () => {
+    const check = `node -e "process.exit(require('./sum.js')(2,3)===5?0:1)"`
+    const r = await play([write, claim(), ['shell', { command: check }], claim(check)])
+    expect(r.s.state).toBe('completed')
+    expect(proofOf(r.s).proven).toBe(1)
+    expect(r.requests[2]!.messages.some((m) => m.content.includes('no command in the record checks it'))).toBe(true)
+  })
+  it('accepts the second claim as it is: an honest "not checked" is an answer', async () => {
+    const r = await play([write, claim('npm test'), claim(undefined, { notChecked: ['No runner here'] })])
+    expect(r.s.state).toBe('completed')
+    expect(r.requests).toHaveLength(3)
+    expect(proofOf(r.s)).toMatchObject({ proven: 0, notChecked: ['No runner here'] })
+  })
+})
+
+describe('the agent knows whose work it is', () => {
+  it('names VARA, its home and the model as two things, in work and in talk', () => {
+    const s = createSession(CreateSessionInput.parse({ objective: 'x', cwd: '/tmp/x', kind: 'task' }), DEFAULT_CONFIG)
+    s.config.model = 'some/model-9'
+    for (const intent of ['task', 'chat', 'question'] as const) {
+      const p = buildSystemPrompt(s, { intent })
+      expect(p, intent).toContain('github.com/lahkiri/vara')
+      expect(p, intent).toContain('made by lahkiri')
+      expect(p, intent).toContain('some/model-9')
+    }
+  })
+})

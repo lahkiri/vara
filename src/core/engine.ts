@@ -23,7 +23,7 @@ import type { ModelMessage, Provider } from '../llm/provider.js'
 import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
-import { staleChecks, wholeObjective, withPoints } from './proof.js'
+import { proofOf, staleChecks, weakPoints, wholeObjective, withPoints } from './proof.js'
 import { FILE_TOOLS } from './proof-tools.js'
 import type { SessionRules } from '../security/kinds.js'
 import type { ApprovalAnswer, ApprovalAsk, ApprovalDecision, ApprovalDecisionRecord, ApprovalFact, ApprovalRequest, ModelCallRecord, PermissionMode } from './types.js'
@@ -1598,6 +1598,18 @@ export class Engine {
     if (completionClaim) {
       const verified = await this.verify(completionClaim)
       this.session.completionClaim = { ...completionClaim, at: new Date().toISOString(), checkedBy: verified.checkedBy }
+      const weak = verified.ok ? this.askForProof(completionClaim) : []
+      if (weak.length) {
+        this.addMessage({
+          role: 'user',
+          content:
+            `[SYSTEM — PROOF]\nThe work may well be done, but VARA's own record does not show it yet:\n${weak.map((w) => `- ${w}`).join('\n')}\n` +
+            'For each: what would you see if it were false? Run the smallest check that would show it, plainly, and name exactly that command in proof[].check. ' +
+            'If something cannot be checked here, put it in notChecked with the reason: that is an honest answer. Then call `complete` again. You are asked this once.',
+        })
+        await this.save()
+        return 'continue'
+      }
       if (verified.ok) {
         this.setState('completed', completionClaim.summary)
         this.emit({ type: 'completed', summary: completionClaim.summary, checkedBy: verified.checkedBy })
@@ -2043,6 +2055,21 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
 
   private appendToolResult(callId: string, name: string, ok: boolean, output: string, fullLength?: number): void {
     this.addMessage({ role: 'tool', content: `[${ok ? 'OK' : 'FAIL'}] ${output}`, toolCallId: callId, toolName: name, ...(fullLength !== undefined ? { fullLength: fullLength + 5 } : {}) })
+  }
+
+  private proofAsked = false
+
+  /**
+   * Work that changed files and is claimed with less than the record shows: asked for once, never twice, and never when
+   * the agent offered no proof at all (a script, an older client) or there is nothing on disk to prove.
+   */
+  private askForProof(claim: CompletionClaim): string[] {
+    if (this.proofAsked || this.depth > 0 || !claim.proof?.length) return []
+    const s = this.session
+    if (!s.transcript.some((m) => m.toolCalls?.some((c) => FILE_TOOLS.has(c.name)))) return []
+    const weak = weakPoints(proofOf({ ...s, completionClaim: { ...claim, at: '', checkedBy: s.completionClaim?.checkedBy ?? null }, state: 'completed' }))
+    if (weak.length) this.proofAsked = true
+    return weak
   }
 
   /**
