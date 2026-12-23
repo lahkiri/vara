@@ -94,12 +94,12 @@ data class ChatActions(
     val back: () -> Unit,
     val send: (String, List<PickedFile>) -> Unit,
     val decide: (approvalId: String, approve: Boolean, decision: ApprovalDecision) -> Unit,
+    val pause: () -> Unit,
+    val stop: () -> Unit,
     val copy: (String) -> Unit = {},
     val share: (String) -> Unit = {},
     /** The time of a request ran out while its card was on screen. */
     val expired: (approvalId: String) -> Unit = {},
-    val pause: () -> Unit,
-    val stop: () -> Unit,
     val moveToComputer: () -> Unit = {},
     /** Put the full agent on this phone: a light session goes on in it. */
     val installLinux: (() -> Unit)? = null,
