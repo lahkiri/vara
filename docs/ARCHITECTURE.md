@@ -61,7 +61,7 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 | `src/tools/` | 27 | 3,950 | 35 built-in tools, `authorize()`, the file guard and checkpoints |
 | `src/tui/` | 30 | 6,631 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
 | `src/server/` | 19 | 7,125 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
-| `src/llm/` | 14 | 2,116 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
+| `src/llm/` | 14 | 2,118 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
 | `src/mcp/` | 6 | 1,506 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
 | `src/eval/` | 6 | 1,054 | the measuring harness: 19 tasks, scripted and real providers, report |
@@ -75,9 +75,9 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
 | **`src/` total** | **191** | **39,176** | |
-| `ui/src/` | 84 | 16,034 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 83 Kotlin files | 20,179 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
-| `tests/` | 170 test files | 24,153 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `ui/src/` | 84 | 16,065 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `android/app/` | 83 Kotlin files | 20,180 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
+| `tests/` | 170 test files | 24,155 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 

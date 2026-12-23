@@ -49,7 +49,7 @@ export interface ProveDeps {
 
 const no = (code: ProblemCode, detail: string): Refusal => ({ ok: false, code, detail })
 /** The address leads nowhere an AI service would be: a web page, a 404, a name that does not exist. */
-const WRONG_PLACE = /not found \(wrong base URL|did not return JSON|ENOTFOUND|HTTP 405/i
+const WRONG_PLACE = /not found \(wrong base URL|did not return (?:JSON|a list)|ENOTFOUND|HTTP 405/i
 
 export async function proveProvider(ep: Endpoint, want: { model?: string; suggested?: string[] }, d: ProveDeps): Promise<Proof> {
   let found: FoundModel[] | null = null

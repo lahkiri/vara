@@ -5,6 +5,7 @@ import { useResource } from '../hooks'
 import { useT } from '../i18n'
 import type { ProvidersState } from '../types'
 import { Wordmark } from './Logo'
+import { Picker } from './Picker'
 import { AddProviderDialog } from './Providers'
 import { Button, Field, Icon } from './ui'
 
@@ -24,13 +25,15 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  /** Its key works, and it has too many models to choose one for the person. */
+  const [choose, setChoose] = useState<string | null>(null)
   const preset = (name: string): Pick | null => {
     const p = state.presets.find((x) => x.name === name)
     return p ? { name: p.name, label: p.label.replace(/ \(.*\)$/, ''), note: p.note } : null
   }
 
   /** Add the provider if it is new, store the key, read its list, choose a model, and ask it for one word: proof that it works. */
-  const use = async (name: string, apiKey?: string): Promise<void> => {
+  const use = async (name: string, apiKey?: string, model?: string): Promise<void> => {
     setBusy(true)
     setError(null)
     const url = `${BASE}/${encodeURIComponent(name)}`
@@ -42,11 +45,11 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
         s = s.providers.some((p) => p.name === name) ? await api<ProvidersState>('PUT', `${url}/key`, body) : await api<ProvidersState>('POST', BASE, { preset: name, ...body })
         if (s.proven?.note) return setError({ code: s.proven.note })
         set(s)
-        return onDone()
+        return s.proven && !s.proven.model ? setChoose(name) : onDone()
       }
       if (!s.providers.some((p) => p.name === name)) s = await api<ProvidersState>('POST', BASE, { preset: name })
       s = await api<ProvidersState>('POST', `${url}/refresh`, {}).catch(() => s)
-      s = await api<ProvidersState>('POST', `${BASE}/activate`, { name })
+      s = await api<ProvidersState>('POST', `${BASE}/activate`, { name, ...(model ? { model } : {}) })
       s = await api<ProvidersState>('POST', `${url}/test`, { model: s.active.model })
       const m = s.providers.find((p) => p.name === name)?.models.find((x) => x.id === s.active.model)
       if (m?.status === 'fail') return setError({ code: m.problem ?? 'unknown', detail: m.statusDetail ?? '' })
@@ -59,6 +62,8 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
     }
   }
 
+  const chosen = choose ? state.providers.find((p) => p.name === choose) : undefined
+  const foreign = error instanceof ApiError && error.code === 'key_refused'
   const row = (title: React.ReactNode, help: string, action: React.ReactNode) => (
     <div className="setup-row">
       <div><b>{title}</b><div className="t3">{help}</div></div>
@@ -69,16 +74,36 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
     <main className="setup">
       <div className="setup-in">
         <Wordmark height={14} />
-        {pick ? (
+        {chosen ? (
+          <>
+            <h1>{t('su_chooseTitle')}</h1>
+            <p className="t2">{t('su_chooseBody', { p: chosen.label })}</p>
+            <Field label={t('model')}>
+              <Picker value="" options={chosen.models.filter((m) => m.chat !== false).map((m) => ({ value: m.id, label: m.id }))} onChange={(m) => void use(chosen.name, undefined, m)} label={t('model')} display={<span>{busy ? t('su_checking') : t('su_chooseOne')}</span>} />
+            </Field>
+            <ErrorNote error={error} provider={chosen.label} />
+          </>
+        ) : pick ? (
           <form onSubmit={(e) => (e.preventDefault(), key.trim() ? void use(pick.name, key.trim()) : undefined)}>
             <h1>{t('su_keyTitle', { p: pick.label })}</h1>
             <p className="t2">{t('su_keyBody', { p: pick.label })}</p>
             <Field label={t('p_keyLabel')} hint={<bdi dir="ltr">{pick.note}</bdi>}>
               <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" autoFocus placeholder={t('p_keyPlaceholder')} />
             </Field>
-            <ErrorNote error={error} provider={pick.label}>
-              {error instanceof ApiError && (error.code === 'key_refused' || error.code === 'wrong_provider') ? <Button onClick={() => setOther(true)}>{t('p_asOwn')}</Button> : null}
-            </ErrorNote>
+            {foreign ? (
+              <div className="err" role="alert">
+                <Icon name="alert" size={16} />
+                <div className="err-body">
+                  <strong>{t('p_refusedKey', { p: pick.label })}</strong>
+                  <p>{t('p_refusedKeyHelp')}</p>
+                  <div className="bar"><Button onClick={() => setOther(true)}>{t('p_asOwn')}</Button></div>
+                </div>
+              </div>
+            ) : (
+              <ErrorNote error={error} provider={pick.label}>
+                {error instanceof ApiError && error.code === 'wrong_provider' ? <Button onClick={() => setOther(true)}>{t('p_asOwn')}</Button> : null}
+              </ErrorNote>
+            )}
             <div className="bar">
               <Button type="submit" kind="primary" disabled={!key.trim() || busy}>{busy ? t('su_checking') : t('su_use')}</Button>
               <Button kind="ghost" onClick={() => (setPick(null), setKey(''), setError(null))}>{t('back')}</Button>
@@ -99,7 +124,7 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
           </>
         )}
       </div>
-      {other ? <AddProviderDialog state={state} onClose={() => setOther(false)} initialKey={key} onAdded={(s, name) => (set(s), s.proven && !s.proven.note ? onDone() : void use(name))} /> : null}
+      {other ? <AddProviderDialog state={state} onClose={() => setOther(false)} initialKey={key} onAdded={(s, name) => (set(s), s.proven && !s.proven.model ? setChoose(name) : s.proven && !s.proven.note ? onDone() : void use(name))} /> : null}
     </main>
   )
 }

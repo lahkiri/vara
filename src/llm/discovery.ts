@@ -121,6 +121,8 @@ export async function discoverModels(ep: Endpoint, fetchFn: FetchFn = fetch): Pr
   } catch {
     throw new Error('The provider did not return JSON from its model list.')
   }
+  // JSON alone proves nothing: a web API of any kind answers "hello". (`data: null` is a server with no models yet.)
+  if (!Array.isArray(parsed) && !(parsed && typeof parsed === 'object' && ('data' in parsed || 'models' in parsed))) throw new Error('The provider did not return a list of models.')
   const models = parseModelList(parsed)
   if (ep.flavor === 'ollama') await enrichOllama(ep, models, fetchFn)
   return models

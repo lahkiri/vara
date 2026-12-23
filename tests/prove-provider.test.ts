@@ -17,6 +17,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     asked.push({ path: req.url ?? '', auth: String(req.headers.authorization ?? '') })
     const say = (status: number, body: unknown): void => void res.writeHead(status, { 'content-type': typeof body === 'string' ? 'text/html' : 'application/json' }).end(typeof body === 'string' ? body : JSON.stringify(body))
+    if (req.url === '/hello/models') return say(200, { message: 'hello, this is an API' })
     if (!req.url?.startsWith('/v1/') && !req.url?.startsWith('/bare/')) return say(200, '<html>welcome</html>')
     if (req.headers.authorization !== 'Bearer sk-good') return say(401, { error: { message: 'Authentication Fails, Your api key is invalid' } })
     if (req.url === '/v1/models') return say(200, { data: [{ id: 'text-embedding-3' }, { id: 'coder-1', context_length: 64_000 }, { id: 'coder-2' }] })
@@ -49,6 +50,7 @@ describe('a provider is proven before it is kept', () => {
     expect(await proveProvider(at('/v1', 'sk-bad'), {}, live)).toMatchObject({ ok: false, code: 'key_refused' })
     expect(await proveProvider(at('/v1'), { model: 'gpt-9' }, live)).toMatchObject({ ok: false, code: 'model_gone' })
     expect(await proveProvider(at('/shop'), {}, live)).toMatchObject({ ok: false, code: 'wrong_address' })
+    expect(await proveProvider(at('/hello'), {}, live), 'JSON, but no list of models').toMatchObject({ ok: false, code: 'wrong_address' })
     expect(await proveProvider({ ...at(''), baseUrl: 'http://127.0.0.1:1/v1' }, {}, live)).toMatchObject({ ok: false, code: 'provider_down' })
   })
   it('adds the /v1 a person left out', async () => {

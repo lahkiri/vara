@@ -153,7 +153,8 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
     private fun list(type: String, base: String, key: String?): List<JSONObject> {
         val answer = if (type == "anthropic") net.get("$base/v1/models?limit=100", mapOf("x-api-key" to key.orEmpty(), "anthropic-version" to "2023-06-01"))
         else net.get("$base/models", if (key == null) emptyMap() else mapOf("authorization" to "Bearer $key"))
-        val a = answer.optJSONArray("data") ?: JSONArray()
+        // An answer without a list is not a provider's, whatever it says.
+        val a = answer.optJSONArray("data") ?: if (answer.has("data")) JSONArray() else throw org.json.JSONException("no list of models in the answer")
         return List(a.length()) { a.getJSONObject(it) }.filter { it.optString("id").isNotEmpty() }
     }
 
@@ -305,7 +306,7 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         val p = row(read(), name)
         if (!usable(p)) refuse("Save a key first.")
         val key = p.optString("sealed").ifEmpty { null }?.let(open)
-        val ids = try { list(p.optString("type"), p.optString("baseUrl"), key) } catch (e: ModelError) { throw HttpError(e.status.takeIf { it > 0 } ?: 502, e.message ?: "no answer", codeOf(e)) }
+        val ids = try { list(p.optString("type"), p.optString("baseUrl"), key) } catch (e: ModelError) { throw HttpError(e.status.takeIf { it > 0 } ?: 502, e.message ?: "no answer", codeOf(e)) } catch (e: org.json.JSONException) { throw HttpError(502, e.message ?: "no list", "wrong_address") }
         merge(name, ids)
         return ids.size
     }
