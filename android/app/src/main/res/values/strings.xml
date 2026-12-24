@@ -1542,4 +1542,12 @@
     <string name="se_download">Fetch new versions by itself</string>
     <string name="se_core">Keep the VARA in the phone\'s Linux up to date</string>
     <string name="se_terminal">Size of the letters in the terminal</string>
+    <!-- What a model costs -->
+    <string name="pr_set_price">Set the price</string>
+    <string name="pr_price_in">In: $ per million tokens</string>
+    <string name="pr_price_out">Out: $ per million tokens</string>
+    <string name="pr_price_help">Your provider\'s price for this model. Leave both empty when you do not know it: the cost is then shown as unknown, never as zero.</string>
+    <string name="pr_price_both">Fill in both prices, or neither.</string>
+    <string name="pr_price">Price per million tokens: %1$s in, %2$s out</string>
+    <string name="pr_price_unknown">Price: unknown</string>
 </resources>

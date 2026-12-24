@@ -1563,4 +1563,12 @@
     <string name="se_download">تنزيل الإصدارات الجديدة تلقائيًا</string>
     <string name="se_core">إبقاء VARA في لينكس الهاتف محدّثًا</string>
     <string name="se_terminal">حجم الحروف في الطرفية</string>
+    <!-- What a model costs -->
+    <string name="pr_set_price">تحديد السعر</string>
+    <string name="pr_price_in">الدخول: $ لكل مليون توكن</string>
+    <string name="pr_price_out">الخروج: $ لكل مليون توكن</string>
+    <string name="pr_price_help">سعر هذا النموذج عند مزوّدك. اتركهما فارغين إن لم تعرفه: تظهر التكلفة عندها «غير معروفة»، لا صفرًا.</string>
+    <string name="pr_price_both">اكتب السعرين معًا، أو اتركهما معًا.</string>
+    <string name="pr_price">السعر لكل مليون توكن: %1$s للدخول، %2$s للخروج</string>
+    <string name="pr_price_unknown">السعر: غير معروف</string>
 </resources>

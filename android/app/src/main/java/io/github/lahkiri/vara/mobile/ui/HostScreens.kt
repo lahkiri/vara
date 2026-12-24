@@ -329,6 +329,7 @@ private fun ModelLine(m: HostModel, cheap: Boolean, onClick: () -> Unit) {
             m.contextTokens?.let {
                 val t = "\u2068${tokenCount(it)}\u2069"
                 Text(stringResource(if (m.contextOrigin == "assumed") R.string.pr_ctx_guess else R.string.pr_ctx, t), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted)
+                Text(m.price?.let { stringResource(R.string.pr_price, "\u2066$" + it.first.toString().removeSuffix(".0") + "\u2069", "\u2066$" + it.second.toString().removeSuffix(".0") + "\u2069") } ?: stringResource(R.string.pr_price_unknown), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted)
             }
             m.thinking?.let { Text(stringResource(R.string.pr_think, thinkingName(it)), style = MaterialTheme.typography.labelSmall, color = Vara.colors.muted) }
         }

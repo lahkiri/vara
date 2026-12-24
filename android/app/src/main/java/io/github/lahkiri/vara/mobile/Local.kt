@@ -84,7 +84,7 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs, private v
         }
     }
 
-    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { models.secrets() }, fullAgentHere = ::fullAgentHere, browserOf = { id -> BrowserTool({ desk(id) }, browser::lacks) }, self = (ctx.applicationContext as? App)?.self, listener = { id, e ->
+    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { models.secrets() }, fullAgentHere = ::fullAgentHere, browserOf = { id -> BrowserTool({ desk(id) }, browser::lacks) }, self = (ctx.applicationContext as? App)?.self, priceOf = models::price, listener = { id, e ->
         if (e.optString("tool") == BrowserTool.HAND_OVER) if (e.optString("type") == "approval_request") handOver[id] = e.optString("id") else handOver.remove(id)
         for (l in listeners) l(id, e)
         if (e.optString("type") == "approval_request") Notify.message(ctx, "la:" + e.optString("id"), ctx.getString(R.string.n_approval), (store.meta(id)?.title ?: "").take(60) + " — " + e.optString("title"), "p:$id")

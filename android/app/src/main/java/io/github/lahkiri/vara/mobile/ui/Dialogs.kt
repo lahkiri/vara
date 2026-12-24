@@ -71,6 +71,8 @@ data class Field(
     val required: Boolean = true,
     val secret: Boolean = false,
     val number: Boolean = false,
+    /** An amount: digits with a point or a comma. */
+    val decimal: Boolean = false,
     val ltr: Boolean = true,
     val help: String? = null,
     val placeholder: String? = null,
@@ -80,6 +82,7 @@ data class Field(
 fun fieldValid(f: Field, v: String): Boolean = when {
     v.isBlank() -> !f.required
     f.number -> v.trim().toLongOrNull()?.let { it > 0 } == true
+    f.decimal -> v.trim().replace(',', '.').toDoubleOrNull()?.let { it >= 0 && it <= 100_000 } == true
     else -> true
 }
 
@@ -142,7 +145,7 @@ fun VaraDialog(spec: DialogSpec, dismiss: () -> Unit) {
                                 isError = values[i].isNotBlank() && !fieldValid(f, values[i]),
                                 supportingText = f.help?.let { h -> { Text(h) } },
                                 visualTransformation = if (f.secret) PasswordVisualTransformation() else VisualTransformation.None,
-                                keyboardOptions = KeyboardOptions(keyboardType = if (f.number) KeyboardType.Number else if (f.secret) KeyboardType.Password else KeyboardType.Text, autoCorrect = false),
+                                keyboardOptions = KeyboardOptions(keyboardType = if (f.number) KeyboardType.Number else if (f.decimal) KeyboardType.Decimal else if (f.secret) KeyboardType.Password else KeyboardType.Text, autoCorrect = false),
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = if (f.ltr) TextDirection.Ltr else TextDirection.Content),
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                             )

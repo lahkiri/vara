@@ -68,6 +68,8 @@ class Engine(
     private val browserOf: (sessionId: String) -> AgentBrowser? = { null },
     /** The app itself: what it is, and the settings that may be changed on a card. */
     private val self: AgentSelf? = null,
+    /** What a model costs here: typed by the person, or published. */
+    private val priceOf: (provider: String, model: String) -> Pricing.Price? = { _, model -> Pricing.of(model) },
 ) {
     fun create(title: String, mode: String, provider: String, model: String, budgetUsd: Double): Meta =
         store.create(title, if (mode == "plan") "plan" else "build", provider, model, budgetUsd)
@@ -147,7 +149,7 @@ class Engine(
             }
             if (cancelled()) { setState(m, "paused", "stopped by you"); return m.state }
 
-            val cost = Pricing.cost(client.model, turn.usage)
+            val cost = Pricing.cost(client.model, turn.usage, priceOf(m.provider, client.model))
             if (cost == null) m.unpricedCalls++ else { m.pricedCalls++; m.knownCostUsd += cost }
             store.save(m)
             store.ledgerAdd(m.id, client.model, cost)

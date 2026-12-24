@@ -201,4 +201,19 @@ class PhoneModelsTest {
         assertEquals(8_000, patience("GET", "/api/manage/providers"))
         assertEquals(15_000, patience("POST", "/api/sessions", 15_000))
     }
+
+    @Test fun aPriceIsTypedForgottenAndNeverGuessed() {
+        val p = phone()
+        p.post("/providers", """{"preset":"openrouter","apiKey":"sk-or-1234"}""")
+        fun shown() = ManageParse.providers(JSONObject(p.call("GET", "/api/manage/providers", null))).providers.single().models.first { it.id == "a/one" }.price
+        assertNull("nobody said it", shown())
+        assertNull(p.price("openrouter", "a/one"))
+        p.post("/providers/openrouter/model", """{"action":"context","id":"a/one","price":{"input":0.5,"output":2}}""")
+        assertEquals(0.5 to 2.0, shown())
+        val u = io.github.lahkiri.vara.mobile.engine.Usage(1_000_000, 100_000)
+        assertEquals(0.7, io.github.lahkiri.vara.mobile.engine.Pricing.cost("a/one", u, p.price("openrouter", "a/one"))!!, 1e-9)
+        p.post("/providers/openrouter/model", """{"action":"context","id":"a/one","price":null}""")
+        assertNull(shown())
+        assertNull("unknown is not zero", io.github.lahkiri.vara.mobile.engine.Pricing.cost("a/one", u, p.price("openrouter", "a/one")))
+    }
 }
