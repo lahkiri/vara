@@ -177,7 +177,7 @@ describe('the agent can never read a secret through the system tools', () => {
 describe('changes beyond selfmanage: only what is allowed, only valid', () => {
   it('refuses settings that grant power or hold secrets, whatever the wording', async () => {
     const { port, applied } = setup()
-    for (const key of ['allowPublish', 'agent.browser', 'agent.desktop', 'defaultVerifyCommand', 'providers.openai.apiKeySecret', 'provider.model', 'mcp.servers.docs', 'modes.x', 'nonsense']) {
+    for (const key of ['allowPublish', 'agent.shellApproval', 'agent.privacy', 'agent.kinds', 'agent.webSearch.providers', 'agent.desktop', 'defaultVerifyCommand', 'providers.openai.apiKeySecret', 'provider.model', 'mcp.servers.docs', 'modes.x', 'nonsense']) {
       await expect(port.setSetting(key, 'true')).rejects.toThrow(/owner|not a setting/)
     }
     expect(applied).toHaveLength(0)

@@ -1,6 +1,7 @@
 import type { VaraConfig } from '../config/config.js'
 import { whereIs, type ClientInfo, type Place } from './surfaces.js'
 import { browserOn } from '../server/features.js'
+import { ownFolderOn } from './own-folders.js'
 
 /**
  * What VARA can do, as a live map for the agent (`vara_system` topic "features"): each feature with what it is
@@ -52,9 +53,9 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
     },
     {
       feature: 'sub-agents',
-      what: 'Parallel helpers for independent pieces of work (researcher, reviewer, implementer, tester), with their own call and cost limits.',
+      what: 'Parallel helpers for independent pieces of work (researcher, reviewer, implementer, tester), with their own call and cost limits. The person can have agents of their own, called with @name; the agent makes or changes one after a yes.',
       state: `up to ${cfg.swarm.maxTasks} tasks, ${cfg.swarm.maxParallel} at once`,
-      agentTools: ['delegate'],
+      agentTools: ['delegate', 'agent_manage'],
       change: at('limits'),
     },
     {
@@ -80,10 +81,73 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
     },
     {
       feature: 'web',
-      what: 'Web search and reading pages; a real browser of its own (the person watches it next to the chat and can take it over), and desktop control when the owner turns it on.',
-      state: `search ${onOff(cfg.agent.webSearch.enabled)}, fetch ${onOff(cfg.agent.webSearch.fetch)}, browser ${onOff(browserOn(cfg.agent))}, desktop ${onOff(cfg.agent.desktop)}`,
-      agentTools: [...(cfg.agent.webSearch.enabled ? ['web_search'] : []), ...(cfg.agent.webSearch.fetch ? ['web_fetch'] : []), ...(browserOn(cfg.agent) ? ['browser'] : []), ...(cfg.agent.desktop ? ['desktop'] : [])],
-      change: `${host}: Settings → How it works (the owner only)`,
+      what: 'Searching the web and reading a public page as text. Neither opens anything the person can see: that is the browser.',
+      state: `search ${onOff(cfg.agent.webSearch.enabled)}, reading pages ${onOff(cfg.agent.webSearch.fetch)}`,
+      agentTools: [...(cfg.agent.webSearch.enabled ? ['web_search'] : []), ...(cfg.agent.webSearch.fetch ? ['web_fetch'] : [])],
+      change: `ask the agent (a card confirms it), or ${host}: Settings → Agent`,
+    },
+    {
+      feature: 'browser',
+      what: 'A real browser of its own with lasting sign-ins: the agent reads a page as text with numbered controls and clicks and types with real input; the person watches it live in the Browser tab, takes control, gives it back, and chooses phone or computer layout there. Each new site asks once; sending, buying, deleting, uploading and downloading ask every time.',
+      state: onOff(browserOn(cfg.agent)),
+      agentTools: browserOn(cfg.agent) ? ['browser'] : [],
+      change: `ask the agent (a card confirms it), or ${host}: Settings → Agent`,
+    },
+    {
+      feature: 'desktop control',
+      what: "The agent uses this computer's own screen, mouse and keyboard, approved once per chat.",
+      state: onOff(cfg.agent.desktop),
+      agentTools: cfg.agent.desktop ? ['desktop'] : [],
+      change: `${host}: Settings → Agent (the owner only)`,
+    },
+    {
+      feature: 'attached files',
+      what: 'Pictures, PDFs, text, video, archives: any file up to 500 MB, 20 a message. They lie in the chat\'s own `uploads` folder (or in VARA\'s store, when the chat works in a project), are listed under Files and can be removed there. A picture is shown to the model only if that model sees pictures.',
+      state: 'on',
+      agentTools: ['read_file'],
+      change: 'nothing to set; the model is chosen under the message box',
+    },
+    {
+      feature: 'folders of chats',
+      what: 'Each new chat works in a folder of its own (on the phone from the start), or all in the open folder.',
+      state: ownFolderOn(cfg) ? 'a folder for every chat' : 'chats work in the open folder',
+      agentTools: ['list_dir', 'read_file', 'write_file', 'edit_file', 'delete_file', 'glob', 'grep', 'repo_map', 'read_symbol'],
+      change: `ask the agent (a card confirms it), or ${host}: Settings → Agent`,
+    },
+    {
+      feature: 'GitHub',
+      what: "The person's GitHub from one card in the chat: sign in, pick a repository, read only or also push. The key stays in the vault; every push shows its commits first.",
+      state: opts.guest ? 'not available in a guest session' : 'Settings → Connections shows whether it is signed in',
+      agentTools: opts.guest ? [] : ['github_connect', 'git_status', 'git_diff', 'git_log', 'git_commit', 'gh'],
+      change: 'say "connect my GitHub", or Settings → Connections',
+    },
+    {
+      feature: 'permissions, connections and activity',
+      what: 'What the agent may do without asking, kind by kind; what each connection and guest may do; the vault with keys (never readable here); and a record of everything done in the person\'s name.',
+      state: 'topic "self" lists the rule for each kind',
+      agentTools: [],
+      change: `${at('permissions')}; Settings → Connections; Settings → Activity (by the owner's hand only)`,
+    },
+    {
+      feature: 'commands and live preview',
+      what: 'Commands in the project (risky ones ask), long-running ones, and a dev server shown live next to the chat.',
+      state: `commands: ${cfg.agent.shellApproval}`,
+      agentTools: ['shell', 'process', 'preview'],
+      change: at('permissions'),
+    },
+    {
+      feature: 'VARA in other tools',
+      what: 'An editor can use VARA through the Agent Client Protocol (`vara acp`), and any MCP client through `vara mcp-serve`. New and little tested.',
+      state: 'ready to be started by that tool',
+      agentTools: [],
+      change: 'docs/INTEGRATIONS.md has the one general setup',
+    },
+    {
+      feature: 'tasks and goals',
+      what: 'A task ends when it is done and checked; a goal goes on (watch this, keep it green) until it is stopped. Which one a message is, is understood from its words.',
+      state: `understanding messages: ${onOff(cfg.agent.autoIntent)}; a task may take ${cfg.budgets.task.maxModelCalls || 'any number of'} model calls, a goal ${cfg.budgets.goal.maxModelCalls || 'any number of'}`,
+      agentTools: ['escalate', 'complete', 'todo', 'ask_user'],
+      change: at('limits'),
     },
     {
       feature: 'verification',
@@ -108,7 +172,7 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
     },
     {
       feature: 'team',
-      what: 'Guests invited by link: watch or write in a shared session, or their own session, within limits on models, calls and cost. A guest never gets vault secrets, private files or the owner\'s memory.',
+      what: 'Guests invited by link, for this network or, through a temporary public link, from anywhere: watch or write in a shared session, or their own session, within limits on models, calls and cost. A guest never gets vault secrets, private files or the owner\'s memory.',
       state: 'see Team for invites and guests',
       agentTools: [],
       change: at('team'),

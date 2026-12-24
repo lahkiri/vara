@@ -44,6 +44,8 @@ export interface ToolContext {
   smartRead?: boolean
   /** Full text of tool outputs that were shortened (for the `tool_output` tool). */
   outputs?: { get(id: string): Promise<string | null> }
+  /** Every tool with its state in this very turn (core/self.ts). */
+  toolsNow?: () => import('../core/self.js').ToolNow[]
   /** Skills available to this session (for the `skill` tool). */
   skills?: Array<{ name: string; description: string; body: string }>
   /** Tools this turn may use that were not sent with the request (tools/shelf.ts). */

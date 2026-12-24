@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { GithubAccount } from '../github/account.js'
 import { pushedHere, type GithubBroker } from '../github/broker.js'
 import { connectGithub, forModel, forPerson, type GithubDone } from '../github/connect.js'
+import type { ToolNow } from './self.js'
 import { fitArgs } from '../tools/fit-args.js'
 import { githubWish } from '../github/intent.js'
 import { browserOpen, browserWish } from '../browser/intent.js'
@@ -50,7 +51,7 @@ const hostOfUrl = (u: string): string => {
     return u.slice(0, 60)
   }
 }
-import { findTool, offerTools, toolsFor } from '../tools/registry.js'
+import { ALL_TOOLS, findTool, offerTools, toolsFor } from '../tools/registry.js'
 import { FIND_TOOL, openShelf, USE_TOOL } from '../tools/shelf.js'
 import type { CompletionClaim, Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
@@ -82,7 +83,7 @@ import { sessionDir } from '../config/paths.js'
 import { join as joinPath } from 'node:path'
 
 const MAX_TOOL_OUTPUT_CHARS = 12_000
-const WHOLE_OUTPUT: ReadonlySet<string> = new Set(['delegate', 'skill'])
+const WHOLE_OUTPUT: ReadonlySet<string> = new Set(['vara_system', 'delegate', 'skill'])
 /** Identical consecutive calls tolerated before the run is paused (the 3rd already warns the model). */
 const LOOP_HARD_STOP = 5
 /** Control tools that cannot change files, so they do not invalidate a verification result. */
@@ -1474,6 +1475,18 @@ export class Engine {
     await this.save()
   }
 
+  /** What the agent has in this turn, for `vara_system` "self": the list the model was really sent, and why the rest is not in it. */
+  private toolsNow(allowed: Set<string>, shelf: Tool<never>[], extra: Tool<never>[]): ToolNow[] {
+    const waits = new Set(shelf.map((t) => t.name))
+    const all = [...ALL_TOOLS, ...extra].filter((t, i, l) => l.findIndex((x) => x.name === t.name) === i)
+    const plan = this.session.config.mode === 'plan'
+    return all.map((t) => ({
+      name: t.name,
+      does: t.description.split(/(?<=[.!?])\s/)[0]!.slice(0, 160),
+      state: waits.has(t.name) ? 'now, through use_tool' : allowed.has(t.name) ? 'now' : !isWorkIntent(this.intent) && t.name !== 'escalate' ? 'after `escalate`: this message is being answered as a question, and this changes things' : plan ? 'not while planning: the person switches to build' : 'not in this chat (its mode, its settings or a guest)',
+    }))
+  }
+
   private async runTurn(): Promise<'continue' | 'stop'> {
     this.emit({ type: 'turn', turn: this.session.usage.turns + 1 })
     const ctx = this.toolContext()
@@ -1483,6 +1496,7 @@ export class Engine {
     const toolSet = { hasSkills, extra, canDelegate: this.depth === 0 && !disabledFeatures().has('subagents'), canManage: !!this.options.admin && this.depth === 0, canOutside: !!this.outsideAgents(), ...(policy ? { policy } : {}) }
     const allowed = new Set(toolsFor(this.intent, this.session.config.mode, toolSet).map((t) => t.name))
     const { definitions: toolDefs, shelf } = offerTools(this.session.config.mode, this.intent, toolSet)
+    ctx.toolsNow = () => this.toolsNow(allowed, shelf, extra)
     if (shelf.length) {
       ctx.shelf = shelf
       for (const n of [FIND_TOOL, USE_TOOL]) allowed.add(n)

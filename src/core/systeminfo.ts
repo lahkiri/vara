@@ -9,7 +9,8 @@ import { dirname, relative, resolve, sep } from 'node:path'
 import { isPrivatePath } from '../security/private-access.js'
 import { tooWide } from '../security/wide-folders.js'
 import { staysInside } from '../tools/real-path.js'
-import { filesOf } from './own-folders.js'
+import { filesOf, ownFolderOn } from './own-folders.js'
+import { selfReport, type ToolNow } from './self.js'
 import type { McpServerConfig } from '../mcp/client.js'
 import type { McpHub } from '../mcp/hub.js'
 import { oauthStatus } from '../mcp/oauth.js'
@@ -44,9 +45,9 @@ import { addSharedNote, sharedNotesBlock, takeSharedNotes, type SharedNote } fro
  *     other folders are readable by the owner's agent only.
  */
 
-export type SystemTopic = 'overview' | 'about' | 'features' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host' | 'changes'
+export type SystemTopic = 'self' | 'overview' | 'about' | 'features' | 'surface' | 'settings' | 'providers' | 'skills' | 'skill' | 'mcp' | 'connectors' | 'modes' | 'sessions' | 'session' | 'usage' | 'update' | 'host' | 'changes'
 
-export const SYSTEM_TOPICS: SystemTopic[] = ['overview', 'about', 'features', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host', 'changes']
+export const SYSTEM_TOPICS: SystemTopic[] = ['self', 'overview', 'about', 'features', 'surface', 'settings', 'providers', 'skills', 'skill', 'mcp', 'connectors', 'modes', 'sessions', 'session', 'usage', 'update', 'host', 'changes']
 
 export interface SystemQuery {
   topic: SystemTopic
@@ -98,7 +99,7 @@ export interface SystemDeps {
 
 /** Beyond selfmanage.ts: reading the environment, and the remaining owner-approved changes. */
 export interface SystemPort {
-  inspect(q: SystemQuery): Promise<string>
+  inspect(q: SystemQuery, now?: { tools: ToolNow[]; github: boolean }): Promise<string>
   deleteSkill(name: string): Promise<string>
   putMode(name: string, def: Partial<ModeDef>): Promise<string>
   deleteMode(name: string): Promise<string>
@@ -266,6 +267,14 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
       set: (c: VaraConfig, v: string) => ({ ...c, agent: { ...c.agent, cheapModel: v } }),
     },
   ],
+  ['agent.browser', { help: 'your own browser on or off', parse: bool, get: (c: VaraConfig) => browserOn(c.agent), set: (c: VaraConfig, v: boolean) => ({ ...c, agent: { ...c.agent, browser: v, browserSet: true } }) }],
+  ['agent.webSearch.enabled', { help: 'searching the web', parse: bool, get: (c: VaraConfig) => c.agent.webSearch.enabled, set: (c: VaraConfig, v: boolean) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, enabled: v } } }) }],
+  ['agent.webSearch.fetch', { help: 'reading web pages as text', parse: bool, get: (c: VaraConfig) => c.agent.webSearch.fetch, set: (c: VaraConfig, v: boolean) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, fetch: v } } }) }],
+  ['agent.otherChats', { help: 'reading the messages of other chats: off, workspace or all (costs tokens)', parse: oneOf('off', 'workspace', 'all'), get: (c: VaraConfig) => c.agent.otherChats, set: (c: VaraConfig, v: OtherChats) => ({ ...c, agent: { ...c.agent, otherChats: v } }) }],
+  ['agent.otherFiles', { help: 'with otherChats: also reading the files in those chats\' folders (never private ones)', parse: bool, get: (c: VaraConfig) => c.agent.otherFiles, set: (c: VaraConfig, v: boolean) => ({ ...c, agent: { ...c.agent, otherFiles: v } }) }],
+  ['agent.ownFolder', { help: 'a folder of its own for every new chat', parse: bool, get: (c: VaraConfig) => ownFolderOn(c), set: (c: VaraConfig, v: boolean) => ({ ...c, agent: { ...c.agent, ownFolder: v } }) }],
+  ['agent.approvalTimeoutMin', { help: 'minutes a card waits for an answer (0 = as long as the run lives)', parse: whole(0, 1440), get: (c: VaraConfig) => c.agent.approvalTimeoutMin, set: (c: VaraConfig, v: number) => ({ ...c, agent: { ...c.agent, approvalTimeoutMin: v } }) }],
+  ['schedule.enabled', { help: 'runs at set times', parse: bool, get: (c: VaraConfig) => c.schedule.enabled, set: (c: VaraConfig, v: boolean) => ({ ...c, schedule: { ...c.schedule, enabled: v } }) }],
   ['ui.showThinking', { help: 'show the model reasoning stream (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.showThinking, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, showThinking: v } }) }],
   ['ui.toolDetails', { help: 'show tool-call details (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.toolDetails, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, toolDetails: v } }) }],
   ['ui.sidebar', { help: 'show the side panel (terminal)', parse: bool, get: (c: VaraConfig) => c.ui.sidebar, set: (c: VaraConfig, v: boolean) => ({ ...c, ui: { ...c.ui, sidebar: v } }) }],
@@ -298,13 +307,11 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
 /** Settings the agent can NEVER change, with the reason it is told. Anything not in AGENT_SETTINGS is refused too. */
 export const OWNER_ONLY_SETTINGS: Record<string, string> = {
   allowPublish: 'it lets the agent push to remote repositories',
-  'agent.browser': 'it gives the agent a browser',
-  'agent.webSearch': 'it decides which sites the agent sends your searches to',
+  'agent.webSearch.providers': 'it decides which sites the agent sends your searches to',
   'agent.desktop': 'it gives the agent your screen, mouse and keyboard',
   'agent.shellApproval': 'it decides which commands need your yes before they run',
   'agent.privacy': 'it decides whether the agent may open your private files (keys, .env, dot-folders)',
   'agent.kinds': 'it decides what you may do without asking (Settings → Permissions)',
-  'agent.otherChats': 'it decides whether chats can read each other',
   'agent.shellPassthrough': "it lets VARA's own keys into the shell",
   defaultVerifyCommand: 'it is a command VARA runs',
   providers: 'providers and API keys are managed by the owner only (a model that is there already is chosen with model_use)',
@@ -340,6 +347,8 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     const text = scrubAll(JSON.stringify(v, null, 2))
     return text.length > MAX_OUTPUT ? `${text.slice(0, MAX_OUTPUT)}\n… (cut: ask for a narrower view)` : text
   }
+
+  const parts = (v: unknown): string => scrubAll(`{\n${Object.entries(v as object).map(([k, x]) => `${JSON.stringify(k)}: ${Array.isArray(x) ? `[\n${x.map((i) => JSON.stringify(i)).join(',\n')}\n]` : JSON.stringify(x)}`).join(',\n')}\n}`)
 
   const folderSessions = async (q: SystemQuery): Promise<SessionSummary[]> => {
     const all = await deps.listSessions()
@@ -420,7 +429,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     })
   }
 
-  const inspect = async (q: SystemQuery): Promise<string> => {
+  const inspect = async (q: SystemQuery, now?: { tools: ToolNow[]; github: boolean }): Promise<string> => {
     const cfg = deps.config()
     switch (q.topic) {
       case 'surface':
@@ -441,6 +450,20 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
           note: 'What VARA can do, live from this setup: what each feature is for, whether it is on here, your own tools for it, and where the person changes it on the screen they use. Answer questions about VARA from this, not from memory.',
           features: featureMap(cfg, session.config.client, { guest: !!session.participant }),
         })
+      case 'self':
+        // One line a part: whole, and a third shorter than the usual form.
+        return parts(
+          await selfReport({
+            session,
+            cfg,
+            version: deps.version,
+            tools: now?.tools ?? [],
+            github: !!now?.github,
+            servers: deps.hub.view(cfg.mcp.servers as never).map((v) => ({ name: v.name, status: v.status, tools: v.tools ?? 0 })),
+            changeable: Object.fromEntries(Object.entries(AGENT_SETTINGS).map(([k, d]) => [k, { value: d.get(cfg), meaning: d.help }])),
+            ownerOnly: OWNER_ONLY_SETTINGS,
+          }),
+        )
       case 'overview': {
         const skills = await discoverAllSkills(session.config.cwd, cfg.skills.disabled)
         const here = await folderSessions({ topic: 'sessions' })
@@ -462,7 +485,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       case 'settings':
         return json({
           changeableByYou: Object.fromEntries(Object.entries(AGENT_SETTINGS).map(([k, d]) => [k, { value: d.get(cfg), meaning: d.help }])),
-          ownerOnly: { allowPublish: cfg.allowPublish, 'agent.browser': browserOn(cfg.agent), 'agent.desktop': cfg.agent.desktop, defaultVerifyCommand: scrubSystem(cfg.defaultVerifyCommand) || null, note: 'only the owner changes these' },
+          ownerOnly: { allowPublish: cfg.allowPublish, 'agent.desktop': cfg.agent.desktop, defaultVerifyCommand: scrubSystem(cfg.defaultVerifyCommand) || null, note: 'only the owner changes these' },
           context: { windowTokens: cfg.context.windowTokens ?? 'automatic', maxOutputTokens: cfg.context.maxOutputTokens },
           budgets: { task: { ...cfg.budgets.task, maxMinutes: Math.round(cfg.budgets.task.maxDurationMs / 60_000) }, goal: { ...cfg.budgets.goal, maxMinutes: Math.round(cfg.budgets.goal.maxDurationMs / 60_000) } },
           swarm: { maxTasks: cfg.swarm.maxTasks, maxParallel: cfg.swarm.maxParallel, maxModelCalls: cfg.swarm.maxModelCalls, maxCostUsd: cfg.swarm.maxCostUsd, roles: Object.keys(cfg.swarm.roles) },
@@ -625,9 +648,9 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       return `Left a note for chat ${target.id}. Nothing runs there now; the next message someone sends there says a note is waiting, and that chat reads it if relevant.`
     },
 
-    inspect: async (q) => {
+    inspect: async (q, now) => {
       try {
-        return await inspect(q)
+        return await inspect(q, now)
       } catch (err) {
         throw new Error(scrubAll((err as Error).message))
       }
@@ -727,7 +750,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     async setSetting(key, value) {
       if (OWNER_ONLY_SETTINGS[key] || OWNER_ONLY_SETTINGS[key.split('.')[0] ?? ''] !== undefined) {
         const why = OWNER_ONLY_SETTINGS[key] ?? OWNER_ONLY_SETTINGS[key.split('.')[0] ?? '']
-        const place = key === 'agent.otherChats' ? 'otherChats' : key === 'providers' || key === 'provider' ? 'models' : key === 'agent.shellApproval' ? 'permissions' : key === 'mcp' ? 'mcp' : null
+        const place = key === 'providers' || key === 'provider' ? 'models' : key === 'agent.shellApproval' ? 'permissions' : key === 'mcp' ? 'mcp' : null
         throw new Error(`"${key}" can only be changed by the owner by hand: ${why}.${place ? ` For this person that is: ${whereIs(place, session.config.client)}.` : ''}`)
       }
       const def = AGENT_SETTINGS[key]

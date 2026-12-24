@@ -228,7 +228,7 @@ describe('TUI mentions with images', () => {
     expect(r.files).toEqual(['a.png', 'notes.txt'])
     expect(r.text).toContain('<image id=')
     expect(r.text).toContain('<file path="notes.txt"')
-    expect((await readdir(stagingDir)).length).toBe(1)
+    expect((await readdir(stagingDir)).filter((f) => f.endsWith('.png')).length).toBe(1)
 
     const abs = join(cwd, 'a.png')
     expect(findDroppedPaths(`explain "${abs}" please`)).toContain(abs)
