@@ -185,7 +185,7 @@ function WaitLine({ w, provider, onStop }: { w: Waiting; provider?: string; onSt
   )
 }
 
-export function Thread({ view, stream, thinking, waiting, provider, activeTool, swarm, actions, isOwner, tail }: {
+export function Thread({ view, stream, thinking, waiting, provider, activeTool, swarm, actions, isOwner, beside, tail }: {
   view: SessionView
   stream: string
   thinking: string
@@ -196,6 +196,8 @@ export function Thread({ view, stream, thinking, waiting, provider, activeTool, 
   swarm: SwarmRunModel[]
   actions: ThreadActions
   isOwner: boolean
+  /** What goes on at the same time and can be watched: VARA's browser. */
+  beside?: ReactNode
   /** What waits for the person: an approval, a question, a problem. It ends the thread. */
   tail?: ReactNode
 }) {
@@ -272,6 +274,7 @@ export function Thread({ view, stream, thinking, waiting, provider, activeTool, 
     <div className="thread" role="log" aria-live="off">
       {blocks.map((b, i) => draw(b, String(i), ended && i === blocks.length - 1))}
       {pendingRuns.map((r) => <AgentsStep key={r.key} run={r} onOpen={actions.onAgents} />)}
+      {beside}
       {isOwner && prefs.showThinking && thinking && running ? (
         <Node tone="run">
           <details className="thinking"><summary>{t('thinking')}</summary><p dir="auto">{thinking}</p></details>

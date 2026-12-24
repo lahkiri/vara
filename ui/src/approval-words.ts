@@ -47,6 +47,7 @@ export function approvalTitle(r: Pick<PendingApproval, 'title' | 'kind' | 'packa
   const [head, after] = r.title.split(' — ', 2) as [string, string?]
   const tail = after && /this chat read|asked after/.test(after) ? ` ${t('gate_after')}` : ''
   if (r.kind === 'install' && r.packages?.length) return (r.packages.length === 1 ? t('gate_install', { p: `⁨${r.packages[0]}⁩` }) : t('gate_installs', { n: r.packages.length })) + tail
+  if (r.action === 'browser.handover') return t('gate_browser')
   const push = r.action === 'github_push' ? /^(Push to|Delete (.+) on) (\S+)$/.exec(head) : null
   if (push) return t(push[2] ? 'gate_unbranch' : 'gate_push', { p: `\u2068${push[3]}\u2069`, b: `\u2068${push[2] ?? ''}\u2069` }) + tail
   const open = r.action === 'github_connect' ? /^Open (\S+) to VARA$/.exec(head) : null
@@ -86,6 +87,7 @@ export function askedTitle(title: string, t: T, lang: Lang): string {
   const one = /^Install (\S+?)(?: — .*)?$/.exec(title)
   if (one) return approvalTitle({ ...base, kind: 'install', packages: [one[1]!] }, t, lang)
   if (/^Push or publish\b/.test(title)) return approvalTitle({ ...base, kind: 'publish' }, t, lang)
+  if (/^Your turn in the browser\b/.test(title)) return t('gate_browser')
   if (/^(Change|Delete) \S/.test(title)) return approvalTitle({ ...base, kind: 'files' }, t, lang)
   if (/^Run a command(?: — .*)?$/.test(title)) return approvalTitle({ ...base, kind: 'commands' }, t, lang)
   return approvalTitle(base, t, lang)

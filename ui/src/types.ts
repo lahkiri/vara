@@ -159,6 +159,8 @@ export interface PendingApproval {
   digest?: string
   /** The GitHub card (components/Github.tsx). */
   github?: { repo?: string; write?: boolean; here?: boolean }
+  /** "Your turn in the browser": why, in the agent's words (components/Browser.tsx). */
+  browser?: { reason: string }
   kind?: PermissionKind
   packages?: string[]
   /** A key the change needs: typed on the card, sent once, kept only in the host's vault. */
@@ -626,3 +628,31 @@ export interface JobRow {
 export interface ScheduleView { enabled: boolean; maxJobs: number; maxRunMinutes: number; minIntervalMinutes: number; canRun: boolean; jobs: JobRow[]; next?: Array<{ id: string; name: string; at: string }> }
 
 export interface HealthLine { key: 'node' | 'git' | 'keys' | 'browser' | 'rg'; ok: boolean; value: string }
+
+/** One chat's browser (GET /api/sessions/:id/browser). The agent or a person holds it, never both. */
+export interface BrowserState {
+  rev: number
+  /** missing: there is no Chrome, Edge or Chromium on that computer. */
+  status: 'none' | 'missing' | 'opening' | 'open'
+  holder: 'agent' | 'person'
+  by?: string
+  /** The agent waits for the person: why, in its own words. */
+  ask?: string
+  tabs: Array<{ id: number; title: string; url: string; loading: boolean }>
+  active: number
+  account: string
+  accounts: string[]
+  size: import('./browser-live').Size
+  dialog?: { type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; value?: string }
+  /** A menu of the page, shown here because Chrome draws it outside the page. x and y are shares of the page. */
+  menu?: { id: number; x: number; y: number; options: Array<{ n: number; text: string; on: boolean; off: boolean }> }
+  /** Bytes of the browser that is being downloaded. */
+  fetching?: { done: number; total: number }
+  /** VARA can download one of about this size (megabytes); absent: it cannot. */
+  fetchMb?: number
+  unsandboxed?: true
+  error?: string
+}
+/** What the chat's stream says about it. */
+export interface BrowserNow { open: boolean; holder: 'agent' | 'person'; url: string; title: string; ask?: string }
+export interface BrowserAccount { name: string; open: boolean }

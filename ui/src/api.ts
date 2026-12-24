@@ -1,3 +1,4 @@
+import type { FrameAnswer } from './browser-live'
 import { currentLang } from './i18n'
 import type { HostEvent, ProblemCode } from './types'
 
@@ -121,6 +122,17 @@ export async function api<T>(method: string, path: string, body?: unknown, opts:
     throw new ApiError(res.status, msg, more?.code, more?.provider)
   }
   return data as T
+}
+
+/** The next picture of a chat's browser: newer than `after`, or nothing yet, or no page is open. */
+export async function browserFrame(sessionId: string, after: number, signal: AbortSignal): Promise<FrameAnswer> {
+  const res = await reach(`/api/sessions/${encodeURIComponent(sessionId)}/browser/frame?after=${after}`, { headers: { authorization: `Bearer ${auth.get()}` }, signal, cache: 'no-store' })
+  if (res.status === 200) return { kind: 'frame', n: Number(res.headers.get('x-frame')) || 0, width: Number(res.headers.get('x-width')) || 0, height: Number(res.headers.get('x-height')) || 0, body: () => res.blob() }
+  void res.body?.cancel()
+  if (res.status === 204) return { kind: 'none' }
+  if (res.status === 409) return { kind: 'closed' }
+  if (res.status === 401) for (const l of unauthorizedListeners) l()
+  throw new ApiError(res.status, `HTTP ${res.status}`)
 }
 
 /** Parse Server-Sent-Event frames out of a growing text buffer. Exported for tests. */

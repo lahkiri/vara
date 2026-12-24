@@ -10,17 +10,18 @@ import { LIMITS, PRESETS, sizeFromDrag, sizeFromKey, type WorkTab } from '../lay
 import { nameOf, statusOf } from '../status'
 import { mergeRuns, swarmFromTranscript } from '../swarm-model'
 import { buildItems, costOrTokens } from '../transcript'
-import type { Changes, Insights, McpState, Me, ModelsInfo, ProvidersState, SessionView, SettingsState, SkillRow, ThinkLevel } from '../types'
+import type { BrowserState, Changes, Insights, McpState, Me, ModelsInfo, ProvidersState, SessionView, SettingsState, SkillRow, ThinkLevel } from '../types'
 import { PERMISSION_MODES } from '../types'
 import { Problem } from './Problem'
 import { Approvals, Question } from './Approvals'
+import { BrowserLine } from './Browser'
 import { Composer } from './Composer'
 import { FolderDialog, type FolderInfo } from './Folder'
 import { modelDisplay, modelOptions, Picker } from './Picker'
 import type { Route } from './Sidebar'
 import { isSimple } from './Simple'
 import { Splitter } from './Splitter'
-import { Thread } from './Thread'
+import { Node, Thread } from './Thread'
 import { downloadText, useToast } from './toast'
 import { Button, Icon, Menu, MenuItem, PermissionSelect, StatusText } from './ui'
 import { WorkPane, WorkTabs, type WorkProps } from './Work'
@@ -57,6 +58,13 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   const skills = useResource<SkillRow[]>(isOwner ? '/api/manage/skills' : null)
   const mcp = useResource<McpState>(isOwner ? '/api/manage/mcp' : null)
   const settings = useResource<SettingsState>(isOwner ? '/api/manage/settings' : null)
+  // The chat's browser: as it was when this page opened, then as the stream says. A chat shared by a guest has none to show.
+  const canBrowse = isOwner && me.features?.browser !== false && !!view && !view.participant
+  const browserThen = useResource<BrowserState>(canBrowse ? `/api/sessions/${encodeURIComponent(id)}/browser` : null)
+  const [taking, setTaking] = useState(false)
+  const then = browserThen.data
+  const thenTab = then?.tabs.find((x) => x.id === then.active)
+  const browser = !canBrowse ? null : (live.browser ?? (then ? { open: then.status === 'open', holder: then.holder, url: thenTab?.url ?? '', title: thenTab?.title ?? '', ...(then.ask ? { ask: then.ask } : {}) } : null))
 
   // Sub-agent runs: what the saved transcript knows, plus what happened live on this page.
   const runs = useMemo(() => (view ? mergeRuns(swarmFromTranscript(buildItems(view)), live.swarm) : live.swarm), [view, live.swarm])
@@ -208,6 +216,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
           openWork('preview')
         },
       })
+    if (canBrowse) add({ id: 'browser', slash: 'browser', group: 'session', title: t('cmd_browser'), description: t('cmd_browserHelp'), run: () => openWork('browser') })
     add({ id: 'export', slash: 'export', group: 'session', title: t('cmd_export'), description: t('cmd_exportHelp'), run: () => void exportMd() })
     if (view.can.pause) {
       if (busy) add({ id: 'pause', slash: 'pause', group: 'session', title: t('pause'), description: t('cmd_pauseHelp'), run: () => run(() => post('/pause')) })
@@ -260,7 +269,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
     add({ id: 'new', slash: 'new', group: 'go', title: t('newSession'), shortcut: 'Ctrl Shift O', run: () => go({ page: 'home' }) })
     return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, t, busy, skills.data, mcp.data, thinkRow, modelList.join('|'), id, focused])
+  }, [view, t, busy, skills.data, mcp.data, thinkRow, modelList.join('|'), id, focused, canBrowse])
   useRegisterCommands(`session:${id}`, cmds)
 
   // Terminal keys that survive in the browser: Alt+M flips plan/build, Ctrl+G jumps to the latest message.
@@ -314,13 +323,15 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
     onCancelAgents: cancelAgents,
     onSend: (text) => (wb?.single ? wb.show('talk') : undefined, void sendText(text)),
     ...(isOwner ? { onForgetRule: (ruleId: string) => void run(() => api('DELETE', `/api/sessions/${encodeURIComponent(id)}/approval-rules/${encodeURIComponent(ruleId)}`), t('saved')) } : {}),
+    ...(canBrowse ? { browser: { now: browser, focused, take: taking, onTook: () => setTaking(false) } } : {}),
     ...(focusFile ? { focusFile } : {}),
     ...(focusCommand ? { focusCommand } : {}),
     ...(isOwner && skills.data && mcp.data ? { tools: { skills: skills.data, servers: mcp.data.servers, onToggle: (kind: 'skill' | 'mcp', name: string, enabled: boolean) => void run(() => post('/toggle', { kind, name, enabled })) } } : {}),
   }
   const waiting = isOwner && view.pendingApprovals.length > 0
+  const browserShown = tab === 'browser' && (both || (!!wb?.single && !talkOn))
   const tail = waiting ? (
-    <Approvals items={view.pendingApprovals} onExpired={() => live.reload()} onAnswer={(aid, approved, decision, secret) => void run(async () => {
+    <Approvals items={view.pendingApprovals} onExpired={() => live.reload()} {...(canBrowse ? { onTakeBrowser: () => (setTaking(true), openWork('browser')) } : {})} onAnswer={(aid, approved, decision, secret) => void run(async () => {
       try {
         await post(`/approvals/${encodeURIComponent(aid)}`, { approved, decision, ...(approved && secret ? { secret } : {}) })
       } catch (e) {
@@ -401,6 +412,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
               swarm={runs}
               isOwner={isOwner}
               tail={tail}
+              {...(browser?.open && browser.holder === 'agent' && busy && !browserShown ? { beside: <Node icon="globe"><BrowserLine now={browser} onWatch={() => openWork('browser')} /></Node> } : {})}
               actions={{
                 onPause: () => void run(() => post('/pause')),
                 onAgents: () => openWork('agents'),
@@ -415,6 +427,12 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
             <div className="note" role="status">
               <Icon name="shield" size={14} />
               <span>{t('fr_note')} <button className="link" onClick={() => void run(async () => setMoving(await api<FolderInfo>('GET', '/api/folder')))}>{t('fr_choose')}</button></span>
+            </div>
+          ) : null}
+          {browser?.open && browser.holder === 'person' && !browserShown ? (
+            <div className="note" role="status">
+              <Icon name="globe" size={14} />
+              <span>{t('bw_stillYours')} <button className="link" onClick={() => openWork('browser')}>{t('bw_goTo')}</button></span>
             </div>
           ) : null}
           {moving ? <FolderDialog info={moving} session={view.id} onClose={() => setMoving(null)} onChanged={(f) => void sendText(t('fr_say', { f }))} /> : null}
