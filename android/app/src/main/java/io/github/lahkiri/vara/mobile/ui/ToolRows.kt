@@ -78,6 +78,8 @@ object ToolRows {
             val what = o.optString("name").ifEmpty { o.optString("id") }.ifEmpty { o.optString("folder") }
             return clip(listOf(topic, what).filter { it.isNotEmpty() }.joinToString(" "))
         }
+        // What it did there and where: "click [4]", "open example.com". What was typed is not repeated.
+        if (name == "browser") return clip(listOf(o.optString("action"), listOf("url", "reason", "key").firstNotNullOfOrNull { k -> o.optString(k).ifBlank { null } } ?: if (o.has("id")) "[${o.optString("id")}]" else "").filter { it.isNotEmpty() }.joinToString(" "))
         for (k in KEYS) o.optString(k).takeIf { it.isNotBlank() && !it.trimStart().startsWith("{") && !it.trimStart().startsWith("[") }?.let { return clip(it) }
         for (k in o.keys()) (o.opt(k) as? String)?.takeIf { it.isNotBlank() }?.let { return clip(it) }
         return ""

@@ -111,6 +111,7 @@ fun approvalFromJson(q: JSONObject): Approval {
         rulePartial = rule?.optBoolean("partial") ?: false,
         secret = q.optJSONObject("secret")?.let { io.github.lahkiri.vara.mobile.ui.ApprovalSecret(it.optString("label"), it.optString("help")) },
         github = q.optJSONObject("github")?.let { io.github.lahkiri.vara.mobile.ui.ApprovalGithub(it.optString("repo").ifBlank { null }, it.optBoolean("write"), it.optBoolean("here")) },
+        browser = q.optJSONObject("browser")?.optString("reason"),
     )
 }
 

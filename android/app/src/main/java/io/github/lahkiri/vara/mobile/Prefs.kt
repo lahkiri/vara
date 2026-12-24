@@ -66,6 +66,10 @@ class Prefs(context: Context) : HostConfig {
     var linuxToken: String?
         get() = p.getString("linuxToken", null)
         set(v) = p.edit().putString("linuxToken", v).apply()
+    /** Where the phone's Linux finds the app's web engine: "port secret", sealed like the token. The same after a restart, since a VARA in there can outlive the app. */
+    var browserDoor: String?
+        get() = p.getString("browserDoor", null)
+        set(v) = p.edit().putString("browserDoor", v).apply()
     var updateCheckedAt: Long
         get() = p.getLong("updateCheckedAt", 0)
         set(v) = p.edit().putLong("updateCheckedAt", v).apply()

@@ -18,10 +18,15 @@ import io.github.lahkiri.vara.mobile.ui.Approval
 import io.github.lahkiri.vara.mobile.ui.ChatItem
 import io.github.lahkiri.vara.mobile.ui.ApprovalDecision
 import io.github.lahkiri.vara.mobile.ui.ChatState
+import io.github.lahkiri.vara.mobile.ui.apart
 import io.github.lahkiri.vara.mobile.ui.formatWait
 import io.github.lahkiri.vara.mobile.ui.Place
 import io.github.lahkiri.vara.mobile.ui.Question
 import io.github.lahkiri.vara.mobile.ui.SessionItem
+import io.github.lahkiri.vara.mobile.web.BrowserEngine
+import io.github.lahkiri.vara.mobile.web.BrowserTool
+import io.github.lahkiri.vara.mobile.web.PageSize
+import io.github.lahkiri.vara.mobile.web.PhoneDesk
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -79,11 +84,46 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs, private v
         }
     }
 
-    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { models.secrets() }, fullAgentHere = ::fullAgentHere, listener = { id, e ->
+    val engine = Engine(store, ::clientFor, approver, scrub = Scrubber { models.secrets() }, fullAgentHere = ::fullAgentHere, browserOf = { id -> BrowserTool({ desk(id) }, browser::lacks) }, listener = { id, e ->
+        if (e.optString("tool") == BrowserTool.HAND_OVER) if (e.optString("type") == "approval_request") handOver[id] = e.optString("id") else handOver.remove(id)
         for (l in listeners) l(id, e)
         if (e.optString("type") == "approval_request") Notify.message(ctx, "la:" + e.optString("id"), ctx.getString(R.string.n_approval), (store.meta(id)?.title ?: "").take(60) + " — " + e.optString("title"), "p:$id")
         if (e.optString("type") == "approval_resolved") Notify.cancel(ctx, "la:" + e.optString("id"))
     })
+
+    // ---- the browser of this phone's sessions ----
+
+    val browser by lazy { BrowserEngine(ctx) }
+    private val desks = ConcurrentHashMap<String, PhoneDesk>()
+    /** The open "your turn" card of a session: taking the browser is its answer. */
+    private val handOver = ConcurrentHashMap<String, String>()
+    private val clock by lazy { java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "vara-browser-clock").apply { isDaemon = true } } }
+
+    /** Run [job] every half minute while the app lives. */
+    fun tick(job: () -> Unit) { clock.scheduleWithFixedDelay({ runCatching(job) }, 30, 30, TimeUnit.SECONDS) }
+
+    /** A session's own browser: made when it is first asked for, nothing runs until a page is opened. */
+    fun desk(id: String): PhoneDesk = synchronized(desks) {
+        desks.getOrPut(id) {
+            if (desks.isEmpty()) tick { for (d in desks.values) d.sweep() }
+            val c = ctx.resources.configuration
+            val density = ctx.resources.displayMetrics.density.toDouble()
+            PhoneDesk(
+                browser, { ctx.assets.open("browser/reader.js").bufferedReader().use { it.readText() } },
+                PageSize(minOf(c.screenWidthDp, c.screenHeightDp).coerceIn(320, 600), (maxOf(c.screenWidthDp, c.screenHeightDp) - 120).coerceIn(480, 1000), density.coerceIn(1.0, 2.0)),
+                news = { e -> for (l in listeners) l(id, e) },
+            ).also { it.taken = { handOver[id]?.let { aid -> decide(aid, true) } } }
+        }
+    }
+
+    fun closeBrowser(id: String) { desks[id]?.let { d -> Thread({ runCatching { d.close() } }, "vara-browser-close").start() } }
+
+    /** Forget every sign-in of the phone's browser. Waits. */
+    fun forgetSignIns() {
+        for (d in desks.values) d.close()
+        browser.forget()
+        store.auditAdd("Forgot the sign-ins of the phone's browser", "this phone", "browser_forgot")
+    }
 
     /** The full agent is on this phone: sessions go to it, and the light one only answers what it is still working on. */
     fun fullAgentHere(): Boolean = (ctx.applicationContext as? App)?.linux?.installed() != null
@@ -188,7 +228,11 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs, private v
 }
 
 /** What a phone approval asks, in the app's language. */
-fun approvalTitle(c: Context, tool: String, fallback: String): String = when (tool) {
+fun approvalTitle(c: Context, tool: String, fallback: String, match: String = ""): String = when (tool) {
+    BrowserTool.SITE -> if (match.isEmpty()) c.getString(R.string.ap_site_any) else c.getString(R.string.ap_site, apart(match))
+    BrowserTool.CLICK -> if (match.isEmpty()) c.getString(R.string.ap_press_any) else c.getString(R.string.ap_press, match)
+    BrowserTool.SUBMIT -> c.getString(R.string.ap_enter)
+    BrowserTool.HAND_OVER -> c.getString(R.string.bw_your_turn)
     "write_file" -> c.getString(R.string.ap_write)
     "edit_file" -> c.getString(R.string.ap_edit)
     "delete_file" -> c.getString(R.string.ap_delete)
@@ -247,7 +291,7 @@ object LocalViews {
                 }
                 "approval_request" -> if (e.optString("id").isNotEmpty()) requested[e.getString("id")] = Approval(
                     id = e.getString("id"),
-                    title = approvalTitle(c, e.optString("tool"), e.optString("title")),
+                    title = approvalTitle(c, e.optString("tool"), e.optString("title"), e.optString("rulePattern")),
                     detail = e.optString("detail"),
                     expiresAt = e.optString("expiresAt").ifEmpty { null },
                     tool = e.optString("tool"),
@@ -257,6 +301,8 @@ object LocalViews {
                     editValue = if (e.has("editValue") && !e.isNull("editValue")) e.optString("editValue") else null,
                     ruleKind = e.optString("ruleKind").ifEmpty { "exact" },
                     rulePattern = e.optString("rulePattern").ifEmpty { e.optString("detail") },
+                    alwaysAsk = e.optBoolean("alwaysAsk"),
+                    browser = e.optJSONObject("browser")?.optString("reason"),
                 )
                 "approval_resolved" -> {
                     val asked = requested.remove(e.optString("id"))
@@ -268,7 +314,7 @@ object LocalViews {
                             e.optBoolean("approved") -> c.getString(R.string.approved_by, c.getString(R.string.place_phone))
                             else -> c.getString(R.string.declined_by, c.getString(R.string.place_phone))
                         }
-                        val title = asked?.title ?: approvalTitle(c, e.optString("tool"), e.optString("title"))
+                        val title = asked?.title ?: approvalTitle(c, e.optString("tool"), e.optString("title"), e.optJSONObject("decision")?.optString("rulePattern") ?: "")
                         val line = c.getString(
                             R.string.pf_decision, "$title — $who", formatWait(e.optLong("waitedMs")),
                             scopeWord(c, d?.optString("scope") ?: "action"), durationWord(c, d?.optString("duration") ?: "once"),

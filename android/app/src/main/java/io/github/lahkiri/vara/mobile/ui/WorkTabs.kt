@@ -61,7 +61,7 @@ import io.github.lahkiri.vara.mobile.Said
 import org.json.JSONObject
 
 /** The same places as the browser's tabs: the conversation, then what came out of it. */
-enum class WorkTab { TALK, CHANGES, PREVIEW, COMMANDS, AGENTS, COST }
+enum class WorkTab { TALK, CHANGES, PREVIEW, BROWSER, COMMANDS, AGENTS, COST }
 
 data class PreviewState(
     val loaded: Boolean = false,
@@ -107,6 +107,9 @@ data class WorkState(
     val preview: PreviewState = PreviewState(),
     val spend: SpendState? = null,
     val spendError: Said? = null,
+    val browser: BrowserUi = BrowserUi(),
+    /** The tabs there are: an older VARA has no browser to show, and the light agent of this phone has little more. */
+    val tabs: List<WorkTab> = WorkTab.entries - WorkTab.BROWSER,
 )
 
 class WorkActions(
@@ -126,6 +129,7 @@ private fun tabName(t: WorkTab): String = stringResource(
         WorkTab.TALK -> R.string.wt_talk
         WorkTab.CHANGES -> R.string.ch_title
         WorkTab.PREVIEW -> R.string.wt_preview
+        WorkTab.BROWSER -> R.string.wt_browser
         WorkTab.COMMANDS -> R.string.wt_commands
         WorkTab.AGENTS -> R.string.wt_agents
         WorkTab.COST -> R.string.wt_cost
@@ -145,7 +149,7 @@ fun WorkTabRow(s: ChatState, w: WorkState, onTab: (WorkTab) -> Unit) {
         val at = here[w.tab]
         LaunchedEffect(w.tab, row.maxValue, at) { if (at != null) row.animateScrollTo(at.first - (row.viewportSize - at.second) / 2) }
         Row(Modifier.fillMaxWidth().horizontalScroll(row).padding(horizontal = 10.dp)) {
-            for (t in WorkTab.entries) {
+            for (t in w.tabs) {
                 val on = t == w.tab
                 val ink = if (on) MaterialTheme.colorScheme.onSurface else Vara.colors.muted
                 Column(Modifier.onGloballyPositioned { p ->
@@ -156,6 +160,8 @@ fun WorkTabRow(s: ChatState, w: WorkState, onTab: (WorkTab) -> Unit) {
                     Row(Modifier.height(41.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(tabName(t), style = MaterialTheme.typography.bodyMedium, color = ink, maxLines = 1)
                         val n = counts[t] ?: 0
+                        // The browser waits for you, or is yours: it says so from any tab.
+                        if (t == WorkTab.BROWSER && (w.browser.ask != null || w.browser.held)) Box(Modifier.padding(start = 6.dp)) { Dot(Vara.colors.waiting, 6.dp) }
                         if (n > 0) Text("$n", style = MaterialTheme.typography.bodySmall, color = if (t == WorkTab.AGENTS && s.agentRuns.last().live) Vara.colors.running else Vara.colors.muted, modifier = Modifier.padding(start = 5.dp))
                     }
                     Box(Modifier.height(2.dp).width(22.dp).background(if (on) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color.Transparent))
@@ -168,12 +174,13 @@ fun WorkTabRow(s: ChatState, w: WorkState, onTab: (WorkTab) -> Unit) {
 
 /** What the chosen tab shows, in place of the conversation. */
 @Composable
-fun WorkPane(s: ChatState, w: WorkState, a: WorkActions, onAsk: (ChangedFile) -> Unit, modifier: Modifier = Modifier) {
+fun WorkPane(s: ChatState, w: WorkState, a: WorkActions, onAsk: (ChangedFile) -> Unit, modifier: Modifier = Modifier, browser: BrowserActions? = null) {
     Box(modifier.fillMaxWidth()) {
         when (w.tab) {
             WorkTab.TALK -> Unit
             WorkTab.CHANGES -> ChangesPane(w.changes, a.reloadChanges, a.undoFile.takeIf { !s.running }, onAsk)
             WorkTab.PREVIEW -> PreviewPane(w.preview, a)
+            WorkTab.BROWSER -> browser?.let { BrowserPane(w.browser, it, computer = s.place == Place.COMPUTER) }
             WorkTab.COMMANDS -> CommandsPane(s)
             WorkTab.AGENTS -> AgentsPane(s, a)
             WorkTab.COST -> CostPane(w, a, s.running)

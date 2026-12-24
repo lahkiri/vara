@@ -59,6 +59,8 @@ data class Approval(
     val secret: ApprovalSecret? = null,
     /** Connecting GitHub: the card has its own steps (GithubCard.kt). */
     val github: ApprovalGithub? = null,
+    /** The agent asks the person to take the browser: why, in its own words. The card has its own button. */
+    val browser: String? = null,
 )
 
 /** The full grammar of an approval card answer: scope, duration, matching rule, and an optional edit. */

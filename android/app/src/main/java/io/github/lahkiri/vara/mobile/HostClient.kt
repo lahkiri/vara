@@ -310,5 +310,9 @@ class HostClient(private val prefs: HostConfig, private val signer: (String) -> 
  * How long one call may take. The host asks a model provider something before it answers these, and a slow provider
  * is not a host that is gone: cut short, the app said "VARA is not running" about one that was.
  */
-fun patience(method: String, path: String, usual: Int = 8000): Int =
-    if (method != "GET" && path.startsWith("/api/manage/providers")) 120_000 else usual
+fun patience(method: String, path: String, usual: Int = 8000): Int = when {
+    method != "GET" && path.startsWith("/api/manage/providers") -> 120_000
+    // It answers when the browser changed, or after 20 seconds; and starting one takes a while.
+    path.startsWith("/api/sessions/") && Regex("/browser(/[a-z]+)?$").containsMatchIn(path.substringBefore('?')) -> 60_000
+    else -> usual
+}
