@@ -81,7 +81,7 @@ describe('the way a piece of work goes', () => {
     // It ran somewhere else than the project.
     const saw = told().find((t) => 'cwd' in t) as unknown as { cwd: string; prompt: string }
     expect(saw.cwd).not.toBe(dir)
-    expect(saw.cwd.startsWith(realpathSync(home))).toBe(true)
+    expect(saw.cwd.startsWith(realpathSync.native(home))).toBe(true)
     expect(saw.prompt).toContain('Files that matter: sum.js')
     // Changes and undo are the ones every other change has.
     const c = await sessionChanges(x.session)
