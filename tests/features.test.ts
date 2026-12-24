@@ -8,7 +8,7 @@ import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 import { newOwnerToken, parseFrameAncestors, startServer, type RunningServer } from '../src/server/http.js'
-import { brandPage, disabledFeatures, featureMap, hostLang, hostedHints } from '../src/server/features.js'
+import { brandPage, browserOn, disabledFeatures, featureMap, hostLang, hostedHints } from '../src/server/features.js'
 
 class Quiet implements Provider {
   id = 'openai' as const
@@ -22,7 +22,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
   it('reads a comma list, ignores unknown names and case', () => {
     expect([...disabledFeatures({ VARA_DISABLE: ' Team, gateways ,nonsense,' })].sort()).toEqual(['gateways', 'team'])
     expect(disabledFeatures({}).size).toBe(0)
-    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true, workspaces: true, schedule: true })
+    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, outside: true, goals: true, expert: true, workspaces: true, schedule: true })
   })
 
   describe('on a running host', () => {
@@ -56,7 +56,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
     it('tells the web interface which features are off', async () => {
       const me = await call('/api/me')
       expect(me.status).toBe(200)
-      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true, workspaces: true, schedule: true })
+      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, outside: true, goals: true, expert: true, workspaces: true, schedule: true })
     })
 
     it('names the project only to hosted (simple) interfaces', async () => {
@@ -245,5 +245,18 @@ describe('hosted page hints', () => {
     const out = brandPage(html, { operator: 'A"<b>' })
     expect(out).toContain('vara-host')
     expect(out).not.toContain('<b>')
+  })
+})
+
+describe('the browser switch', () => {
+  it('is on unless turned off; where an operator holds the settings, only when they turned it on', () => {
+    const was = process.env['VARA_DISABLE']
+    const on = (disable: string, browser?: boolean): boolean => ((process.env['VARA_DISABLE'] = disable), browserOn(browser === undefined ? {} : { browser }))
+    try {
+      expect([on(''), on('', false), on('expert'), on('expert', true), on('browser', true)]).toEqual([true, false, false, true, false])
+    } finally {
+      if (was === undefined) delete process.env['VARA_DISABLE']
+      else process.env['VARA_DISABLE'] = was
+    }
   })
 })

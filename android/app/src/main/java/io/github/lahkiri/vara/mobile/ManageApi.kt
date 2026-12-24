@@ -336,11 +336,33 @@ data class HostInvite(
     val expiresAt: String, val uses: Int, val maxUses: Int,
 )
 
-/** The Team screen: guests with what they used, open invites, and the models a grant may name. */
-data class HostTeam(val guests: List<HostGuest>, val invites: List<HostInvite>, val currentModel: String, val models: List<String>)
+/** One way people reach a host. [state]: on, opening, off, failed or unavailable. [fixed]: the host was started with it. */
+data class HostWay(val state: String, val url: String? = null, val expiresAt: String? = null, val checked: Boolean = false, val fixed: Boolean = false, val error: String? = null, val code: String? = null, /** The relay slows free links to minutes per page. */ val slow: Boolean = false, /** About how many MB are fetched before a link can open. */ val needsMb: Int = 0, /** Bytes fetched so far and in all, while that runs. */ val fetched: Pair<Long, Long>? = null) {
+    val on: Boolean get() = state == "on"
+}
+
+/** How people reach a host now: on its own network, and from anywhere through a temporary link (src/server/reach.ts). */
+data class HostReach(val lan: HostWay, val anywhere: HostWay) {
+    fun of(where: String): HostWay = if (where == "public") anywhere else lan
+}
+
+/** The temporary link did not open; [code] is the kind the host named. */
+class ReachFailed(message: String, val code: String) : IllegalStateException(message)
+
+/** One thing a VARA is connected to (src/core/connections.ts). [places]: opened repositories with read or write; null where a service has none. */
+data class HostConnection(
+    val id: String, val name: String, val account: String?, val host: String, val state: String, val rules: Map<String, String>,
+    val tools: Map<String, Int>, val places: List<Pair<String, String>>?, val lastUsed: String?,
+)
+data class HostSharing(val matters: Map<String, String>, val all: List<String>, val personal: List<String>)
+/** One line of the record (src/security/audit.ts). */
+data class HostAuditLine(val seq: Long, val at: String, val who: String, val what: String, val text: String, val to: String?, val result: String?)
+
+/** The Team screen: guests with what they used, open invites, the models a grant may name, and how people get in (null: an older host). */
+data class HostTeam(val guests: List<HostGuest>, val invites: List<HostInvite>, val currentModel: String, val models: List<String>, val reach: HostReach? = null)
 
 /** A new invite, shown once: the link, its QR as rows of 1/0 from the host, and the grant it carries. */
-data class HostCreatedInvite(val id: String, val expiresAt: String, val link: String, val qr: List<String>, val grant: HostGrant)
+data class HostCreatedInvite(val id: String, val expiresAt: String, val link: String, val qr: List<String>, val grant: HostGrant, /** lan or public; null: an older host. */ val via: String? = null, /** The host reached itself through the public link. */ val checked: Boolean = false, val slow: Boolean = false)
 
 data class HostJob(
     val id: String, val name: String, val spec: String, val prompt: String, val cwd: String,
@@ -552,6 +574,33 @@ object ManageParse {
         val allowed = models?.optJSONArray("allowed").strings()
         return HostTeam(rows, open, models?.str("current").orEmpty(), allowed)
     }
+
+    fun connections(o: JSONObject): List<HostConnection> = o.optJSONArray("connections").objects().map { c ->
+        val rules = c.optJSONObject("rules")
+        val can = c.optJSONObject("can")
+        val verbs = listOf("read", "change", "remove")
+        HostConnection(
+            id = c.str("id"), name = c.str("name").ifBlank { c.str("id") }, account = c.strOrNull("account"), host = c.str("host"), state = c.str("state"),
+            rules = verbs.associateWith { rules?.str(it).orEmpty().ifBlank { "ask" } }, tools = verbs.associateWith { can?.optJSONArray(it)?.length() ?: 0 },
+            places = c.optJSONArray("places")?.objects()?.map { it.str("name") to it.str("access") }, lastUsed = c.strOrNull("lastUsed"),
+        )
+    }.filter { it.id.isNotBlank() }
+
+    fun sharing(o: JSONObject): HostSharing {
+        val m = o.optJSONObject("matters")
+        return HostSharing(m?.keys()?.asSequence()?.associateWith { m.optString(it) }.orEmpty(), o.optJSONArray("all").strings(), o.optJSONArray("personal").strings())
+    }
+
+    fun audit(o: JSONObject): List<HostAuditLine> = o.optJSONArray("lines").objects().map { HostAuditLine(it.optLong("seq"), it.str("at"), it.str("who"), it.str("what"), it.str("text"), it.strOrNull("to"), it.strOrNull("result")) }
+
+    private fun way(o: JSONObject?): HostWay = HostWay(
+        state = o?.str("state").orEmpty().ifBlank { "off" }, url = o?.strOrNull("url"), expiresAt = o?.strOrNull("expiresAt"),
+        checked = o?.optBoolean("checked") == true, fixed = o?.optBoolean("fixed") == true, error = o?.strOrNull("error"), code = o?.strOrNull("code"),
+        slow = o?.optBoolean("slow") == true, needsMb = o?.optInt("needsMb") ?: 0,
+        fetched = o?.optJSONObject("download")?.let { it.optLong("done") to it.optLong("total") },
+    )
+
+    fun reach(o: JSONObject): HostReach = HostReach(way(o.optJSONObject("lan")), way(o.optJSONObject("public")))
 
     fun createdInvite(o: JSONObject): HostCreatedInvite = HostCreatedInvite(
         id = o.str("id"), expiresAt = o.str("expiresAt"), link = o.str("link"),
@@ -787,6 +836,18 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
     /** Deleting a workspace keeps its chats; they belong to none again. */
     fun deleteWorkspace(id: String) { call("DELETE", "/api/workspaces/${enc(id)}", null) } // the host answers a bare `true`
 
+    /* ---------------- connections, rules and the record (owner) ---------------- */
+
+    fun connections(): List<HostConnection> = ManageParse.connections(rawObj("GET", "/api/connections"))
+    fun connectionRule(id: String, verb: String, answer: String): List<HostConnection> = ManageParse.connections(rawObj("PATCH", "/api/connections/${enc(id)}", JSONObject().put("verb", verb).put("answer", answer)))
+    /** Cut it. First: whether the other side is known to have ended it (yes, local, unsure). */
+    fun disconnect(id: String): Pair<String, List<HostConnection>> = rawObj("DELETE", "/api/connections/${enc(id)}").let { it.optString("ended") to ManageParse.connections(it) }
+    fun githubOpen(repo: String, access: String?) { rawObj("POST", "/api/github/open", JSONObject().put("repo", repo).put("access", access ?: JSONObject.NULL)) }
+    fun sharing(): HostSharing = ManageParse.sharing(rawObj("GET", "/api/sharing"))
+    fun sharingMatter(matter: String, answer: String): HostSharing = ManageParse.sharing(rawObj("PATCH", "/api/sharing", JSONObject().put("area", "matters").put("id", "").put("matter", matter).put("answer", answer)))
+    fun audit(before: Long?): List<HostAuditLine> = ManageParse.audit(rawObj("GET", "/api/audit?limit=100" + (before?.let { "&before=$it" } ?: "")))
+    fun auditWhole(): Boolean = rawObj("GET", "/api/audit/check").optBoolean("ok")
+
     /* ---------------- team and guests (owner): /api/admin, the browser Team page's routes ---------------- */
 
     fun team(): HostTeam {
@@ -795,12 +856,36 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
         val invites = rawArr("GET", "/api/admin/invites")
         // The models a grant may name; if that one call fails the rest of the screen still works.
         val models = runCatching { rawObj("GET", "/api/models") }.getOrNull()
-        return ManageParse.team(overview, guests, invites, models)
+        // An older host has no such route: invites work there as before.
+        val reach = runCatching { ManageParse.reach(rawObj("GET", "/api/admin/reach")) }.getOrNull()
+        return ManageParse.team(overview, guests, invites, models).copy(reach = reach)
     }
 
+    /**
+     * Let people in on the host's network ("lan") or through a temporary link ("public"), and wait until that works.
+     * [address] is this phone's own, for the Linux on it. Blocking: the link takes up to a minute.
+     */
+    fun openReach(where: String, minutes: Int, address: String? = null, onStep: (HostReach) -> Unit = {}, pause: (Long) -> Unit = Thread::sleep): HostReach {
+        val body = JSONObject().put("where", where)
+        if (where == "public") body.put("minutes", minutes) else if (address != null) body.put("address", address)
+        var r = ManageParse.reach(rawObj("POST", "/api/admin/reach", body))
+        while (where == "public" && r.anywhere.state == "opening") {
+            onStep(r)
+            pause(1500)
+            r = ManageParse.reach(rawObj("GET", "/api/admin/reach"))
+        }
+        if (!r.of(where).on) throw ReachFailed(r.anywhere.error.orEmpty(), r.anywhere.code ?: "no_link")
+        return r
+    }
+
+    fun closeReach(where: String): HostReach = ManageParse.reach(rawObj("DELETE", "/api/admin/reach/${enc(where)}"))
+
     /** A new invite link, shown once. [grant] is only what differs from the preset (see [grantOverrides]). */
-    fun createInvite(preset: String, label: String, ttlMinutes: Int, maxUses: Int, grant: JSONObject): HostCreatedInvite =
-        ManageParse.createdInvite(rawObj("POST", "/api/admin/invites", JSONObject().put("preset", preset).put("label", label).put("ttlMinutes", ttlMinutes).put("maxUses", maxUses).put("grant", grant)))
+    fun createInvite(preset: String, label: String, ttlMinutes: Int, maxUses: Int, grant: JSONObject, via: String? = null): HostCreatedInvite {
+        val body = JSONObject().put("preset", preset).put("label", label).put("ttlMinutes", ttlMinutes).put("maxUses", maxUses).put("grant", grant)
+        if (via != null) body.put("via", via)
+        return ManageParse.createdInvite(rawObj("POST", "/api/admin/invites", body)).copy(via = via)
+    }
 
     fun revokeInvite(id: String) { rawObj("DELETE", "/api/admin/invites/${enc(id)}") }
 

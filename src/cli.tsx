@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { browserFromTerminal } from './browser/engine.js'
 import React from 'react'
 import { render } from 'ink'
 import { App } from './tui/App.js'
@@ -121,6 +122,27 @@ async function main(): Promise<void> {
     await guestsCommand(args.slice(1))
     return
   }
+  if (cmd === 'acp') {
+    // The same words with `--setup` (the protocol's way to sign in at a terminal) set VARA up and end.
+    if (args.includes('--setup')) {
+      // The program reads the end of this as "signed in" or not, so leaving without a working model is a failure.
+      await buildProvider(await runSetup(await loadConfig()))
+      return
+    }
+    const { acpCommand } = await import('./acp/command.js')
+    await acpCommand()
+    return
+  }
+  if (cmd === 'mcp-serve') {
+    const { mcpServeCommand } = await import('./mcp/serve-command.js')
+    await mcpServeCommand()
+    return
+  }
+  if (cmd === 'github') {
+    const { githubCommand } = await import('./github/cli.js')
+    await githubCommand(args.slice(1))
+    return
+  }
   if (cmd === 'devices') {
     const { devicesCommand } = await import('./server/devices-cli.js')
     await devicesCommand(args.slice(1))
@@ -128,6 +150,11 @@ async function main(): Promise<void> {
   }
   if (cmd === 'connectors') {
     await connectorsCommand(args.slice(1))
+    return
+  }
+  if (cmd === 'outside') {
+    const { outsideCommand } = await import('./outside/cli.js')
+    await outsideCommand(args.slice(1)).catch((e: Error) => fail(e.message))
     return
   }
   if (cmd === 'memory') {
@@ -224,6 +251,7 @@ Opening setup…
   applyTheme(config.ui.theme)
   const restoreScreen = enterFullscreen(config.ui.fullscreen, config.ui.mouse)
   try {
+    browserFromTerminal()
     const app = render(
       <App session={session} provider={provider} config={config} autoStart={session?.state === 'idle'} openSettings={opts.openSettings} />,
       { exitOnCtrlC: false },

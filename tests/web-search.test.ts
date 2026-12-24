@@ -271,21 +271,29 @@ describe('web tools', () => {
 
   it('the browser engine is used only when the browser tool is on, and reads result links', async () => {
     const calls: string[] = []
-    const session = {
-      navigate: async (u: string) => void calls.push(u),
-      snapshot: async () => ({ url: '', title: '', text: '', elements: [
-        { id: 1, tag: 'a', label: 'Browser found it', href: '//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fx', secret: false, risky: false },
-        { id: 2, tag: 'a', label: 'Settings', href: 'https://duckduckgo.com/settings', secret: false, risky: false },
-      ] }),
+    const accounts: string[] = []
+    const chat = {
+      policy: { allow: () => {} },
+      ensure: async (account: string) => (accounts.push(account), {
+        go: async (u: string) => void calls.push(u),
+        read: async () => ({ elements: [
+          { id: 1, kind: 'link', label: 'Browser found it', href: '//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fx' },
+          { id: 2, kind: 'link', label: 'Settings', href: 'https://duckduckgo.com/settings' },
+        ] }),
+      }),
     }
-    const launch = async () => ({ session: session as never, close: async () => {} })
-    const mk = (browserEnabled: boolean) => makeWebTools({ settings: () => settings({ providers: ['browser'] }), browserEnabled: () => browserEnabled, launch })
+    const closed: string[] = []
+    const browsers = { chat: () => chat, close: async (id: string) => void closed.push(id) } as never
+    const mk = (browserEnabled: boolean) => makeWebTools({ settings: () => settings({ providers: ['browser'] }), browserEnabled: () => browserEnabled, browsers })
     expect((await mk(false).search.execute({ query: 'browser only' }, { ...ctx, sessionId: 'b1' })).ok).toBe(false)
     const r = await mk(true).search.execute({ query: 'browser only' }, { ...ctx, sessionId: 'b2' })
     expect(r.output).toContain('via browser')
     expect(r.output).toContain('https://example.com/x')
     expect(r.output).not.toContain('settings')
     expect(calls[0]).toContain('html.duckduckgo.com/html/?q=browser+only')
+    // Signed in nowhere, and gone afterwards.
+    expect(accounts).toEqual(['private'])
+    expect(closed).toEqual(['b2:search'])
   })
 })
 

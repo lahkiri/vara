@@ -227,14 +227,50 @@ class ManageApiTest {
         api.revokeGuest("g1")
         assertEquals(
             listOf(
-                "GET /api/admin/overview", "GET /api/admin/guests", "GET /api/admin/invites", "GET /api/models",
+                "GET /api/admin/overview", "GET /api/admin/guests", "GET /api/admin/invites", "GET /api/models", "GET /api/admin/reach",
                 "POST /api/admin/invites", "DELETE /api/admin/invites/i9", "PATCH /api/admin/guests/g1", "DELETE /api/admin/guests/g1",
             ),
             r.calls.map { "${it.first} ${it.second}" },
         )
-        val invite = JSONObject(r.calls[4].third!!)
+        val invite = JSONObject(r.calls[5].third!!)
         assertEquals(1440, invite.getInt("ttlMinutes")); assertEquals(1, invite.getInt("maxUses"))
-        assertTrue(JSONObject(r.calls[6].third!!).getJSONObject("grant").isNull("maxModelCalls"))
+        assertTrue(JSONObject(r.calls[7].third!!).getJSONObject("grant").isNull("maxModelCalls"))
+        assertFalse("an older host is not asked for a way it does not know", invite.has("via"))
+    }
+
+    @Test fun aWayInIsOpenedBeforeTheInvite() {
+        val opening = """{"lan":{"state":"off"},"public":{"state":"opening","download":{"done":10000000,"total":38000000}}}"""
+        val open = """{"lan":{"state":"off"},"public":{"state":"on","url":"https://abc.trycloudflare.com","expiresAt":"2026-12-24T10:00:00Z","checked":true}}"""
+        val r = Rec()
+        r.answers["POST /api/admin/reach"] = opening
+        r.answers["GET /api/admin/reach"] = opening
+        val api = ManageApi(HostTarget.LINUX, r)
+        var waits = 0
+        val got = api.openReach("public", 90) { if (++waits == 2) r.answers["GET /api/admin/reach"] = open }
+        assertEquals(2, waits)
+        assertEquals(10_000_000L to 38_000_000L, ManageParse.reach(JSONObject(opening)).anywhere.fetched)
+        assertEquals("https://abc.trycloudflare.com", got.anywhere.url); assertTrue(got.anywhere.checked)
+        assertEquals(90, JSONObject(r.calls[0].third!!).getInt("minutes"))
+
+        r.answers["GET /api/admin/reach"] = """{"lan":{"state":"off"},"public":{"state":"failed","error":"no tunnel tool found","code":"program_missing"}}"""
+        val e = runCatching { api.openReach("public", 90) {} }.exceptionOrNull()
+        assertEquals("program_missing", (e as ReachFailed).code)
+
+        r.answers["POST /api/admin/reach"] = """{"lan":{"state":"on","url":"http://192.168.1.7:7791"},"public":{"state":"off"}}"""
+        assertTrue(api.openReach("lan", 90, "192.168.1.7").lan.on)
+        assertEquals("192.168.1.7", JSONObject(r.calls.last().third!!).getString("address"))
+        r.answers["POST /api/admin/invites"] = """{"id":"i1","link":"http://192.168.1.7:7791/join/x"}"""
+        assertEquals("lan", api.createInvite("viewer", "", 60, 1, JSONObject(), "lan").via)
+        assertEquals("lan", JSONObject(r.calls.last().third!!).getString("via"))
+        r.answers["DELETE /api/admin/reach/lan"] = """{"lan":{"state":"off"},"public":{"state":"off"}}"""
+        assertFalse(api.closeReach("lan").lan.on)
+    }
+
+    @Test fun thePhoneGivesItsWifiAddressNotItsMobileOne() {
+        assertEquals("192.168.1.7", LanAddress.pick(listOf("rmnet_data0" to "10.21.3.4", "wlan0" to "192.168.1.7", "tun0" to "10.8.0.2")))
+        assertEquals("192.168.43.1", LanAddress.pick(listOf("rmnet_data0" to "10.21.3.4", "ap0" to "192.168.43.1")))
+        assertNull(LanAddress.pick(listOf("rmnet_data0" to "10.21.3.4", "wlan0" to "169.254.1.1")))
+        assertNull(LanAddress.pick(emptyList()))
     }
 
     @Test fun scheduleIsReadAndChangedThroughManage() {

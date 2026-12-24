@@ -2,6 +2,7 @@ import { api } from '../api'
 import { useResource } from '../hooks'
 import { useT, type Key } from '../i18n'
 import type { AgentRow, ChangeRow, ModeRow, SettingsState } from '../types'
+import { BrowserAccounts } from './BrowserAccounts'
 import { ChangesPanel } from './Changes'
 import { ModesPanel } from './Modes'
 import { MyAgentsPanel } from './MyAgents'
@@ -14,7 +15,7 @@ type Field = 'maxTurns' | 'maxMinutes' | 'maxModelCalls'
 const FALLBACK: Record<Kind, Record<Field, number>> = { task: { maxTurns: 200, maxMinutes: 120, maxModelCalls: 600 }, goal: { maxTurns: 400, maxMinutes: 240, maxModelCalls: 1500 } }
 
 /** Settings → How it works: what VARA does with a message, what it can reach, and when it stops. */
-export function AgentPage() {
+export function AgentPage({ browser = true }: { /** The host offers a browser (VARA_DISABLE). */ browser?: boolean }) {
   const t = useT()
   const { act } = useAct()
   const res = useResource<SettingsState>('/api/manage/settings')
@@ -67,6 +68,8 @@ export function AgentPage() {
           </Row>
         </Rows>
       </Part>
+
+      {browser ? <BrowserAccounts /> : null}
 
       <Part title={t('ag_pause')} about={t('ag_pauseHelp')}>
         <table className="tb limits">

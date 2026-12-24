@@ -44,6 +44,8 @@ export interface AgentChip {
   description: string
   kind: 'explore' | 'work'
   scope: 'kept' | 'chat'
+  /** A program of another maker (src/outside/): `description` is its name. */
+  outside?: true
 }
 export function agentChips(agents: Record<string, AgentDef & { scope: 'kept' | 'chat' }>): AgentChip[] {
   return Object.entries(agents).map(([name, a]) => ({ name, color: a.color, description: a.description, kind: a.kind, scope: a.scope }))

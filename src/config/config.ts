@@ -200,8 +200,9 @@ export const AgentSchema = z.object({
     .default({}),
   /** Minutes an approval waits for an answer before it is declined on its own (0 = wait as long as the run lives). */
   approvalTimeoutMin: z.number().int().min(0).max(24 * 60).default(15),
-  /** Offer the `browser` tool (an isolated browser the agent can drive). Off until the owner turns it on. */
-  browser: z.boolean().default(false),
+  /** Offer the `browser` tool: VARA's own browser, which the person can watch and take over. Every new site asks.
+   *  Unset: on, except where an operator holds the settings (features.ts, browserOn). */
+  browser: z.boolean().optional(),
   /** Offer the `desktop` tool (screen, mouse and keyboard). Off until the owner turns it on; still asks once per session. */
   desktop: z.boolean().default(false),
   /**
@@ -236,6 +237,24 @@ export const MemorySchema = z.object({
   maxTokens: z.number().int().min(50).max(2000).default(400),
 })
 export type MemorySettings = z.infer<typeof MemorySchema>
+
+/** A program of another maker that speaks the Agent Client Protocol (src/outside/): how it is started and where it came from. */
+export const OutsideAgentSchema = z.object({
+  /** What the person sees; the key it is kept under is what they write after @. */
+  title: z.string().max(80).default(''),
+  /** `custom`: a command the owner typed. The others came from the public registry. */
+  how: z.enum(['npx', 'uvx', 'binary', 'custom']).default('custom'),
+  command: z.string().min(1).max(1000),
+  args: z.array(z.string().max(2000)).max(50).default([]),
+  /** Plain settings only. A key never belongs here: the agent signs in by itself. */
+  env: z.record(z.string()).default({}),
+  /** Its id in the registry, with what the registry said when it was added. */
+  registry: z.object({ id: z.string(), version: z.string(), license: z.string().default(''), by: z.string().default(''), url: z.string().default('') }).optional(),
+  /** `copy`: on a copy of the project, with the rights of your account. `container`: your other files are out of its reach. */
+  isolation: z.enum(['copy', 'container']).default('copy'),
+  image: z.string().max(200).optional(),
+  addedAt: z.string().default(''),
+})
 
 /** Scheduled tasks: a prompt run headlessly in a folder on an interval or a cron-like spec. */
 export const ScheduleSchema = z.object({
@@ -304,6 +323,8 @@ const ConfigSchema = z.object({
       roles: z.record(z.object({ kind: z.enum(['explore', 'work']), instructions: z.string().max(1000), color: z.enum(AGENT_COLORS).default('purple'), description: z.string().max(200).default('') })).default({}),
     })
     .default({}),
+  /** Coding agents of other makers the owner added, by the name written after @ (src/outside/). */
+  outside: z.object({ agents: z.record(OutsideAgentSchema).default({}) }).default({}),
   /** Custom modes beyond plan / build, by name. */
   modes: z.record(ModeSchema).default({}),
   /** Automatic "update available" notice: one quiet request to GitHub per interval; nothing else is sent. */

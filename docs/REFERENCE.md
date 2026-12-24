@@ -87,6 +87,9 @@ In the browser: `Ctrl K` finds anything, `Ctrl .` shows or hides the work beside
 | `vara send <id> "<message>"` | Go on with a saved session, without an interface |
 | `vara sessions` | Sessions of this folder; `--all`: every folder |
 | `vara resume <id>` | Reopen a session; `--headless`: without the interface |
+| `vara acp` | VARA inside an editor or another program that speaks the Agent Client Protocol ([setup](INTEGRATIONS.md)) |
+| `vara mcp-serve` | VARA as tools for a program that speaks MCP ([setup](INTEGRATIONS.md)) |
+| `vara outside` | Coding agents of other makers, for work you give them ([more](INTEGRATIONS.md)) |
 | `vara serve` | Run as a service on a server ([more](DEPLOYMENT.md)) |
 | `vara settings` | The settings screen |
 | `vara providers` | Providers, keys and which models work |
@@ -99,6 +102,7 @@ In the browser: `Ctrl K` finds anything, `Ctrl .` shows or hides the work beside
 | `vara schedule` | Work that repeats ([more](AUTOMATION.md)) |
 | `vara invite --preset <role>` | A link for someone: `viewer`, `participant` or `collaborator` |
 | `vara guests` | Who has access; `revoke <id>` ends it |
+| `vara github` | Connect GitHub for the repositories you choose; `connect`, `close`, `disconnect` |
 | `vara devices` | Paired phones; `pair` adds one |
 | `vara doctor` | Check the installation and that your key works |
 | `vara update` | Install the newest version. `--check`, `--beta`, `--rollback` |
@@ -116,7 +120,8 @@ Your model key goes in the vault (`vara setup`) or in the variable your provider
 | `VARA_HOME` | `~/.vara` | Where VARA keeps settings, sessions and the vault |
 | `VARA_CHATS` | `~/vara-chats` | Folders for sessions started where VARA may not work (a home or system folder) |
 | `VARA_BROWSER` | found by itself | The browser the agent and the pictures use, by its path |
-| `VARA_BROWSER_HEADED` | off | `1`: the agent's browser is visible while it works |
+| `VARA_BROWSER_DOOR` | off | Set by the phone app for the VARA in its Linux: the address of the phone's own web engine, used in place of Chrome |
+| `VARA_BROWSER_HEADED` | off | `1`: the agent's browser has a window of its own on this machine's screen |
 | `VARA_NO_UPDATE_CHECK` | off | `1`: never ask whether a newer version exists |
 | `VARA_NO_PACKAGE_CHECK` | off | `1`: do not check packages against the list of known malicious ones before installing |
 | `VARA_REPO` | `lahkiri/vara` | Where updates and the installer look, for a fork |
@@ -136,6 +141,9 @@ Used by `vara serve`; most have a flag of the same meaning ([running VARA anywhe
 | `VARA_FOLDER_ROOT` | none | No session may work outside this folder |
 | `VARA_PUBLIC_HOST` | none | The name your proxy serves |
 | `VARA_TRUST_PROXY` | off | `1`: believe the proxy about who is asking |
+| `VARA_GITHUB_CLIENT_ID` | VARA's own | Your own GitHub App for signing in by code (its client id) |
+| `VARA_GITHUB_APP` | VARA's own | The name of that app in its address, for the page where repositories are chosen |
+| `VARA_GITHUB_API` | set by VARA | In a session's commands: GitHub's API for the opened repositories, without a key |
 | `VARA_FRAME_ANCESTORS` | none | Pages that may show VARA in a frame |
 | `VARA_OWNER_TOKEN` | made for you | Your own secret, as a value |
 | `VARA_OWNER_TOKEN_FILE` | none | The same, from a file (better) |

@@ -348,7 +348,7 @@ class LinuxEnv(
         set(Status(Phase.STARTING, d, "Starting VARA", coreTag = tag))
         try {
             val script = "mkdir -p /root/work && exec node /opt/vara/vara.mjs serve --local --port $PORT --cwd /root/work"
-            val p = process(d, script, mapOf("VARA_OWNER_TOKEN" to token(), "VARA_LOG" to "text", "VARA_ALLOW_NO_PROVIDER" to "1", "VARA_RUNTIME" to RUNTIME))
+            val p = process(d, script, mapOf("VARA_OWNER_TOKEN" to token(), "VARA_LOG" to "text", "VARA_ALLOW_NO_PROVIDER" to "1", "VARA_RUNTIME" to RUNTIME) + lends())
             server = p
             Thread({
                 readLines(p.inputStream) { say(it) }
@@ -367,6 +367,9 @@ class LinuxEnv(
             fail(d, e.message ?: e.toString())
         }
     }
+
+    /** What the app lends the VARA inside, by name (web/BrowserDoor.kt). Asked for at each start. */
+    @Volatile var lends: () -> Map<String, String> = { emptyMap() }
 
     fun health(): Boolean = answers("/api/health") == 200
 

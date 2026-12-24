@@ -103,7 +103,7 @@ export const CONNECTORS: Connector[] = [
     description: 'Repositories, issues and pull requests through GitHub\'s own remote MCP server.',
     config: { url: 'https://api.githubcopilot.com/mcp/', bearerSecret: 'GITHUB_PERSONAL_ACCESS_TOKEN' },
     readOnlyUrl: 'https://api.githubcopilot.com/mcp/readonly',
-    secrets: [{ name: 'GITHUB_PERSONAL_ACCESS_TOKEN', label: 'GitHub personal access token', help: 'github.com → Settings → Developer settings → Personal access tokens. Give it only the scopes you need.' }],
+    secrets: [{ name: 'GITHUB_PERSONAL_ACCESS_TOKEN', label: 'GitHub personal access token', help: 'github.com/settings/personal-access-tokens/new: a fine-grained one, for the repositories you choose only. To work in a repository, say "connect my repo" in a chat instead.' }],
     checked: 'endpoint from GitHub\'s MCP documentation; not connected to in this build (needs your token)',
   },
   {

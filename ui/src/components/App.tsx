@@ -1,6 +1,6 @@
 import { ErrorNote } from './ErrorNote'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { api, auth, onUnauthorized } from '../api'
+import { api, auth, onSecretTyped, onUnauthorized } from '../api'
 import { makeRegistry, RegistryContext, useRegisterCommands, type Cmd } from '../commands'
 import { useMe, useResource, useSessions } from '../hooks'
 import { LangContext, applyLang, hasSavedLang, savedLang, useT, type Lang } from '../i18n'
@@ -17,6 +17,7 @@ import { SessionPage } from './SessionPage'
 import { Settings, settingsTab } from './Settings'
 import { Sidebar, type Route } from './Sidebar'
 import { ToastHost, useToast } from './toast'
+import { Button, Dialog } from './ui'
 import { Workbench } from './Workbench'
 
 /** `#/s/<id>`, `#/team`, `#/settings[/tab]`, anything else = home. */
@@ -57,6 +58,24 @@ function hideUpdate(): void {
   } catch {
     /* only a convenience */
   }
+}
+
+/** A key was typed in a message. Nothing has it yet; the vault may keep it, and the message then holds its name. */
+function SecretTyped() {
+  const t = useT()
+  const [ask, setAsk] = useState<((yes: boolean) => void) | null>(null)
+  useEffect(() => (onSecretTyped(() => new Promise<boolean>((r) => setAsk(() => r))), () => onSecretTyped(null)), [])
+  if (!ask) return null
+  const say = (yes: boolean): void => (setAsk(null), ask(yes))
+  return (
+    <Dialog title={t('pb_secret_in_chat')} onClose={() => say(false)}>
+      <p className="t2">{t('pb_secret_in_chat_h')}</p>
+      <div className="dialog-foot">
+        <Button kind="ghost" onClick={() => say(false)}>{t('sk_edit')}</Button>
+        <Button kind="primary" onClick={() => say(true)}>{t('sk_keep')}</Button>
+      </div>
+    </Dialog>
+  )
 }
 
 export function App() {
@@ -185,6 +204,7 @@ export function App() {
       <PrefsContext.Provider value={{ prefs, setPrefs }}>
         <RegistryContext.Provider value={registry}>
           <ToastHost>
+            {me?.role === 'owner' ? <SecretTyped /> : null}
             <Shell
               me={me}
               meError={meError}
@@ -406,7 +426,7 @@ function Shell({
       {me.role === 'owner' && me.share ? (
         <div className="topnote topnote-wait" role="alert">
           <strong>{t('share_live')}</strong> <span dir="ltr">{me.share.url}</span>
-          {me.share.expiresAt ? <span> · {t('share_until', { t: new Date(me.share.expiresAt).toLocaleTimeString() })}</span> : null}
+          {me.share.expiresAt ? <span> · {t('share_until', { t: new Date(me.share.expiresAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) })}</span> : null}
           <span> — {t('share_risk')}</span>
         </div>
       ) : null}
@@ -416,11 +436,11 @@ function Shell({
         onRoute={setRoute}
         navOpen={navOpen}
         sessionsLoaded={sessionsLoaded}
-        nav={({ onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={route} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, recent: folder.recent, onPick: pickHere, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
+        nav={({ onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} loaded={sessionsLoaded} route={route} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, recent: folder.recent, onPick: pickHere, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
         renderSession={(id, role) => <SessionPage key={id} id={id} role={role} me={me} models={models} onChanged={reloadSessions} onToggleSidebar={toggle} go={setRoute} />}
         page={
           <>
-            {route.page === 'home' ? <Home me={me} models={models} sessions={sessions} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} {...(owner && folder && me.features?.folder !== false ? { place: { ...folder, pick: pickHere, more: () => setPickFolder(true) } } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
+            {route.page === 'home' ? <Home me={me} models={models} sessions={sessions} loaded={sessionsLoaded} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} {...(owner && folder && me.features?.folder !== false ? { place: { ...folder, pick: pickHere, more: () => setPickFolder(true) } } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
             {route.page === 'settings' ? <Settings me={me} models={models} onOpenSession={open} tab={route.tab ?? (owner ? 'models' : 'look')} onTab={(tab) => setRoute({ page: 'settings', tab })} theme={theme} onTheme={setTheme} onToggleSidebar={toggle} /> : null}
           </>
         }

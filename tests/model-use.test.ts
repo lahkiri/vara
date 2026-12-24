@@ -129,7 +129,7 @@ describe('the key typed on the card', () => {
       id: 'openai',
       async *chat(): AsyncIterable<ProviderEvent> {
         turn++
-        if (turn === 1) yield { type: 'done', result: { content: 'You asked for GitHub.', toolCalls: [{ id: 'c1', name: 'connector_manage', arguments: '{"action":"add","id":"github"}' }] } }
+        if (turn === 1) yield { type: 'done', result: { content: 'You asked for Notion.', toolCalls: [{ id: 'c1', name: 'connector_manage', arguments: '{"action":"add","id":"notion"}' }] } }
         else yield { type: 'done', result: { content: 'Done.', toolCalls: [] } }
       },
     }
@@ -139,7 +139,7 @@ describe('the key typed on the card', () => {
     const token = newOwnerToken()
     const server = await startServer({ host, manager, ownerToken: token, port: 0 })
     const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${server.port}${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-    const { id } = (await (await post('/api/sessions', { message: 'connect my github', kind: 'task', mode: 'build' })).json()) as { id: string }
+    const { id } = (await (await post('/api/sessions', { message: 'connect my notion', kind: 'task', mode: 'build' })).json()) as { id: string }
     let card: { id: string; secret?: { name: string }; alwaysAsk?: boolean } | undefined
     for (let i = 0; i < 300 && !card; i++) {
       await new Promise((r) => setTimeout(r, 20))
@@ -147,12 +147,12 @@ describe('the key typed on the card', () => {
       const e = p.ok ? p.value.find((x) => x.sessionId === id)?.event : undefined
       if (e?.type === 'approval_request') card = e.request
     }
-    expect(card).toMatchObject({ secret: { name: 'GITHUB_PERSONAL_ACCESS_TOKEN' }, alwaysAsk: true })
+    expect(card).toMatchObject({ secret: { name: 'NOTION_TOKEN' }, alwaysAsk: true })
     const typed = 'my-very-own-token-4711'
     expect((await post(`/api/sessions/${id}/approvals/nope`, { approved: true, secret: typed })).status).toBe(403)
     expect(saved.size).toBe(0)
     expect((await post(`/api/sessions/${id}/approvals/${card!.id}`, { approved: true, secret: typed })).status).toBe(200)
-    expect([...saved]).toEqual([['GITHUB_PERSONAL_ACCESS_TOKEN', typed]])
+    expect([...saved]).toEqual([['NOTION_TOKEN', typed]])
     await new Promise((r) => setTimeout(r, 300))
     const view = await host.get(owner, id)
     expect(JSON.stringify(view)).not.toContain('4711')

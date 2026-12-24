@@ -10,7 +10,7 @@ import org.json.JSONObject
 
 data class ToolCall(val id: String, val name: String, val input: JSONObject, val badInput: String? = null)
 
-data class ToolOutcome(val id: String, val name: String, val content: String, val isError: Boolean)
+data class ToolOutcome(val id: String, val name: String, val content: String, val isError: Boolean, /** Pictures the tool made. */ val images: List<ImageRef> = emptyList())
 
 /** One entry of the conversation the model sees, in a provider-neutral shape. */
 /** An image attached to a user message: stored in the session folder; [data] (base64) is filled in only for the model call. */

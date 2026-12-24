@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { describedIn } from '../core/builtin-skills.js'
 import { parseClientHeader } from '../core/surfaces.js'
+import { gzipSync } from 'node:zlib'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
 import type { AddressInfo } from 'node:net'
@@ -16,7 +17,16 @@ import { problemCode } from '../core/problem.js'
 import type { DeviceStore } from './devices.js'
 import { pairingLink, type PairedDevices, type PairedDevice } from './paired.js'
 import type { StampedEvent, VaraHost } from './host.js'
+import { GithubProblem, type GithubAccount } from '../github/account.js'
+import { github } from '../github/index.js'
+import type { Connections } from './connections.js'
+import { audit, readAudit, verifyAudit } from '../security/audit.js'
+import { registerSecret } from '../security/redact.js'
+import { forgetSharing, isPersonal, MATTERS, setSharing, sharingRules, type Answer, type SharingRules } from '../security/sharing.js'
+import { deleteSecret, listSecrets, secretUses, serviceOf, setSecret } from '../security/vault.js'
 import type { Manager } from './manage.js'
+import type { Reach, ReachResult } from './reach.js'
+import { DEFAULT_SHARE_MINUTES } from './share.js'
 import { REPO_URL, VERSION } from '../version.js'
 import { uiAssets } from './ui-assets.js'
 import { MAX_ATTACHMENTS, MAX_GUEST_UPLOAD_BYTES, MAX_UPLOAD_BYTES, stagingDir } from '../core/attachments.js'
@@ -43,7 +53,7 @@ const MAX_PREVIEW_BODY = 20 * 1024 * 1024
 /** Bumped when a change would break an app built for the previous one (VARA Mobile checks it after pairing). */
 export const PROTOCOL_VERSION = 1
 /** What this host offers apps, so an older app can hide what a host lacks and the reverse. */
-export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes', 'approval-grammar', 'proof-receipt'] as const
+export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes', 'approval-grammar', 'proof-receipt', 'browser'] as const
 /** A client's own request id, when it sent a valid-looking one (the host checks it). */
 const clientIdOf = (body: Record<string, unknown>): { clientMsgId?: string } => (typeof body['clientMsgId'] === 'string' ? { clientMsgId: body['clientMsgId'].slice(0, 80) } : {})
 
@@ -77,12 +87,18 @@ export interface ServerOptions {
    * is browsing with — which is 127.0.0.1 when they sit at the host itself, useless to a phone.
    */
   publicUrl?: () => string | undefined
+  /** Opens and closes the ways in while the host runs (Team). Absent: the host stays as it was started. */
+  reach?: () => Reach | undefined
   /**
    * Host names that reach this server THROUGH a public tunnel (the live array is read per request).
    * On those, the owner's token is refused — the owner acts from the host machine only — and rate
    * limits count the real client (the tunnel's forwarded address), not the tunnel process on 127.0.0.1.
    */
   publicHosts?: string[]
+  /** Settings, Connections. */
+  connections?: Connections
+  /** The owner's GitHub (tests bring their own). */
+  github?: GithubAccount
   /** Features this host has turned off (see features.ts). The routes answer 403 and /api/me tells the web interface. */
   disabled?: ReadonlySet<string>
   /**
@@ -103,18 +119,35 @@ export interface ServerOptions {
 export interface RunningServer {
   port: number
   bind: string
+  /** Answer on one more address of this machine as well (one at a time), and stop doing so. */
+  listen(address: string): Promise<void>
+  unlisten(): Promise<void>
   close(): Promise<void>
 }
 
 export const newOwnerToken = (): string => randomBytes(32).toString('base64url')
 
 const MAX_BODY = 1_000_000
+/** A temporary link stays temporary: a day at most, however long the invite was asked for. */
+const MAX_LINK_MINUTES = 24 * 60
 /** plan, build or the name of a custom mode (validated against the config by the host). */
 const MODE_NAME = /^[a-z][a-z0-9_-]{0,29}$/
 const sha = (s: string): Buffer => createHash('sha256').update(s).digest()
 
 function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(sha(a), sha(b))
+}
+
+/** What a device with less than everything may ask for. `watch`: only look. `answer`: also write in chats, stop them, and answer cards. */
+export function deviceMay(level: 'answer' | 'watch', method: string, a?: string, b?: string, c?: string): boolean {
+  // The agent's browser shows whatever the owner is signed in to: a device with less than full rights does not see it.
+  if (c === 'browser' || a === 'browser') return false
+  const own = a === 'device' || a === 'inbox' || a === 'me' || a === 'health' || a === 'approvals' || a === 'models'
+  if (method === 'GET') return own || a === 'sessions' || a === 'workspaces' || a === 'uploads'
+  if (level === 'watch') return false
+  if (a === 'uploads') return method === 'POST'
+  // Not how a chat may work: its rights, folder, model and who else sees it are the owner's to set.
+  return a === 'sessions' && method === 'POST' && (!b || c === 'messages' || c === 'approvals' || c === 'pause' || c === 'stop')
 }
 
 /** hostname part of a Host header, without port; keeps IPv6 brackets off. */
@@ -180,6 +213,19 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       for (const close of deviceStreams.get(id) ?? []) close()
       deviceStreams.delete(id)
     }
+  }
+
+  /** The local network, opened by the owner after the host started (reach.ts). */
+  let second: { address: string; server: Server } | null = null
+
+  // The page is about a megabyte: compressed (once), less than half of that goes through a tunnel or to a phone.
+  const zips = new Map<string, { of: string | Buffer; body: Buffer }>()
+  const zipped = (name: string, body: string | Buffer): Buffer => {
+    const kept = zips.get(name)
+    if (kept?.of === body) return kept.body
+    const made = gzipSync(body)
+    zips.set(name, { of: body, body: made })
+    return made
   }
 
   const off = (feature: string): boolean => opts.disabled?.has(feature) ?? false
@@ -327,7 +373,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     res.setHeader('content-security-policy', `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src http://127.0.0.1:* http://localhost:*; connect-src 'self'; frame-ancestors ${frameAncestors ?? "'none'"}; base-uri 'none'`)
 
     // DNS rebinding: refuse any Host we did not expect.
-    if (!hostAllowed(req.headers.host, lan, extraHosts)) return json(res, 421, { error: 'unexpected host' })
+    if (!hostAllowed(req.headers.host, lan, second ? [...extraHosts, second.address] : extraHosts)) return json(res, 421, { error: 'unexpected host' })
 
     const url = new URL(req.url ?? '/', origin(req))
     // Android's HttpURLConnection cannot send PATCH: the app sends POST with `x-http-method-override: PATCH`.
@@ -361,12 +407,23 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const a = opts.assets?.[name] ?? uiAssets.files[name]
       if (!a) return json(res, 404, { error: 'not found' })
       // Revalidate every time: a new VARA version must never be paired with an old page.
-      res.writeHead(200, { 'content-type': a.type, 'cache-control': 'no-cache' })
-      return void res.end(a.body)
+      const zip = a.body.length > 2_000 && /javascript|css|svg|json|html/.test(a.type) && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))
+      const body = zip ? zipped(name, a.body) : a.body
+      res.writeHead(200, { 'content-type': a.type, 'cache-control': 'no-cache', vary: 'accept-encoding', ...(zip ? { 'content-encoding': 'gzip' } : {}), 'content-length': Buffer.byteLength(body) })
+      return void res.end(body)
     }
 
     /* ---- public API ---- */
     if (url.pathname === '/api/health') return json(res, 200, { ok: true, name: 'vara', version: VERSION })
+    // The page asks before it asks for a name: a link that cannot work says why at once.
+    if (url.pathname === '/api/join/check' && method === 'POST') {
+      if (off('team')) return json(res, 403, { error: OFF_MESSAGE })
+      if (joins.blocked(ip)) return json(res, 429, { error: 'too many attempts, try again later' })
+      const problem = host.access.inviteProblem(str((await readBody(req))['invite'], 200))
+      if (!problem) return json(res, 200, { ok: true })
+      joins.hit(ip)
+      return json(res, 400, problem)
+    }
     if (url.pathname === '/api/join' && method === 'POST') {
       if (off('team')) return json(res, 403, { error: OFF_MESSAGE })
       if (!joins.hit(ip)) return json(res, 429, { error: 'too many attempts, try again later' })
@@ -374,8 +431,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const result = host.access.redeem(str(body['invite'], 200), str(body['name'], 80))
       if ('error' in result) {
         failures.hit(ip)
-        return json(res, 400, { error: result.error })
+        return json(res, 400, result)
       }
+      audit({ who: `guest:${result.guest.name}`, what: 'guest', text: `${result.guest.name} joined with an invite (${result.guest.grant.preset})`, result: 'done' })
       return json(res, 200, { accessToken: result.accessToken, guest: { id: result.guest.id, name: result.guest.name, grant: result.guest.grant } })
     }
     if (!url.pathname.startsWith('/api/')) return json(res, 404, { error: 'not found' })
@@ -429,6 +487,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     const p = who.principal
     const parts = url.pathname.split('/').filter(Boolean) // ['api', ...]
     const [, a, b, c] = parts
+    // A paired device does what it was given, no more (Settings, Devices): looking, or answering and writing too.
+    const level = who.paired?.level ?? 'full'
+    if (level !== 'full' && !deviceMay(level, method, a, b, c)) return json(res, 403, { error: 'this device was not given that; the owner can change it on the computer', code: 'not_allowed' })
+    const actor = p.kind === 'owner' ? (who.paired ? `device:${who.paired.name}` : 'owner') : `guest:${p.name}`
 
     const reply = <T>(r: { ok: true; value: T } | { ok: false; status: number; error: string }): void =>
       r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error })
@@ -460,15 +522,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
     if (a === 'devices' && method === 'GET') {
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
-      const pairedList = (opts.paired?.list() ?? []).map((d) => ({ id: d.id, name: d.name, kind: 'paired', alg: d.alg, createdAt: d.createdAt, lastSeen: d.lastSeen, current: who.paired?.id === d.id }))
+      const pairedList = (opts.paired?.list() ?? []).map((d) => ({ id: d.id, name: d.name, kind: 'paired', level: d.level ?? 'full', alg: d.alg, createdAt: d.createdAt, lastSeen: d.lastSeen, current: who.paired?.id === d.id }))
       const remembered = (opts.devices?.list() ?? []).map((d) => ({ id: d.id, name: d.name, kind: 'remembered', createdAt: d.createdAt, lastSeen: d.lastSeen, current: !!who.device && opts.devices!.idOf(who.token) === d.id }))
       return json(res, 200, { devices: [...pairedList, ...remembered], fingerprint: opts.paired?.fingerprint() ?? null })
+    }
+    if (a === 'devices' && b && !c && method === 'PATCH') {
+      if (p.kind !== 'owner' || who.paired?.id === b) return json(res, 403, { error: 'a device cannot change its own rights' })
+      const to = (await readBody(req))['level']
+      if (to !== 'full' && to !== 'answer' && to !== 'watch') return json(res, 400, { error: 'level must be full, answer or watch' })
+      if (!opts.paired?.setLevel(b, to)) return json(res, 404, { error: 'no such device' })
+      audit({ who: actor, what: 'device', text: `Device ${b}: ${to === 'full' ? 'everything' : to === 'answer' ? 'read, write and answer' : 'only look'}`, result: 'done' })
+      return json(res, 200, { ok: true })
     }
     if (a === 'devices' && b && !c && method === 'DELETE') {
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       // Any of the owner's devices may sign out a lost one; it takes effect at once.
       const done = opts.paired?.revoke(b) || opts.devices?.revokeId(b) || false
       if (done) for (const close of deviceStreams.get(b) ?? []) close()
+      if (done) audit({ who: actor, what: 'device', text: `Device ${b} signed out`, result: 'done' })
       return done ? json(res, 200, { ok: true }) : json(res, 404, { error: 'no such device' })
     }
     /* ---- remembered devices (hosted) ---- */
@@ -499,20 +570,33 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (a === 'approvals' && !b && method === 'GET') return reply(host.pending(p))
     if (a === 'inbox' && b === 'events' && method === 'GET') return inboxSse(req, res, who.token, p, who.paired?.id, who.device === true)
 
+    /* ---- the sign-ins the agent's browser keeps ---- */
+    if (a === 'browser' && b === 'accounts') {
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      if (!c && method === 'GET') return json(res, 200, { accounts: await host.browser.all.accountList() })
+      if (c && method === 'DELETE') {
+        const r = await host.browser.all.forget(decodeURIComponent(c), actor)
+        if (r === 'open') return json(res, 409, { error: 'this account is open in a browser; close it first' })
+        return r === 'done' ? json(res, 200, { ok: true }) : json(res, 404, { error: 'no such account' })
+      }
+    }
+
     /* ---- sessions ---- */
     if (a === 'sessions') {
       if (!b && method === 'GET') return reply(await host.list(p, url.searchParams.get('all') === '1', url.searchParams.get('workspace') || undefined))
       if (!b && method === 'POST') {
         const body = await readBody(req)
+        // A device that may write chooses no wider rights for the chat it starts.
+        if (level !== 'full' && body['permissions'] !== undefined) return json(res, 403, { error: 'this device was not given that; the owner can change it on the computer', code: 'not_allowed' })
         const kind = body['kind'] === 'task' || body['kind'] === 'goal' || body['kind'] === 'auto' ? body['kind'] : undefined
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
-        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}), ...clientOf(req) }))
+        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}), ...(body['keepSecrets'] === true ? { keepSecrets: true } : {}), ...clientOf(req) }))
       }
       if (b === 'import' && !c && method === 'POST') return reply(await host.importSession(p, await readBody(req)))
       if (b && !c && method === 'GET') return reply(await host.get(p, b))
       if (b && c === 'messages' && method === 'POST') {
         const body = await readBody(req)
-        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId, clientOf(req).client))
+        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId, clientOf(req).client, body['keepSecrets'] === true))
       }
       if (b && c === 'attachments' && parts[4] && method === 'GET') {
         const r = await host.attachment(p, b, parts[4])
@@ -540,6 +624,20 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const limit = Number(url.searchParams.get('limit') ?? 500)
         if (!Number.isInteger(since) || since < 0 || !Number.isInteger(limit) || limit < 1) return json(res, 400, { error: 'since must be a whole number ≥ 0 and limit ≥ 1' })
         return reply(await host.logPage(p, b, since, Math.min(limit, 1000)))
+      }
+      if (b && c === 'browser') {
+        if (off('browser')) return json(res, 403, { error: OFF_MESSAGE })
+        const what = parts[4]
+        if (what === 'frame' && method === 'GET') {
+          if (!(await host.previewReadable(p, b))) return json(res, 404, { error: 'no such session' })
+          const chat = host.browser.all.chat(b)
+          if (!chat.tab) return json(res, 409, { error: 'no page is open' })
+          const f = await chat.frameAfter(Number(url.searchParams.get('after') ?? 0) || 0)
+          if (!f) return void res.writeHead(204, { 'cache-control': 'no-store' }).end()
+          res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': f.jpeg.length, 'cache-control': 'no-store', 'x-frame': f.n, 'x-width': f.width, 'x-height': f.height })
+          return void res.end(f.jpeg)
+        }
+        return reply(await host.browserCall(p, b, method, what, url.searchParams, method === 'POST' ? await readBody(req) : {}, actor))
       }
       // The running page itself, for the owner's phone: any method, any path, one request at a time (preview/manager.ts).
       if (b && c === 'preview' && parts[4] === 'page') {
@@ -584,6 +682,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
       if (b && c === 'approvals' && parts[4] && method === 'POST') {
         const body = await readBody(req)
+        // A device that may answer says yes or no to this one; it makes no rule for the ones to come.
+        const scope = (body['decision'] as { scope?: unknown } | undefined)?.scope
+        if (level !== 'full' && scope !== undefined && scope !== 'action') return json(res, 403, { error: 'this device may answer once, not make a rule', code: 'not_allowed' })
         // A key typed on the card: into the vault first, under the name the card asked for and no other, then the yes.
         const typed = typeof body['secret'] === 'string' ? body['secret'].trim() : ''
         if (typed && body['approved'] === true) {
@@ -674,6 +775,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (parts[2] === 'gateways' && off('gateways')) return json(res, 403, { error: OFF_MESSAGE })
       if (parts[2] === 'schedule' && off('schedule')) return json(res, 403, { error: OFF_MESSAGE })
       if ((parts[2] === 'mcp' && off('mcp')) || (parts[2] === 'connectors' && off('connectors'))) return json(res, 403, { error: OFF_MESSAGE })
+      if (parts[2] === 'outside' && off('outside')) return json(res, 403, { error: OFF_MESSAGE })
       if (parts[2] === 'providers' && method !== 'GET' && off('providers')) return json(res, 403, { error: OFF_MESSAGE })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       if (!opts.manager) return json(res, 404, { error: 'not found' })
@@ -683,11 +785,132 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       return r.ok ? json(res, 200, value) : json(res, r.status, { error: r.error, ...(r.code ? { code: r.code } : {}), ...(r.provider ? { provider: r.provider } : {}) })
     }
 
+    /* ---- the owner's GitHub: the card in a chat, and signing out ---- */
+    if (a === 'github') {
+      if (off('connectors')) return json(res, 403, { error: OFF_MESSAGE })
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      const account = opts.github ?? github
+      const said = async (run: () => Promise<unknown>): Promise<void> => {
+        try {
+          json(res, 200, await run())
+        } catch (e) {
+          if (!(e instanceof GithubProblem)) throw e
+          json(res, { key_refused: 400, invalid: 400, signed_out: 409, not_allowed: 403, gone: 404, provider_down: 502 }[e.code], { error: e.message, code: e.code })
+        }
+      }
+      if (!b && method === 'GET') return said(() => account.status())
+      if (!b && method === 'DELETE') return said(async () => ({ ...(await account.signOut()), ...(await account.status()) }))
+      if (b === 'open' && method === 'POST') {
+        const body = await readBody(req)
+        const access = body['access']
+        if (access !== 'read' && access !== 'write' && access !== null) return json(res, 400, { error: 'access must be read, write or null' })
+        return said(() => account.openRepo(str(body['repo'], 150), access))
+      }
+      if (b === 'start' && method === 'POST') return said(() => account.start())
+      if (b === 'cancel' && method === 'POST') return said(async () => (account.cancel(), account.status()))
+      if (b === 'key' && method === 'POST') {
+        const key = str((await readBody(req))['key'], 500)
+        return said(() => account.useKey(key))
+      }
+      if (b === 'repos' && method === 'GET') return said(async () => ({ repos: await account.repos() }))
+      return json(res, 404, { error: 'not found' })
+    }
+
+    /* ---- everything VARA is connected to, the standing rules, and the record ---- */
+    if (a === 'connections' || a === 'sharing' || a === 'audit' || a === 'secrets') {
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      if (off('connectors') && a !== 'audit') return json(res, 403, { error: OFF_MESSAGE })
+      const plain = async (run: () => unknown): Promise<void> => {
+        try {
+          json(res, 200, await run())
+        } catch (e) {
+          json(res, 400, { error: (e as Error).message })
+        }
+      }
+      const answerOf = (v: unknown): Answer | null | undefined => (v === null || v === 'allow' || v === 'ask' || v === 'never' ? v : undefined)
+      if (a === 'audit') {
+        if (method !== 'GET') return json(res, 404, { error: 'not found' })
+        if (b === 'check') return plain(() => verifyAudit())
+        const q = (k: string): string | undefined => str(url.searchParams.get(k), 100) || undefined
+        const f = { what: q('what'), kind: q('kind'), session: q('session'), text: q('text') }
+        return json(res, 200, { lines: readAudit({ limit: Number(q('limit')) || 100, ...(Number(q('before')) ? { before: Number(q('before')) } : {}), ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)) }) })
+      }
+      if (a === 'sharing') {
+        const view = (r: SharingRules): unknown => ({ ...r, all: MATTERS, personal: MATTERS.filter(isPersonal) })
+        if (method === 'GET') return json(res, 200, view(sharingRules()))
+        if (method === 'PATCH') {
+          const body = await readBody(req)
+          const to = answerOf(body['answer'])
+          if (to === undefined || (body['area'] !== 'matters' && body['area'] !== 'people')) return json(res, 400, { error: 'area must be matters or people, answer allow, ask, never or null' })
+          return plain(() => {
+            const r = setSharing(body['area'] as 'matters' | 'people', str(body['id'], 80), str(body['matter'], 20), to)
+            audit({ who: actor, what: 'rule', kind: 'connect', text: `${body['area'] === 'people' ? `${str(body['id'], 80)}: ` : ''}${str(body['matter'], 20)} ${to ?? 'as usual'}`, result: 'done' })
+            return view(r)
+          })
+        }
+      }
+      if (a === 'secrets') {
+        const list = async (): Promise<unknown> => {
+          const uses = await secretUses()
+          return { secrets: (await listSecrets()).map((s) => ({ name: s.name, ...serviceOf(s.name), ...(s.scope === 'global' ? {} : { scope: s.scope }), ...(s.savedAt ? { savedAt: s.savedAt } : {}), ...(uses[s.name] ? { lastUsed: uses[s.name] } : {}) })) }
+        }
+        if (!b && method === 'GET') return plain(list)
+        const name = b ? decodeURIComponent(b) : ''
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name)) return json(res, 400, { error: 'a name has letters, digits and _' })
+        if (method === 'PUT') {
+          const value = str((await readBody(req))['value'], 8_000).trim()
+          if (serviceOf(name).own) return json(res, 400, { error: 'VARA keeps this one itself: disconnect it and connect it again.' })
+          if (!value) return json(res, 400, { error: 'Type the new value.' })
+          return plain(async () => {
+            const had = (await listSecrets()).some((s) => s.name === name)
+            await setSecret(name, value)
+            registerSecret(value, name)
+            audit({ who: actor, what: 'secret', text: `${name} ${had ? 'replaced' : 'added'}`, result: 'done' })
+            return list()
+          })
+        }
+        if (method === 'DELETE')
+          return plain(async () => {
+            if (await deleteSecret(name)) audit({ who: actor, what: 'secret', text: `${name} deleted`, result: 'done' })
+            return list()
+          })
+      }
+      if (a === 'connections') {
+        if (!opts.connections) return json(res, 404, { error: 'not found' })
+        const all = opts.connections
+        if (!b && method === 'GET') return plain(async () => ({ connections: await all.list() }))
+        const id = b ? decodeURIComponent(b) : ''
+        if (b && method === 'PATCH') {
+          const body = await readBody(req)
+          const to = answerOf(body['answer'])
+          if (to === undefined) return json(res, 400, { error: 'answer must be allow, ask, never or null' })
+          return plain(async () => ({ connections: await all.rule(id, str(body['verb'], 20), to) }))
+        }
+        if (b && method === 'DELETE') return plain(async () => ({ ...(await all.cut(id, url.searchParams.get('copies') === '1')), connections: await all.list() }))
+      }
+      return json(res, 404, { error: 'not found' })
+    }
+
     /* ---- owner administration ---- */
     if (a === 'admin') {
       if (off('team')) return json(res, 403, { error: OFF_MESSAGE })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       if (b === 'overview' && method === 'GET') return reply(await host.overview(p))
+      if (b === 'reach') {
+        const reach = opts.reach?.()
+        if (!reach) return json(res, 404, { error: 'not found' })
+        const say = (r: ReachResult): void => (r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error, ...(r.code ? { code: r.code } : {}) }))
+        if (!c && method === 'GET') return json(res, 200, reach.status())
+        if (!c && method === 'POST') {
+          const body = await readBody(req)
+          if (body['where'] === 'lan') return say(await reach.openLan(str(body['address'], 40) || undefined))
+          const minutes = Number(body['minutes'])
+          if (body['where'] === 'public') return say(reach.openPublic(Number.isFinite(minutes) && minutes > 0 ? Math.min(Math.max(10, minutes), MAX_LINK_MINUTES) : DEFAULT_SHARE_MINUTES))
+          return json(res, 400, { error: 'where must be lan or public' })
+        }
+        if (c === 'lan' && method === 'DELETE') return say(await reach.closeLan())
+        if (c === 'public' && method === 'DELETE') return say(await reach.closePublic())
+      }
       if (b === 'invites' && method === 'GET') return json(res, 200, host.access.listInvites())
       if (b === 'invites' && method === 'POST') {
         const body = await readBody(req)
@@ -696,17 +919,29 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const problem = grantProblem(body['grant'])
         if (problem) return json(res, 400, { error: problem })
         const grant = presetGrant(preset, sanitizeGrant(body['grant']))
-        const ttlMin = typeof body['ttlMinutes'] === 'number' && body['ttlMinutes'] > 0 ? Math.min(body['ttlMinutes'], 60 * 24 * 30) : 24 * 60
+        const via = body['via'] === 'lan' || body['via'] === 'public' ? body['via'] : undefined
+        const reach = opts.reach?.()
+        const base = reach?.base(via)
+        if (via && !base) return json(res, 409, { error: via === 'lan' ? 'this host is not open on the local network yet' : 'the public link is not open yet', code: via === 'lan' ? 'no_network' : 'no_link' })
+        const asked = typeof body['ttlMinutes'] === 'number' && body['ttlMinutes'] > 0 ? Math.min(body['ttlMinutes'], 60 * 24 * 30) : 24 * 60
+        // An invite on a temporary link says the truth about its end: it cannot outlive the link.
+        const ends = via === 'public' ? reach?.status().public.expiresAt : undefined
+        const ttlMin = ends ? Math.max(1, Math.min(asked, (Date.parse(ends) - Date.now()) / 60_000)) : asked
         const invite = host.access.createInvite(grant, {
           label: str(body['label'], 60),
           ttlMs: ttlMin * 60_000,
           maxUses: typeof body['maxUses'] === 'number' ? Math.max(1, Math.min(100, Math.floor(body['maxUses']))) : 1,
         })
-        const link = `${opts.publicUrl?.() ?? origin(req)}/join/${invite.token}`
+        const link = `${base ?? opts.publicUrl?.() ?? origin(req)}/join/${invite.token}`
+        audit({ who: actor, what: 'guest', text: `Invite ${invite.id} made: ${grant.preset}, ${grant.mode === 'build' ? 'may change files' : 'reads only'}`, ...(via ? { to: via === 'lan' ? 'the local network' : 'anyone with the link' } : {}), result: 'done' })
         // The QR as rows of 1/0, so the phone app can draw it without a QR library of its own.
         return json(res, 200, { id: invite.id, expiresAt: invite.expiresAt, token: invite.token, link, qr: qrRows(link), grant })
       }
-      if (b === 'invites' && c && method === 'DELETE') return json(res, host.access.revokeInvite(c) ? 200 : 404, { ok: true })
+      if (b === 'invites' && c && method === 'DELETE') {
+        const ok = host.access.revokeInvite(c)
+        if (ok) audit({ who: actor, what: 'guest', text: `Invite ${c} taken back`, result: 'done' })
+        return json(res, ok ? 200 : 404, { ok: true })
+      }
       if (b === 'guests' && method === 'GET') return json(res, 200, host.access.listGuests())
       if (b === 'guests' && c && method === 'PATCH') {
         const raw = (await readBody(req))['grant']
@@ -714,11 +949,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (problem) return json(res, 400, { error: problem })
         const grant = host.access.updateGrant(c, sanitizeGrant(raw))
         if (!grant) return json(res, 404, { error: 'no such guest' })
+        audit({ who: actor, what: 'guest', text: `Guest ${c}: rights changed (${grant.mode === 'build' ? 'may change files' : 'reads only'})`, result: 'done' })
         return json(res, 200, grant)
       }
       if (b === 'guests' && c && method === 'DELETE') {
         const ok = host.access.revokeGuest(c)
-        if (ok) host.disconnectGuest(c)
+        if (ok) {
+          host.disconnectGuest(c)
+          forgetSharing('people', c)
+          audit({ who: actor, what: 'guest', text: `Guest ${c} removed`, result: 'done' })
+        }
         return json(res, ok ? 200 : 404, { ok })
       }
     }
@@ -813,7 +1053,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     req.on('close', finish)
   }
 
-  const server: Server = createServer((req, res) => {
+  const answer = (req: IncomingMessage, res: ServerResponse): void => {
     handler(req, res).catch((err: unknown) => {
       if (res.headersSent) return void res.end()
       if (err instanceof HttpError) return json(res, err.status, { error: err.message })
@@ -821,15 +1061,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       opts.onError?.(err)
       json(res, 500, { error: 'internal error' })
     })
-  })
-  // SSE connections are long-lived: no request timeout on the server.
-  server.requestTimeout = 0
-  server.headersTimeout = 20_000
-
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(opts.port ?? 0, bind, resolve)
-  })
+  }
+  const open = async (at: number, address: string): Promise<Server> => {
+    const s = createServer(answer)
+    // SSE connections are long-lived: no request timeout on the server.
+    s.requestTimeout = 0
+    s.headersTimeout = 20_000
+    await new Promise<void>((resolve, reject) => {
+      s.once('error', reject)
+      s.listen(at, address, resolve)
+    })
+    return s
+  }
+  const shut = (s: Server): Promise<void> =>
+    new Promise((resolve) => {
+      s.closeAllConnections?.()
+      s.close(() => resolve())
+    })
+  const server = await open(opts.port ?? 0, bind)
   const port = (server.address() as AddressInfo).port
   // The only pages allowed to embed a preview.
   previews.setFrameAncestors([`http://127.0.0.1:${port}`, `http://localhost:${port}`])
@@ -838,12 +1087,23 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   return {
     port,
     bind,
-    close: () =>
-      new Promise<void>((resolve) => {
-        clearInterval(sweeper)
-        server.closeAllConnections?.()
-        server.close(() => resolve())
-      }),
+    listen: async (address) => {
+      const next = await open(port, address)
+      const old = second
+      second = { address, server: next }
+      if (old) await shut(old.server)
+    },
+    unlisten: async () => {
+      const old = second
+      second = null
+      if (old) await shut(old.server)
+    },
+    close: async () => {
+      clearInterval(sweeper)
+      const other = second
+      second = null
+      await Promise.all([shut(server), ...(other ? [shut(other.server)] : [])])
+    },
   }
 }
 

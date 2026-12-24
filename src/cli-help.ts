@@ -75,7 +75,47 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
   {
     label: 'Connect and extend',
     commands: [
+      {
+        name: 'acp',
+        usage: 'vara acp',
+        summary: 'use VARA inside an editor or another program (Agent Client Protocol)',
+        details: [
+          'vara acp [--setup]',
+          '',
+          'The program starts this command itself and talks to it over standard input and output.',
+          '--setup   add a provider and pick a model, then end (what a program runs to sign in)',
+          '',
+          'Guide: docs/INTEGRATIONS.md',
+        ],
+      },
+      {
+        name: 'mcp-serve',
+        usage: 'vara mcp-serve',
+        summary: 'offer VARA as tools to a program that speaks only MCP',
+        details: ['vara mcp-serve', '', 'The program starts this command itself and talks to it over standard input and output.', 'To add MCP servers to VARA instead: /mcp in the terminal, or Settings → Tools.', '', 'Guide: docs/INTEGRATIONS.md'],
+      },
       { name: 'connectors', usage: 'vara connectors', summary: 'ready-made connections: GitHub, Notion…', details: ['vara connectors [list | add <id> | remove <id> | login <id> | logout <id>]', '', 'login opens a browser sign-in for the connectors that support it.'] },
+      {
+        name: 'outside',
+        usage: 'vara outside',
+        summary: 'coding agents of other makers, for work you hand on',
+        details: [
+          'vara outside                             the agents you added',
+          'vara outside find [word] [--fresh]       the public list of agents (Agent Client Protocol registry)',
+          'vara outside add <id>                    add one from that list, after showing the exact command',
+          '  --name <name>                          what you write after @ in a chat',
+          '  --with npx|uvx|binary                  how it is started, when the list offers more than one way',
+          '  --container [image]                    run it in Docker: your other files are out of its reach',
+          '  --yes                                  do not ask (for scripts)',
+          'vara outside add <name> -- <command> …   add any program that speaks the protocol',
+          'vara outside check <name>                start it once and see what it answers',
+          'vara outside login <name> [way]          sign in to it',
+          'vara outside remove <name>',
+          '',
+          'It works on a copy of the project; VARA compares, asks where your permissions say so, and brings the change back.',
+          'Without a container the program runs with the rights of your account: a copy is no prison.',
+        ],
+      },
       { name: 'gateway', usage: 'vara gateway', summary: 'talk to VARA from Telegram, Discord or Slack', details: ['vara gateway [list] | <telegram|discord|slack> setup | pair | unpair | status'] },
       { name: 'skills', usage: 'vara skills', summary: 'review the skills the agent proposed', details: ['vara skills [proposals | show <id> | approve <id> | reject <id>]'] },
       { name: 'memory', usage: 'vara memory', summary: 'notes kept between sessions (off by default)', details: ['vara memory [list | add | edit | remove]', '', 'Off until config.memory.enabled is true.'] },
@@ -93,6 +133,18 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
       },
       { name: 'invite', usage: 'vara invite --preset <role>', summary: 'invite a viewer, participant or collaborator', details: ['vara invite --preset viewer|participant|collaborator […]'] },
       { name: 'guests', usage: 'vara guests [revoke <id>]', summary: 'who has access; revoke someone' },
+      {
+        name: 'github',
+        usage: 'vara github [connect | close | disconnect]',
+        summary: 'open chosen GitHub repositories, or cut it',
+        details: [
+          'vara github                      whose account, and which repositories are open to VARA',
+          'vara github connect owner/name   sign in if needed and open one repository, to read only',
+          '  --write                        also push to it, each time after your yes',
+          'vara github close owner/name     VARA may no longer open it',
+          'vara github disconnect           forget the key here, and have GitHub end it',
+        ],
+      },
       {
         name: 'devices',
         usage: 'vara devices [pair | revoke <id>]',
@@ -163,6 +215,8 @@ const ALIASES: Record<string, string> = {
   history: 'sessions',
   list: 'sessions',
   connector: 'connectors',
+  agents: 'outside',
+  acp: 'outside',
   telegram: 'gateway',
   discord: 'gateway',
   slack: 'gateway',
@@ -223,7 +277,9 @@ export function findCliCommand(word: string): CliCommand | undefined {
 export function helpAfterCommand(args: string[]): string | null {
   const [cmd, ...rest] = args
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') return null
-  if (!rest.some((a) => a === '--help' || a === '-h')) return null
+  // What follows `--` is another program's command (vara outside add x -- tool --help), not words for VARA.
+  const own = rest.includes('--') ? rest.slice(0, rest.indexOf('--')) : rest
+  if (!own.some((a) => a === '--help' || a === '-h')) return null
   return cliCommandHelp(cmd) ?? unknownCommandMessage(cmd)
 }
 

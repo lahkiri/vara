@@ -30,6 +30,8 @@ data class SettingsState(
     val computerConn: Conn = Conn.CONNECTING,
     /** What the app wrote when it last closed by itself ([io.github.lahkiri.vara.mobile.Crash]); null: nothing. */
     val lastCrash: String? = null,
+    /** Bytes the agent's browser keeps on this phone; null while they are counted. */
+    val signIns: Long? = null,
 )
 
 class SettingsActions(
@@ -55,6 +57,7 @@ class SettingsActions(
     val devices: () -> Unit = {},
     val pair: () -> Unit = {},
     val licences: () -> Unit = {},
+    val forgetSignIns: () -> Unit = {},
 )
 
 /** The app's settings in three groups: what runs on this phone, the computers it is connected to, and the app itself. */
@@ -72,6 +75,10 @@ fun SettingsScreen(s: SettingsState, a: SettingsActions) {
                     )
                     ListRow(stringResource(R.string.rr_title), subtitle = stringResource(R.string.rr_row_body), onClick = a.rules)
                     ListRow(stringResource(R.string.lx_title), subtitle = s.linux, onClick = a.linux)
+                    ListRow(
+                        stringResource(R.string.set_signins), subtitle = if ((s.signIns ?: 0) > 0) stringResource(R.string.set_signins_kept, apart(size(s.signIns ?: 0))) else if (s.signIns == null) stringResource(R.string.loading) else stringResource(R.string.set_signins_none),
+                        onClick = a.forgetSignIns.takeIf { (s.signIns ?: 0) > 0 }, trailing = if ((s.signIns ?: 0) > 0) ({ Text(stringResource(R.string.clear), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft) }) else null,
+                    )
                     a.linuxSettings?.let { ListRow(stringResource(R.string.hs_title, stringResource(R.string.hs_linux_name)), subtitle = stringResource(R.string.hs_row_body), onClick = it) }
                     ListRow(stringResource(R.string.set_budget), value = if (s.budgetUsd < 0) stringResource(R.string.set_none) else apart("$" + money(s.budgetUsd)), onClick = a.budget)
                 }
@@ -105,3 +112,5 @@ fun SettingsScreen(s: SettingsState, a: SettingsActions) {
         }
     }
 }
+
+private fun size(bytes: Long): String = if (bytes < 1_000_000) "${maxOf(1, bytes / 1000)} KB" else String.format(java.util.Locale.US, "%.1f MB", bytes / 1_000_000.0)

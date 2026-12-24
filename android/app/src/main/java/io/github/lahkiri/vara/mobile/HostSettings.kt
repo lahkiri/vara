@@ -76,6 +76,8 @@ sealed interface HostPage {
     data class WorkspaceEdit(val id: String?) : HostPage
     data object Team : HostPage
     data object InviteNew : HostPage
+    data object Connections : HostPage
+    data object Activity : HostPage
     data object InviteReady : HostPage
     data class GuestEdit(val id: String) : HostPage
     data object Schedule : HostPage
@@ -121,6 +123,9 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     var workspaces by mutableStateOf<List<HostWorkspace>?>(null)
         private set
     var team by mutableStateOf<HostTeam?>(null)
+        private set
+    /** A temporary link is being opened for the invite: how far it is, for the screen to say. Null: nothing is being opened. */
+    var opening by mutableStateOf<HostWay?>(null)
         private set
     var createdInvite by mutableStateOf<HostCreatedInvite?>(null)
         private set
@@ -169,6 +174,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
     private val shownName: String get() = when (target) { HostTarget.LINUX -> act.getString(R.string.hs_linux_name); HostTarget.PHONE -> act.getString(R.string.place_phone); HostTarget.COMPUTER -> name() }
 
     fun problemOf(e: Throwable): Said {
+        if (e is ReachFailed) return Problems.say(act, Problem(e.code, e.message))
         val f = manageFailure(e)
         return when (f.problem) {
             ManageProblem.OFF -> Said(act.getString(R.string.mg_off, shownName))
@@ -243,6 +249,8 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         mcp = { loadMcp(); nav(HostPage.Mcp) },
         memory = { loadMemory(); nav(HostPage.Memory) },
         connectors = { loadConnectors(); nav(HostPage.Connectors) },
+        connections = { loadConnections(); nav(HostPage.Connections) },
+        activity = { loadActivity(); nav(HostPage.Activity) },
         gateways = { loadGateways(); nav(HostPage.Gateways) },
         trust = { loadTrust(); nav(HostPage.Trust) },
         permissions = { loadPermissions(); nav(HostPage.Permissions) },
@@ -432,9 +440,46 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         retry = ::loadWorkspaces,
     )
 
+    /* ---------------- connections, standing rules, and the record ---------------- */
+
+    private var connections by mutableStateOf<List<HostConnection>?>(null)
+    private var sharing by mutableStateOf<HostSharing?>(null)
+    private var audit by mutableStateOf<List<HostAuditLine>?>(null)
+    private var auditWhole by mutableStateOf<Boolean?>(null)
+
+    fun loadConnections() = run({ api.connections() to runCatching { api.sharing() }.getOrNull() }) { (c, r) -> connections = c; sharing = r }
+    fun connectionsState() = io.github.lahkiri.vara.mobile.ui.HostConnectionsState(view, connections, sharing, busy, error)
+    fun connectionsActions(nav: (HostPage?) -> Unit) = io.github.lahkiri.vara.mobile.ui.HostConnectionsActions(
+        back = { nav(null) }, retry = ::loadConnections,
+        rule = { id, verb, answer -> run({ api.connectionRule(id, verb, answer) }) { connections = it } },
+        place = { repo, access -> run({ api.githubOpen(repo, access); api.connections() }) { connections = it } },
+        matter = { m, answer -> run({ api.sharingMatter(m, answer) }) { sharing = it } },
+        cut = { c ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.cx_cut_q, c.name) + "\n\n" + act.getString(if (c.id == "github") R.string.cx_cut_github else R.string.cx_cut_help), act.getString(R.string.cx_cut), true) {
+                run({ api.disconnect(c.id) }) { (ended, rows) -> connections = rows; act.toast(act.getString(if (ended == "unsure") R.string.cx_cut_unsure else R.string.cx_cut_done, c.name)) }
+            })
+        },
+        tools = { loadConnectors(); nav(HostPage.Connectors) },
+    )
+
+    fun loadActivity() = run({ api.audit(null) to runCatching { api.auditWhole() }.getOrNull() }) { (l, w) -> audit = l; auditWhole = w }
+    fun activityState() = io.github.lahkiri.vara.mobile.ui.HostActivityState(view, audit, auditWhole, busy, error)
+    fun activityActions(nav: (HostPage?) -> Unit) = io.github.lahkiri.vara.mobile.ui.HostActivityActions(
+        back = { nav(null) }, retry = ::loadActivity, older = { run({ api.audit(audit?.lastOrNull()?.seq) }) { audit = audit.orEmpty() + it } },
+    )
+
     /* ---------------- team and guests ---------------- */
 
     fun loadTeam() = run({ api.team() }) { team = it }
+
+    /** The same, unseen: someone who joins appears without a tap, and a missed answer changes nothing on the screen. */
+    fun refreshTeam() {
+        if (busy) return
+        App.io.execute {
+            val t = runCatching { api.team() }.getOrNull() ?: return@execute
+            App.main.post { if (!busy) team = t }
+        }
+    }
 
     fun teamState() = HostTeamState(view, team, busy, error)
     fun teamActions(nav: (HostPage?) -> Unit) = HostTeamActions(
@@ -446,6 +491,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
                 run({ api.revokeGuest(g.id); api.team() }) { team = it; act.toast(act.getString(R.string.tm_revoked)) }
             })
         },
+        closeWay = { w -> run({ api.closeReach(w); api.team() }) { team = it } },
         revokeInvite = { i ->
             act.showDialog(DialogSpec.Confirm(act.getString(R.string.tm_revoke_invite_q), act.getString(R.string.tm_revoke), true) {
                 run({ api.revokeInvite(i.id); api.team() }) { team = it; act.toast(act.getString(R.string.tm_invite_revoked)) }
@@ -454,11 +500,22 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         retry = ::loadTeam,
     )
 
-    fun inviteState() = HostInviteState(view, team, busy, error)
+    fun inviteState() = HostInviteState(view, team, busy, error, opening)
     fun inviteActions(nav: (HostPage?) -> Unit) = HostInviteActions(
         back = { nav(null) },
-        create = { preset, label, hours, uses, grant ->
-            run({ api.createInvite(preset, label, hours * 60, uses, grantOverrides(presetGrant(preset), grant)) }) { created ->
+        create = { preset, label, hours, uses, grant, where ->
+            // The way in first, then the invite: a link is never handed out for an address that does not answer.
+            opening = if (where == "public" && team?.reach?.anywhere?.on != true) HostWay("opening") else null
+            run({
+                try {
+                    val address = if (where == "lan" && target == HostTarget.LINUX) LanAddress.now() ?: throw ReachFailed("", "no_network") else null
+                    val open = where?.let { api.openReach(it, hours * 60, address, { step -> App.main.post { opening = step.anywhere } }) }
+                    api.createInvite(preset, label, hours * 60, uses, grantOverrides(presetGrant(preset), grant), where)
+                        .copy(checked = open?.anywhere?.let { it.checked || it.fixed } == true, slow = open?.anywhere?.slow == true)
+                } finally {
+                    App.main.post { opening = null }
+                }
+            }) { created ->
                 createdInvite = created
                 nav(HostPage.InviteReady)
                 // The new invite joins the open list behind this screen; the link itself stays here.

@@ -1,3 +1,4 @@
+import type { FrameAnswer } from './browser-live'
 import { currentLang } from './i18n'
 import type { HostEvent, ProblemCode } from './types'
 
@@ -57,6 +58,10 @@ async function reach(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
+/** Set by the page: shows the dialog about a key typed in a message, true = keep it in the vault and send. */
+let askAboutSecret: (() => Promise<boolean>) | null = null
+export const onSecretTyped = (fn: typeof askAboutSecret): void => void (askAboutSecret = fn)
+
 const unauthorizedListeners = new Set<() => void>()
 export const onUnauthorized = (fn: () => void): (() => void) => {
   unauthorizedListeners.add(fn)
@@ -106,6 +111,10 @@ export async function api<T>(method: string, path: string, body?: unknown, opts:
       data = text
     }
   }
+  // A key in a message: it was stopped at the door. The person decides, and the message goes again without it.
+  if (res.status === 422 && (data as { code?: string } | null)?.code === 'secret_in_chat' && askAboutSecret && body && !(body as { keepSecrets?: boolean }).keepSecrets) {
+    if (await askAboutSecret()) return api<T>(method, path, { ...(body as object), keepSecrets: true }, opts)
+  }
   if (!res.ok) {
     if (res.status === 401 && !opts.anonymous) for (const l of unauthorizedListeners) l()
     const msg = typeof data === 'object' && data && 'error' in data ? String((data as { error: unknown }).error) : `HTTP ${res.status}`
@@ -113,6 +122,17 @@ export async function api<T>(method: string, path: string, body?: unknown, opts:
     throw new ApiError(res.status, msg, more?.code, more?.provider)
   }
   return data as T
+}
+
+/** The next picture of a chat's browser: newer than `after`, or nothing yet, or no page is open. */
+export async function browserFrame(sessionId: string, after: number, signal: AbortSignal): Promise<FrameAnswer> {
+  const res = await reach(`/api/sessions/${encodeURIComponent(sessionId)}/browser/frame?after=${after}`, { headers: { authorization: `Bearer ${auth.get()}` }, signal, cache: 'no-store' })
+  if (res.status === 200) return { kind: 'frame', n: Number(res.headers.get('x-frame')) || 0, width: Number(res.headers.get('x-width')) || 0, height: Number(res.headers.get('x-height')) || 0, body: () => res.blob() }
+  void res.body?.cancel()
+  if (res.status === 204) return { kind: 'none' }
+  if (res.status === 409) return { kind: 'closed' }
+  if (res.status === 401) for (const l of unauthorizedListeners) l()
+  throw new ApiError(res.status, `HTTP ${res.status}`)
 }
 
 /** Parse Server-Sent-Event frames out of a growing text buffer. Exported for tests. */

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -12,7 +13,7 @@ import { AccessStore, PRESETS } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 import { newOwnerToken, startServer } from '../src/server/http.js'
 import { Sharing } from '../src/server/share.js'
-import { PROVIDERS, availableProviders, openTunnel, pickProvider, type TunnelDeps } from '../src/server/tunnel.js'
+import { PROVIDERS, availableProviders, openTunnel, pickProvider, reaches, withoutTunnelSettings, type TunnelDeps } from '../src/server/tunnel.js'
 
 class FakeChild extends EventEmitter {
   stdout = new PassThrough()
@@ -58,7 +59,11 @@ describe('tunnel providers', () => {
     const t = await openTunnel(7777, PROVIDERS[0]!, {}, deps)
     expect(t.url).toBe('https://quiet-river-1234.trycloudflare.com')
     expect(t.host).toBe('quiet-river-1234.trycloudflare.com')
-    expect(deps.calls[0]).toEqual({ bin: 'cloudflared', args: ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:7777'] })
+    const [flag, file, ...rest] = deps.calls[0]!.args
+    expect(rest).toEqual(['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:7777'])
+    // A machine with tunnels of its own has a settings file whose last rule is 404: read, it would answer instead of VARA.
+    expect(flag).toBe('--config')
+    expect(readFileSync(file!, 'utf8')).not.toMatch(/ingress|tunnel:|url:|hostname/)
     await t.close()
     expect(deps.children[0]!.killed).toBe(true)
     expect(await t.ended).toBeTypeOf('string')
@@ -88,6 +93,31 @@ describe('tunnel providers', () => {
     expect(silent.children[0]!.killed).toBe(true)
   })
 
+  it('ssh: reads the address in its present form too, and follows the relay when it gives another one', async () => {
+    // As the relay prints it: the address, then a QR code longer than 8,000 characters, in one piece.
+    const deps = fakeDeps((c) => c.say(`45f2925ca23c52.app.lhr.life tunneled with tls termination, https://45f2925ca23c52.app.lhr.life\n${'\u001b[7m  \u001b[0m'.repeat(2_000)}`, 'stdout'))
+    const lists = { allowedHosts: [] as string[], publicHosts: [] as string[] }
+    const moved: string[] = []
+    const s = new Sharing({ port: 1, ...lists, setGuestBase: () => undefined, onRestart: (i) => moved.push(i.url), deps: { ...deps, has: async (b) => b === 'ssh' } })
+    const first = await s.start('auto', { minutes: 30 })
+    expect(first.url).toBe('https://45f2925ca23c52.app.lhr.life')
+    deps.children[0]!.say('0a1b2c3d4e5f66.app.lhr.life tunneled with tls termination, https://0a1b2c3d4e5f66.app.lhr.life', 'stdout')
+    await vi.waitFor(() => expect(moved).toEqual(['https://0a1b2c3d4e5f66.app.lhr.life']))
+    expect(lists.allowedHosts).toEqual(['0a1b2c3d4e5f66.app.lhr.life'])
+    expect(lists.publicHosts).toEqual(['0a1b2c3d4e5f66.app.lhr.life'])
+    expect(s.current()).toMatchObject({ url: 'https://0a1b2c3d4e5f66.app.lhr.life', expiresAt: first.expiresAt })
+    await s.stop()
+    expect(lists.allowedHosts).toEqual([])
+  })
+
+  it('cloudflared: the address of its own service, named in an error, is never taken for the link', async () => {
+    const deps = fakeDeps((c) => {
+      c.say('failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": dial tcp: lookup failed')
+      c.die(1)
+    })
+    await expect(openTunnel(7777, PROVIDERS[0]!, {}, deps)).rejects.toThrow(/stopped before it was ready/)
+  })
+
   it('chooses an installed tool and explains what to install when there is none', async () => {
     const only = fakeDeps(() => undefined, ['ssh'])
     expect((await pickProvider('auto', only)).id).toBe('ssh')
@@ -98,6 +128,58 @@ describe('tunnel providers', () => {
   })
 })
 
+describe('a link is handed out only when VARA answers through it', () => {
+  const answers = (...list: Array<[number, unknown] | Error>) => {
+    let i = 0
+    return async () => {
+      const a = list[Math.min(i++, list.length - 1)]!
+      if (a instanceof Error) throw a
+      return { status: a[0], name: (a[1] as { name?: unknown }).name }
+    }
+  }
+  const vara: [number, unknown] = [200, { ok: true, name: 'vara' }]
+  const fast = { waitMs: 1, firstMs: 1 }
+
+  it('waits for a new address, and tells VARA from anything else that answers', async () => {
+    expect(await reaches('https://x.test', { ...fast, ask: answers(new Error('ENOTFOUND'), [530, 'not connected'], vara) })).toEqual({ state: 'yes' })
+    expect(await reaches('https://x.test', { ...fast, ask: answers([404, '']) })).toEqual({ state: 'no', why: 'it answers 404, but not from VARA' })
+    expect(await reaches('https://x.test', { ...fast, ask: answers([200, '<html>another site</html>']) })).toMatchObject({ state: 'no' })
+    expect(await reaches('https://x.test', { ...fast, tries: 3, ask: answers(new Error('ENOTFOUND')) })).toEqual({ state: 'unsure' })
+  })
+
+  it('a link that leads elsewhere is closed and the next tool is tried; with none left it says why', async () => {
+    const script = (c: FakeChild, bin: string) => c.say(bin === 'ssh' ? 'tunneled, https://a1b2c3.lhr.life' : 'https://abc-def.trycloudflare.com')
+    const make = (deps: ReturnType<typeof fakeDeps>, bad: RegExp) => {
+      const lists = { allowedHosts: [] as string[], publicHosts: [] as string[] }
+      return { lists, s: new Sharing({ port: 1, ...lists, setGuestBase: () => undefined, deps, check: async (u) => (bad.test(u) ? { state: 'no', why: 'it answers 404, but not from VARA' } : { state: 'yes' }) }) }
+    }
+    const deps = fakeDeps(script)
+    const a = make(deps, /trycloudflare/)
+    expect(await a.s.start('auto')).toMatchObject({ provider: 'ssh', url: 'https://a1b2c3.lhr.life', reached: true })
+    expect(deps.children[0]!.killed).toBe(true)
+    expect(a.lists.allowedHosts).toEqual(['a1b2c3.lhr.life'])
+    await a.s.stop()
+    const b = make(fakeDeps(script), /./)
+    await expect(b.s.start('auto')).rejects.toThrow(/Cloudflare.*404.*localhost\.run.*404/)
+    expect(b.lists.allowedHosts).toEqual([])
+    expect(b.s.current()).toBeUndefined()
+  })
+
+  it('gives the address out only once the tunnel is connected: a name asked for too early stays unknown for minutes', async () => {
+    let connected = false
+    const deps = fakeDeps((c) => {
+      c.say('INF |  https://quiet-river-1234.trycloudflare.com  |')
+      setTimeout(() => ((connected = true), c.say('INF Registered tunnel connection connIndex=0')), 60)
+    })
+    await openTunnel(1, PROVIDERS[0]!, {}, deps)
+    expect(connected).toBe(true)
+  })
+
+  it('leaves the settings of other tunnels out of the environment', () => {
+    expect(withoutTunnelSettings({ PATH: '/bin', TUNNEL_TOKEN: 'x', tunnel_hostname: 'y' })).toEqual({ PATH: '/bin' })
+  })
+})
+
 describe('Sharing life cycle', () => {
   afterEach(() => vi.useRealTimers())
 
@@ -105,7 +187,7 @@ describe('Sharing life cycle', () => {
     const w = { allowedHosts: ['kept.example'], publicHosts: [] as string[], bases: [] as Array<string | undefined>, ended: [] as string[] }
     return w
   }
-  const url = (c: FakeChild) => c.say('https://abc-def.trycloudflare.com')
+  const url = (c: FakeChild) => c.say('https://abc-def.trycloudflare.com\nINF Registered tunnel connection connIndex=0')
 
   it('start wires the host in and the guest address out; stop undoes every bit of it', async () => {
     const w = wiring()
@@ -127,6 +209,19 @@ describe('Sharing life cycle', () => {
     expect(s.current()).toBeUndefined()
     expect(w.ended).toEqual([]) // an owner's stop is not an "ended" surprise
     await s.stop() // idempotent
+  })
+
+  it('a longer wish keeps the open link longer; a shorter one never closes it sooner', async () => {
+    let now = Date.parse('2026-12-23T10:00:00Z')
+    const w = wiring()
+    const s = new Sharing({ port: 1, allowedHosts: w.allowedHosts, publicHosts: w.publicHosts, setGuestBase: () => undefined, deps: fakeDeps(url), now: () => now })
+    expect(s.extend(60)).toBeUndefined()
+    await s.start('auto', { minutes: 120 })
+    now += 60 * 60_000
+    expect(s.extend(30)?.expiresAt).toBe('2026-12-23T12:00:00.000Z')
+    expect(s.extend(24 * 60)?.expiresAt).toBe('2026-12-24T11:00:00.000Z')
+    expect(s.current()?.expiresAt).toBe('2026-12-24T11:00:00.000Z')
+    await s.stop()
   })
 
   it('closes itself when the time is up', async () => {

@@ -27,14 +27,14 @@ class AnthropicClient(
                 val imgs = m.images.filter { it.data != null }
                 if (imgs.isEmpty()) messages.put(Json.obj("role" to "user", "content" to m.text))
                 else messages.put(Json.obj("role" to "user", "content" to Json.arr(
-                    imgs.map { Json.obj("type" to "image", "source" to Json.obj("type" to "base64", "media_type" to it.mime, "data" to it.data)) } +
+                    imgs.map(::picture) +
                         listOf(Json.obj("type" to "text", "text" to m.text)),
                 )))
             }
             is Msg.Assistant -> messages.put(Json.obj("role" to "assistant", "content" to (if (m.rawProvider == provider && m.raw != null) m.raw else blocks(m))))
             // Every result of one assistant turn goes back in a single user message.
             is Msg.Results -> messages.put(Json.obj("role" to "user", "content" to Json.arr(m.results.map {
-                Json.obj("type" to "tool_result", "tool_use_id" to it.id, "content" to it.content).apply { if (it.isError) put("is_error", true) }
+                Json.obj("type" to "tool_result", "tool_use_id" to it.id, "content" to it.images.filter { p -> p.data != null }.let { seen -> if (seen.isEmpty()) it.content else Json.arr(listOf(Json.obj("type" to "text", "text" to it.content)) + seen.map(::picture)) }).apply { if (it.isError) put("is_error", true) }
             })))
         }
         return Json.obj(
@@ -52,6 +52,8 @@ class AnthropicClient(
             }))
         }
     }
+
+    private fun picture(i: ImageRef) = Json.obj("type" to "image", "source" to Json.obj("type" to "base64", "media_type" to i.mime, "data" to i.data))
 
     private fun blocks(m: Msg.Assistant): JSONArray {
         val a = JSONArray()

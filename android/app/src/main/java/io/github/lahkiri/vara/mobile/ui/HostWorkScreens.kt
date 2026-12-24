@@ -50,8 +50,10 @@ import io.github.lahkiri.vara.mobile.HostGrant
 import io.github.lahkiri.vara.mobile.HostGuest
 import io.github.lahkiri.vara.mobile.HostInvite
 import io.github.lahkiri.vara.mobile.HostJob
+import io.github.lahkiri.vara.mobile.HostReach
 import io.github.lahkiri.vara.mobile.HostSchedule
 import io.github.lahkiri.vara.mobile.HostTeam
+import io.github.lahkiri.vara.mobile.HostWay
 import io.github.lahkiri.vara.mobile.HostWorkspace
 import io.github.lahkiri.vara.mobile.R
 import io.github.lahkiri.vara.mobile.Said
@@ -103,7 +105,7 @@ private fun FieldRow(
     }
 }
 
-private fun whenText(iso: String): String = "\u2068${shortTime(iso)}\u2069"
+internal fun whenText(iso: String): String = "\u2068${shortTime(iso)}\u2069"
 
 /* ---------------- workspaces ---------------- */
 
@@ -307,7 +309,37 @@ class HostTeamActions(
     val revokeGuest: (HostGuest) -> Unit,
     val revokeInvite: (HostInvite) -> Unit,
     val retry: () -> Unit,
+    /** Close "lan" or "public". */
+    val closeWay: (String) -> Unit = {},
 )
+
+/** How people get in now, with the way to close it. Nothing open: only the machine itself. */
+@Composable
+private fun WaysIn(r: HostReach, busy: Boolean, close: (String) -> Unit) {
+    val open = listOf("lan", "public").filter { r.of(it).state == "on" || r.of(it).state == "opening" }
+    if (open.isEmpty()) {
+        Text(stringResource(R.string.tm_ways_none), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        return
+    }
+    Group {
+        for (where in open) {
+            val w = r.of(where)
+            Line()
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                Text(stringResource(if (where == "lan") R.string.tm_way_lan else R.string.tm_way_public), style = MaterialTheme.typography.titleMedium)
+                w.url?.let { Text(it, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp)) }
+                val note = when {
+                    w.state == "opening" -> stringResource(R.string.tm_opening)
+                    w.fixed -> stringResource(R.string.tm_way_fixed)
+                    w.expiresAt != null -> stringResource(R.string.tm_way_until, whenText(w.expiresAt))
+                    else -> null
+                }
+                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
+                if (!w.fixed) TextButton(onClick = { close(where) }, enabled = !busy) { Text(stringResource(R.string.tm_way_close), color = Vara.colors.failed) }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -363,6 +395,10 @@ fun HostTeamScreen(s: HostTeamState, a: HostTeamActions) {
                         }
                     }
                 }
+                data.reach?.let { r ->
+                    item { SectionLabel(stringResource(R.string.tm_ways)) }
+                    item { WaysIn(r, s.busy, a.closeWay) }
+                }
                 item { SectionLabel(stringResource(R.string.tm_invites)) }
                 if (data.invites.isEmpty()) {
                     item { Text(stringResource(R.string.tm_no_invites), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
@@ -395,11 +431,12 @@ fun HostTeamScreen(s: HostTeamState, a: HostTeamActions) {
     }
 }
 
-data class HostInviteState(val host: HostView, val data: HostTeam?, val busy: Boolean = false, val error: Said? = null)
+data class HostInviteState(val host: HostView, val data: HostTeam?, val busy: Boolean = false, val error: Said? = null, val opening: HostWay? = null)
 
 class HostInviteActions(
     val back: () -> Unit,
-    val create: (preset: String, label: String, hours: Int, uses: Int, grant: HostGrant) -> Unit,
+    /** where: lan or public; null on a host too old to choose. */
+    val create: (preset: String, label: String, hours: Int, uses: Int, grant: HostGrant, where: String?) -> Unit,
     val retry: () -> Unit,
 )
 
@@ -411,6 +448,9 @@ fun HostInviteScreen(s: HostInviteState, a: HostInviteActions) {
     var hours by rememberSaveable { mutableStateOf("24") }
     var uses by rememberSaveable { mutableStateOf("1") }
     var grant by remember(preset) { mutableStateOf(presetGrant(preset)) }
+    val reach = s.data?.reach
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    val where = reach?.let { chosen ?: if (it.anywhere.on) "public" else "lan" }
     val hoursN = hours.toIntOrNull()
     val usesN = uses.toIntOrNull()
     val ok = !s.busy && grantProblem(grant) == null && hoursN != null && hoursN in 1..720 && usesN != null && usesN in 1..100
@@ -438,6 +478,22 @@ fun HostInviteScreen(s: HostInviteState, a: HostInviteActions) {
                     ),
                 )
             }
+            if (reach != null) {
+                item { SectionLabel(stringResource(R.string.tm_where)) }
+                item {
+                    FlowRow(
+                        Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (w in listOf("lan", "public")) {
+                            if (reach.of(w).state == "unavailable") continue
+                            FilterChip(selected = where == w, onClick = { chosen = w }, enabled = !s.busy, label = { Text(stringResource(if (w == "lan") R.string.tm_where_lan else R.string.tm_where_public)) })
+                        }
+                    }
+                }
+                item { Intro(stringResource(if (where == "public") R.string.tm_where_public_help else R.string.tm_where_lan_help)) }
+                if (where == "public" && reach.anywhere.needsMb > 0) item { Intro(stringResource(R.string.tm_needs, reach.anywhere.needsMb)) }
+            }
             item { FieldRow(stringResource(R.string.tm_label), label, { label = it.take(60) }, enabled = !s.busy) }
             item { FieldRow(stringResource(R.string.tm_valid_hours), hours, { hours = it.filter { c -> c.isDigit() }.take(4) }, ltr = true, number = true, enabled = !s.busy) }
             item { FieldRow(stringResource(R.string.tm_uses), uses, { uses = it.filter { c -> c.isDigit() }.take(3) }, ltr = true, number = true, enabled = !s.busy) }
@@ -446,9 +502,12 @@ fun HostInviteScreen(s: HostInviteState, a: HostInviteActions) {
                     GrantForm(presetGrant(preset), s.data?.models.orEmpty(), s.data?.currentModel.orEmpty(), s.host, !s.busy) { grant = it }
                 }
             }
+            s.opening?.let { o ->
+                item { Intro(o.fetched?.let { (done, total) -> stringResource(R.string.tm_fetching, (done / 1_000_000).toInt(), (total / 1_000_000).toInt()) } ?: stringResource(R.string.tm_opening)) }
+            }
             item {
                 Button(
-                    onClick = { a.create(preset, label.trim(), hoursN ?: 24, usesN ?: 1, grant) },
+                    onClick = { a.create(preset, label.trim(), hoursN ?: 24, usesN ?: 1, grant, where) },
                     enabled = ok,
                     modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
                 ) { Text(stringResource(R.string.tm_create)) }
@@ -536,6 +595,12 @@ fun HostInviteReadyScreen(s: HostInviteReadyState, a: HostInviteReadyActions) {
             }
             if (Regex("^https?://(127\\.0\\.0\\.1|localhost|\\[::1])").containsMatchIn(created.link)) {
                 item { Banner(stringResource(R.string.tm_loopback), "warn", VIcons.Warning, Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) }
+            }
+            if (created.slow) item { Banner(stringResource(R.string.tm_slow), "warn", VIcons.Warning, Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) }
+            if (created.via == "public" && !created.checked) {
+                item { Banner(stringResource(R.string.tm_unchecked), "warn", VIcons.Warning, Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) }
+            } else if (created.via != null) {
+                item { Intro(stringResource(if (created.via == "public") R.string.tm_checked else R.string.tm_firewall)) }
             }
             item {
                 Text(

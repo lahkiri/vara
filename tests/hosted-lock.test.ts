@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
 import { hostedLock } from '../src/config/hosted.js'
-import type { Feature } from '../src/server/features.js'
+import { browserOn, type Feature } from '../src/server/features.js'
 
 const off = new Set<Feature>(['expert'])
 const env = { VARA_CAP_TASK_CALLS: '80', VARA_CAP_TASK_TURNS: '40', VARA_CAP_TASK_MINUTES: '30' }
@@ -25,7 +25,7 @@ describe('hostedLock', () => {
     const r = hostedLock(base, next, off, env)
     expect(r.allowPublish).toBe(base.allowPublish)
     expect(Object.keys(r.mcp.servers)).toEqual(['host-panel'])
-    expect(r.agent.browser).toBe(false)
+    expect(r.agent.browser).toBe(base.agent.browser)
     expect(r.agent.desktop).toBe(false)
     expect(r.agent.cheapModel).toBe(base.agent.cheapModel)
     expect(r.swarm).toEqual(base.swarm)

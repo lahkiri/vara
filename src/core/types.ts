@@ -157,6 +157,10 @@ export interface EvidenceRecord {
   output?: string
   files?: string[]
   ok: boolean
+  /** `note` only: the words of an outside agent, kept as its report. They prove nothing (core/proof.ts). */
+  reportedBy?: string
+  /** `files_changed` only: what these changes do to the tests. */
+  doubts?: import('./proof.js').ProofDoubt[]
 }
 
 /** How much a session may do without asking (owner's choice per session). */
@@ -274,7 +278,7 @@ export interface Session {
    * From then on changes to VARA itself, publishing and sending data out need a person's yes — except in the
    * owner's bypass mode, where nothing waits (security/untrusted.ts).
    */
-  taint?: { by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string; at: string }
+  taint?: { by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest' | 'agent'; detail?: string; at: string }
   /**
    * A guest wrote the latest message in the owner's shared chat: the run works at that guest's level (their mode,
    * no private files, no vault secrets, no publishing) until the owner writes again.
@@ -336,6 +340,8 @@ export interface ApprovalRule {
   duration: Exclude<ApprovalDuration, 'once'>
   kind: ApprovalRuleKind
   pattern: string
+  /** The place the person said yes to: the rule answers for no other. */
+  to?: string
   /** Folder scope only: the folder the rule belongs to. */
   folder?: string
   createdAt: string
@@ -381,7 +387,9 @@ export interface ApprovalAsk {
   /** The value a remembered rule matches (default: the detail, or the title when the detail is long). */
   rulePattern?: string
   /** Which kind of permission this is (security/kinds.ts); clients say it in the person's language. */
-  kind?: 'files' | 'commands' | 'risky' | 'install' | 'send' | 'publish' | 'private' | 'self'
+  kind?: 'files' | 'commands' | 'risky' | 'install' | 'send' | 'publish' | 'private' | 'self' | 'connect'
+  /** Where it goes: a host, a repository, a person. The yes is for this place; a remembered one too. */
+  to?: string
   /** The packages an install names. */
   packages?: string[]
   facts?: ApprovalFact[]
@@ -390,10 +398,15 @@ export interface ApprovalAsk {
    * vault: never into the conversation, the log or the model.
    */
   secret?: { name: string; label: string; help: string }
+  /** The agent asks the person to take the browser (browser/chats.ts): the card has "Take control" on it. */
+  browser?: { reason: string }
+  /** The GitHub card: signing in and picking a repository happen on it (GET /api/github); the answer's edited text is owner/name. */
+  github?: { repo?: string; /** The work needs to push. */ write?: boolean; /** The folder is a git project already: nothing can be copied into it. */ here?: boolean }
 }
 /** One line under the question: why, what it touches, where it connects to. `key` lets a client say it in its own language. */
 export interface ApprovalFact {
-  label: 'why' | 'touches' | 'network'
+  /** `leaves`: what goes out of this machine. `undo`: whether it can be taken back. */
+  label: 'why' | 'touches' | 'network' | 'leaves' | 'undo'
   text: string
   key?: string
 }
@@ -434,11 +447,17 @@ export interface ApprovalRequest {
   kind?: ApprovalAsk['kind']
   packages?: string[]
   facts?: ApprovalFact[]
+  to?: string
+  /** The number of this exact action, text, place and folder (security/envelope.ts); it stands in the record too. */
+  digest?: string
   /**
    * A key this change needs and does not have. The card asks for it, and it goes from the card to the encrypted
    * vault: never into the conversation, the log or the model.
    */
   secret?: { name: string; label: string; help: string }
+  /** The GitHub card: signing in and picking a repository happen on it (GET /api/github); the answer's edited text is owner/name. */
+  browser?: ApprovalAsk['browser']
+  github?: { repo?: string; /** The work needs to push. */ write?: boolean; /** The folder is a git project already: nothing can be copied into it. */ here?: boolean }
   /** The rule the card starts with; the person may widen or narrow it before answering. */
   rule: { kind: ApprovalRuleKind; pattern: string; partial?: true }
 }
@@ -490,6 +509,8 @@ export type EngineEvent =
    * `thinking`: the session view carries the current one (`waiting`), the log does not keep them.
    */
   | { type: 'model_wait'; phase: 'asking' | 'again'; model: string; code?: string; reason?: string; attempt?: number; of?: number; inMs?: number }
+  /** The agent's browser opened, moved or changed hands. Live only; the owner's alone. */
+  | { type: 'browser'; open: boolean; holder: 'agent' | 'person'; url: string; title: string; ask?: string }
   | { type: 'tool_start'; name: string; args: string; id: string }
   | { type: 'tool_end'; id: string; name: string; ok: boolean; output: string; truncated?: boolean }
   | { type: 'turn'; turn: number }
@@ -544,7 +565,7 @@ export type EngineEvent =
   | { type: 'usage_limit'; percent: number; level: 'warn' | 'high' | 'critical'; message: string; eco: boolean }
   | { type: 'approval_request'; request: ApprovalRequest }
   /** The chat read outside text: from now on changes to VARA and sending out ask a person (security/untrusted.ts). */
-  | { type: 'outside_read'; by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string }
+  | { type: 'outside_read'; by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest' | 'agent'; detail?: string }
   /** This run goes on without the folder's own instructions, skills and memory (not trusted as it is now). */
   | { type: 'project_untrusted'; files: string[]; reason: 'guest' | 'declined' | 'nobody' }
   /**

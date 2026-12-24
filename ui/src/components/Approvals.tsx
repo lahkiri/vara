@@ -3,6 +3,7 @@ import { defaultDecision, formatWait, ruleCovers } from '../approval-model'
 import { approvalTitle, factText } from '../approval-words'
 import { LangContext, useT, type Key } from '../i18n'
 import type { ApprovalDecision, ApprovalDuration, ApprovalRuleKind, ApprovalScope, PendingApproval } from '../types'
+import { GithubSteps } from './Github'
 import { Node } from './Thread'
 import { Icon, Field } from './ui'
 
@@ -63,7 +64,7 @@ export function alwaysHere(r: PendingApproval): ApprovalDecision | null {
   return ruleCovers(r, d) ? d : null
 }
 
-function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: number; first: boolean; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision, secret?: string) => void }) {
+function ApprovalCard({ r, now, first, onAnswer, onTakeBrowser }: { r: PendingApproval; now: number; first: boolean; onTakeBrowser?: () => void; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision, secret?: string) => void }) {
   const t = useT()
   const { lang } = useContext(LangContext)
   const [d, setD] = useState<ApprovalDecision>(() => defaultDecision(r))
@@ -89,7 +90,7 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
 
   // Y and N answer the first card, unless the person is typing or the card is being changed.
   useEffect(() => {
-    if (!first || more || editing || r.alwaysAsk) return
+    if (!first || more || editing || r.alwaysAsk || r.browser) return
     const on = (e: KeyboardEvent): void => {
       const el = e.target as HTMLElement | null
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || el?.closest?.('input, textarea, select, [contenteditable], [role=dialog], [role=menu]')) return
@@ -102,8 +103,9 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
 
   return (
     <div className="gate" role="alertdialog" aria-label={title}>
-      <header className="gate-head"><h3 dir="auto">{title}</h3>{!r.alwaysAsk || r.editable ? <button className="icon-btn" aria-expanded={more} aria-label={t(more ? 'ap_less' : 'ap_more')} title={t(more ? 'ap_less' : 'ap_more')} onClick={() => (setMore((m) => !m), setEditing(false))}><Icon name="more" /></button> : null}</header>
-      {r.detail && !editing ? <pre className="gate-cmd m" dir="auto">{r.detail}</pre> : null}
+      <header className="gate-head"><h3 dir="auto">{title}</h3>{(!r.alwaysAsk || r.editable) && !r.github && !r.browser ? <button className="icon-btn" aria-expanded={more} aria-label={t(more ? 'ap_less' : 'ap_more')} title={t(more ? 'ap_less' : 'ap_more')} onClick={() => (setMore((m) => !m), setEditing(false))}><Icon name="more" /></button> : null}</header>
+      {r.browser ? <><p className="gate-why" dir="auto">{r.browser.reason}</p><p className="t3 small gate-why">{t('bw_cardHelp')}</p></> : null}
+      {r.detail && !editing && !r.browser ? <pre className="gate-cmd m" dir="auto">{r.detail}</pre> : null}
       {editing ? <textarea className="gate-edit m" dir="auto" value={edited} rows={Math.min(8, Math.max(2, edited.split('\n').length))} aria-label={r.editLabel ?? t('ap_edit')} onChange={(e) => setEdited(e.target.value)} /> : null}
       <dl className="facts">
         {(r.facts ?? []).map((f) => (
@@ -114,12 +116,13 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
         ))}
         {expiresIn !== null && expiresIn < 5 * 60_000 ? (<><dt>{t('fact_waits')}</dt><dd className="num" role="timer">{t('ap_declinesIn', { t: formatWait(expiresIn) })}</dd></>) : null}
       </dl>
+      {r.github ? <GithubSteps {...(r.github.repo ? { want: r.github.repo } : {})} {...(r.github.write ? { write: true } : {})} {...(r.github.here ? { here: true } : {})} done={t('gh_openIt')} onDone={(repo, copy) => onAnswer(r.id, true, { ...once, editedDetail: repo + (copy ? ' copy' : '') })} /> : null}
       {r.secret ? (
         <Field label={r.secret.label} hint={r.secret.help}>
           <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" placeholder={t('ap_secret')} />
         </Field>
       ) : null}
-      {r.secret ? <p className="t3 small">{t('ap_secretHelp')}</p> : r.alwaysAsk ? <p className="t3 small">{t('ap_alwaysAsk')}</p> : null}
+      {r.secret ? <p className="t3 small">{t('ap_secretHelp')}</p> : r.alwaysAsk && !r.github && !r.browser ? <p className="t3 small">{t('ap_alwaysAsk')}</p> : null}
       {more ? (
         <div className="gate-more">
           {r.alwaysAsk ? null : (
@@ -169,12 +172,14 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
         </div>
       ) : null}
       <div className="gate-bar">
-        <button className="btn btn-primary" disabled={!canAllow} onClick={() => onAnswer(r.id, true, more ? decision : once, r.secret ? secret.trim() : undefined)}>
+        {/* Taking the browser is the answer: the host settles the card itself once a person has it. */}
+        {r.browser ? <button className="btn btn-primary" disabled={!onTakeBrowser} onClick={onTakeBrowser}>{t('bw_take')}</button> : null}
+        {r.github || r.browser ? null : <button className="btn btn-primary" disabled={!canAllow} onClick={() => onAnswer(r.id, true, more ? decision : once, r.secret ? secret.trim() : undefined)}>
           {r.secret ? t('ap_connect') : more ? t('ap_allow') : t('ap_once')} {first && !more && !r.alwaysAsk ? <kbd>Y</kbd> : null}
-        </button>
-        {always && !more ? <button className="btn" onClick={() => onAnswer(r.id, true, always)}>{t('ap_always')}</button> : null}
+        </button>}
+        {always && !more && !r.browser ? <button className="btn" onClick={() => onAnswer(r.id, true, always)}>{t('ap_always')}</button> : null}
         <button className="btn btn-ghost" disabled={!canAnswer} onClick={() => onAnswer(r.id, false, more ? decision : once)}>
-          {t('ap_deny')} {first && !more && !r.alwaysAsk ? <kbd>N</kbd> : null}
+          {t(r.github || r.browser ? 'gh_notNow' : 'ap_deny')} {first && !more && !r.alwaysAsk && !r.browser ? <kbd>N</kbd> : null}
         </button>
       </div>
     </div>
@@ -185,7 +190,7 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
  * VARA wants to do something that needs the owner. Nothing happens until they answer here. The card says what and why;
  * who else the answer covers, for how long, and editing the command first are one press away.
  */
-export function Approvals({ items, onAnswer, onExpired }: { items: PendingApproval[]; onExpired?: () => void; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision, secret?: string) => void }) {
+export function Approvals({ items, onAnswer, onExpired, onTakeBrowser }: { items: PendingApproval[]; onExpired?: () => void; /** Take VARA's browser and show it. */ onTakeBrowser?: () => void; onAnswer: (id: string, approved: boolean, decision: ApprovalDecision, secret?: string) => void }) {
   const t = useT()
   const now = useNow(items.length > 0)
   // Time ran out while the card was open (a few seconds after the host's own clock): it goes, and the session is read again.
@@ -199,7 +204,7 @@ export function Approvals({ items, onAnswer, onExpired }: { items: PendingApprov
     <Node icon="shield" tone="wait" end>
       <div role="region" aria-label={t('ap_title')} className="gates">
         {items.length > 1 ? <p className="t3 small" role="status">{t('ap_waitingCount', { n: items.length })}</p> : null}
-        {items.map((r, i) => <ApprovalCard key={r.id} r={r} now={now} first={i === 0} onAnswer={onAnswer} />)}
+        {items.map((r, i) => <ApprovalCard key={r.id} r={r} now={now} first={i === 0} onAnswer={onAnswer} {...(onTakeBrowser ? { onTakeBrowser } : {})} />)}
       </div>
     </Node>
   )

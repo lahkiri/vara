@@ -202,6 +202,68 @@ def session():
     home(); wait('make a proof file'); shot('home-with-session')
 
 
+def github():
+    # The card is there because of the words, before any model was asked; connecting itself needs a person on GitHub.
+    home(); tap('^Start something$'); write('connect my GitHub repo'); tap('^Send$')
+    began = time.time(); wait('^Connect GitHub', 20); say(f'ok: the GitHub card is there ({time.time() - began:.1f} s)')
+    wait('^Create a key on GitHub$|^Sign in with GitHub$', 20); shot('github-card')
+    texts = ' '.join(n.get('text', '') for n in screen())
+    for line in ('You asked', 'github.com', 'the model never sees it'): assert line in texts, f'the card does not say "{line}": {texts[:900]}'
+    scroll_to('^Not now$'); tap('^Not now$'); wait('GitHub is not connected', 20); shot('github-not-now')
+    home()
+
+
+def link_on_screen():
+    n = wait(r'^https?://\S+/join/', 20)
+    return n.get('text').strip()
+
+
+def ask(url, body=None):
+    r = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, headers={'content-type': 'application/json', 'user-agent': 'vara-test'})
+    return json.load(urllib.request.urlopen(r, timeout=20))
+
+
+def new_invite(where):
+    tap('^Create invite$'); scroll_to(where); tap(where); shot('invite')
+    for _ in range(4): adb('shell', 'input', 'swipe', '500', '1700', '500', '500', '200')
+    time.sleep(1)
+    # The title says the same words: the button is the lowest of them.
+    adb('shell', 'input', 'tap', *max((middle(n) for n in screen() if n.get('text') == 'Create invite'), key=lambda at: int(at[1]))); time.sleep(1.2)
+
+
+def invites():
+    home(); tap('^Settings$'); scroll_to('^Settings on phone Linux$'); tap('^Settings on phone Linux$')
+    scroll_to('^Team$'); tap('^Team$'); wait('^Nobody has joined yet')
+    # The network: another program on it (here Android's own shell) gets VARA's answer at the address in the link.
+    new_invite('^People on my network$')
+    link = link_on_screen(); shot('invite-network')
+    ip = re.match(r'http://([\d.]+):7791/join/', link).group(1)
+    assert not ip.startswith('127.'), f'the link only works on the phone itself: {link}'
+    got = adb('shell', f"printf 'GET /api/health HTTP/1.0\\r\\nHost: {ip}:7791\\r\\n\\r\\n' | nc -w 5 {ip} 7791")
+    assert '"name":"vara"' in got, f'nothing answered at {ip}: {got[:300]}'
+    say(f'ok: an invite for the network, at {ip}')
+    tap('^Done$'); wait('^Your network$'); shot('ways')
+    # From anywhere: this machine is outside the phone and comes in through the internet.
+    new_invite('^Anyone, from anywhere$'); shot('invite-opening')
+    until('the temporary link is open', lambda: find('^Invite ready$|did not open|not installed') is not None, 300)
+    link = link_on_screen(); shot('invite-anywhere')
+    assert link.startswith('https://') and 'trycloudflare.com' in link, f'not a fast public link: {link}'
+    base, token = link.split('/join/')
+    end = time.time() + 90
+    while True:
+        try: ask(f'{base}/api/health'); break
+        except Exception as e:
+            if time.time() > end: raise AssertionError(f'the link did not answer from outside: {e}')
+            time.sleep(5)
+    page = urllib.request.urlopen(urllib.request.Request(link, headers={'user-agent': 'vara-test'}), timeout=20).read().decode()
+    assert '<title>' in page, 'the link did not open the page'
+    guest = ask(f'{base}/api/join', {'invite': token, 'name': 'Outside guest'})
+    assert guest.get('accessToken'), f'the guest was refused: {guest}'
+    say('ok: a guest outside the phone joined through the temporary link')
+    tap('^Done$'); wait('^Outside guest$', 40); shot('team-with-guest')
+    home()
+
+
 def killed():
     adb('shell', 'am', 'force-stop', PKG); time.sleep(2); launch()
     wait('make a proof file', 8); shot('after-kill'); say('ok: the session is listed at once after the app was killed')
@@ -232,7 +294,7 @@ def crashes():
 threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', MODEL_PORT), Model).serve_forever, daemon=True).start()
 adb('reverse', f'tcp:{MODEL_PORT}', f'tcp:{MODEL_PORT}')
 failed = []
-for part in (install, terminal, session, killed, updated, crashes, restarted, crashes):
+for part in (install, terminal, session, github, invites, killed, updated, crashes, restarted, crashes):
     say(f'-- {part.__name__}')
     try: part()
     except Exception as e:

@@ -45,6 +45,7 @@ fun localRuleMatches(rule: JSONObject, action: String, value: String): Boolean {
  * enforced here, where the tools run:
  * - plan mode: the model is offered no tool that changes anything, and a write that arrives anyway is refused;
  * - build mode: every file change waits for the user's approval; a web fetch needs approval once per host;
+ * - build mode, the browser: a new site and each step that sends, buys or deletes waits (web/BrowserTool.kt);
  * - this light engine has no permission modes and no outside-text gate: ask/risky/auto/bypass (bypass = the
  *   highest permission, nothing waits) live in the full VARA engine on the computer / phone Linux (src/core/engine.ts);
  * - budget: no new model call once the known cost reaches the session's limit; a model with no known price runs
@@ -63,6 +64,8 @@ class Engine(
     private val maxStepsPerMessage: Int = 40,
     /** The full agent is installed in this phone's Linux: work this one cannot do belongs there. */
     private val fullAgentHere: () -> Boolean = { false },
+    /** The browser of a session, on a phone that has one. */
+    private val browserOf: (sessionId: String) -> AgentBrowser? = { null },
 ) {
     fun create(title: String, mode: String, provider: String, model: String, budgetUsd: Double): Meta =
         store.create(title, if (mode == "plan") "plan" else "build", provider, model, budgetUsd)
@@ -110,7 +113,7 @@ class Engine(
             return m.state
         }
         val approvedHosts = HashSet<String>()
-        val ctx = ToolContext(store.workspace(m.id), store.memory, fetcher)
+        val ctx = ToolContext(store.workspace(m.id), store.memory, fetcher, browserOf(m.id)?.takeIf { it.usable })
         var steps = 0
         while (true) {
             if (cancelled()) { setState(m, "paused", "stopped by you"); return m.state }
@@ -125,9 +128,9 @@ class Engine(
                 return m.state
             }
             steps++
-            val tools = Tools.forMode(m.mode)
+            val tools = Tools.forMode(m.mode, ctx.browser != null)
             val turn = try {
-                client.turn(systemPrompt(m), withImageData(m), tools.map { it.spec() }, { d -> listener(m.id, Json.obj("type" to "text", "delta" to d)) }, cancelled)
+                client.turn(systemPrompt(m, ctx.browser != null), withImageData(m), tools.map { it.spec() }, { d -> listener(m.id, Json.obj("type" to "text", "delta" to d)) }, cancelled)
             } catch (e: ModelError) {
                 setState(m, "failed", scrub.clean(e.message ?: "model error"), io.github.lahkiri.vara.mobile.PhoneModels.codeOf(e))
                 return m.state
@@ -201,14 +204,21 @@ class Engine(
         val history = store.conversation(m.id)
         if (!visionLikely(m.model)) return history
         val ws = store.workspace(m.id)
+        fun seen(images: List<ImageRef>) = images.mapNotNull { img ->
+            try {
+                val f = ws.resolve(img.path)
+                if (!f.isFile || f.length() > 5L * 1024 * 1024) null
+                else img.copy(data = java.util.Base64.getEncoder().encodeToString(f.readBytes()))
+            } catch (_: Exception) { null }
+        }
+        // A picture a tool took is a look at one moment: only the last two go along, the older ones are described by the text.
+        val last = history.filterIsInstance<Msg.Results>().flatMap { it.results }.flatMap { it.images }.takeLast(2).toSet()
         return history.map { msg ->
-            if (msg !is Msg.User || msg.images.isEmpty()) msg else msg.copy(images = msg.images.mapNotNull { img ->
-                try {
-                    val f = ws.resolve(img.path)
-                    if (!f.isFile || f.length() > 5L * 1024 * 1024) null
-                    else img.copy(data = java.util.Base64.getEncoder().encodeToString(f.readBytes()))
-                } catch (_: Exception) { null }
-            })
+            when {
+                msg is Msg.User && msg.images.isNotEmpty() -> msg.copy(images = seen(msg.images))
+                msg is Msg.Results && msg.results.any { it.images.isNotEmpty() } -> msg.copy(results = msg.results.map { r -> r.copy(images = seen(r.images.filter { it in last })) })
+                else -> msg
+            }
         }
     }
 
@@ -223,111 +233,119 @@ class Engine(
             return ToolOutcome(call.id, call.name, msg, true)
         }
         emit(m.id, "tool_start", Json.obj("id" to call.id, "name" to call.name, "summary" to scrub.clean(tool?.summary(call.input) ?: "")))
-        if (tool == null) return fail("unknown tool “${call.name}”; the tools are: ${Tools.forMode(m.mode).joinToString { it.name }}")
+        if (tool == null) return fail("unknown tool “${call.name}”; the tools are: ${Tools.forMode(m.mode, ctx.browser != null).joinToString { it.name }}")
         if (call.badInput != null) return fail("INVALID_JSON: the input was not valid JSON; send the call again with complete JSON")
         // Enforced here, not only by what the model was offered.
-        if (tool.kind == Kind.WRITE && m.mode == "plan") return fail("plan mode is read-only: switch the session to build mode to change files", "denied")
+        if (m.mode == "plan" && (tool.kind == Kind.WRITE || tool.kind == Kind.BROWSER)) return fail("plan mode is read-only: switch the session to build mode to ${if (tool.kind == Kind.BROWSER) "use the browser" else "change files"}", "denied")
 
         var input = call.input
         val host = if (tool.kind == Kind.NETWORK) {
             try { WebPolicy.check(input.optString("url")) } catch (e: ToolError) { return fail(e.message ?: "refused", "denied") }
         } else null
-        val needsApproval = tool.kind == Kind.WRITE || (tool.kind == Kind.NETWORK && host !in approvedHosts)
-        if (needsApproval) {
+        if (tool.kind == Kind.WRITE || (tool.kind == Kind.NETWORK && host !in approvedHosts)) {
             val title = when (tool.kind) {
                 Kind.NETWORK -> "Fetch a web page"
                 else -> when (tool.name) { "write_file" -> "Write a file"; "edit_file" -> "Change a file"; "delete_file" -> "Delete a file"; else -> tool.name }
             }
-            // What a remembered rule matches, and what the card can edit (the edited text is what runs).
-            val matchValue = if (tool.kind == Kind.NETWORK) host ?: "" else input.optString("path")
+            // What the card can edit: the edited text is what runs.
             val editField = when (tool.name) { "write_file" -> "content"; "edit_file" -> "new_text"; "web_fetch" -> "url"; else -> null }
-            val editLabel = when (tool.name) { "write_file" -> "Content"; "edit_file" -> "New text"; "web_fetch" -> "Address"; else -> null }
-            // A remembered choice decides without asking again: this chat's rules from its log, everywhere
-            // rules from the store. Deny beats allow.
-            val rules = store.events(m.id).filter { it.optString("type") == "approval_rule" }.mapNotNull { it.optJSONObject("rule") } + store.approvalRules()
-            val matched = rules.filter { localRuleMatches(it, tool.name, matchValue) }
-            val rule = matched.firstOrNull { it.optString("effect") == "deny" } ?: matched.firstOrNull()
-            if (rule != null) {
-                val approved = rule.optString("effect") == "allow"
-                val aid = "ap_" + UUID.randomUUID().toString().substring(0, 12)
-                emit(m.id, "approval_resolved", Json.obj(
-                    "id" to aid, "tool" to tool.name, "title" to title, "approved" to approved, "expired" to false,
-                    "by" to "rule", "autoRule" to true, "waitedMs" to 0,
-                    "decision" to Json.obj("scope" to rule.optString("scope"), "duration" to rule.optString("duration"), "ruleKind" to rule.optString("kind"), "rulePattern" to scrub.clean(rule.optString("pattern"))),
-                ))
-                if (!approved) return fail("declined by your remembered rule (${rule.optString("scope")}, ${rule.optString("kind")}: ${rule.optString("pattern")}); do not retry it unless they ask", "denied")
-                if (tool.kind == Kind.NETWORK && host != null) approvedHosts += host
-            } else {
-                val aid = "ap_" + UUID.randomUUID().toString().substring(0, 12)
-                val detail = scrub.clean(try { tool.detail(ctx, input) } catch (_: Exception) { tool.summary(input) })
-                emit(m.id, "approval_request", Json.obj(
-                    "id" to aid, "tool" to tool.name, "title" to title, "detail" to detail,
-                    "expiresAt" to Instant.now().plusMillis(approvalTimeoutMs).toString(),
-                    "editable" to (editField != null), "editLabel" to editLabel,
-                    "editValue" to editField?.let { scrub.clean(input.optString(it)) },
-                    "ruleKind" to "exact", "rulePattern" to scrub.clean(matchValue),
-                ))
-                setState(m, "waiting_user", "approval")
-                val askedAt = System.currentTimeMillis()
-                val answer = approver.await(m.id, aid, approvalTimeoutMs, cancelled)
-                val waitedMs = System.currentTimeMillis() - askedAt
-                val d = answer.decision
-                val edited = if (answer.approved == true && editField != null && d.editedDetail != null && d.editedDetail != input.optString(editField)) d.editedDetail else null
-                emit(m.id, "approval_resolved", Json.obj(
-                    "id" to aid, "tool" to tool.name, "title" to title,
-                    "approved" to (answer.approved == true), "expired" to (answer.approved == null),
-                    "by" to "this phone", "waitedMs" to waitedMs,
-                    "decision" to Json.obj("scope" to d.scope, "duration" to d.duration, "ruleKind" to d.ruleKind, "rulePattern" to scrub.clean(d.rulePattern)),
-                    "editedDetail" to edited?.let { scrub.clean(it).take(2000) },
-                ))
-                val what = tool.summary(input).take(120)
-                store.auditAdd((if (answer.approved == true) "Approved: " else if (answer.approved == null) "Expired: " else "Declined: ") + "$title — $what", "phone session ${m.id}",
-                    if (answer.approved == true) "ap_ok" else if (answer.approved == null) "ap_expired" else "ap_no", what, Json.obj("tool" to tool.name, "session" to m.id))
-                setState(m, "running")
-                if (answer.approved == null) return fail("nobody answered the approval within ${approvalTimeoutMs / 60_000} minutes; it was not done", "denied")
-                // Remember the choice where the card said (never for an expired answer). The rule must cover
-                // this action as edited, or nothing is remembered.
-                if (d.scope in listOf("session", "all") && d.duration in listOf("hour", "day", "always")) {
-                    val value = if (edited != null && tool.kind == Kind.NETWORK) runCatching { WebPolicy.check(edited) }.getOrDefault(matchValue) else matchValue
-                    val probe = Json.obj("action" to tool.name, "kind" to d.ruleKind, "pattern" to d.rulePattern)
-                    if (localRuleMatches(probe, tool.name, value)) {
-                        val expiresAt = when (d.duration) {
-                            "hour" -> Instant.now().plusMillis(60 * 60_000).toString()
-                            "day" -> Instant.now().plusMillis(24 * 60 * 60_000).toString()
-                            else -> null
-                        }
-                        val saved = Json.obj(
-                            "id" to UUID.randomUUID().toString().substring(0, 8),
-                            "action" to tool.name, "effect" to if (answer.approved) "allow" else "deny",
-                            "scope" to d.scope, "duration" to d.duration, "kind" to d.ruleKind,
-                            "pattern" to scrub.clean(if (d.ruleKind == "action") tool.name else d.rulePattern).take(500),
-                            "createdAt" to Instant.now().toString(), "expiresAt" to expiresAt, "by" to "this phone",
-                        )
-                        if (d.scope == "session") emit(m.id, "approval_rule", Json.obj("rule" to saved)) else store.saveApprovalRule(saved)
-                    }
+            val a = ask(m, Ask(
+                tool.name, title, try { tool.detail(ctx, input) } catch (_: Exception) { tool.summary(input) }, if (tool.kind == Kind.NETWORK) host ?: "" else input.optString("path"),
+                editLabel = when (tool.name) { "write_file" -> "Content"; "edit_file" -> "New text"; "web_fetch" -> "Address"; else -> null },
+                editValue = editField?.let { input.optString(it) },
+            ), tool.summary(input).take(120), cancelled)
+            if (a.why != null) return fail(a.why, "denied")
+            if (a.edited != null && editField != null) {
+                if (a.edited.isBlank()) return fail("the edited action is empty; nothing was done", "denied")
+                input = JSONObject(input.toString()).put(editField, a.edited)
+                if (tool.kind == Kind.NETWORK) {
+                    // The edited address is checked like a new one.
+                    val newHost = try { WebPolicy.check(a.edited) } catch (e: ToolError) { return fail(e.message ?: "refused", "denied") }
+                    approvedHosts += newHost
                 }
-                if (!answer.approved) return fail("the user declined this action; do not retry it unless they ask", "denied")
-                if (edited != null && editField != null) {
-                    if (edited.isBlank()) return fail("the edited action is empty; nothing was done", "denied")
-                    input = JSONObject(input.toString()).put(editField, edited)
-                    if (tool.kind == Kind.NETWORK) {
-                        // The edited address is checked like a new one.
-                        val newHost = try { WebPolicy.check(edited) } catch (e: ToolError) { return fail(e.message ?: "refused", "denied") }
-                        approvedHosts += newHost
-                    }
-                } else if (tool.kind == Kind.NETWORK && host != null) approvedHosts += host
-            }
+            } else if (tool.kind == Kind.NETWORK && host != null) approvedHosts += host
         }
         if (cancelled()) return fail("not run: stopped by the user", "denied")
+        ctx.cancelled = cancelled
+        ctx.ask = { a -> ask(m, a, a.detail.lineSequence().first().take(120), cancelled).why == null }
+        ctx.pictures.clear()
         return try {
             val out = scrub.clean(tool.run(ctx, input))
             emit(m.id, "tool_end", Json.obj("id" to call.id, "name" to call.name, "status" to "ok", "output" to out.take(20_000)))
-            ToolOutcome(call.id, call.name, out, false)
+            ToolOutcome(call.id, call.name, out, false, ctx.pictures.toList())
         } catch (e: ToolError) {
             fail(scrub.clean(e.message ?: "failed"))
         } catch (e: Exception) {
             fail(scrub.clean("${e.javaClass.simpleName}: ${e.message ?: ""}"))
         }
+    }
+
+    /** [why] is null when it may be done. [edited]: what the person changed it to. */
+    private class Answered(val why: String?, val edited: String? = null)
+
+    /** Puts one question to the person and waits, unless a choice they made before already answers it. */
+    private fun ask(m: Meta, a: Ask, what: String, cancelled: () -> Boolean): Answered {
+        // A remembered choice decides without asking again: this chat's rules from its log, everywhere rules from the
+        // store. Deny beats allow.
+        val rules = store.events(m.id).filter { it.optString("type") == "approval_rule" }.mapNotNull { it.optJSONObject("rule") } + store.approvalRules()
+        val matched = if (a.always) emptyList() else rules.filter { localRuleMatches(it, a.action, a.match) }
+        val rule = matched.firstOrNull { it.optString("effect") == "deny" } ?: matched.firstOrNull()
+        val aid = "ap_" + UUID.randomUUID().toString().substring(0, 12)
+        if (rule != null) {
+            val approved = rule.optString("effect") == "allow"
+            emit(m.id, "approval_resolved", Json.obj(
+                "id" to aid, "tool" to a.action, "title" to a.title, "approved" to approved, "expired" to false,
+                "by" to "rule", "autoRule" to true, "waitedMs" to 0,
+                "decision" to Json.obj("scope" to rule.optString("scope"), "duration" to rule.optString("duration"), "ruleKind" to rule.optString("kind"), "rulePattern" to scrub.clean(rule.optString("pattern"))),
+            ))
+            return Answered(if (approved) null else "declined by your remembered rule (${rule.optString("scope")}, ${rule.optString("kind")}: ${rule.optString("pattern")}); do not retry it unless they ask")
+        }
+        emit(m.id, "approval_request", Json.obj(
+            "id" to aid, "tool" to a.action, "title" to scrub.clean(a.title), "detail" to scrub.clean(a.detail),
+            "expiresAt" to Instant.now().plusMillis(approvalTimeoutMs).toString(),
+            "editable" to (a.editValue != null), "editLabel" to a.editLabel,
+            "editValue" to a.editValue?.let { scrub.clean(it) },
+            "ruleKind" to "exact", "rulePattern" to scrub.clean(a.match),
+        ).apply { if (a.always) put("alwaysAsk", true); if (a.browser != null) put("browser", a.browser) })
+        setState(m, "waiting_user", "approval")
+        val askedAt = System.currentTimeMillis()
+        val answer = approver.await(m.id, aid, approvalTimeoutMs, cancelled)
+        val waitedMs = System.currentTimeMillis() - askedAt
+        val d = answer.decision
+        val edited = if (answer.approved == true && a.editValue != null && d.editedDetail != null && d.editedDetail != a.editValue) d.editedDetail else null
+        emit(m.id, "approval_resolved", Json.obj(
+            "id" to aid, "tool" to a.action, "title" to scrub.clean(a.title),
+            "approved" to (answer.approved == true), "expired" to (answer.approved == null),
+            "by" to "this phone", "waitedMs" to waitedMs,
+            "decision" to Json.obj("scope" to d.scope, "duration" to d.duration, "ruleKind" to d.ruleKind, "rulePattern" to scrub.clean(d.rulePattern)),
+            "editedDetail" to edited?.let { scrub.clean(it).take(2000) },
+        ))
+        store.auditAdd((if (answer.approved == true) "Approved: " else if (answer.approved == null) "Expired: " else "Declined: ") + "${scrub.clean(a.title)} — ${scrub.clean(what)}", "phone session ${m.id}",
+            if (answer.approved == true) "ap_ok" else if (answer.approved == null) "ap_expired" else "ap_no", scrub.clean(what), Json.obj("tool" to a.action, "session" to m.id))
+        setState(m, "running")
+        if (answer.approved == null) return Answered("nobody answered the approval within ${approvalTimeoutMs / 60_000} minutes; it was not done")
+        // Remember the choice where the card said (never for an expired answer, nor for what is asked every time). The
+        // rule must cover this action as edited, or nothing is remembered.
+        if (!a.always && d.scope in listOf("session", "all") && d.duration in listOf("hour", "day", "always")) {
+            val value = if (edited != null && a.action == "web_fetch") runCatching { WebPolicy.check(edited) }.getOrDefault(a.match) else a.match
+            val probe = Json.obj("action" to a.action, "kind" to d.ruleKind, "pattern" to d.rulePattern)
+            if (localRuleMatches(probe, a.action, value)) {
+                val expiresAt = when (d.duration) {
+                    "hour" -> Instant.now().plusMillis(60 * 60_000).toString()
+                    "day" -> Instant.now().plusMillis(24 * 60 * 60_000).toString()
+                    else -> null
+                }
+                val saved = Json.obj(
+                    "id" to UUID.randomUUID().toString().substring(0, 8),
+                    "action" to a.action, "effect" to if (answer.approved) "allow" else "deny",
+                    "scope" to d.scope, "duration" to d.duration, "kind" to d.ruleKind,
+                    "pattern" to scrub.clean(if (d.ruleKind == "action") a.action else d.rulePattern).take(500),
+                    "createdAt" to Instant.now().toString(), "expiresAt" to expiresAt, "by" to "this phone",
+                )
+                if (d.scope == "session") emit(m.id, "approval_rule", Json.obj("rule" to saved)) else store.saveApprovalRule(saved)
+            }
+        }
+        return if (answer.approved) Answered(null, edited) else Answered("the user declined this action; do not retry it unless they ask")
     }
 
     private fun scrubRaw(raw: JSONArray): JSONArray {
@@ -348,9 +366,9 @@ class Engine(
         return if (c == s) j else try { JSONObject(c) } catch (_: Exception) { JSONObject().put("note", "input hidden: it contained a secret") }
     }
 
-    fun systemPrompt(m: Meta): String {
+    fun systemPrompt(m: Meta, browser: Boolean = false): String {
         val notes = if (store.memory.isFile) store.memory.readText().take(20_000) else ""
-        val tools = Tools.forMode(m.mode).joinToString(", ") { it.name }
+        val tools = Tools.forMode(m.mode, browser).joinToString(", ") { it.name }
         return buildString {
             append("You are VARA, a coding and writing agent running inside the VARA app on the user's Android phone. ")
             append("You work in this session's private folder only; paths are relative to it. Your tools: $tools. ")

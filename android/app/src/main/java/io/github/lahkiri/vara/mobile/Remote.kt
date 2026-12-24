@@ -110,6 +110,8 @@ fun approvalFromJson(q: JSONObject): Approval {
         facts = q.optJSONArray("facts")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { f -> ApprovalFact(f.optString("label"), f.optString("text"), f.optString("key").ifEmpty { null }) } } } ?: emptyList(),
         rulePartial = rule?.optBoolean("partial") ?: false,
         secret = q.optJSONObject("secret")?.let { io.github.lahkiri.vara.mobile.ui.ApprovalSecret(it.optString("label"), it.optString("help")) },
+        github = q.optJSONObject("github")?.let { io.github.lahkiri.vara.mobile.ui.ApprovalGithub(it.optString("repo").ifBlank { null }, it.optBoolean("write"), it.optBoolean("here")) },
+        browser = q.optJSONObject("browser")?.optString("reason"),
     )
 }
 
@@ -207,6 +209,7 @@ class RemoteTranscript(
     fun load(view: JSONObject) {
         items.clear(); tools.clear(); approvals.clear(); question = null; live = -1; agentRuns = emptyList()
         seq = if (view.has("seq")) view.optLong("seq") else null
+        taken = seq ?: 0L
         title = view.optString("objective")
         state = view.optString("state")
         reason = view.optString("stateReason").ifEmpty { null }
@@ -348,6 +351,18 @@ class RemoteTranscript(
     )
 
     /** Applies one live event. Returns true when the screen should re-read the session (cost, resync). */
+    /** The last event taken into this view. Two streams of one chat can overlap for a moment (opened twice while Linux starts, or an old one still talking): each numbered event counts once. */
+    private var taken = 0L
+
+    /** An event of the live stream with its number (null: it has none, and is only for now). */
+    fun live(n: Long?, e: JSONObject): Boolean {
+        if (n != null) {
+            if (n <= taken) return false
+            taken = n
+        }
+        return event(e)
+    }
+
     fun event(e: JSONObject): Boolean {
         when (e.optString("type")) {
             "model_wait" -> waiting = wait(e, System.currentTimeMillis())
@@ -452,6 +467,9 @@ class RemoteTranscript(
         if (i < 0) items += ChatItem.User("cm:$clientMsgId", text, queued = queued)
         else items[i] = (items[i] as ChatItem.User).copy(queued = queued)
     }
+
+    /** A message that was not sent after all. */
+    fun dropOwn(clientMsgId: String) { items.indexOfFirst { it.key == "cm:$clientMsgId" }.takeIf { it >= 0 }?.let { items.removeAt(it); tools.entries.forEach { t -> if (t.value > it) t.setValue(t.value - 1) }; if (live > it) live-- } }
 
     fun state(queued: List<Outbox.Item>): ChatState {
         val shown = items.toMutableList()

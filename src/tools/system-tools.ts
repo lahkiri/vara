@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { forModel } from '../github/connect.js'
 import { listChanges } from '../core/self-changes.js'
 import { AGENT_COLORS, type AgentColor } from '../config/config.js'
 import type { ApprovalAsk } from '../core/types.js'
@@ -210,10 +211,25 @@ export const modelUseTool: Tool<{ model: string; provider?: string }> = {
   },
 }
 
+export const githubConnectTool: Tool<{ repo?: string; copy?: boolean; write?: boolean }> = {
+  name: 'github_connect',
+  description:
+    'Connect the user\'s GitHub, or bring one of their repositories here to work in. Call it at once when they want that ("connect my repo", "use my GitHub"), or when git or gh needs an account it does not have. ' +
+    'It puts a card in the chat where the user signs in, picks a repository and says how far you may go in it. Connecting copies nothing: pass copy when the user wants to work in its files here, write when the work has to push. ' +
+    'Never explain how to make a token, never ask for one, and do not send the user to a settings page: this card replaces all of it.',
+  readonly: true,
+  schema: z.object({ repo: z.string().optional().describe('owner/name, when the user named one'), copy: z.boolean().optional().describe('copy it into this folder, because the user asked to work in it'), write: z.boolean().optional().describe('the work has to push') }).describe('Connect GitHub on a card'),
+  async execute(args, ctx) {
+    if (!ctx.github) return { ok: false, output: 'Nobody is here to sign in to GitHub: only the owner, in their own chat, can.' }
+    const done = await ctx.github(args)
+    return { ok: done.state === 'connected', output: forModel(done) }
+  },
+}
+
 export const connectorManageTool: Tool<{ action: 'add' | 'remove'; id: string; write?: boolean }> = {
   name: 'connector_manage',
   description:
-    'Connect or disconnect a ready-made connector from the catalogue (see vara_system topic "connectors"), when the user asks for it ("connect my GitHub"). ' +
+    'Connect or disconnect a ready-made connector from the catalogue (see vara_system topic "connectors"), when the user asks for it. For the user\'s GitHub account or repositories use github_connect instead. ' +
     'A key it needs is asked for on the approval card itself and goes straight to the vault: never ask for a token in the chat, and never repeat one you see there. ' +
     'github: connected read-only unless write is true; pass it only when the user wants issues, comments or pull requests written. Cloning and pushing do not go through it: that is git in the shell. ' +
     'The user must approve. For any other MCP server use mcp_manage.',

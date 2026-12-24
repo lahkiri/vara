@@ -48,6 +48,7 @@ export interface HostFeatures {
   connectors?: boolean
   folder?: boolean
   subagents?: boolean
+  outside?: boolean
   goals?: boolean
   workspaces?: boolean
   schedule?: boolean
@@ -126,6 +127,18 @@ export interface ApprovalDecision {
   editedDetail?: string
 }
 
+export type { GithubAccess, GithubRepo, GithubStatus } from '../../src/core/github-status'
+export type { ConnectionAnswer, ConnectionView } from '../../src/core/connections'
+/** The owner's standing rules (GET /api/sharing). */
+export interface SharingView {
+  matters: Partial<Record<string, import('../../src/core/connections').ConnectionAnswer>>
+  people: Record<string, Partial<Record<string, import('../../src/core/connections').ConnectionAnswer>>>
+  all: string[]
+  personal: string[]
+}
+export interface SecretRow { name: string; service: string; own?: true; scope?: string; savedAt?: string; lastUsed?: string }
+export interface AuditLine { seq: number; at: string; who: string; what: string; kind?: string; text: string; to?: string; result?: 'done' | 'failed' | 'waiting' | 'unsure'; session?: string }
+
 export interface PendingApproval {
   id: string
   action: string
@@ -141,12 +154,42 @@ export interface PendingApproval {
   editValue?: string
   rule?: { kind: ApprovalRuleKind; pattern: string; partial?: true }
   /** Short facts for the card, each with a known label. */
-  facts?: Array<{ label: 'why' | 'touches' | 'network'; text: string; key?: string }>
+  facts?: Array<{ label: 'why' | 'touches' | 'network' | 'leaves' | 'undo'; text: string; key?: string }>
+  /** Where it goes. A yes is for this place, this text and this folder. */
+  to?: string
+  digest?: string
+  /** The GitHub card (components/Github.tsx). */
+  github?: { repo?: string; write?: boolean; here?: boolean }
+  /** "Your turn in the browser": why, in the agent's words (components/Browser.tsx). */
+  browser?: { reason: string }
   kind?: PermissionKind
   packages?: string[]
   /** A key the change needs: typed on the card, sent once, kept only in the host's vault. */
   secret?: { name: string; label: string; help: string }
 }
+
+/** An outside agent the owner added (server/outside-api.ts). */
+export interface OutsideRow {
+  name: string
+  title: string
+  command: string
+  how: 'npx' | 'uvx' | 'binary' | 'custom'
+  isolation: 'copy' | 'container'
+  image?: string
+  by: string
+  license: string
+  url: string
+  version: string
+  newer?: string
+  missing?: string
+  busy?: 'checking' | 'signing_in'
+  said?: string
+  checked?: { state: 'ready' | 'sign_in' | 'error'; message?: string; says?: string; methods: Array<{ id: string; name: string; description: string; type: 'agent' | 'terminal' }>; at: string }
+}
+export interface OutsideState { agents: OutsideRow[]; containers: boolean; list: { at: string; count: number } | null; fetching: Array<{ id: string; done: number; total: number }> }
+export interface OutsideListed { id: string; name: string; version: string; description: string; by: string; license: string; licenseUrl: string; url: string; how: string[]; added: boolean }
+export interface OutsideList { at: string | null; skipped: number; agents: OutsideListed[] }
+export interface OutsidePreview { name: string; title: string; command: string; how: string; isolation: string; image?: string; download?: { from: string; checksum: boolean }; missing?: string; by: string; license: string; licenseUrl: string; url: string; version: string; stale?: boolean }
 
 export interface ApprovalRuleView {
   id: string
@@ -263,7 +306,7 @@ export interface SessionView {
   agents?: AgentChip[]
   /** What outside text this chat has read: changes to VARA and sending out now ask (security/untrusted.ts). */
   outside?: string
-  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest'
+  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest' | 'agent'
   outsideDetail?: string
   /** This chat runs without the folder's own files (not trusted as they are now). */
   projectOff?: string[]
@@ -330,6 +373,9 @@ export interface Overview {
   guests: GuestRow[]
   sessions: SessionSummary[]
 }
+
+/** How people reach this host now (GET /api/admin/reach). */
+export type ReachStatus = import('../../src/core/reach-status').ReachStatus
 
 export interface CreatedInvite {
   id: string
@@ -590,6 +636,9 @@ export interface JobRow {
   paused: boolean
   running: boolean
   nextAt: string
+  /** Its last moment, when it has an end; `over`: that has passed. */
+  until?: string
+  over?: true
   lastFinishedAt?: string
   lastStatus?: 'ok' | 'failed' | 'skipped'
   lastNote?: string
@@ -603,3 +652,31 @@ export interface JobRow {
 export interface ScheduleView { enabled: boolean; maxJobs: number; maxRunMinutes: number; minIntervalMinutes: number; canRun: boolean; jobs: JobRow[]; next?: Array<{ id: string; name: string; at: string }> }
 
 export interface HealthLine { key: 'node' | 'git' | 'keys' | 'browser' | 'rg'; ok: boolean; value: string }
+
+/** One chat's browser (GET /api/sessions/:id/browser). The agent or a person holds it, never both. */
+export interface BrowserState {
+  rev: number
+  /** missing: there is no Chrome, Edge or Chromium on that computer. */
+  status: 'none' | 'missing' | 'opening' | 'open'
+  holder: 'agent' | 'person'
+  by?: string
+  /** The agent waits for the person: why, in its own words. */
+  ask?: string
+  tabs: Array<{ id: number; title: string; url: string; loading: boolean }>
+  active: number
+  account: string
+  accounts: string[]
+  size: import('./browser-live').Size
+  dialog?: { type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; value?: string }
+  /** A menu of the page, shown here because Chrome draws it outside the page. x and y are shares of the page. */
+  menu?: { id: number; x: number; y: number; options: Array<{ n: number; text: string; on: boolean; off: boolean }> }
+  /** Bytes of the browser that is being downloaded. */
+  fetching?: { done: number; total: number }
+  /** VARA can download one of about this size (megabytes); absent: it cannot. */
+  fetchMb?: number
+  unsandboxed?: true
+  error?: string
+}
+/** What the chat's stream says about it. */
+export interface BrowserNow { open: boolean; holder: 'agent' | 'person'; url: string; title: string; ask?: string }
+export interface BrowserAccount { name: string; open: boolean }

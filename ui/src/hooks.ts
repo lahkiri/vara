@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, streamEvents } from './api'
 import { EMPTY_TEXT, liveWords, withBreak, withSnapshot, withText, type LiveText } from './live-text'
 import { EMPTY_SWARM, reduceSwarm, type SwarmRunModel, type SwarmState } from './swarm-model'
-import type { HostEvent, Me, SessionSummary, SessionView, Waiting } from './types'
+import type { BrowserNow, HostEvent, Me, SessionSummary, SessionView, Waiting } from './types'
 
 export function useMe(authed: boolean): { me: Me | null; error: unknown; reload: () => void } {
   const [me, setMe] = useState<Me | null>(null)
@@ -89,6 +89,8 @@ export interface LiveSession {
   /** The last events as they arrived, newest last (for the Events log). */
   events: LiveEvent[]
   connected: boolean
+  /** The chat's browser, when it changed since this page opened. */
+  browser: BrowserNow | null
   error: ApiError | null
   reload: () => void
 }
@@ -145,6 +147,7 @@ export function useLiveSession(id: string | null): LiveSession {
   const [swarm, setSwarm] = useState<SwarmState>(EMPTY_SWARM)
   const [events, setEvents] = useState<LiveEvent[]>([])
   const [connected, setConnected] = useState(false)
+  const [browser, setBrowser] = useState<BrowserNow | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const seq = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -188,6 +191,7 @@ export function useLiveSession(id: string | null): LiveSession {
     setActiveTool(null)
     setSwarm(EMPTY_SWARM)
     setEvents([])
+    setBrowser(null)
     setError(null)
     seq.current = 0
     if (!id) return
@@ -198,6 +202,11 @@ export function useLiveSession(id: string | null): LiveSession {
       if (e.type === 'model_wait') {
         // Counted from here: the host's clock may differ from this one.
         setWaiting({ ...(e as unknown as Waiting), since: new Date().toISOString() })
+        return
+      }
+      if (e.type === 'browser') {
+        // Kept out of the event list: an address can hold what the person searched for.
+        setBrowser({ open: e['open'] === true, holder: e['holder'] === 'person' ? 'person' : 'agent', url: String(e['url'] ?? ''), title: String(e['title'] ?? ''), ...(typeof e['ask'] === 'string' && e['ask'] ? { ask: e['ask'] } : {}) })
         return
       }
       if (e.type === 'text' || e.type === 'thinking' || e.type === 'tool_start' || e.type === 'state') setWaiting(null)
@@ -252,7 +261,7 @@ export function useLiveSession(id: string | null): LiveSession {
     }
   }, [id, load, schedule])
 
-  return { view, stream: liveWords(text), thinking, waiting, activeTool, swarm: swarm.runs, events, connected, error, reload: () => void load() }
+  return { view, stream: liveWords(text), thinking, waiting, activeTool, swarm: swarm.runs, events, connected, browser, error, reload: () => void load() }
 }
 
 /** Stick to the bottom while new content arrives, unless the reader scrolled up. */

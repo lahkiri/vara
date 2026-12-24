@@ -212,7 +212,14 @@ export function runsOf(s: Pick<Session, 'transcript' | 'evidence'>): { runs: Run
       }
     }
   }
-  for (const e of s.evidence) if (e.kind === 'command' && e.command) runs.push({ command: same(e.command), ok: e.ok, at: e.at })
+  for (const e of s.evidence) {
+    if (e.kind === 'command' && e.command) runs.push({ command: same(e.command), ok: e.ok, at: e.at })
+    // Files that came back from an outside agent: a check from before them says nothing about them.
+    if (e.kind === 'files_changed' && e.ok) {
+      if (!firstChange || e.at < firstChange) firstChange = e.at
+      if (!lastChange || e.at > lastChange) lastChange = e.at
+    }
+  }
   runs.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
   return { runs, ...(firstChange ? { firstChange } : {}), ...(lastChange ? { lastChange } : {}) }
 }
@@ -240,6 +247,16 @@ const TEST_FILE = /(?:^|[\\/])(?:tests?|__tests__|spec|specs)[\\/]|[._-](?:test|
 const ASSERTS = /\b(?:expect|assert\w*|should|require\.\w+|EXPECT_\w+|ASSERT_\w+)\b/
 const OFF = /\b(?:it|test|describe|context)\.(?:skip|todo)\b|\bx(?:it|describe|test)\(|@pytest\.mark\.(?:skip|xfail)|@unittest\.skip|\bt\.Skip\(|#\[ignore\]|@(?:Ignore|Disabled)\b|--passWithNoTests|\|\| *true\b|continue-on-error: *true/
 
+/** What one change to a file does to the tests: `changed`, lines that asserted something are gone; `off`, tests are switched off or a failure is ignored. */
+export function testDoubts(path: string, before: string, after: string): { changed: boolean; off: boolean } {
+  const tests = TEST_FILE.test(path)
+  const kept = new Set(after.split('\n').map((l) => l.trim()))
+  return {
+    off: (tests || /package\.json$|\.ya?ml$|(?:^|[\\/])Makefile$/.test(path)) && OFF.test(after) && !OFF.test(before),
+    changed: tests && before.split('\n').some((l) => ASSERTS.test(l) && !kept.has(l.trim())),
+  }
+}
+
 /** Reads the agent's own changes for what would make a passing check mean less. */
 export function doubtsOf(s: Pick<Session, 'transcript' | 'evidence'>, checks: string[]): ProofDoubt[] {
   const ok = new Set(s.transcript.filter((m) => m.role === 'tool' && m.toolCallId && m.content.startsWith('[OK]')).map((m) => m.toolCallId))
@@ -265,14 +282,13 @@ export function doubtsOf(s: Pick<Session, 'transcript' | 'evidence'>, checks: st
       const before = typeof a.oldString === 'string' ? a.oldString : ''
       const after = String((c.name === 'write_file' ? a.content : a.newString) ?? '')
       if (c.name === 'write_file' && !read.has(path)) mine.add(path)
-      const tests = TEST_FILE.test(path)
-      if ((tests || /package\.json$|\.ya?ml$|(?:^|[\\/])Makefile$/.test(path)) && OFF.test(after) && !OFF.test(before)) off.add(path)
+      const d = testDoubts(path, before, after)
+      if (d.off) off.add(path)
       // A test it wrote itself in this session may change as often as it likes.
-      if (tests && !mine.has(path) && c.name === 'edit_file') {
-        const kept = new Set(after.split('\n').map((l) => l.trim()))
-        if (before.split('\n').some((l) => ASSERTS.test(l) && !kept.has(l.trim()))) changed.add(path)
-      }
+      if (d.changed && !mine.has(path) && c.name === 'edit_file') changed.add(path)
     }
+  // What an outside agent changed was looked at when VARA brought it back (outside/run.ts).
+  for (const e of s.evidence) for (const d of e.doubts ?? []) for (const f of d.files ?? []) (d.kind === 'tests-off' ? off : changed).add(f)
   const out: ProofDoubt[] = []
   if (off.size) out.push({ kind: 'tests-off', files: [...off].slice(0, 5) })
   if (changed.size) out.push({ kind: 'tests-changed', files: [...changed].slice(0, 5) })

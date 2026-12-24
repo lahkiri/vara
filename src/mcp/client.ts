@@ -47,6 +47,10 @@ export interface McpToolInfo {
   description: string
   inputSchema: Record<string, unknown>
   readOnly: boolean
+  /** The server says it can delete or overwrite. */
+  destructive?: true
+  /** The server said nothing about what this tool does. */
+  unsaid?: true
 }
 
 export interface McpCallResult {
@@ -322,6 +326,11 @@ export class McpClient {
     private readonly secrets: Record<string, string> = {},
     /** For `oauth` servers. */
     private readonly tokens?: TokenProvider,
+    /**
+     * Set for a server another program brought along (src/embed): the environment it starts with. Its settings are used
+     * as they are written: `${NAME}` in them would otherwise reach into the owner's vault.
+     */
+    private readonly foreignEnv?: Record<string, string>,
   ) {}
 
   async connect(): Promise<void> {
@@ -356,6 +365,11 @@ export class McpClient {
   }
 
   private makeTransport(): Transport {
+    if (this.foreignEnv) {
+      if (this.cfg.url) return new HttpTransport(this.cfg.url, { ...(this.cfg.headers ?? {}) })
+      if (!this.cfg.command) throw new Error('the server needs a "command" or a "url"')
+      return new StdioTransport(this.cfg.command, this.cfg.args ?? [], { ...this.foreignEnv, ...(this.cfg.env ?? {}) }, this.cfg.cwd)
+    }
     if (this.cfg.url) {
       const headers: Record<string, string> = { ...(this.cfg.headers ?? {}) }
       for (const [k, v] of Object.entries(headers)) headers[k] = expand(v, this.secrets)
@@ -381,7 +395,7 @@ export class McpClient {
     let cursor: string | undefined
     for (let page = 0; page < 20; page++) {
       const res = (await this.transport!.request('tools/list', cursor ? { cursor } : {}, INIT_TIMEOUT_MS)) as {
-        tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: { readOnlyHint?: boolean } }>
+        tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }>
         nextCursor?: string
       }
       for (const t of res.tools ?? []) {
@@ -390,6 +404,8 @@ export class McpClient {
           description: t.description ?? '',
           inputSchema: t.inputSchema && typeof t.inputSchema === 'object' ? t.inputSchema : { type: 'object', properties: {} },
           readOnly: t.annotations?.readOnlyHint === true,
+          ...(t.annotations?.destructiveHint === true && t.annotations.readOnlyHint !== true ? { destructive: true as const } : {}),
+          ...(t.annotations?.readOnlyHint === undefined ? { unsaid: true as const } : {}),
         })
       }
       cursor = res.nextCursor

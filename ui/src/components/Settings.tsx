@@ -14,17 +14,20 @@ import { PermissionsPage } from './PermissionsPage'
 import { SchedulePage } from './SchedulePage'
 import { SimpleSettings, isSimple } from './Simple'
 import { SkillsPage } from './Skills'
+import { ActivityPage } from './ActivityPage'
 import { TeamPage } from './Admin'
+import { ConnectionsPage } from './ConnectionsPage'
 import { ToolsPage } from './ToolsPage'
+import { OutsidePage } from './OutsidePage'
 import { Icon, Menu, MenuItem } from './ui'
 
-export type SettingsTab = 'models' | 'perm' | 'agent' | 'memory' | 'skills' | 'tools' | 'messaging' | 'devices' | 'team' | 'cost' | 'schedule' | 'look' | 'about'
+export type SettingsTab = 'models' | 'perm' | 'agent' | 'memory' | 'skills' | 'connections' | 'tools' | 'outside' | 'messaging' | 'devices' | 'team' | 'cost' | 'schedule' | 'activity' | 'look' | 'about'
 
 /** The same four groups and thirteen names in the browser, the terminal and the app. */
 export const GROUPS: Array<{ title: Key; tabs: SettingsTab[] }> = [
   { title: 'sg_agent', tabs: ['models', 'perm', 'agent', 'memory', 'skills'] },
-  { title: 'sg_connections', tabs: ['tools', 'messaging', 'devices', 'team'] },
-  { title: 'sg_usage', tabs: ['cost', 'schedule'] },
+  { title: 'sg_connections', tabs: ['connections', 'tools', 'outside', 'messaging', 'devices', 'team'] },
+  { title: 'sg_usage', tabs: ['cost', 'schedule', 'activity'] },
   { title: 'sg_computer', tabs: ['look', 'about'] },
 ]
 export const OWNER_TABS: SettingsTab[] = GROUPS.flatMap((g) => g.tabs)
@@ -38,10 +41,13 @@ export const settingsTab = (v: string | undefined): SettingsTab | undefined => (
 const INDEX: Array<[SettingsTab, Key[]]> = [
   ['models', ['mo_which', 'mo_strong', 'mo_standard', 'mo_cheap', 'mo_providers', 'p_add', 'mo_floor', 'mo_escalate']],
   ['perm', ['pm_files', 'pm_commands', 'pm_risky', 'pm_install', 'pm_send', 'pm_publish', 'pm_private', 'pm_self', 'pm_saved', 'tf_title']],
-  ['agent', ['ag_start', 'ag_each', 'ag_check', 'ag_waits', 'ag_web', 'ag_pages', 'ag_browser', 'ag_desktop', 'ag_chats', 'ag_pause', 'ma_title', 'm_title', 'ag_team', 'ag_room', 'ch_title']],
+  ['agent', ['ag_start', 'ag_each', 'ag_check', 'ag_waits', 'ag_web', 'ag_pages', 'ag_browser', 'bw_kept', 'ag_desktop', 'ag_chats', 'ag_pause', 'ma_title', 'm_title', 'ag_team', 'ag_room', 'ch_title']],
   ['memory', ['mem_enable', 'mem_writes', 'mem_budget', 'mem_user']],
   ['skills', ['t_skills', 's_new']],
+  ['connections', ['cx_list', 'cx_matters', 'cx_people', 'cx_keys', 'cx_github']],
+  ['activity', ['t_activity']],
   ['tools', ['to_connected', 'to_add']],
+  ['outside', ['t_outside', 'oa_list', 'oa_custom']],
   ['messaging', ['t_messaging']],
   ['devices', ['dv_pairTitle', 'dv_listTitle']],
   ['team', ['te_guests', 'te_invites', 'createInvite']],
@@ -71,7 +77,7 @@ export function Settings({ me, models, onOpenSession, tab, onTab, theme, onTheme
   // A page whose feature the host turned off (VARA_DISABLE) is not shown.
   const f = me.features
   const off = (x: SettingsTab): boolean =>
-    (x === 'messaging' && f?.gateways === false) || (x === 'models' && f?.providers === false) || (x === 'tools' && f?.mcp === false && f?.connectors === false) || (x === 'team' && f?.team === false)
+    (x === 'messaging' && f?.gateways === false) || (x === 'models' && f?.providers === false) || (x === 'connections' && f?.connectors === false) || (x === 'tools' && f?.mcp === false && f?.connectors === false) || (x === 'outside' && f?.outside === false) || (x === 'team' && f?.team === false)
   const tabs = (owner ? OWNER_TABS : GUEST_TABS).filter((x) => !off(x))
   const active = tabs.includes(tab) ? tab : tabs[0]!
   const words = q.trim().toLowerCase()
@@ -80,10 +86,13 @@ export function Settings({ me, models, onOpenSession, tab, onTab, theme, onTheme
     switch (active) {
       case 'models': return <ModelsPage />
       case 'perm': return <PermissionsPage me={me} />
-      case 'agent': return <AgentPage />
+      case 'agent': return <AgentPage browser={f?.browser !== false} />
       case 'memory': return <MemoryPage folder={me.host.folder} />
       case 'skills': return <SkillsPage />
+      case 'connections': return <ConnectionsPage onAdd={() => onTab('tools')} />
+      case 'activity': return <ActivityPage onOpenSession={onOpenSession} />
       case 'tools': return <ToolsPage me={me} />
+      case 'outside': return <OutsidePage />
       case 'messaging': return <MessagingPage />
       case 'devices': return <DevicesPage />
       case 'team': return <TeamPage models={models} onOpenSession={onOpenSession} />

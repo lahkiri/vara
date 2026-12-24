@@ -6,9 +6,11 @@ import { budgetFor } from '../config/config.js'
 import { limitOf } from './budget.js'
 import { contextSettingsFor, thinkingFor, visionFor } from '../config/providers.js'
 import { previewTool } from '../tools/preview-tool.js'
-import { browserTool } from '../tools/browser-tool.js'
+import { makeBrowserTool } from '../tools/browser-tool.js'
+import { browsers } from '../browser/chats.js'
+import { browserInWindow, browserUnseen } from '../browser/engine.js'
 import { desktopTool } from '../tools/desktop-tool.js'
-import { disabledFeatures } from '../server/features.js'
+import { browserOn, disabledFeatures } from '../server/features.js'
 import type { Tool } from '../tools/types.js'
 import { SessionRunner } from './runner.js'
 import { discoverSkills } from './skills.js'
@@ -27,6 +29,7 @@ import { makeMemoryTool } from '../tools/memory-tool.js'
 import { skillProposeTool } from '../tools/proposal-tool.js'
 import { chatReadTool, chatShareTool } from '../tools/system-tools.js'
 import type { SharedNote } from './chat-inbox.js'
+import { github, githubDoor } from '../github/index.js'
 import { memoryBlock } from './memory.js'
 import { internalSecretNames } from '../security/shell-env.js'
 
@@ -44,7 +47,12 @@ export function makeSessionRunner(opts: {
   hub: McpHub
   onEvent: (event: EngineEvent) => void
   /** Applies and saves a changed config (and makes it live). Without it the agent cannot manage itself. */
+  github?: import('../github/account.js').GithubAccount
+  browsers?: import('../browser/chats.js').Browsers
+  githubDoor?: import('../github/broker.js').GithubBroker
   applyConfig?: (next: VaraConfig) => Promise<VaraConfig | void>
+  /** A person can be asked, but this session does not change VARA's own setup (another program drives it: src/embed). */
+  interactive?: true
   /** A newer release, when the quiet check found one. */
   update?: () => { current: string; latest: string; url: string } | undefined
   /** What the running web host reports about itself (absent in the terminal). */
@@ -60,7 +68,8 @@ export function makeSessionRunner(opts: {
   const model = () => s.config.model ?? config().provider.model
   const memoryTool = makeMemoryTool(() => config().memory)
   const ownNotes = (): boolean => !s.participant && s.shared !== true
-  const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => config().agent.browser })
+  const browserTool = makeBrowserTool(opts.browsers)
+  const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => browserOn(config().agent), ...(opts.browsers ? { browsers: opts.browsers } : {}) })
   const runner = new SessionRunner(
     s,
     opts.provider(),
@@ -84,6 +93,7 @@ export function makeSessionRunner(opts: {
       approvalTimeoutMs: () => config().agent.approvalTimeoutMin * 60_000,
       modePolicy: () => policyFor(config().modes, s.config.customMode),
       swarm: () => config().swarm,
+      ...(!s.participant && !disabledFeatures().has('outside') ? { outside: () => config().outside.agents } : {}),
       vision: (m) => visionFor(config(), m),
       ...(opts.applyConfig ? { admin: makeAdminPort({
               session: s,
@@ -102,8 +112,19 @@ export function makeSessionRunner(opts: {
                 ...(opts.host ? { host: opts.host } : {}),
                 ...(opts.onShared ? { onShared: opts.onShared } : {}),
               },
-            }) as AdminPort, interactive: true } : {}),
-      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
+            }) as AdminPort, interactive: true } : opts.interactive ? { interactive: true } : {}),
+      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(browserOn(config().agent) && (opts.applyConfig || config().agent.browser) ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
+      ...(opts.applyConfig && !s.participant && browserOn(config().agent)
+        ? {
+            openBrowser: async () => {
+              const all = opts.browsers ?? browsers
+              if (!all.available() || browserUnseen()) return false
+              await all.chat(s.id).ensure()
+              return { window: browserInWindow() }
+            },
+          }
+        : {}),
+      ...((opts.applyConfig || opts.interactive) && !s.participant && !disabledFeatures().has('connectors') ? { github: opts.github ?? github, githubDoor: opts.githubDoor ?? githubDoor } : {}),
       internalSecretNames: () => internalSecretNames(config()),
       // Only the owner's private sessions get the owner's notes (prompt and tool): never a guest's own session, and
       // never a shared one, where guests write and watch. Checked every turn, so sharing a chat takes effect at once.

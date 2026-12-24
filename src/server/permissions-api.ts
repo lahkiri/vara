@@ -12,7 +12,7 @@ export interface Used { done: number; asked: number; allowed: number }
 export interface PermissionsView { rules: Rules; preset: ReturnType<typeof presetOf>; presets: typeof PRESETS; week: Record<Kind, Used> }
 
 const WEEK = 7 * 86_400_000
-const ACTION: Record<string, Kind> = { shell: 'risky', install: 'install', publish: 'publish', file_change: 'files', shell_reach: 'private', private_file: 'private', send_out: 'send' }
+const ACTION: Record<string, Kind> = { shell: 'risky', install: 'install', publish: 'publish', file_change: 'files', shell_reach: 'private', private_file: 'private', send_out: 'send', 'outside.run': 'commands', 'outside.permission': 'commands' }
 
 export function countKinds(sessions: Array<Pick<Session, 'transcript' | 'approvalDecisions'>>, since: number): Record<Kind, Used> {
   const out = Object.fromEntries(KINDS.map((k) => [k, { done: 0, asked: 0, allowed: 0 }])) as Record<Kind, Used>

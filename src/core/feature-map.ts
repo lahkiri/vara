@@ -1,5 +1,6 @@
 import type { VaraConfig } from '../config/config.js'
 import { whereIs, type ClientInfo, type Place } from './surfaces.js'
+import { browserOn } from '../server/features.js'
 
 /**
  * What VARA can do, as a live map for the agent (`vara_system` topic "features"): each feature with what it is
@@ -57,6 +58,13 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       change: at('limits'),
     },
     {
+      feature: 'outside agents',
+      what: 'Coding agents of other makers that speak the Agent Client Protocol (from a public list, or any command). Each gets one piece of work on a copy of the project; VARA brings the change back through its own permissions and checks it itself. Without a container such a program runs with the rights of the person\'s account and can read what they can. Only the owner can add one.',
+      state: opts.guest ? 'not available in a guest session' : `${Object.keys(cfg.outside.agents).length} added${Object.keys(cfg.outside.agents).length ? `: ${Object.keys(cfg.outside.agents).join(', ')}` : ''}`,
+      agentTools: opts.guest || !Object.keys(cfg.outside.agents).length ? [] : ['outside_agent'],
+      change: `${host}: Settings → Outside agents in the browser, or \`vara outside\` in a terminal (the owner only)`,
+    },
+    {
       feature: 'other chats',
       what: "Reading other chats' summaries, messages and evidence, and leaving a note for another chat (each note approved).",
       state: cfg.agent.otherChats,
@@ -72,9 +80,9 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
     },
     {
       feature: 'web',
-      what: 'Web search and reading pages; a real browser and desktop control when the owner turns them on.',
-      state: `search ${onOff(cfg.agent.webSearch.enabled)}, fetch ${onOff(cfg.agent.webSearch.fetch)}, browser ${onOff(cfg.agent.browser)}, desktop ${onOff(cfg.agent.desktop)}`,
-      agentTools: [...(cfg.agent.webSearch.enabled ? ['web_search'] : []), ...(cfg.agent.webSearch.fetch ? ['web_fetch'] : []), ...(cfg.agent.browser ? ['browser'] : []), ...(cfg.agent.desktop ? ['desktop'] : [])],
+      what: 'Web search and reading pages; a real browser of its own (the person watches it next to the chat and can take it over), and desktop control when the owner turns it on.',
+      state: `search ${onOff(cfg.agent.webSearch.enabled)}, fetch ${onOff(cfg.agent.webSearch.fetch)}, browser ${onOff(browserOn(cfg.agent))}, desktop ${onOff(cfg.agent.desktop)}`,
+      agentTools: [...(cfg.agent.webSearch.enabled ? ['web_search'] : []), ...(cfg.agent.webSearch.fetch ? ['web_fetch'] : []), ...(browserOn(cfg.agent) ? ['browser'] : []), ...(cfg.agent.desktop ? ['desktop'] : [])],
       change: `${host}: Settings → How it works (the owner only)`,
     },
     {

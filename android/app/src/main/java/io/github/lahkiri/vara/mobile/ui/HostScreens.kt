@@ -90,6 +90,8 @@ class HostHubActions(
     val mcp: () -> Unit = {},
     val memory: () -> Unit = {},
     val connectors: () -> Unit = {},
+    val connections: () -> Unit = {},
+    val activity: () -> Unit = {},
     val gateways: () -> Unit = {},
     val trust: () -> Unit = {},
     val permissions: () -> Unit = {},
@@ -127,11 +129,13 @@ fun HostHubScreen(s: HostHubState, a: HostHubActions) {
             item { SectionLabel(stringResource(R.string.hs_connections)) }
             item {
                 Group {
+                    ListRow(stringResource(R.string.cx_title), subtitle = stringResource(R.string.hs_connections_sub), onClick = a.connections)
                     ListRow(stringResource(R.string.hs_mcp), subtitle = stringResource(R.string.hs_mcp_sub), onClick = a.mcp)
                     ListRow(stringResource(R.string.hs_connectors), subtitle = stringResource(R.string.hs_connectors_sub), onClick = a.connectors)
                     ListRow(stringResource(R.string.hs_gateways), subtitle = stringResource(R.string.hs_gateways_sub), onClick = a.gateways)
                     ListRow(stringResource(R.string.hs_team), subtitle = stringResource(R.string.hs_team_sub), onClick = a.team)
                     ListRow(stringResource(R.string.hs_workspaces), subtitle = stringResource(R.string.hs_workspaces_sub), onClick = a.workspaces)
+                    ListRow(stringResource(R.string.ac_title), subtitle = stringResource(R.string.hs_activity_sub), onClick = a.activity)
                 }
             }
             item { SectionLabel(stringResource(R.string.hs_usage)) }

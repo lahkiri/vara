@@ -1,7 +1,6 @@
 import { PairedDevices } from './paired.js'
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig, persistConfig, type VaraConfig } from '../config/config.js'
 import { ensureProviders } from '../config/providers.js'
@@ -9,6 +8,7 @@ import { hostDir, VARA_HOME } from '../config/paths.js'
 import { VERSION } from '../version.js'
 import { isLoopback, makeLogger, makeShutdown, parseServeSettings, resolveOwnerAuth, type Env } from './daemon.js'
 import { ensureStore } from '../core/store.js'
+import { OwnerDesk } from '../core/owner-desk.js'
 import { buildProvider, keySource, resolveApiKey } from '../runtime.js'
 import { checkModel, discoverModels, mapLimit } from '../llm/discovery.js'
 import { deleteSecret, listSecrets, setSecret } from '../security/vault.js'
@@ -22,9 +22,14 @@ import { McpHub } from '../mcp/hub.js'
 import { AccessStore, presetGrant, type Grant, type GrantPreset } from './access.js'
 import { VaraHost } from './host.js'
 import { newOwnerToken, parseFrameAncestors, startServer } from './http.js'
+import { github } from '../github/index.js'
+import { audit } from '../security/audit.js'
+import { Connections } from './connections.js'
+import { lanAddresses, Reach, type ReachWiring } from './reach.js'
 import { DEFAULT_SHARE_MINUTES, Sharing } from './share.js'
-import { PROVIDERS } from './tunnel.js'
+import { availableProviders, PROVIDERS, reaches } from './tunnel.js'
 import { hostGateway } from '../gateway/run.js'
+import { CLOUDFLARED_MB, cloudflaredFile, fetchCloudflared } from './cloudflared.js'
 import { askExposure, exposureArgs, exposureDecided, publicIp } from './expose.js'
 import { hostedLock } from '../config/hosted.js'
 import { DeviceStore, rememberDays } from './devices.js'
@@ -51,14 +56,6 @@ function flag(args: string[], name: string): string | undefined {
 }
 
 /** Private IPv4 addresses of this machine — what other devices on the LAN type. */
-export function lanAddresses(): string[] {
-  const out: string[] = []
-  for (const list of Object.values(networkInterfaces())) {
-    for (const i of list ?? []) if (i.family === 'IPv4' && !i.internal) out.push(i.address)
-  }
-  return out
-}
-
 interface HostInfo {
   pid: number
   port: number
@@ -72,7 +69,7 @@ interface HostInfo {
 
 const hostInfoFile = (): string => join(hostDir, 'running.json')
 
-function readHostInfo(): HostInfo | null {
+export function readHostInfo(): HostInfo | null {
   try {
     const info = JSON.parse(readFileSync(hostInfoFile(), 'utf8')) as HostInfo
     // A stale file from a host that died must not hand out dead links.
@@ -186,13 +183,13 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     setTimeout(pollUpdates, Math.max(5, config.updates.intervalMinutes) * 60_000).unref()
   }
   pollUpdates()
-  const host = new VaraHost({ config: () => config, provider: () => provider, hub, access, cwd, update: () => updateNotice ?? undefined, providerVersion: () => providerVersion, applyConfig, hostStatus: () => hostStatus() })
+  const host = new VaraHost({ config: () => config, provider: () => provider, hub, access, cwd, update: () => updateNotice ?? undefined, providerVersion: () => providerVersion, applyConfig, hostStatus: () => hostStatus(), desk: new OwnerDesk() })
   // What the owner's agent may learn about this host: how exposed it is and how many guests — never a token or a link.
   const hostStatus = (): HostStatus => {
     const s = sharing?.current()
     const guests = access.listGuests()
     return {
-      exposure: publicHost ? 'public host' : lan ? 'local network' : 'local only',
+      exposure: publicHost ? 'public host' : lan || reach?.status().lan.state === 'on' ? 'local network' : 'local only',
       ...(publicHost ? { publicHost } : {}),
       shareActive: !!s,
       ...(s?.expiresAt ? { shareExpiresAt: s.expiresAt } : {}),
@@ -222,12 +219,22 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     mapLimit,
   })
 
+  const connections = new Connections({
+    github,
+    hub,
+    servers: () => config.mcp.servers,
+    removeServer: async (id) => {
+      const servers = { ...config.mcp.servers }
+      delete servers[id]
+      await applyConfig({ ...config, mcp: { ...config.mcp, servers } })
+    },
+  })
+
   // The owner's credential: a daemon keeps only a digest (and shows a new token once); `vara ui` makes a fresh one per run.
   const auth = daemon ? resolveOwnerAuth(settings, hostDir) : null
   const ownerToken = daemon ? undefined : newOwnerToken()
   for (const w of [...settings.warnings, ...(auth?.warnings ?? [])]) (daemon ? logger.warn(w) : say(`Warning: ${w}`))
 
-  let guestBase: string | undefined
   const wantShare = args.includes('--share')
   const allowedHosts: string[] = publicHost ? [publicHost] : []
   const publicHosts: string[] = []
@@ -238,9 +245,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   const disabled = disabledFeatures()
   if (disabled.size) say(`Turned off on this host: ${[...disabled].join(', ')}`)
   let sharing: Sharing | null = null
-  let baseBeforeShare: string | undefined
-  /** The address a phone on the same network pairs with (never the tunnel). */
-  let pairLocal: string | undefined
+  let reach: Reach | null = null
   let server!: Awaited<ReturnType<typeof startServer>>
   // `vara ui` is a local convenience: if 7777 is taken (a second window, another checkout), move to the
   // next free port instead of refusing to start. An explicit --port / VARA_PORT is obeyed exactly.
@@ -255,9 +260,12 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
         ...(devices ? { devices } : {}),
         // The phone app pairs with a key of its own (paired.ts); the QR carries the address it can reach.
         paired: new PairedDevices(hostDir),
-        pairAddresses: () => ({ ...(pairLocal ? { local: pairLocal } : {}), ...(sharing?.current()?.url ? { remote: sharing.current()!.url } : {}) }),
+        // The address on this network and the public one are given apart.
+        pairAddresses: () => ({ ...(reach?.base('lan') ? { local: reach.base('lan')! } : {}), ...(sharing?.current()?.url ? { remote: sharing.current()!.url } : {}) }),
         trustProxy: settings.trustProxy,
-        publicUrl: () => guestBase,
+        connections,
+        publicUrl: () => reach?.base(),
+        reach: () => reach ?? undefined,
         bind: settings.bind,
         port: listeningPort,
         allowedHosts,
@@ -287,25 +295,46 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   const lanUrls = lan ? [...(outside ? [outside] : []), ...lanAddresses()].map((ip) => `http://${ip}:${server.port}`) : []
   const localUrl = `http://${settings.bind === '0.0.0.0' || settings.bind === '::' ? '127.0.0.1' : settings.bind}:${server.port}`
   const baseUrl = publicHost ? `https://${publicHost}` : (lanUrls[0] ?? localUrl)
-  // Invites made in the browser must carry the address a guest can actually reach.
-  guestBase = lan || publicHost ? baseUrl : undefined
-  const lanUrl = lanUrls[0]
-  writeFileSync(hostInfoFile(), JSON.stringify({ pid: process.pid, port: server.port, baseUrl, ...(lanUrl ? { lanUrl } : {}) } satisfies HostInfo))
-
-  baseBeforeShare = guestBase
-  pairLocal = lanUrl
+  // Invites carry the address a guest can actually reach; it changes while the host runs (the public link, the Team screen).
+  const tell = (): void => {
+    const local = reach?.base('lan')
+    const share = sharing?.current()?.url
+    writeFileSync(hostInfoFile(), JSON.stringify({ pid: process.pid, port: server.port, baseUrl: reach?.base() ?? baseUrl, ...(local ? { lanUrl: local } : {}), ...(share ? { remoteUrl: share } : {}) } satisfies HostInfo))
+  }
   sharing = new Sharing({
     port: server.port,
     allowedHosts,
     publicHosts,
-    setGuestBase: (u) => {
-      guestBase = u ?? baseBeforeShare
-      writeFileSync(hostInfoFile(), JSON.stringify({ pid: process.pid, port: server.port, baseUrl: guestBase ?? baseUrl, ...(lanUrl ? { lanUrl } : {}), ...(u ? { remoteUrl: u } : {}) } satisfies HostInfo))
-    },
+    check: (url) => reaches(url),
+    setGuestBase: () => tell(),
     onEnd: (why) => say(`${daemon ? '' : '\n'}[vara] Public link closed: ${why}. Guests can no longer reach this host from outside; the host keeps running locally.`),
     // A quick tunnel comes back under a new address, so the old links stop working: say so plainly.
     onRestart: (info, why) => say(`${daemon ? '' : '\n'}[vara] Public link dropped (${why}) and was reopened: ${info.url}\n       The old address no longer works. Guests need a new invite made on this address.`),
   })
+  // Asked once: whether Cloudflare's program is on this machine (the Team screen says so before a link is opened).
+  let missing = !disabled.has('tunnel') && cloudflaredFile() !== null && !(await availableProviders()).some((p) => p.id === 'cloudflared')
+  const prepare: NonNullable<ReachWiring['prepare']> = async (o) => {
+    if (!missing) return
+    try {
+      await fetchCloudflared(o)
+      missing = false
+    } catch (e) {
+      if (!o.signal.aborted) say(`could not get cloudflared: ${(e as Error).message}; trying another tool`)
+    }
+  }
+  reach = new Reach({
+    prepare,
+    missingMb: () => (missing ? CLOUDFLARED_MB : 0),
+    sharing,
+    port: server.port,
+    ...(lanUrls[0] ? { fixedLan: lanUrls[0] } : {}),
+    ...(publicHost ? { fixedPublic: baseUrl } : {}),
+    noTunnel: disabled.has('tunnel'),
+    listen: (address) => server.listen(address),
+    unlisten: () => server.unlisten(),
+    onChange: tell,
+  })
+  tell()
 
   let ownerUrl: string | undefined
   if (daemon) {
@@ -317,6 +346,9 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
       logger.raw('If you lose it: restart with --rotate-token (the old token stops working).')
     } else if (auth) {
       logger.info(auth.source === 'persisted' ? `owner token: the one saved earlier (${auth.where}); start with --rotate-token to replace it` : `owner token: provided (${auth.where})`)
+    }
+    if (wantPublic) {
+      logger.raw(`This address answers only while VARA runs with this choice. If it does not load for someone else: open port ${server.port} (ufw allow ${server.port}/tcp) and your provider's firewall. Some networks and cloud browsers refuse an IP address or a port like this one: give them a link (--share) or a domain (docs/DEPLOYMENT.md).`)
     }
     logger.info(`health check: ${localUrl}/api/health`)
   } else {
@@ -338,7 +370,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     if (!providerReady) console.log('\nNo model provider yet: add one in Settings → Models on that page (or run `vara setup` once), then send a message.')
     if (lan) console.log('\nOnly invite people you trust: a guest with "build" power can change files and run commands on THIS machine.')
   }
-  if (wantShare && !disabled.has('tunnel')) await startShare(sharing, args, access, config)
+  if (wantShare && !disabled.has('tunnel')) await startShare(sharing, args, access, prepare, missing)
   else if (wantShare) say('Public links are turned off on this host: --share was ignored.')
   if (open && ownerUrl) openBrowser(ownerUrl)
   hooks.onReady?.({ port: server.port, baseUrl, ...(ownerUrl ? { ownerUrl } : {}), ...(auth?.oneTimeToken ? { oneTimeToken: auth.oneTimeToken } : {}) })
@@ -418,13 +450,18 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
 }
 
 /** `--share`: open the public link, print one safe (read-only) invite on it, and say plainly what is exposed. */
-async function startShare(sharing: Sharing, args: string[], access: AccessStore, _config: VaraConfig): Promise<void> {
+async function startShare(sharing: Sharing, args: string[], access: AccessStore, prepare: NonNullable<ReachWiring['prepare']>, missing: boolean): Promise<void> {
   const via = flag(args, '--share-via') ?? 'auto'
   const minutes = flag(args, '--share-minutes') === undefined ? DEFAULT_SHARE_MINUTES : Number(flag(args, '--share-minutes'))
   if (!Number.isFinite(minutes) || minutes < 0) throw new Error('--share-minutes must be 0 (until you stop) or a number of minutes')
   const preset = (flag(args, '--share-preset') ?? 'participant') as GrantPreset
   if (!['viewer', 'participant', 'collaborator'].includes(preset)) throw new Error('--share-preset must be viewer, participant or collaborator')
   const sshHost = flag(args, '--share-ssh-host')
+  if (via === 'auto' && missing) {
+    console.log(`\nGetting cloudflared, Cloudflare's tunnel program, from its official releases (about ${CLOUDFLARED_MB} MB, once, into VARA's own folder).`)
+    console.log('To use ssh and localhost.run instead: --share-via ssh (no download, but a page takes minutes to load).')
+    await prepare({ signal: new AbortController().signal, onProgress: () => undefined })
+  }
   console.log(`\nOpening a public link (${via === 'auto' ? PROVIDERS.map((p) => p.id).join(' / ') : via})…`)
   let info
   try {
@@ -437,8 +474,10 @@ async function startShare(sharing: Sharing, args: string[], access: AccessStore,
   const inv = access.createInvite(grant, { label: 'public share', ttlMs: (minutes > 0 ? minutes : 24 * 60) * 60_000, maxUses: 1 })
   console.log(`  Public:   ${info.url}  (via ${info.provider}${info.expiresAt ? `, closes ${info.expiresAt}` : ', until you stop the host'})`)
   console.log(`  Invite:   ${info.url}/join/${inv.token}   (${preset}, read-only agent, one use)`)
+  console.log(info.reached ? '  Checked:  VARA answered through this link from the internet.' : '  Not confirmed yet: the address is new. Give it a minute before you send it.')
+  if (info.provider === 'ssh') console.log('  Slow:     localhost.run slows free links: a page can take minutes to load. Install cloudflared for a fast one.')
   console.log('\n  !! This host is now reachable from the internet by anyone who has an invite link.')
-  console.log('  !! The tunnel provider relays the traffic. Your owner token does NOT work through it.')
+  console.log('  !! The tunnel provider relays the traffic. Your owner token does NOT work through it: open the invite, or use choice 3 for yourself.')
   console.log('  !! A guest with "build" power runs commands and edits files on THIS machine — keep guests on')
   console.log('     plan (read-only) unless you trust them completely, and revoke with: vara guests revoke <id>')
 }

@@ -2,13 +2,15 @@ import { ErrorNote } from './ErrorNote'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { usePolling, useResource } from '../hooks'
-import { useT } from '../i18n'
+import { useT, type Key } from '../i18n'
 import { relativeTime } from '../transcript'
 import { QR } from './Admin'
+import { Picker } from './Picker'
 import { Ask, Page, Part } from './rows'
 import { Button, CopyButton } from './ui'
 
 export interface DeviceRow {
+  level?: 'full' | 'answer' | 'watch'
   id: string
   name: string
   kind: 'paired' | 'remembered'
@@ -128,8 +130,8 @@ export function DevicesPage() {
             <tbody>
               {state.devices.map((d) => (
                 <tr key={d.id}>
-                  <td><b dir="auto">{d.name}</b><div className="t3">{d.current ? t('dv_thisOne') : t(d.kind === 'paired' ? 'dv_canApp' : 'dv_canBrowser')}</div></td>
-                  <td className="t3">{d.kind === 'paired' ? t('dv_kindPaired') : t('dv_kindBrowser')}</td>
+                  <td><b dir="auto">{d.name}</b><div className="t3">{d.current ? t('dv_thisOne') : d.level && d.level !== 'full' ? t(`dv_l_${d.level}Help` as Key) : t(d.kind === 'paired' ? 'dv_canApp' : 'dv_canBrowser')}</div></td>
+                  <td className="t3">{d.kind === 'paired' ? <Picker value={d.level ?? 'full'} options={(['full', 'answer', 'watch'] as const).map((l) => ({ value: l, label: t(`dv_l_${l}` as Key), hint: t(`dv_l_${l}Help` as Key) }))} onChange={(level) => void api('PATCH', `/api/devices/${encodeURIComponent(d.id)}`, { level }).then(reload).catch(setError)} label={t('dv_kind')} search={false} /> : t('dv_kindBrowser')}</td>
                   <td>{relativeTime(new Date(d.lastSeen).toISOString())}</td>
                   <td>{sure === d.id ? <span className="cell-acts"><Button small kind="danger" onClick={() => void revoke(d)}>{t('dv_revokeSure')}</Button><Button small kind="ghost" onClick={() => setSure(null)}>{t('cancel')}</Button></span> : <button className="link bad" onClick={() => setSure(d.id)}>{t('dv_revoke')}</button>}</td>
                 </tr>

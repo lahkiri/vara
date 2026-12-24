@@ -1,4 +1,5 @@
-import { openTunnel, pickProvider, type Tunnel, type TunnelDeps, type TunnelProvider } from './tunnel.js'
+import { audit } from '../security/audit.js'
+import { availableProviders, openTunnel, pickProvider, type Reach, type Tunnel, type TunnelDeps, type TunnelProvider } from './tunnel.js'
 
 /**
  * The life cycle of a public share link: open the tunnel, make the server
@@ -12,6 +13,8 @@ export interface ShareInfo {
   host: string
   provider: string
   expiresAt?: string
+  /** VARA was reached through the link from the internet (absent: not confirmed yet). */
+  reached?: true
 }
 
 export interface ShareWiring {
@@ -32,6 +35,8 @@ export interface ShareWiring {
   restartDelaysMs?: number[]
   deps?: TunnelDeps
   now?: () => number
+  /** Is it VARA that answers at this public address? A link that leads elsewhere is never handed out. */
+  check?: (url: string) => Promise<Reach>
 }
 
 export const DEFAULT_SHARE_MINUTES = 120
@@ -42,6 +47,8 @@ const STABLE_MS = 60_000
 
 export class Sharing {
   private tunnel: Tunnel | null = null
+  /** The tunnel's host name in the server's lists ('' = none). */
+  private host = ''
   private info: ShareInfo | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Set while sharing is on (open, or between a drop and its reopen). */
@@ -54,20 +61,61 @@ export class Sharing {
     return this.info ?? undefined
   }
 
+  /** False between a drop and the reopened tunnel: the address in `current()` does not answer then. */
+  connected(): boolean {
+    return this.tunnel !== null
+  }
+
   /** Open the tunnel. `minutes` = 0 keeps it open until the host closes. */
   async start(want: string, opts: { minutes?: number; sshHost?: string } = {}): Promise<ShareInfo> {
     if (this.active) throw new Error('a public link is already open')
-    const provider = await pickProvider(want, this.w.deps)
-    const tunnel = await openTunnel(this.w.port, provider, opts.sshHost ? { sshHost: opts.sshHost } : {}, this.w.deps)
+    const first = await pickProvider(want, this.w.deps)
+    // `auto` goes on to the next tool when one opens a link that does not lead here.
+    const providers = want === 'auto' ? [first, ...(await availableProviders(this.w.deps)).filter((p) => p.id !== first.id)] : [first]
     const minutes = opts.minutes ?? DEFAULT_SHARE_MINUTES
     const now = this.w.now ?? Date.now
-    this.active = { provider, ...(opts.sshHost ? { sshHost: opts.sshHost } : {}), failures: 0, openedAt: now() }
-    this.attach(tunnel, minutes > 0 ? new Date(now() + minutes * 60_000).toISOString() : undefined)
-    if (minutes > 0) {
-      this.timer = setTimeout(() => void this.end(`the ${minutes}-minute public link expired`), minutes * 60_000)
-      this.timer.unref()
+    const failed: string[] = []
+    for (const provider of providers) {
+      let tunnel: Tunnel
+      try {
+        tunnel = await openTunnel(this.w.port, provider, opts.sshHost ? { sshHost: opts.sshHost } : {}, this.w.deps)
+      } catch (err) {
+        if (providers.length === 1) throw err
+        failed.push((err as Error).message)
+        continue
+      }
+      this.active = { provider, ...(opts.sshHost ? { sshHost: opts.sshHost } : {}), failures: 0, openedAt: now() }
+      this.attach(tunnel, minutes > 0 ? new Date(now() + minutes * 60_000).toISOString() : undefined)
+      const reach = (await this.w.check?.(tunnel.url)) ?? { state: 'unsure' as const }
+      if (reach.state !== 'no') {
+        if (reach.state === 'yes' && this.info) this.info = { ...this.info, reached: true }
+        break
+      }
+      failed.push(`${provider.label}: ${reach.why}`)
+      await this.teardown()
     }
+    if (!this.active) throw new Error(failed.join('; '))
+    if (minutes > 0) this.closeAfter(minutes)
     return this.info!
+  }
+
+  /** Keep an open link for at least this long from now (0 = until the host closes). It never closes sooner than it would have. */
+  extend(minutes: number): ShareInfo | undefined {
+    if (!this.active || !this.info) return undefined
+    const { expiresAt, ...rest } = this.info
+    if (!expiresAt) return this.info
+    const until = (this.w.now ?? Date.now)() + minutes * 60_000
+    if (minutes > 0 && until <= Date.parse(expiresAt)) return this.info
+    this.info = minutes > 0 ? { ...rest, expiresAt: new Date(until).toISOString() } : rest
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+    if (minutes > 0) this.closeAfter(minutes)
+    return this.info
+  }
+
+  private closeAfter(minutes: number): void {
+    this.timer = setTimeout(() => void this.end(`the ${minutes}-minute public link expired`), minutes * 60_000)
+    this.timer.unref()
   }
 
   /** Close the link because the owner (or the host shutting down) asked. */
@@ -78,23 +126,41 @@ export class Sharing {
   /** Put a live tunnel in place: its host name in, the guest address out, and a watch on its exit. */
   private attach(tunnel: Tunnel, expiresAt: string | undefined): void {
     this.tunnel = tunnel
-    this.info = { url: tunnel.url, host: tunnel.host, provider: tunnel.provider, ...(expiresAt ? { expiresAt } : {}) }
-    this.w.allowedHosts.push(tunnel.host)
-    this.w.publicHosts.push(tunnel.host)
-    this.w.setGuestBase(tunnel.url)
+    this.name(tunnel, tunnel.url, tunnel.host, expiresAt)
+    tunnel.onMoved((url, host) => {
+      if (this.tunnel !== tunnel) return
+      this.unname()
+      this.name(tunnel, url, host, this.info?.expiresAt)
+      this.w.onRestart?.(this.info!, 'the relay gave it another address')
+    })
     void tunnel.ended.then((last) => {
       if (this.tunnel === tunnel) void this.dropped(`the tunnel closed${last ? `: ${last}` : ''}`)
     })
   }
 
-  private detach(): void {
-    const t = this.tunnel
-    if (!t) return
-    this.tunnel = null
+  /** The address the tunnel answers at now: accepted by the server, and given to guests. */
+  private name(tunnel: Tunnel, url: string, host: string, expiresAt: string | undefined): void {
+    this.host = host
+    this.info = { url, host, provider: tunnel.provider, ...(expiresAt ? { expiresAt } : {}) }
+    this.w.allowedHosts.push(host)
+    this.w.publicHosts.push(host)
+    this.w.setGuestBase(url)
+    audit({ who: 'owner', what: 'opened', text: `Public link${expiresAt ? `, until ${expiresAt}` : ''}`, to: host, result: 'done' })
+  }
+
+  private unname(): void {
     for (const list of [this.w.allowedHosts, this.w.publicHosts]) {
-      const i = list.indexOf(t.host)
+      const i = list.indexOf(this.host)
       if (i >= 0) list.splice(i, 1)
     }
+    this.host = ''
+  }
+
+  private detach(): void {
+    if (!this.tunnel) return
+    this.tunnel = null
+    audit({ who: 'owner', what: 'closed', text: 'Public link', to: this.host, result: 'done' })
+    this.unname()
   }
 
   /**

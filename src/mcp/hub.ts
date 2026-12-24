@@ -3,6 +3,7 @@ import { wrapUntrusted } from '../browser/policy.js'
 import type { Tool, ToolResult } from '../tools/types.js'
 import { McpClient, type McpServerConfig, type McpStatus } from './client.js'
 import { getSecretsForScope } from '../security/vault.js'
+import { answerFor, matterOf, verbOf } from '../security/sharing.js'
 import { registerSecret, scrubAll } from '../security/redact.js'
 import { accessToken } from './oauth.js'
 
@@ -54,6 +55,9 @@ export class McpHub {
   private configs: Record<string, McpServerConfig> = {}
   private listeners = new Set<() => void>()
 
+  /** `foreignEnv`: these servers come from another program, not from the owner's settings (see McpClient). */
+  constructor(private readonly foreignEnv?: Record<string, string>) {}
+
   onChange(fn: () => void): () => void {
     this.listeners.add(fn)
     return () => this.listeners.delete(fn)
@@ -75,7 +79,7 @@ export class McpHub {
     }
     this.configs = JSON.parse(JSON.stringify(next)) as Record<string, McpServerConfig>
     let secrets: Record<string, string> = {}
-    try {
+    if (!this.foreignEnv) try {
       secrets = await getSecretsForScope('global')
       for (const [k, v] of Object.entries(secrets)) registerSecret(v, k)
     } catch {
@@ -84,7 +88,7 @@ export class McpHub {
     const starts: Promise<void>[] = []
     for (const [name, cfg] of Object.entries(next)) {
       if (cfg.enabled === false || this.clients.has(name)) continue
-      const client = new McpClient(name, cfg, secrets, cfg.oauth ? (force) => accessToken(name, { force }) : undefined)
+      const client = new McpClient(name, cfg, secrets, cfg.oauth && !this.foreignEnv ? (force) => accessToken(name, { force }) : undefined, this.foreignEnv)
       this.clients.set(name, client)
       starts.push(
         client.connect().finally(() => this.changed()),
@@ -125,6 +129,7 @@ export class McpHub {
   /** Tools of every ready server, adapted to the agent's tool interface. */
   tools(exclude?: ReadonlySet<string>): Tool<never>[] {
     const out: Tool<never>[] = []
+    const all = this.configs
     for (const client of this.clients.values()) {
       if (client.status !== 'ready' || exclude?.has(client.name)) continue
       for (const t of client.tools) {
@@ -137,19 +142,41 @@ export class McpHub {
           // Never used for MCP tools (the raw schema wins) — kept to satisfy the interface.
           schema: undefined as never,
           async execute(args, ctx): Promise<ToolResult> {
-            // After outside text, a server tool that acts (posts, writes, sends) can carry the code away: a person
-            // says yes (the owner's bypass answers yes at once; a guest never inherits it). Read-only tools still
-            // run (their arguments do reach that server).
+            // The owner's standing rules for this connection, for what it is about, and for who sees this chat
+            // (security/sharing.ts). Without any, reading is free and whatever changes or sends something asks.
+            const verb = verbOf(t)
+            const matter = matterOf(client.name, t.name, t.description)
             const by = ctx?.outsideBy?.()
-            if (by && !t.readOnly) {
-              if (!ctx.approvePrivate) return { ok: false, output: `Refused: ${t.name} on the MCP server "${client.name}" can act outside this machine, and this chat has read ${by}; nobody is here to allow it. Ask the user.` }
-              const a = await ctx.approvePrivate({ action: 'send_out', title: `Use ${t.name} on the MCP server "${client.name}" — this chat read ${by}`.slice(0, 300), detail: JSON.stringify(args, null, 2).slice(0, 2_000), editable: true, editLabel: 'Arguments (JSON)', editValue: JSON.stringify(args, null, 2), rulePattern: `${client.name}/${t.name}` })
-              if (!a.approved) return { ok: false, output: `The user did not allow this MCP call${a.note ? ` (${a.note})` : ''}. Do not try another way to send it.` }
+            const answer = answerFor({ connection: client.name, verb, matter, ...(ctx?.person ? { person: ctx.person } : {}) })
+            if (answer === 'never') return { ok: false, output: `The owner does not allow this: ${client.name} may not ${verb === 'read' ? `read ${matter}` : verb === 'remove' ? 'delete' : 'change or send'} here${ctx?.person ? ', where a guest can see it' : ''}. Do not try another way; say so.` }
+            // After outside text, a tool that acts can carry the code away: a person says yes each time, whatever was
+            // remembered (the owner's bypass answers at once; a guest never has it).
+            if (answer === 'ask' || (by && !t.readOnly)) {
+              const ask = by && !t.readOnly ? ctx?.approvePrivate : (ctx?.approveCommand ?? ctx?.approvePrivate)
+              if (!ask) return { ok: false, output: `Refused: ${t.name} on "${client.name}" ${t.readOnly ? `reads your ${matter}` : 'can act outside this machine'}${by ? `, and this chat has read ${by}` : ''}; nobody is here to allow it. Ask the user.` }
+              const text = JSON.stringify(args, null, 2)
+              const a = await ask({
+                action: by && !t.readOnly ? 'send_out' : 'connector_call',
+                kind: t.readOnly ? 'private' : 'send',
+                title: `${verb === 'read' ? 'Read with' : verb === 'remove' ? 'Delete with' : 'Use'} ${t.name} on ${client.name}${by && !t.readOnly ? ` — this chat read ${by}` : ''}`.slice(0, 300),
+                detail: text.slice(0, 20_000),
+                editable: true,
+                editLabel: 'Arguments (JSON)',
+                editValue: text,
+                to: `${client.name}/${t.name}`,
+                // A remembered yes is for this tool of this connection; a single one is for these arguments.
+                rulePattern: `${client.name}/${t.name}`,
+                facts: [
+                  { label: 'touches', text: `${client.name}: ${t.description.split(/[.\n]/)[0]!.slice(0, 160)}` },
+                  { label: 'network', text: placeOf(client.name, all[client.name]) },
+                ],
+              })
+              if (!a.approved) return { ok: false, output: `The user did not allow this call${a.note ? ` (${a.note})` : ''}. Do not try another way to do it.` }
               if (a.editedDetail !== undefined) {
                 try {
                   args = JSON.parse(a.editedDetail) as typeof args
                 } catch {
-                  return { ok: false, output: 'The edited arguments are not valid JSON; the MCP call was not made.' }
+                  return { ok: false, output: 'The edited arguments are not valid JSON; the call was not made.' }
                 }
               }
             }
@@ -178,5 +205,15 @@ export class McpHub {
   closeAll(): void {
     for (const c of this.clients.values()) c.close()
     this.clients.clear()
+  }
+}
+
+/** Where a server's calls go, as far as its settings say: its address, or a program on this machine that opens what it needs. */
+function placeOf(name: string, c?: McpServerConfig): string {
+  if (!c?.url) return `${name}, a program on this machine that connects where it needs to`
+  try {
+    return new URL(c.url).host
+  } catch {
+    return name
   }
 }

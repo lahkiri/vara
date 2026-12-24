@@ -10,6 +10,7 @@ import android.os.Looper
 import io.github.lahkiri.vara.mobile.linux.LinuxEnv
 import io.github.lahkiri.vara.mobile.linux.LinuxLink
 import io.github.lahkiri.vara.mobile.term.TermSession
+import io.github.lahkiri.vara.mobile.web.BrowserDoor
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -42,6 +43,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The agent's browser runs pages from the internet in a process of its own: none of what follows belongs there.
+        if (inBrowserProcess()) return
         // First: whatever fails after this line leaves a file that says why (Settings → Last crash).
         Crash.install(File(filesDir, "crashes"), "VARA ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
         prefs = Prefs(this)
@@ -60,11 +63,14 @@ class App : Application() {
             override fun get(): String? = try { prefs.linuxToken?.let { SecretBox.open(it, SecretBox.LINUX) } } catch (_: Exception) { null }
             override fun put(token: String) { prefs.linuxToken = SecretBox.seal(token, SecretBox.LINUX) }
         }) { pid, gently -> runCatching { android.system.Os.kill(pid, if (gently) android.system.OsConstants.SIGTERM else android.system.OsConstants.SIGKILL) } }
+        linux.lends = { browserDoor()?.let { mapOf("VARA_BROWSER_DOOR" to it.address) } ?: emptyMap() }
         linuxLink = LinuxLink(LinuxEnv.PORT, { linux.token() }) { m, url, body, bearer -> client.raw(m, url, body, bearer, patience(m, url.substringAfter("127.0.0.1").let { "/" + it.substringAfter('/') }, 15_000)) }
         var wasRunning = false
         linux.listen { st ->
             val now = st.phase == LinuxEnv.Phase.RUNNING
             if (now && !wasRunning) App.io.execute {
+                // One that outlived the app knows the door by its address: it is there again.
+                if (prefs.browserDoor != null) browserDoor()
                 if (prefs.linuxModelDue) passModelToLinux() else if (shareModelWithLinux()) main.post { onModels?.invoke() }
             }
             wasRunning = now
@@ -79,6 +85,27 @@ class App : Application() {
         // The notification service is started from the screens (and after a reboot), never from here: this runs
         // in the background too, when the system restarts the process, and Android refuses a foreground service
         // started from the background, which would crash the app.
+    }
+
+    private var door: BrowserDoor? = null
+
+    /** The app's web engine for the VARA in Linux, or null when this phone's cannot be used. Never on the main thread. */
+    @Synchronized
+    fun browserDoor(): BrowserDoor? {
+        door?.let { return it }
+        if (local.browser.lacks() != null) return null
+        val (port, secret) = try { prefs.browserDoor?.let { SecretBox.open(it, SecretBox.LINUX) }?.split(' ')?.let { it[0].toInt() to it[1] } } catch (_: Exception) { null } ?: (0 to BrowserDoor.newSecret())
+        // Another app may have taken the port meanwhile: then a VARA that still knows the old one has no browser until it starts again.
+        val d = try { BrowserDoor(local.browser, secret, port) } catch (_: java.io.IOException) { runCatching { BrowserDoor(local.browser, BrowserDoor.newSecret(), 0) }.getOrNull() ?: return null }
+        prefs.browserDoor = SecretBox.seal("${d.port} ${d.address.substringAfterLast('/')}", SecretBox.LINUX)
+        local.tick { d.sweep() }
+        door = d
+        return d
+    }
+
+    private fun inBrowserProcess(): Boolean {
+        val name = if (Build.VERSION.SDK_INT >= 28) getProcessName() else runCatching { File("/proc/self/cmdline").readText().trimEnd('\u0000') }.getOrDefault("")
+        return name.endsWith(":web")
     }
 
     /** Told when the phone's Linux was given a model, so lists of models read before that are read again. */
@@ -166,6 +193,7 @@ class App : Application() {
         }
         val there = org.json.JSONObject(linuxLink.call("POST", "/api/sessions/import", bundle)).getString("id")
         local.engine.markMoved(id, "linux", there)
+        local.closeBrowser(id)
         return there
     }
 

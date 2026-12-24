@@ -42,6 +42,7 @@ const PATHS: Record<string, string> = {
   trace: 'M3 6h8M7 12h10M13 18h8',
   columns: 'M3 4h18v16H3zM12 4v16',
   edit: 'M4 20l1-4.200L15.500 5.300l3.200 3.200L8.200 19z',
+  lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3',
   globe: 'M12 21a9 9 0 100-18 9 9 0 000 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
   undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3',
   reload: 'M20 11a8 8 0 10-2.300 6.300M20 4v7h-7',

@@ -1,4 +1,5 @@
 import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from '../core/swarm.js'
+import { browserOn } from './features.js'
 import { providerProblem, toolProblem } from '../core/problem.js'
 import { findModel } from '../llm/registry.js'
 import type { GatewayControl } from '../gateway/controller.js'
@@ -41,6 +42,7 @@ import { discoverAllSkills, scaffoldSkill, validSkillName } from '../core/skills
 import { validModeName, type ModeDef } from '../core/modes.js'
 import { THINK_ORDER, type ThinkLevel } from '../llm/capabilities.js'
 import { scrubAll, scrubSystem } from '../security/redact.js'
+import { OutsideAgents } from './outside-api.js'
 import { agentProblem, asAgent, type AgentDef } from '../core/agents.js'
 import { listChanges, markUndone, reverted, undoProblem } from '../core/self-changes.js'
 import { applyCostPatch, costBoard } from './cost-api.js'
@@ -48,8 +50,9 @@ import { findOllama, healthView } from './health-api.js'
 import { applyPermissionsPatch, permissionsView } from './permissions-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
 import { forgetProject, scanFindings, trustedProjects } from '../security/project-trust.js'
+import { audit } from '../security/audit.js'
 import { approvalRules, forgetApprovalRule } from '../core/approval-rules.js'
-import { addJob, getJob, listJobs, nextAfter, readLog, removeJob, updateJob, type Job } from '../schedule/store.js'
+import { addJob, getJob, listJobs, nextAfter, over, readLog, removeJob, updateJob, type Job } from '../schedule/store.js'
 import { parseSpec } from '../schedule/spec.js'
 import { tooWide } from '../security/wide-folders.js'
 import { resolve } from 'node:path'
@@ -76,6 +79,8 @@ export interface ManagerDeps {
   secretNames(): Promise<string[]>
   keyState(entry: ProviderEntry): Promise<'vault' | 'env' | 'none' | 'not needed'>
   mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]>
+  /** For the list of outside agents and their downloads (tests put their own here). */
+  fetchImpl?: typeof fetch
   /** Messaging gateways (Telegram). Absent where they are not offered. */
   gateway?: GatewayControl
   /**
@@ -129,12 +134,24 @@ function authOf(name: string, cfg: McpServerConfig): { auth: 'none' | 'key' | 'o
  * serialised queue (`update`) so two clicks can never overwrite each other, and secrets only
  * ever travel one way: into the vault. No key is ever returned.
  */
+/** The end of a day typed as YYYY-MM-DD (this machine's day). Undefined: no end. Null: not a day to come. */
+function endOf(raw: unknown): string | undefined | null {
+  if (raw === undefined || raw === null || raw === '') return undefined
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(raw)) ? new Date(`${String(raw)}T23:59:59`) : null
+  return d && !Number.isNaN(d.getTime()) && d.getTime() > Date.now() ? d.toISOString() : null
+}
+
 export class Manager {
   private queue: Promise<unknown> = Promise.resolve()
   /** OAuth sign-ins in progress (one per connector). Holds an address, never a token. */
   private logins = new Map<string, { handle: LoginHandle; state: 'pending' | 'done' | 'error'; error: string; authUrl: string; redirectUri: string }>()
 
-  constructor(private readonly d: ManagerDeps) {}
+  /** Coding agents of other makers (server/outside-api.ts). */
+  private readonly outside: OutsideAgents
+
+  constructor(private readonly d: ManagerDeps) {
+    this.outside = new OutsideAgents(() => d.config(), (fn) => this.update(fn), d.fetchImpl ? { fetchImpl: d.fetchImpl } : {})
+  }
 
   /** Apply `fn` to the latest config, one change at a time. */
   private update(fn: (c: VaraConfig) => VaraConfig): Promise<VaraConfig> {
@@ -414,7 +431,7 @@ export class Manager {
     const c = this.d.config()
     const b = (k: 'task' | 'goal') => ({ maxTurns: c.budgets[k].maxTurns, maxMinutes: Math.round(c.budgets[k].maxDurationMs / MIN), maxModelCalls: c.budgets[k].maxModelCalls })
     return {
-      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, privacy: c.agent.privacy, approvalTimeoutMin: c.agent.approvalTimeoutMin, otherChats: c.agent.otherChats, cheapModel: c.agent.cheapModel, browser: c.agent.browser, desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
+      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, privacy: c.agent.privacy, approvalTimeoutMin: c.agent.approvalTimeoutMin, otherChats: c.agent.otherChats, cheapModel: c.agent.cheapModel, browser: browserOn(c.agent), desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
       defaultVerifyCommand: c.defaultVerifyCommand,
       allowPublish: c.allowPublish,
       swarm: { maxTasks: c.swarm.maxTasks, maxParallel: c.swarm.maxParallel, maxModelCalls: c.swarm.maxModelCalls, maxCostUsd: c.swarm.maxCostUsd, most: { tasks: MAX_SWARM_TASKS, parallel: MAX_SWARM_PARALLEL } },
@@ -757,7 +774,7 @@ export class Manager {
       color: (typeof body['color'] === 'string' ? body['color'] : 'purple') as AgentDef['color'],
       description: typeof body['description'] === 'string' ? body['description'].trim() : '',
     }
-    const problem = agentProblem(name, def, scrubSystem)
+    const problem = agentProblem(name, def, scrubSystem) ?? (Object.keys(this.d.config().outside.agents).some((n) => n.toLowerCase() === name.toLowerCase()) ? `An outside agent is named ${name}. Choose another name.` : null)
     if (problem) return bad(problem)
     const r = await this.guard(() =>
       this.update((c) => {
@@ -1152,7 +1169,7 @@ export class Manager {
   private jobView(j: Job): unknown {
     const cfg = this.d.config().schedule
     const fresh = !!j.runningSince && Date.now() - new Date(j.runningSince).getTime() < (cfg.maxRunMinutes + 5) * 60_000
-    return { ...j, running: fresh || this.scheduleRunning.has(j.id) }
+    return { ...j, ...(over(j, new Date()) ? { over: true } : {}), running: fresh || this.scheduleRunning.has(j.id) }
   }
 
   /** The whole Scheduling screen: the switches and limits, and every job with its next and last run. */
@@ -1205,8 +1222,10 @@ export class Manager {
     if (typeof folder !== 'string') return bad(folder.error)
     const mode = body['mode'] === 'build' ? 'build' : body['mode'] === undefined || body['mode'] === 'plan' ? 'plan' : null
     if (!mode) return bad('Mode: plan (read-only) or build.')
-    const r = await this.guard(async () =>
-      addJob(
+    const until = endOf(body['until'])
+    if (until === null) return bad('Ends on: a day that is still to come, or empty.')
+    const r = await this.guard(async () => {
+      const job = addJob(
         {
           spec: text(body['spec'], 100),
           prompt: typeof body['prompt'] === 'string' ? body['prompt'] : '',
@@ -1215,8 +1234,11 @@ export class Manager {
           mode,
         },
         cfg,
-      ),
-    )
+      )
+      if (until) updateJob(job.id, { until })
+      audit({ who: 'owner', what: 'rule', text: `Scheduled work "${job.name}" made: ${job.spec}, ${job.mode === 'build' ? 'may change files' : 'reads only'}${until ? `, until ${until.slice(0, 10)}` : ''}`, result: 'done' })
+      return job
+    })
     return r.ok ? good(this.schedule()) : r
   }
 
@@ -1249,6 +1271,11 @@ export class Manager {
         const folder = this.jobFolder(body['cwd'])
         if (typeof folder !== 'string') return bad(folder.error)
         patch.cwd = folder
+      }
+      if ('until' in body) {
+        const until = endOf(body['until'])
+        if (until === null) return bad('Ends on: a day that is still to come, or empty.')
+        patch.until = until as string
       }
       if ('mode' in body) {
         if (body['mode'] !== 'plan' && body['mode'] !== 'build') return bad('Mode: plan (read-only) or build.')
@@ -1358,6 +1385,7 @@ export class Manager {
       if (method === 'GET') return good(await permissionsView(this.d.config()))
       if (method === 'PATCH') {
         const r = await this.guard(() => this.update((c) => applyPermissionsPatch(c, body)))
+        if (r.ok) audit({ who: 'owner', what: 'rule', text: `Permissions: ${JSON.stringify(body['preset'] ?? body['rules'])}`, result: 'done' })
         return r.ok ? good(await permissionsView(this.d.config())) : r
       }
     }
@@ -1396,6 +1424,7 @@ export class Manager {
       if (b && !c && method === 'PUT') return this.putMode(dec(b), body)
       if (b && !c && method === 'DELETE') return this.deleteMode(dec(b))
     }
+    if (a === 'outside') return this.outside.route(method, parts.slice(1).map(dec), body)
     if (a === 'agents') {
       if (!b && method === 'GET') return good(this.agents())
       if (b && !c && method === 'PUT') return this.putAgent(dec(b), body)

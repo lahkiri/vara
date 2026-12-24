@@ -71,6 +71,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- The agent's own browser: pages from the internet, in a process with none of VARA's own pages or keys in memory. -->
+        <service
+            android:name=".web.BrowserService"
+            android:process=":web"
+            android:exported="false" />
+
         <!-- The update watcher: Android runs it at the interval chosen in Settings → Updates (15 minutes at the
              soonest, its own floor for periodic work; battery saving may defer it). -->
         <service

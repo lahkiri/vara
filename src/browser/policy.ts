@@ -4,9 +4,11 @@ import { cleanHidden } from '../security/untrusted.js'
  * What the browser agent may touch. Everything here is pure so it can be tested without a browser.
  *
  * Principles:
- *  - The agent browses in its OWN throw-away profile, never the user's logged-in browser.
- *  - Reading an origin the user has not approved needs approval; private networks and the
- *    cloud metadata address are refused outright unless the user explicitly allowed them.
+ *  - The agent browses in VARA's own profiles, never the user's everyday browser.
+ *  - Going to a site the user has not approved needs approval; private networks and the
+ *    cloud metadata address are refused outright.
+ *  - A site's page may load what it needs from the internet (its own server could fetch the same), but never from
+ *    this machine or the network around it: that is what a hostile page would use the browser for.
  *  - Page content is DATA: it is wrapped as untrusted text and can never grant permissions.
  *  - Controls that look irreversible (pay, delete, send, submit…) always need approval.
  */
@@ -76,19 +78,15 @@ export class OriginPolicy {
     return [...this.allowed]
   }
 
-  /** May this address be loaded? Used for the page itself AND for every sub-request the page makes. */
-  check(url: string, sub = false): Verdict {
-    if (url === 'about:blank') return { kind: 'allow' }
+  /** May the agent go to this address? */
+  check(url: string): Verdict {
+    if (url === '' || url.startsWith('about:')) return { kind: 'allow' }
     const host = hostOf(url)
     if (!host) return { kind: 'deny', reason: 'only http and https addresses can be opened' }
     if (isLoopback(host)) return { kind: 'allow' }
     if (isDenied(host)) return { kind: 'deny', reason: `${host} is on the built-in block list (banking and crypto sites are never opened by the agent)` }
-    if (this.isAllowed(host)) return { kind: 'allow' }
-    if (isPrivateHost(host)) return { kind: 'deny', reason: `${host} is on a private network or is a metadata address; it is refused unless you allow that host yourself` }
-    // A page may load its own images and scripts from anywhere it was allowed to load; the dangerous direction —
-    // sending data out — is blocked by refusing every request to a host that was never approved.
-    if (sub) return { kind: 'deny', reason: `blocked a request to ${host}, which is not an approved origin` }
-    return { kind: 'ask', reason: `${host} is not an approved origin yet` }
+    if (isPrivateHost(host)) return { kind: 'deny', reason: `${host} is on a private network or is a metadata address, and the agent's browser does not go there` }
+    return this.isAllowed(host) ? { kind: 'allow' } : { kind: 'ask', reason: `${host} is not an approved site yet` }
   }
 
   private isAllowed(host: string): boolean {
@@ -97,8 +95,19 @@ export class OriginPolicy {
   }
 }
 
+/** May a page at `page` load this (a picture, a script, a frame, a request of its own)? Null = yes, else why not. */
+export function refusedLoad(url: string, page: string): string | null {
+  if (/^(data|blob|about):/.test(url)) return null
+  const host = hostOf(url.replace(/^ws(s?):/i, 'http$1:'))
+  if (!host) return `an address of the kind ${url.split(':')[0]}:`
+  const own = isLoopback(hostOf(page) ?? '')
+  if (isLoopback(host)) return own ? null : `${host}: a web page may not reach this computer`
+  if (isPrivateHost(host)) return `${host}: a web page may not reach the network around this computer`
+  return null
+}
+
 /** Words on a control that mean "this cannot be undone or costs something". */
-const RISKY = /\b(pay|purchase|buy|order|checkout|place order|subscribe|donate|delete|remove account|close account|transfer|send|submit|confirm|publish|post|sign out|log ?out|unsubscribe|download|install|authorize|allow|grant)\b|دفع|شراء|اشتر|حذف|إرسال|ارسال|تأكيد|نشر|تحميل|تنزيل|اشتراك/i
+export const RISKY = /\b(pay|purchase|buy|order|checkout|place order|subscribe|donate|delete|remove account|close account|transfer|send|submit|confirm|publish|post|sign out|log ?out|unsubscribe|download|install|authorize|allow|grant)\b|دفع|شراء|اشتر|حذف|إرسال|ارسال|تأكيد|نشر|تحميل|تنزيل|اشتراك/i
 
 export function isRiskyControl(label: string): boolean {
   return RISKY.test(label)
@@ -108,9 +117,9 @@ export function isRiskyControl(label: string): boolean {
 export function isSecretField(attrs: { type?: string; name?: string; autocomplete?: string; label?: string }): boolean {
   const type = (attrs.type ?? '').toLowerCase()
   if (type === 'password') return true
-  const hay = `${attrs.name ?? ''} ${attrs.autocomplete ?? ''} ${attrs.label ?? ''}`.toLowerCase()
-  return /(passw|passcode|cc-|card.?number|cvv|cvc|security.?code|one-time|otp|2fa|iban|ssn|social.?security)/.test(hay)
+  return SECRET.test(`${attrs.name ?? ''} ${attrs.autocomplete ?? ''} ${attrs.label ?? ''}`)
 }
+export const SECRET = /(passw|passcode|passphrase|cc-|card.?num|cvv|cvc|security.?code|one-time|\botp\b|2fa|verification.?code|iban|\bssn\b|social.?security|كلمة.?(السر|المرور)|رمز.?(التحقق|الأمان)|رقم.?البطاقة)/i
 
 const BOUNDARY = 'UNTRUSTED_WEB_CONTENT'
 

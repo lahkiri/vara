@@ -1,7 +1,7 @@
 import { ErrorNote } from './ErrorNote'
 import { Setup } from './Setup'
 import { askedTitle } from '../approval-words'
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { Cmd } from '../commands'
 import { useResource } from '../hooks'
@@ -52,8 +52,17 @@ export function SessionRows({ sessions, onPick, cost = true }: { sessions: Sessi
   )
 }
 
+const HAD = 'vara.home.sessions'
+const hadSessions = (): boolean => {
+  try {
+    return localStorage.getItem(HAD) === '1'
+  } catch {
+    return false
+  }
+}
+
 /** The start screen: type anything, nothing else is required. */
-export function Home({ me, models, sessions, commands, go, onOpen, onToggleSidebar, workspace, place }: { me: Me; models: ModelsInfo | null; sessions: SessionSummary[]; commands: Cmd[]; go: (r: Route) => void; onOpen: (id: string) => void; onToggleSidebar: () => void; /** New chats start in this workspace. */ workspace?: Workspace; /** Where new sessions work, and the folders to switch to (owner). */ place?: { current: string; recent: string[]; pick: (path: string) => void; more: () => void } }) {
+export function Home({ me, models, sessions, loaded, commands, go, onOpen, onToggleSidebar, workspace, place }: { me: Me; models: ModelsInfo | null; sessions: SessionSummary[]; /** The host has answered: an empty list before that is not "no sessions". */ loaded: boolean; commands: Cmd[]; go: (r: Route) => void; onOpen: (id: string) => void; onToggleSidebar: () => void; /** New chats start in this workspace. */ workspace?: Workspace; /** Where new sessions work, and the folders to switch to (owner). */ place?: { current: string; recent: string[]; pick: (path: string) => void; more: () => void } }) {
   const t = useT()
   const toast = useToast()
   const owner = me.role === 'owner'
@@ -93,24 +102,35 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
   const need = sessions.filter(needsYou).slice(0, 4)
   const recent = sessions.filter((s) => !needsYou(s)).slice(0, 8)
   const folder = me.host.folder.split(/[\\/]/).filter(Boolean).pop() ?? ''
-  const current = (models?.allowed === 'any' || !guest ? model || models?.current : models?.current) ?? ''
-  // Which of the two pages to show is known a moment later: draw neither until then.
-  if (owner && !simple && !sessions.length && !providers.data && !providers.error) return <main className="home" aria-busy="true" />
-  if (needsKey && !sessions.length && providers.data) return <Setup state={providers.data} set={providers.set} onDone={() => (providers.reload(), window.dispatchEvent(new Event('vara:models-changed')))} />
+  useEffect(() => {
+    if (!loaded) return
+    try {
+      localStorage.setItem(HAD, sessions.length ? '1' : '0')
+    } catch {
+      /* private mode: the page waits for the list instead */
+    }
+  }, [loaded, sessions.length])
+  // The title and the box are the same with and without sessions, and are there from the first moment: what the list
+  // brings (the work so far, or first steps) appears under them and moves nothing.
+  const first = loaded ? !sessions.length : false
+  // Drawn from the first moment: then it is never taken away again to wait for something.
+  const drawn = useRef(hadSessions())
+  // The folder of new chats is known from the start; its list comes a moment later and must not push the row around.
+  const where = place ?? (owner && me.features?.folder !== false ? { current: me.host.folder, recent: [], pick: () => undefined, more: () => undefined } : undefined)
+  // Known from the start as well, so the row under the box has its height before the list of models is here.
+  const current = (models?.allowed === 'any' || !guest ? model || models?.current : models?.current) ?? me.host.model ?? ''
+  // A new person without a key gets another page (adding a provider): with nothing to go by, wait instead of guessing.
+  if (!loaded && !drawn.current) return <main className="home" aria-busy="true" />
+  if (owner && !simple && first && !drawn.current && !providers.data && !providers.error) return <main className="home" aria-busy="true" />
+  if (needsKey && first && providers.data) return <Setup state={providers.data} set={providers.set} onDone={() => (providers.reload(), window.dispatchEvent(new Event('vara:models-changed')))} />
   return (
     <main className="home">
       <button className="icon-btn only-narrow home-menu" onClick={onToggleSidebar} aria-label={t('sessions')}><Icon name="menu" /></button>
       <div className="home-in">
-        {simple || !sessions.length ? <h1>{simple ? hw.title : t('hm_first', { name: folder })}</h1> : <h1 className="sr-only">{t('home_title')}</h1>}
+        <h1>{simple ? hw.title : t('hm_first', { name: folder })}</h1>
         {simple ? <p className="t2">{hw.sub}</p> : null}
         {workspace ? <p className="t3" dir="auto">{t('ws_in', { name: workspace.name })}</p> : null}
         {simple ? <VaraNotice me={me} /> : null}
-
-        {needsKey ? (
-          <Ask title={t('onb_title', { p: activeP!.label })} actions={<Button kind="primary" onClick={() => go({ page: 'settings', tab: 'models' })}>{t('onb_cta')}</Button>}>
-            <p className="t2">{t('onb_body')}</p>
-          </Ask>
-        ) : null}
 
         {canCreate ? (
           <>
@@ -126,11 +146,11 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
               controls={
                 simple ? null : (
                   <>
-                    {place && !workspace ? (
+                    {where && !workspace ? (
                       <Picker
-                        value={place.current}
-                        options={[...new Set([place.current, ...place.recent])].map((p) => ({ value: p, label: folderOf(p) || p, hint: p })).concat({ value: '', label: t('f_other'), hint: '' })}
-                        onChange={(p) => (p ? place.pick(p) : place.more())}
+                        value={where.current}
+                        options={[...new Set([where.current, ...where.recent])].map((p) => ({ value: p, label: folderOf(p) || p, hint: p })).concat({ value: '', label: t('f_other'), hint: '' })}
+                        onChange={(p) => (p ? where.pick(p) : where.more())}
                         label={t('f_where')}
                       />
                     ) : null}
@@ -163,6 +183,13 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
           <p className="note">{t('guestBanner_viewer')}</p>
         )}
 
+        {/* Under the box: it is known a moment later, and must not push the box down. */}
+        {needsKey ? (
+          <Ask title={t('onb_title', { p: activeP!.label })} actions={<Button kind="primary" onClick={() => go({ page: 'settings', tab: 'models' })}>{t('onb_cta')}</Button>}>
+            <p className="t2">{t('onb_body')}</p>
+          </Ask>
+        ) : null}
+
         {need.length ? (
           <section>
             <h2>{t('gr_need')}</h2>
@@ -188,7 +215,7 @@ export function Home({ me, models, sessions, commands, go, onOpen, onToggleSideb
           </section>
         ) : null}
 
-        {canCreate && (simple || !sessions.length) ? (
+        {canCreate && (simple || first) ? (
           <section>
             {simple ? null : <h2>{t('hm_try')}</h2>}
             <ul className="lt lt-try">

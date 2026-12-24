@@ -6,6 +6,7 @@ import { sendOutGate, shellReachGate } from '../security/shell-reach.js'
 import { sendsOut } from '../security/untrusted.js'
 import type { ApprovalFact } from '../core/types.js'
 import { packagesIn } from './package-check.js'
+import { withoutPushes } from '../github/broker.js'
 
 /**
  * Permission enforcement.
@@ -139,10 +140,10 @@ export function riskyCommand(command: string): string | null {
 export async function commandApproval(
   command: string,
   ctx: ToolContext,
-  opts: { alreadyApproved?: boolean } = {},
+  opts: { alreadyApproved?: boolean; /** Its pushes raise a card of their own, at VARA's door to GitHub. */ pushAsks?: boolean } = {},
 ): Promise<Denial & { command: string }> {
   if (opts.alreadyApproved) return { denied: false, reason: '', command }
-  const need = whatNeedsYes(command, ctx)
+  const need = whatNeedsYes(command, ctx, opts.pushAsks ? withoutPushes(command) : command)
   if (!need) return { denied: false, reason: '', command }
   if (!ctx.approveCommand) {
     // Nobody chose "ask before installing": a headless run or a helper installs as it always did.
@@ -172,12 +173,12 @@ export async function commandApproval(
 }
 
 /** The one question a command raises, the weightiest first: a person reads the whole command, so one yes answers it. */
-function whatNeedsYes(command: string, ctx: ToolContext): { kind: 'risky' | 'publish' | 'install' | 'commands'; why: string; title: string; packages: string[] } | null {
+function whatNeedsYes(command: string, ctx: ToolContext, publishing: string): { kind: 'risky' | 'publish' | 'install' | 'commands'; why: string; title: string; packages: string[] } | null {
   const policy: ShellApproval = ctx.shellApproval ?? 'risky'
   const packages = packagesIn(command).map((p) => p.name)
   const risky = policy === 'off' ? null : riskyCommand(command)
   if (risky) return { kind: 'risky', why: risky, title: `Run a command that ${risky}`, packages }
-  if (ctx.rules?.publish === 'ask' && !ctx.allowPublish && PUBLISH_COMMANDS.test(command)) return { kind: 'publish', why: 'publishes', title: 'Push or publish', packages }
+  if (ctx.rules?.publish === 'ask' && !ctx.allowPublish && PUBLISH_COMMANDS.test(publishing)) return { kind: 'publish', why: 'publishes', title: 'Push or publish', packages }
   if (packages.length && ctx.rules?.install === 'ask') return { kind: 'install', why: 'installs packages', title: packages.length === 1 ? `Install ${packages[0]}` : `Install ${packages.length} packages`, packages }
   if (policy === 'all') return { kind: 'commands', why: 'runs a command', title: 'Run a command', packages }
   return null
@@ -221,7 +222,8 @@ export async function approveShellCommand(
   for (let edits = 0; ; edits++) {
     const denial = checkCommandAllowed(current, ctx)
     if (denial.denied) return { ...denial, command: current }
-    const approval = await commandApproval(current, ctx, { alreadyApproved: answered.has(`shell\n${current}`) })
+    const pushAsks = ctx.pushedHere?.(current, cwd) === true
+    const approval = await commandApproval(current, ctx, { alreadyApproved: answered.has(`shell\n${current}`), pushAsks })
     if (approval.denied) return approval
     if (approval.command !== current) {
       if (edits >= 4) return { denied: true, command: current, reason: 'The command was edited too many times; nothing was run. Ask the user for the exact command.' }
@@ -237,7 +239,7 @@ export async function approveShellCommand(
       answered.add(`reach\n${current}`)
       continue
     }
-    const out = await sendOutGate(current, ctx, { alreadyApproved: answered.has(`out\n${current}`) })
+    const out = await sendOutGate(current, ctx, { alreadyApproved: answered.has(`out\n${current}`) || (pushAsks && !sendsOut(withoutPushes(current))) })
     if (out.refusal) return { denied: true, command: current, reason: out.refusal }
     if (out.command !== current) {
       if (edits >= 4) return { denied: true, command: current, reason: 'The command was edited too many times; nothing was run. Ask the user for the exact command.' }

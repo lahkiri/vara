@@ -8,7 +8,7 @@ import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 import { newOwnerToken, startServer } from '../src/server/http.js'
-import { connectCdp, webSocketAvailable, type Transport } from '../src/browser/cdp.js'
+import type { Transport } from '../src/browser/cdp.js'
 import { findBrowser, launchBrowser } from '../src/browser/chrome.js'
 
 class Quiet implements Provider {
@@ -29,7 +29,7 @@ async function evaluate<T>(cdp: Transport, sessionId: string, expression: string
   return r.result?.value as T
 }
 
-const executable = webSocketAvailable() ? findBrowser() : null
+const executable = findBrowser()
 const required = process.env['VARA_FONT_TEST'] === 'require'
 const run = executable ? it : required ? it : it.skip
 
@@ -41,7 +41,7 @@ describe('bundled fonts reach the screen', () => {
     const token = newOwnerToken()
     const host = new VaraHost({ config: () => DEFAULT_CONFIG, provider: () => new Quiet(), hub: new McpHub(), access: new AccessStore(join(dir, 'host')), cwd: work })
     const server = await startServer({ host, ownerToken: token, port: 0 })
-    const launched = await launchBrowser({ executable, profileRoot: join(dir, 'browser') })
+    const launched = await launchBrowser({ executable, profile: join(dir, 'browser') })
     let cdp: Transport | null = null
     try {
       // The real page and its real stylesheet, fetched from the running server.
@@ -54,7 +54,7 @@ describe('bundled fonts reach the screen', () => {
       expect(/font-family:\s*["']?IBM Plex Sans Arabic/.test(css), 'the bundle has no IBM Plex Sans Arabic face').toBe(true)
       expect(/src:\s*url\(data:font\/woff2;base64,/.test(css), 'the font faces are not data: URIs').toBe(true)
 
-      cdp = await connectCdp(launched.wsUrl)
+      cdp = launched.cdp
       const { targetId } = (await cdp.send('Target.createTarget', { url: 'about:blank' })) as { targetId: string }
       const { sessionId } = (await cdp.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string }
       await cdp.send('Page.enable', {}, sessionId)

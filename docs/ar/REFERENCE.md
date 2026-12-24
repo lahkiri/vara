@@ -89,6 +89,9 @@
 | `vara send <id> "<message>"` | أكمل جلسة محفوظة بلا واجهة |
 | `vara sessions` | جلسات هذا المجلد؛ و`--all`: كل المجلدات |
 | `vara resume <id>` | أعد فتح جلسة؛ و`--headless`: بلا واجهة |
+| `vara acp` | ‏VARA داخل محرر أو برنامج آخر يتحدث Agent Client Protocol ‏([الإعداد](INTEGRATIONS.md)) |
+| `vara mcp-serve` | ‏VARA أدواتٍ لبرنامج يتحدث MCP ‏([الإعداد](INTEGRATIONS.md)) |
+| `vara outside` | وكلاء برمجيون من صانعين آخرين لعمل تعطيهم إياه ([المزيد](INTEGRATIONS.md)) |
 | `vara serve` | تشغيل كخدمة على خادم ([المزيد](DEPLOYMENT.md)) |
 | `vara settings` | شاشة الإعدادات |
 | `vara providers` | المزوّدون والمفاتيح وأي النماذج يعمل |
@@ -101,6 +104,7 @@
 | `vara schedule` | عمل يتكرر ([المزيد](AUTOMATION.md)) |
 | `vara invite --preset <role>` | رابط لشخص: `viewer` أو `participant` أو `collaborator` |
 | `vara guests` | من له وصول؛ و`revoke <id>` ينهيه |
+| `vara github` | ربط GitHub للمستودعات التي تختارها؛ `connect` و`close` و`disconnect` |
 | `vara devices` | الهواتف المربوطة؛ و`pair` يضيف واحدًا |
 | `vara doctor` | افحص التثبيت وأن مفتاحك يعمل |
 | `vara update` | ثبّت أحدث نسخة. ‏`--check` و`--beta` و`--rollback` |
@@ -118,7 +122,8 @@
 | `VARA_HOME` | `~/.vara` | أين يحفظ VARA الإعدادات والجلسات والخزنة |
 | `VARA_CHATS` | `~/vara-chats` | مجلدات الجلسات التي بدأت حيث لا يعمل VARA (مجلد المنزل أو النظام) |
 | `VARA_BROWSER` | يجده بنفسه | المتصفح الذي يستعمله الوكيل، بمساره |
-| `VARA_BROWSER_HEADED` | مُطفأ | `1`: متصفح الوكيل ظاهر أثناء عمله |
+| `VARA_BROWSER_DOOR` | مُطفأ | يضبطه تطبيق الهاتف لـ VARA في لينكس الخاص به: عنوان محرك الويب في الهاتف نفسه، يُستعمل بدل Chrome |
+| `VARA_BROWSER_HEADED` | مُطفأ | `1`: لمتصفح الوكيل نافذة خاصة به على شاشة هذا الجهاز |
 | `VARA_NO_UPDATE_CHECK` | مُطفأ | `1`: لا يسأل أبدًا عن نسخة أحدث |
 | `VARA_NO_PACKAGE_CHECK` | مُطفأ | `1`: لا يفحص الحزم مقابل قائمة الحزم الخبيثة المعروفة قبل التثبيت |
 | `VARA_REPO` | `lahkiri/vara` | أين يبحث التحديث والمثبّت، لمن لديه نسخة متفرعة |
@@ -138,6 +143,9 @@
 | `VARA_FOLDER_ROOT` | لا شيء | لا تعمل أي جلسة خارج هذا المجلد |
 | `VARA_PUBLIC_HOST` | لا شيء | الاسم الذي يخدمه وسيطك |
 | `VARA_TRUST_PROXY` | مُطفأ | `1`: صدّق الوسيط بشأن من يسأل |
+| `VARA_GITHUB_CLIENT_ID` | الخاص بـVARA | تطبيق GitHub خاص بك لتسجيل الدخول برمز (معرّفه client id) |
+| `VARA_GITHUB_APP` | الخاص بـVARA | اسم ذلك التطبيق في عنوانه، لصفحة اختيار المستودعات |
+| `VARA_GITHUB_API` | يضبطه VARA | في أوامر الجلسة: واجهة GitHub للمستودعات المفتوحة، بلا مفتاح |
 | `VARA_FRAME_ANCESTORS` | لا شيء | الصفحات التي يُسمح لها بعرض VARA في إطار |
 | `VARA_OWNER_TOKEN` | يُصنع لك | سرّك أنت، كقيمة |
 | `VARA_OWNER_TOKEN_FILE` | لا شيء | نفسه من ملف (أفضل) |

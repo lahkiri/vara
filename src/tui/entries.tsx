@@ -229,7 +229,7 @@ function Aside({ label, text, width }: { label: string; text: string; width: num
   )
 }
 
-const LABEL = { why: 'Why', touches: 'Touches', network: 'Network' } as const
+const LABEL = { why: 'Why', touches: 'Touches', network: 'Network', leaves: 'Leaves', undo: 'Undo' } as const
 
 /** Rows the waiting card takes: the viewport gives them up first. */
 export function gateRows(r: ApprovalRequest, width: number): number {
@@ -258,6 +258,7 @@ export function Gate({ r, more, typed = '', width = 80 }: { r: ApprovalRequest; 
         return <Text key={i} wrap="truncate-end" {...(diff ? { backgroundColor: diff } : {})}>{diff ? truncate(l, width - 2).padEnd(width - 2) : l || ' '}</Text>
       })}
       {lines.length > 10 ? <Text color={theme.muted}>{lines.length - 10} more lines, shown in full in the browser</Text> : null}
+      {r.github ? <Text color={theme.soft}>{wrapWords(`In another terminal: vara github connect ${r.github.repo ?? 'owner/name'}${r.github.write ? ' --write' : ''}   Then answer y here. (In the browser and the app this card has the steps on it.)`, width - 3).join('\n')}</Text> : null}
       {(r.facts ?? []).map((f) => (
         <Box key={f.label}>
           <Box width={10} flexShrink={0}><Text color={theme.muted}>{LABEL[f.label]}</Text></Box>

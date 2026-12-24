@@ -84,6 +84,7 @@ export function stepOf(e: ToolEntry): StepEntry {
   const say = (words: string, subject: string): StepEntry => ({ kind: 'step', words, subject, ...rest })
   if (READ.has(e.name)) return say('Read', base(text(a['path'])) || e.name.replace(/_/g, ' '))
   if (FIND.has(e.name)) return say('Searched for', text(a['pattern']) || text(a['query']))
+  if (e.name === 'browser' && !a['url']) return say('In the browser:', text(a['action']).replace('_', ' '))
   if (WEB.has(e.name)) return say('Opened', text(a['query']) || text(a['url']) || text(a['action']))
   if (e.name === 'shell') {
     const result = e.output ? testResult(e.output) : null
@@ -92,6 +93,7 @@ export function stepOf(e: ToolEntry): StepEntry {
     return step
   }
   if (e.name === 'delegate') return say('Worked with agents', '')
+  if (e.name === 'outside_agent') return say('Gave work to', text(a['agent']) ? `@${text(a['agent']).replace(/^@/, '')}` : text(a['run']))
   if (e.name === 'ask_user') return say('Asked you', '')
   return say('Used', e.name.replace(/^mcp__([^_]+(?:[-_][^_]+)*)__/, '$1: ').replace(/_/g, ' '))
 }

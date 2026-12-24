@@ -29,6 +29,36 @@ class RemoteTranscriptTest {
         "pendingApprovals":[{"id":"a1","title":"Run a command","detail":"npm test","expiresAt":"2026-12-19T15:00:00Z"}]
     }""")
 
+    /** Two streams of one chat, each sending every piece: what a chat opened while Linux was starting got, and wrote twice. */
+    @Test fun aPieceOfTheReplyCountsOnceHoweverManyStreamsSendIt() {
+        val r = t()
+        r.load(JSONObject(view.toString()).put("seq", 10))
+        val said = listOf("That's fine, ", "you don't need ", "to touch a terminal.")
+        fun piece(i: Int) = ev("type" to "text", "delta" to said[i])
+        r.live(11, piece(0)); r.live(11, piece(0)); r.live(12, piece(1)); r.live(13, piece(2)); r.live(12, piece(1)); r.live(13, piece(2)); r.live(9, piece(0))
+        assertEquals(said.joinToString(""), (r.state(emptyList()).items.last() as ChatItem.Assistant).text)
+        // An event without a number (thinking) is only for now and always passes.
+        r.live(null, ev("type" to "thinking", "text" to "hm")); r.live(14, ev("type" to "turn")); r.live(15, ev("type" to "text", "delta" to "Next."))
+        assertEquals("Next.", (r.state(emptyList()).items.last() as ChatItem.Assistant).text)
+    }
+
+    @Test fun aMessageThatWasNotSentLeavesTheChat() {
+        val r = t()
+        r.load(view)
+        val before = r.state(emptyList()).items.size
+        r.addOwn("the key is …", "c-12345678", queued = true)
+        r.dropOwn("c-12345678")
+        assertEquals(before, r.state(emptyList()).items.size)
+    }
+
+    @Test fun theGithubCardKnowsWhatItIsFor() {
+        val a = approvalFromJson(JSONObject("{\"id\":\"g\",\"action\":\"github_connect\",\"title\":\"Connect GitHub\",\"detail\":\"\",\"github\":{\"repo\":\"acme/shop\",\"write\":true}}"))
+        assertEquals("acme/shop", a.github!!.repo); assertTrue(a.github!!.write); assertFalse(a.github!!.here)
+        val s = GithubParse.status(JSONObject("{\"state\":\"waiting\",\"signIn\":true,\"code\":\"AB12-CD34\",\"url\":\"https://evil.example/login\",\"keyUrl\":{\"read\":\"https://github.com/settings/x\"}}"))
+        assertEquals("AB12-CD34", s.code); assertNull("only GitHub's own pages are opened", s.url); assertEquals("https://github.com/settings/x", s.readKeyUrl)
+        assertEquals(listOf("acme/shop"), GithubParse.repos(JSONObject("{\"repos\":[{\"name\":\"acme/shop\",\"private\":true},{}]}")).map { it.name })
+    }
+
     @Test fun viewBecomesChat() {
         val r = t()
         r.load(view)

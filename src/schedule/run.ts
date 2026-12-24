@@ -6,6 +6,7 @@ import type { Provider } from '../llm/provider.js'
 import { Engine } from '../core/engine.js'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { saveSession } from '../core/store.js'
+import { audit } from '../security/audit.js'
 import { scrubAll } from '../security/redact.js'
 import { internalSecretNames } from '../security/shell-env.js'
 import { appendLog, claimJob, dueJobs, nextAfter, updateJob, type Job } from './store.js'
@@ -42,7 +43,10 @@ export async function runJob(job: Job, config: VaraConfig, provider: Provider, n
       rules: (mode, bypass) => ({ ...sessionRules(config, mode, bypass), publish: 'never' }),
       // The commands the owner allowed for this one work run; anything else that needs a yes is refused and written down.
       standing: (r) => {
-        if (job.allowed?.includes(r.detail)) return true
+        if (job.allowed?.includes(r.detail)) {
+          audit({ who: 'rule', what: 'allowed', kind: 'risky', text: `Scheduled work "${job.name}": ${r.detail}`, session: session.id, by: 'scheduled work' })
+          return true
+        }
         if (!refused.some((x) => x.command === r.detail)) refused.push({ command: r.detail, why: r.title })
         return false
       },
