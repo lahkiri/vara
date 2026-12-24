@@ -251,8 +251,9 @@ describe('hosted page hints', () => {
 describe('the browser switch', () => {
   it('is on unless turned off; where an operator holds the settings, only when they turned it on', () => {
     const was = process.env['VARA_DISABLE']
-    const on = (disable: string, browser?: boolean): boolean => ((process.env['VARA_DISABLE'] = disable), browserOn(browser === undefined ? {} : { browser }))
+    const on = (disable: string, browser?: boolean): boolean => ((process.env['VARA_DISABLE'] = disable), browserOn(browser === undefined ? {} : { browser, browserSet: true }))
     try {
+      expect(browserOn({ browser: false }), 'written by an older version, chosen by nobody').toBe(true)
       expect([on(''), on('', false), on('expert'), on('expert', true), on('browser', true)]).toEqual([true, false, false, true, false])
     } finally {
       if (was === undefined) delete process.env['VARA_DISABLE']

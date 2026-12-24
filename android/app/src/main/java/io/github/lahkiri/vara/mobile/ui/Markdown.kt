@@ -1,7 +1,11 @@
 package io.github.lahkiri.vara.mobile.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,21 +13,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -46,6 +59,11 @@ object Md {
     private val LETTER = Regex("[A-Za-z]")
     private val CODE_SPAN = Regex("`[^`\n]*`")
     private val LINK = Regex("https?://\\S+")
+    /** The tag of a link in drawn text; its item is the address. */
+    const val URL = "url"
+    /** An address as it stands in drawn text: without the marks around it and the full stop after it. */
+    private val DRAWN_LINK = Regex("https?://[^\\s\u2066\u2069<>\"'`]*[^\\s\u2066\u2069<>\"'`.,;:!?)\\]*،؛]")
+    private val NAMED_LINK = Regex("\\[([^\\]\n]+)]\\(\u2066?(https?://[^\\s()\u2069]+(?:\\([^\\s()]*\\)[^\\s()\u2069]*)?)\u2069?\\)")
     /**
      * What only reads right as one left-to-right unit: a path, link, amount, version, time, e-mail, flag; and a name of
      * several Latin words with a number in it ("Redmi A5", "Node 22"), which isolating word by word would turn around.
@@ -196,6 +214,18 @@ object Md {
     fun inline(raw: String, codeBg: androidx.compose.ui.graphics.Color, rtlLayout: Boolean = false): AnnotatedString = buildAnnotatedString {
         val iso = needsIsolation(raw, rtlLayout)
         spans(if (iso) isolate(raw, rtlLayout) else raw, iso, codeBg)
+    }.let(::withLinks)
+
+    /** The addresses in it can be tapped ([LinkText]); one inside a named link already is. */
+    fun withLinks(s: AnnotatedString): AnnotatedString {
+        val found = DRAWN_LINK.findAll(s.text).filter { s.getStringAnnotations(URL, it.range.first, it.range.last + 1).isEmpty() }.toList()
+        if (found.isEmpty()) return s
+        return AnnotatedString.Builder(s).apply {
+            for (m in found) {
+                addStyle(SpanStyle(textDecoration = TextDecoration.Underline), m.range.first, m.range.last + 1)
+                addStringAnnotation(URL, m.value, m.range.first, m.range.last + 1)
+            }
+        }.toAnnotatedString()
     }
 
     /** Bold and italic may hold code: "**the folder `/root/work`**". */
@@ -225,6 +255,16 @@ object Md {
                     continue
                 }
             }
+            val named = if (c == '[') NAMED_LINK.matchAt(s, i) else null
+            if (named != null) {
+                pushStringAnnotation(URL, named.groupValues[2])
+                pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
+                append(named.groupValues[1])
+                pop()
+                pop()
+                i = named.range.last + 1
+                continue
+            }
             if (c == '*' && i + 1 < s.length && s[i + 1] != ' ') {
                 val end = s.indexOf('*', i + 1)
                 if (end > i + 1) {
@@ -250,11 +290,11 @@ fun Markdown(text: String, modifier: Modifier = Modifier, selectable: Boolean = 
     val drawn: @Composable () -> Unit = {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (b in blocks) when (b) {
-                is MdBlock.Para -> Text(Md.inline(b.text, codeBg, rtl), style = body.copy(textDirection = Md.direction(b.text)), modifier = Modifier.fillMaxWidth())
-                is MdBlock.Heading -> Text(Md.inline(b.text, codeBg, rtl), style = (if (b.level <= 1) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium).copy(textDirection = Md.direction(b.text)), modifier = Modifier.fillMaxWidth())
+                is MdBlock.Para -> LinkText(Md.inline(b.text, codeBg, rtl), style = body.copy(textDirection = Md.direction(b.text)), modifier = Modifier.fillMaxWidth())
+                is MdBlock.Heading -> LinkText(Md.inline(b.text, codeBg, rtl), style = (if (b.level <= 1) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium).copy(textDirection = Md.direction(b.text)), modifier = Modifier.fillMaxWidth())
                 is MdBlock.Bullet -> Row {
                     Text(b.marker, style = body, color = Vara.colors.muted, modifier = Modifier.width(if (b.marker.length > 1) 26.dp else 16.dp))
-                    Text(Md.inline(b.text, codeBg, rtl), style = body.copy(textDirection = Md.direction(b.text)), modifier = Modifier.weight(1f))
+                    LinkText(Md.inline(b.text, codeBg, rtl), style = body.copy(textDirection = Md.direction(b.text)), modifier = Modifier.weight(1f))
                 }
                 is MdBlock.Code -> CodeBlock(b.text)
                 is MdBlock.Table -> MdTable(b, body, codeBg, rtl)
@@ -304,18 +344,40 @@ fun MdTable(t: MdBlock.Table, body: androidx.compose.ui.text.TextStyle, codeBg: 
     }
 }
 
-/** Code reads left to right in every language, scrolls sideways instead of wrapping, and keeps its spacing. */
+/** Text whose links open when tapped. A long press still belongs to whatever holds the text. */
 @Composable
-fun CodeBlock(text: String, modifier: Modifier = Modifier) {
+fun LinkText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    if (text.getStringAnnotations(Md.URL, 0, text.length).isEmpty()) return Text(text, style = style, color = color, modifier = modifier)
+    val uri = LocalUriHandler.current
+    var laid by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    Text(text, style = style, color = color, onTextLayout = { laid = it }, modifier = modifier.pointerInput(text) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+            if (up.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
+            val at = laid?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
+            val link = text.getStringAnnotations(Md.URL, at, at).firstOrNull() ?: return@awaitEachGesture
+            up.consume()
+            runCatching { uri.openUri(link.item) }
+        }
+    })
+}
+
+/**
+ * Code reads left to right in every language and keeps its spacing. It scrolls sideways and starts at its first letter;
+ * with [wrap] (what a command printed) long lines go on below, so nothing is cut off at either edge.
+ */
+@Composable
+fun CodeBlock(text: String, modifier: Modifier = Modifier, wrap: Boolean = false) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Text(
             text,
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = VaraMono, fontSize = 12.5.sp, lineHeight = 18.sp, textDirection = TextDirection.Ltr),
-            softWrap = false,
+            softWrap = wrap,
             modifier = modifier
                 .fillMaxWidth()
                 .background(Vara.colors.code, MaterialTheme.shapes.small)
-                .horizontalScroll(rememberScrollState())
+                .then(if (wrap) Modifier.verticalScroll(remember(text) { ScrollState(0) }) else Modifier.horizontalScroll(remember(text) { ScrollState(0) }))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }

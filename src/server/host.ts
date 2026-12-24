@@ -21,13 +21,14 @@ import { homedir } from 'node:os'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { contextStatus, estimateSessionTokens } from '../core/context.js'
 import { limitOf, runUsage } from '../core/budget.js'
-import { contextSettingsFor, modelNow } from '../config/providers.js'
+import { contextSettingsFor, modelNow, visionFor } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
 import { BrowserApi } from './browser-api.js'
+import { ownFolderOn } from '../core/own-folders.js'
 import type { Browsers } from '../browser/chats.js'
 import { findModel } from '../llm/registry.js'
 import { cleanTitle, expandMentions, withBlocks } from '../tui/mentions.js'
-import { adoptStaged, neutralize, readAttachment } from '../core/attachments.js'
+import { adoptStaged, attachmentsDir, dropFile, keptFiles, neutralize, readAttachment, type KeptFile } from '../core/attachments.js'
 import { Uploads, type UploadInfo } from './uploads.js'
 import { previews, type PreviewInfo } from '../preview/manager.js'
 import { gitBranch } from '../core/git-branch.js'
@@ -57,7 +58,7 @@ import { readProjectInstructions } from '../core/project.js'
 /** What clients receive: engine events plus what only the host knows. */
 export type HostEvent =
   | EngineEvent
-  | { type: 'message'; author: { id: string; name: string; owner: boolean }; text: string; clientMsgId?: string }
+  | { type: 'message'; author: { id: string; name: string; owner: boolean }; text: string; /** Names of what was attached. */ files?: string[]; clientMsgId?: string }
   | { type: 'revoked' }
   /** The client missed events it can no longer get (host restarted, or it was away longer than the buffer): reload the session. */
   | { type: 'resync' }
@@ -299,6 +300,15 @@ function approvalView(r: ApprovalRequest): ApprovalRequest {
  * acting Principal and goes through `authorize()` — the HTTP layer adds
  * authentication, but permissions live here so no front end can bypass them.
  */
+/** A folder that VARA made for this chat takes its uploads too; somebody's project does not get files put into it unasked. */
+const uploadsFolder = (s: Session): string | undefined => (s.config.startedIn ? s.config.cwd : undefined)
+
+/** The names in the blocks a message carries, for whoever shows it before reading the session again. */
+const filesOf = (blocks: string[]): { files?: string[] } => {
+  const names = blocks.map((b) => /^<(?:image|attachment|file)\b[^>]*? name="([^"<>]{1,200})"/.exec(b)?.[1] ?? 'file')
+  return names.length ? { files: names } : {}
+}
+
 export class VaraHost {
   private live = new Map<string, Live>()
   /** Files uploaded and waiting for their message. */
@@ -372,6 +382,7 @@ export class VaraHost {
     const c = live.session.config
     c.cwd = target.value
     delete c.startedIn
+    delete c.ownFolder
     delete c.instructions
     delete live.session.projectOff
     delete live.session.projectDeclined
@@ -827,7 +838,7 @@ export class VaraHost {
     // A workspace shows its chats from every folder; only the owner has workspaces.
     const inWorkspace = p.kind === 'owner' && workspaceId ? workspaceId : undefined
     const known = p.kind === 'owner' ? new Set((await listWorkspaces()).map((w) => w.id)) : new Set<string>()
-    const all = (await this.summaries()).filter((r) => (inWorkspace ? r.workspaceId === inWorkspace : every || this.sameFolder(r.cwd, this.folder)))
+    const all = (await this.summaries()).filter((r) => (inWorkspace ? r.workspaceId === inWorkspace : every || this.sameFolder(r.cwd, this.folder) || (!!r.startedIn && this.sameFolder(r.startedIn, this.folder))))
     const rows = all.filter((r) => authorize(p, 'session.read', { id: r.id, ...(r.participant ? { participantId: r.participant.id } : {}), shared: r.shared }).ok)
     return {
       ok: true,
@@ -1005,7 +1016,12 @@ export class VaraHost {
   }
 
   /** Models a principal may choose (names only — never keys). */
-  models(p: Principal): { provider: string; current: string; allowed: string[] | 'any' } {
+  models(p: Principal): { provider: string; current: string; allowed: string[] | 'any'; sees: string[] } {
+    const r = this.modelChoice(p)
+    const cfg = this.opts.config()
+    return { ...r, sees: [...new Set([r.current, ...(r.allowed === 'any' ? [] : r.allowed)])].filter((m) => visionFor(cfg, m)) }
+  }
+  private modelChoice(p: Principal): { provider: string; current: string; allowed: string[] | 'any' } {
     const cfg = this.opts.config()
     const entry = cfg.providers[activeProviderName(cfg)]
     // What cannot hold a conversation (embeddings, speech, pictures) is no choice here; Settings lists it, marked.
@@ -1055,7 +1071,7 @@ export class VaraHost {
     const said = await this.withoutSecrets(p, input.message, input.keepSecrets)
     if (!said.ok) return said
     const typed = neutralize(said.value.trim())
-    if (!typed) return fail(400, 'write a message first')
+    if (!typed && !input.attachments?.length) return fail(400, 'write a message first')
     if (input.permissions !== undefined) {
       if (p.kind !== 'owner') return fail(403, 'only the owner can choose what a session may do without asking')
       if (!(PERMISSION_MODES as readonly string[]).includes(input.permissions)) return fail(400, `permissions must be one of: ${PERMISSION_MODES.join(', ')}`)
@@ -1068,7 +1084,7 @@ export class VaraHost {
     const mentioned = p.kind === 'owner' ? (await expandMentions(typed, folder, { dropped: false })).text : typed
     const claimed = this.claimUploads(p, input.attachments)
     if (!Array.isArray(claimed)) return claimed
-    const text = withBlocks(mentioned, claimed)
+    const text = withBlocks(mentioned || '(see the attached files)', claimed)
     const cfg = this.opts.config()
     // A guest limited to a model list starts on the first allowed model, not the owner's pick.
     const model = input.model ?? (p.kind === 'guest' && p.grant.modelPolicy === 'list' ? p.grant.allowedModels[0] : undefined) ?? cfg.provider.model
@@ -1092,17 +1108,18 @@ export class VaraHost {
       auto,
       allowPublish: p.kind === 'owner' ? undefined : false,
     })
-    const session = createSession(parsed, cfg)
+    // Work in a project the owner opened stays in that project; only where chats have folders of their own do they get one.
+    const session = createSession(parsed, cfg, { ownFolder: ownFolderOn(cfg) && this.sameFolder(folder, this.opts.cwd) })
     if (wanted.customMode) session.config.customMode = wanted.customMode
     if (input.permissions && p.kind === 'owner') session.config.permissions = input.permissions as PermissionMode
     if (input.client) session.config.client = input.client
     if (p.kind === 'guest') session.participant = { id: p.id, name: p.name }
     if (ws) session.workspaceId = ws.id
-    await adoptStaged(session.id, text)
+    await adoptStaged(session.id, text, undefined, uploadsFolder(session))
     await saveSession(session)
     const live = this.adopt(session)
     if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
-    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(input.clientMsgId ? { clientMsgId: input.clientMsgId } : {}) })
+    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...filesOf(claimed), ...(input.clientMsgId ? { clientMsgId: input.clientMsgId } : {}) })
     void this.run(live)
     return { ok: true, value: this.view(session, p) }
   }
@@ -1154,6 +1171,18 @@ export class VaraHost {
     } catch (err) {
       return fail(400, (err as Error).message) as { ok: false; status: 400; error: string }
     }
+  }
+
+  /** What people attached to this chat: names, sizes, and where each is. The owner's. */
+  async attachments(p: Principal, id: string): Promise<Result<Array<KeptFile & { there: boolean }>>> {
+    const s = await this.previewGate(p, id)
+    if (!s) return fail(404, 'no such session')
+    return { ok: true, value: keptFiles(s.id).map((f) => ({ ...f, there: existsSync(join(attachmentsDir(s.id), f.id)) })) }
+  }
+  async removeAttachment(p: Principal, id: string, file: string): Promise<Result<true>> {
+    const s = await this.previewGate(p, id)
+    if (!s) return fail(404, 'no such session')
+    return (await dropFile(s.id, file, s.config.cwd)) ? { ok: true, value: true } : fail(404, 'no such file')
   }
 
   /** Keep an uploaded file until its message is sent. Anyone who can write a message may attach to it. */
@@ -1260,7 +1289,7 @@ export class VaraHost {
     const claimed = this.claimUploads(p, attachments)
     if (!Array.isArray(claimed)) return claimed
     const message = withBlocks(mentioned || '(see the attached files)', claimed)
-    await adoptStaged(live.session.id, message)
+    await adoptStaged(live.session.id, message, undefined, uploadsFolder(live.session))
     this.refresh(live)
 
     if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
@@ -1275,7 +1304,7 @@ export class VaraHost {
     const guestTurn = g && p.kind === 'guest' ? { id: p.id, name: p.name, mode: g.mode === 'plan' ? ('plan' as const) : ('build' as const) } : undefined
     // Others in a shared session must be able to tell who said what — the model too.
     const delivered = inOwnersShared ? `[from ${p.name}] ${message}` : message
-    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(clientMsgId ? { clientMsgId } : {}) })
+    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...filesOf(claimed), ...(clientMsgId ? { clientMsgId } : {}) })
     const wasRunning = live.runner.isRunning
     live.runner.send(delivered, guestTurn)
     if (!wasRunning) void this.run(live)

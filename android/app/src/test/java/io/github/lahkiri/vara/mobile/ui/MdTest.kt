@@ -71,6 +71,15 @@ class BidiTest {
         assertEquals(ltr, Md.direction("Run `npm test` again"))
     }
 
+    @Test fun `an address can be tapped, without the mark after it, in Arabic too`() {
+        fun links(s: String) = Md.inline(s, androidx.compose.ui.graphics.Color.Gray).let { t -> t.getStringAnnotations(Md.URL, 0, t.length).map { it.item to t.text.substring(it.start, it.end) } }
+        assertEquals(listOf("https://rentry.co/owp" to "https://rentry.co/owp"), links("\u0627\u0644\u0631\u0627\u0628\u0637: https://rentry.co/owp."))
+        assertEquals(listOf("https://a.dev/x?y=1" to "https://a.dev/x?y=1"), links("See https://a.dev/x?y=1, then stop"))
+        assertEquals(listOf("https://a.dev/x" to "the page"), links("Open [the page](https://a.dev/x) now"))
+        assertEquals(listOf("https://a.dev/x" to "\u0627\u0644\u0635\u0641\u062d\u0629"), links("\u0627\u0641\u062a\u062d [\u0627\u0644\u0635\u0641\u062d\u0629](https://a.dev/x) \u0627\u0644\u0622\u0646"))
+        assertTrue(links("no address in src/app.ts").isEmpty())
+    }
+
     @Test fun `bold holds code`() {
         val t = Md.inline("**the folder `/root/work`** is new", androidx.compose.ui.graphics.Color.Gray)
         assertEquals("the folder /root/work is new", t.text)

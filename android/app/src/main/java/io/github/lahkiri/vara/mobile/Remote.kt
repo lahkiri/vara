@@ -134,7 +134,6 @@ fun proofLinesEn(receipt: JSONObject): List<String> {
     }
     val decisions = receipt.optJSONArray("decisions")
     if (decisions != null) for (i in decisions.length() - 1 downTo 0) lines += proofDecisionEn(decisions.getJSONObject(i))
-    if (receipt.optInt("waiting") > 0) lines += "${receipt.optInt("waiting")} approval(s) waiting now"
     return lines
 }
 
@@ -394,7 +393,7 @@ class RemoteTranscript(
                 if (cm.isNotEmpty() && items.any { it is ChatItem.User && it.key == "cm:$cm" }) {
                     val i = items.indexOfFirst { it.key == "cm:$cm" }
                     items[i] = (items[i] as ChatItem.User).copy(queued = false)
-                } else items += ChatItem.User(if (cm.isNotEmpty()) "cm:$cm" else k("u"), e.optString("text"), author = if (a != null && !a.optBoolean("owner")) a.optString("name") else null)
+                } else items += ChatItem.User(if (cm.isNotEmpty()) "cm:$cm" else k("u"), Attachments.withNames(e.optString("text"), e.optJSONArray("files").let { f -> List(f?.length() ?: 0) { f!!.optString(it) } }), author = if (a != null && !a.optBoolean("owner")) a.optString("name") else null)
             }
             "tool_start" -> {
                 endLive()

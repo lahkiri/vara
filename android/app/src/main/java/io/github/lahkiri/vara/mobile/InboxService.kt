@@ -20,6 +20,8 @@ import org.json.JSONObject
  */
 class InboxService : Service() {
     private var stream: EventStream? = null
+    /** What the line last said of itself. The app starts this service again each time it is opened: the note must not go back to "Connecting". */
+    @Volatile private var connected = false
     private val notes by lazy { InboxNotes(this, "h:") { stopSelf() } }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -29,11 +31,12 @@ class InboxService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val n = Notify.ongoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "")
+        val n = Notify.ongoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", connected)
         if (Build.VERSION.SDK_INT >= 34) startForeground(Notify.ONGOING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
         else startForeground(Notify.ONGOING_ID, n)
         if (stream == null) {
             stream = EventStream(app.client, "/api/inbox/events", null, { event, _, data -> notes.handle(event, data) }, { ok, _ ->
+                connected = ok
                 Notify.updateOngoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", ok)
                 // Back online: what was written offline goes now, in order.
                 if (ok && app.outbox.items().isNotEmpty()) for (why in app.flushOutbox()) Notify.message(this, "outbox:$why", getString(R.string.outbox_refused), why, null)

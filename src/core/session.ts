@@ -6,6 +6,7 @@ import { wholeObjective } from './proof.js'
 import type { Mode, Session, SessionKind } from './types.js'
 import { budgetFor, type VaraConfig } from '../config/config.js'
 import { detectVerifyCommand, readProjectInstructions } from './project.js'
+import { makeOwnFolder } from './own-folders.js'
 import { chatFolder, tooWide } from '../security/wide-folders.js'
 
 export const CreateSessionInput = z.object({
@@ -37,7 +38,7 @@ export function newSessionIdentity(exists: (id: string) => boolean = (id) => exi
   throw new Error('could not find a free session id')
 }
 
-export function createSession(input: CreateSessionInput, config: VaraConfig): Session {
+export function createSession(input: CreateSessionInput, config: VaraConfig, opts: { ownFolder?: boolean } = {}): Session {
   const now = new Date().toISOString()
   // A session must NEVER start with an empty requirement list: an empty list
   // would let `complete` pass with zero coverage (0/0 "verified"). If the user
@@ -45,7 +46,8 @@ export function createSession(input: CreateSessionInput, config: VaraConfig): Se
   const identity = newSessionIdentity()
   // Never a home, root or system folder: the whole machine would be in reach. Such a chat gets a folder of its own.
   const wide = tooWide(input.cwd)
-  const cwd = wide ? chatFolder(identity.id) : input.cwd
+  const own = !wide && !!opts.ownFolder
+  const cwd = wide ? chatFolder(identity.id) : own ? makeOwnFolder(input.cwd, input.objective, identity.id) : input.cwd
   const instructions = readProjectInstructions(cwd)
   const requirements = input.acceptance.length
     ? [...input.acceptance]
@@ -65,7 +67,8 @@ export function createSession(input: CreateSessionInput, config: VaraConfig): Se
       verifyCommand: input.verifyCommand || config.defaultVerifyCommand || detectVerifyCommand(cwd) || undefined,
       ...(instructions ? { instructions } : {}),
       cwd,
-      ...(wide ? { startedIn: input.cwd } : {}),
+      ...(wide || own ? { startedIn: input.cwd } : {}),
+      ...(own ? { ownFolder: true as const } : {}),
       model: input.model || config.provider.model,
       allowPublish: input.allowPublish ?? config.allowPublish,
       ...(input.auto ? { auto: true } : {}),

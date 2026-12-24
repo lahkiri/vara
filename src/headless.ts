@@ -1,4 +1,5 @@
 import type { VaraConfig } from './config/config.js'
+import { findModel } from './llm/registry.js'
 import { makeSessionRunner } from './core/runner-factory.js'
 import type { SessionRunner } from './core/runner.js'
 import { saveSession } from './core/store.js'
@@ -70,7 +71,7 @@ export async function driveHeadless(opts: {
         out(`  ${event.turns} turns, ${event.toolCalls} tool calls, ${Math.round(event.elapsedMs / 1000)}s\n`)
         out(
           event.costUsd === null || event.costUsd === undefined
-            ? '  cost: unknown (no usage or pricing available)\n'
+            ? `  cost: unknown (${findModel(session.config.model ?? '')?.pricing ? 'the provider reported no usage' : `no price is known for ${session.config.model}; to set it: vara providers price ${session.config.model} <in> <out>`})\n`
             : `  cost: ${formatUsd(event.costUsd)}${event.costPartial ? ' (partial — some calls unpriced)' : ''}\n`,
         )
       } else if (event.type === 'error') opts.err(`\n!! ${event.message}\n`)

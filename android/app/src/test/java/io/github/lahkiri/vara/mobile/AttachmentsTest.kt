@@ -23,6 +23,13 @@ class AttachmentsTest {
         assertEquals("empty", Attachments.refusal(listOf(pick("empty", 0))))
     }
 
+    @Test fun aMessageOfOnlyAPictureIsNeverAnEmptyBubble() {
+        assertEquals("\u2022 cat.png", Attachments.withNames("", listOf("cat.png")))
+        assertEquals("look\n\u2022 cat.png\n\u2022 a.pdf", Attachments.withNames("look", listOf("cat.png", "a.pdf")))
+        assertEquals("look", Attachments.withNames("look", emptyList()))
+        assertEquals("\u2022 cat.png", Attachments.displayText("(see the attached files)\n\n[attached files]\n<image id=\"0123456789abcdef.png\" name=\"cat.png\"/>"))
+    }
+
     @Test fun sniffingTrustsBytesNotNames() {
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47) + ByteArray(20)
         assertEquals("image/png", Attachments.sniffImage(png))

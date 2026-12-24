@@ -84,9 +84,14 @@ object Attachments {
         text = text.replace(Regex("(?s)<file (?:name|path)=\"[^\"]*\"[^>]*>.*?</file>"), "").trim()
         text = text.replace(Regex("\\[attached (?:image|file) [^\\]]*\\]"), "").trim()
         text = text.replace(Regex("\\[the same file is saved at [^\\]]*\\]"), "").trim()
+        // The host's own words for a message that was only files.
+        if (names.isNotEmpty() && text == "(see the attached files)") text = ""
         val lines = names.distinct().map { "• $it" }
         return listOf(text).filter { it.isNotEmpty() }.plus(lines).joinToString("\n").ifEmpty { content }
     }
+
+    /** A message as its writer sees it at once: the words, then a line for each file sent with it. Never an empty bubble. */
+    fun withNames(text: String, names: List<String>): String = (listOf(text).filter { it.isNotBlank() } + names.map { "• $it" }).joinToString("\n")
 
     fun sizeLabel(bytes: Long): String = when {
         bytes < 1024 -> "$bytes B"

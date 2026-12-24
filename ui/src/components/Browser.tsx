@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { api, ApiError, browserFrame } from '../api'
 import { buttonOf, editOf, escapeLeaves, FingerAsMouse, FingerAsTouch, InputLine, keyMeaning, place, wheelOf, type InputEvent } from '../browser-input'
+import { Seg } from './rows'
 import { fit, sameSize, sizeFor, watchFrames, type Line, type Size, type Watching } from '../browser-live'
 import { LangContext, useT, type Key } from '../i18n'
 import type { BrowserNow, BrowserState } from '../types'
@@ -11,7 +12,7 @@ import { Button, Icon, Menu, MenuItem } from './ui'
 import { pageZoom } from './Workbench'
 
 type T = ReturnType<typeof useT>
-type Act = { do: 'go'; url: string } | { do: 'back' | 'forward' | 'reload' | 'close' | 'newTab' | 'copy' } | { do: 'tab' | 'closeTab'; tab: number } | { do: 'dialog'; accept: boolean; text?: string } | { do: 'choose'; id: number; n: number }
+type Act = { do: 'go'; url: string } | { do: 'back' | 'forward' | 'reload' | 'close' | 'newTab' | 'copy' } | { do: 'tab' | 'closeTab'; tab: number } | { do: 'dialog'; accept: boolean; text?: string } | { do: 'choose'; id: number; n: number } | { do: 'view'; view: 'phone' | 'computer' }
 type Box = { width: number; height: number }
 
 const base = (sessionId: string): string => `/api/sessions/${encodeURIComponent(sessionId)}/browser`
@@ -622,6 +623,7 @@ export function BrowserPanel({ state, line, resting, typing, busy, error, onHold
             </>
           )}
         </Menu>
+        {state.view ? <Seg value={state.view} options={(['phone', 'computer'] as const).map((x) => ({ value: x, label: t(`pv_${x}` as Key) }))} onChange={(view) => act({ do: 'view', view })} label={t('bw_view')} /> : null}
       </div>
       {stage}
       <footer className="bw-foot">
@@ -709,7 +711,6 @@ export function Browser({ sessionId, focused, take, onTook }: { sessionId: strin
   /** This device decides the page's size: it took the browser, or was the last one used. */
   const [mine, setMine] = useState(false)
   const asked = useRef<Size | null>(null)
-  const got = useRef(false)
   const sink = useRef<HTMLTextAreaElement>(null)
   const address = useRef<HTMLInputElement>(null)
   const held = state?.holder === 'person'
@@ -737,7 +738,6 @@ export function Browser({ sessionId, focused, take, onTook }: { sessionId: strin
   const hold = async (on: boolean): Promise<void> => {
     const want = on ? size() : null
     asked.current = want
-    got.current = false
     setMine(on)
     if (await send(() => api<BrowserState>('POST', `${base(sessionId)}/control`, { hold: on, ...(want ? { size: want } : {}) }))) setRead('')
   }
@@ -754,23 +754,18 @@ export function Browser({ sessionId, focused, take, onTook }: { sessionId: strin
     void hold(true)
   }, [take, ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The page is as large as the panel of the one who uses it: again after a resize, a turn of the phone, the keyboard.
+  // The room this panel has, told while this device holds it. It says how much of the page is seen; whether it is a
+  // phone's page or a computer's is the person's choice alone (`view`). Told late, after giving it back, it does nothing.
   useEffect(() => {
-    if (!mine || !held || !open || !state) return
-    if (asked.current) {
-      if (sameSize(asked.current, state.size)) got.current = true
-      // It had this device's size and has another one now: they went on elsewhere. Two devices must not pull at it.
-      else if (got.current) return void ((asked.current = null), (got.current = false), setMine(false))
-    }
-    const want = size()
-    if (!want || sameSize(want, state.size) || (asked.current && sameSize(want, asked.current))) return
+    if (!mine || !held || !open) return
+    const room = size()
+    if (!room || (asked.current && sameSize(room, asked.current))) return
     const id = setTimeout(() => {
-      asked.current = want
-      got.current = false
-      void api<BrowserState>('POST', `${base(sessionId)}/control`, { hold: true, size: want }).then(keep).catch(() => (asked.current = null))
+      asked.current = room
+      void api<{ state: BrowserState }>('POST', `${base(sessionId)}/act`, { do: 'room', size: room }).then((r) => keep(r.state)).catch(() => (asked.current = null))
     }, 220)
     return () => clearTimeout(id)
-  }, [mine, held, open, state?.size, size, sessionId, keep]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mine, held, open, size, sessionId, keep])
   useEffect(() => {
     if (!held && state) setMine(false)
   }, [held]) // eslint-disable-line react-hooks/exhaustive-deps

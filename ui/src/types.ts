@@ -57,6 +57,8 @@ export interface HostFeatures {
 }
 
 export interface ModelsInfo {
+  /** Those that see pictures. */
+  sees?: string[]
   provider: string
   current: string
   allowed: string[] | 'any'
@@ -505,7 +507,7 @@ export interface ModeRow {
 }
 
 export interface SettingsState {
-  agent: { autoIntent: boolean; defaultMode: 'plan' | 'build'; shellApproval: 'risky' | 'all' | 'off'; privacy?: 'ask' | 'block' | 'open'; approvalTimeoutMin?: number; otherChats?: 'off' | 'workspace' | 'all'; cheapModel: string; browser: boolean; desktop: boolean; webSearch: { enabled: boolean; fetch: boolean; providers: string[] } }
+  agent: { autoIntent: boolean; defaultMode: 'plan' | 'build'; shellApproval: 'risky' | 'all' | 'off'; privacy?: 'ask' | 'block' | 'open'; approvalTimeoutMin?: number; otherFiles?: boolean; ownFolder?: boolean; otherChats?: 'off' | 'workspace' | 'all'; cheapModel: string; browser: boolean; desktop: boolean; webSearch: { enabled: boolean; fetch: boolean; providers: string[] } }
   defaultVerifyCommand: string
   allowPublish: boolean
   swarm: { maxTasks: number; maxParallel: number; maxModelCalls: number; maxCostUsd: number | null; /** The most this VARA carries; older hosts do not say. */ most?: { tasks: number; parallel: number } }
@@ -667,6 +669,8 @@ export interface BrowserState {
   account: string
   accounts: string[]
   size: import('./browser-live').Size
+  /** Laid out as on a phone or a computer: chosen by the person, kept until chosen again. */
+  view?: 'phone' | 'computer'
   dialog?: { type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; value?: string }
   /** A menu of the page, shown here because Chrome draws it outside the page. x and y are shares of the page. */
   menu?: { id: number; x: number; y: number; options: Array<{ n: number; text: string; on: boolean; off: boolean }> }

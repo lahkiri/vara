@@ -5,7 +5,7 @@ import type { ChatItem } from './transcript'
  * words. Pure and tested. Reads that follow each other become one step; a finished run folds into one line.
  */
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>
-export type StepKind = 'read' | 'find' | 'change' | 'add' | 'delete' | 'run' | 'web' | 'agents' | 'plan' | 'ask' | 'done' | 'tool' | 'outside'
+export type StepKind = 'read' | 'find' | 'change' | 'add' | 'delete' | 'run' | 'web' | 'page' | 'browser' | 'agents' | 'plan' | 'ask' | 'done' | 'tool' | 'outside'
 
 export interface Step {
   kind: StepKind
@@ -33,7 +33,7 @@ const KIND: Record<string, StepKind> = {
   grep: 'find', glob: 'find', session_search: 'find',
   edit_file: 'change', apply_patch: 'change', write_file: 'add', delete_file: 'delete',
   shell: 'run', process: 'run', preview: 'run',
-  web_search: 'web', web_fetch: 'web', browser: 'web',
+  web_search: 'web', web_fetch: 'page', browser: 'browser',
   delegate: 'agents', outside_agent: 'outside', todo: 'plan', plan: 'plan', ask_user: 'ask', complete: 'done',
 }
 
@@ -88,8 +88,9 @@ export function stepOf(item: ToolItem, running: boolean): Step {
     return { ...step, subject: text(a['command']) || text(a['action']) || item.name, ...(result ? { result } : {}) }
   }
   if (kind === 'find') return { ...step, subject: text(a['pattern']) || text(a['query']) }
-  if (item.name === 'browser' && !text(a['url'])) return { ...step, kind: 'tool', subject: `browser, ${text(a['action']).replace('_', ' ')}` }
-  if (kind === 'web') return { ...step, subject: text(a['query']) || text(a['url']) || (text(a['action']) === 'open' ? '' : text(a['action']).replace('_', ' ')) }
+  if (kind === 'web') return { ...step, subject: text(a['query']) }
+  if (kind === 'page') return { ...step, subject: text(a['url']) }
+  if (kind === 'browser') return { ...step, subject: `${text(a['action']).replace(/_/g, ' ')} ${text(a['url'])}`.trim() }
   if (kind === 'read') return { ...step, subject: base(path) }
   if (kind === 'outside') return { ...step, subject: text(a['agent']) ? `@${text(a['agent']).replace(/^@/, '')}` : text(a['run']) }
   if (kind === 'tool') return { ...step, subject: item.name.replace(/^mcp__([^_]+(?:[-_][^_]+)*)__/, '$1: ').replace(/_/g, ' ') }

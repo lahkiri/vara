@@ -47,7 +47,7 @@ import io.github.lahkiri.vara.mobile.R
  * button. Limits are enforced here and again where the file is read and sent.
  */
 @Composable
-fun Attachments(picks: List<PickedFile>, onChange: (List<PickedFile>) -> Unit, bar: @Composable (clip: @Composable () -> Unit) -> Unit) {
+fun Attachments(picks: List<PickedFile>, onChange: (List<PickedFile>) -> Unit, model: String = "", bar: @Composable (clip: @Composable () -> Unit) -> Unit) {
     val ctx = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
     val tooMany = stringResource(R.string.attach_too_many)
@@ -72,6 +72,8 @@ fun Attachments(picks: List<PickedFile>, onChange: (List<PickedFile>) -> Unit, b
     }
     Column(Modifier.fillMaxWidth()) {
         if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.failed, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        // Said before it is sent, not found out afterwards.
+        if (model.isNotBlank() && picks.any { it.mime?.startsWith("image/") == true } && !Limits.visionLikely(model)) Text(stringResource(R.string.attach_blind, model.substringAfterLast('/')), style = MaterialTheme.typography.bodySmall, color = Vara.colors.waiting, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (picks.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),

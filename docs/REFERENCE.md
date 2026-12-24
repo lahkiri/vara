@@ -93,6 +93,7 @@ In the browser: `Ctrl K` finds anything, `Ctrl .` shows or hides the work beside
 | `vara serve` | Run as a service on a server ([more](DEPLOYMENT.md)) |
 | `vara settings` | The settings screen |
 | `vara providers` | Providers, keys and which models work |
+| `vara providers price <model> <in> <out>` | What a model costs, in dollars per million tokens, when nobody published it. `off` forgets it |
 | `vara secret set\|list\|delete <NAME>` | Keys and tokens in the encrypted vault |
 | `vara config show\|init` | Print the settings file, or write a default one |
 | `vara connectors list\|add\|remove` | Ready-made connections |

@@ -126,8 +126,7 @@
     <string name="ap_edited">edited by you</string>
     <string name="ap_by_rule">by your remembered rule</string>
     <string name="pf_evidence">%1$d of %2$d checks passed</string>
-    <string name="pf_decision">%1$s, waited %2$s, %3$s, %4$s, %5$s</string>
-    <string name="pf_waiting_now">%1$d approval(s) waiting now</string>
+    <string name="pf_waited">waited %1$s</string>
     <string name="edit_command">Command</string>
     <string name="edit_content">Content</string>
     <string name="edit_new_text">New text</string>
@@ -507,12 +506,19 @@
     <string name="ag_chats_off">Off</string>
     <string name="ag_chats_workspace">Same workspace</string>
     <string name="ag_chats_all">All chats</string>
+    <string name="ag_chats_all_files">All chats and their files</string>
+    <string name="ag_chats_body">Whether the agent may read your other chats here, and their files. It holds for every chat on this host. Files are only read; private ones (keys, .env) never.</string>
+    <string name="ag_chats_saved">Other chats: %1$s</string>
+    <string name="ag_chat_files">And the files of those chats</string>
+    <string name="ag_chat_files_help">To read only. Private files (keys, .env) never.</string>
+    <string name="ag_own_folder">A folder for every new chat</string>
+    <string name="ag_own_folder_help">Its files stay apart from those of other chats. Off: new chats work in the open folder.</string>
     <string name="ag_verify">Verify command</string>
     <string name="ag_verify_help">Runs before a task may finish, for example npm test. Empty = none.</string>
     <string name="ag_cheap">Cheaper model</string>
     <string name="ag_cheap_help">Used for chat, questions and sub-agents. Empty = always the session model.</string>
     <string name="ag_browser">Browser tool</string>
-    <string name="ag_browser_help">Lets the agent drive an isolated browser on that machine. Every site must be approved; passwords are never typed.</string>
+    <string name="ag_browser_help">VARA\'s own browser, which you can watch and take over. You approve each site, and VARA never types passwords.</string>
     <string name="ag_web">Web search</string>
     <string name="ag_web_help">Lets the agent search the live internet. Results are treated as untrusted text.</string>
     <string name="ag_web_fetch">Read web pages</string>
@@ -1029,7 +1035,9 @@
     <string name="sp_add">Added</string>
     <string name="sp_delete">Deleted</string>
     <string name="sp_run">Ran</string>
-    <string name="sp_web">Opened</string>
+    <string name="sp_web">Searched the web for</string>
+    <string name="sp_page">Read the page</string>
+    <string name="sp_browser">In the browser:</string>
     <string name="sp_agents">Worked with agents</string>
     <string name="sp_ask">Asked you</string>
     <string name="sp_running">working</string>
@@ -1510,4 +1518,16 @@
         <item quantity="one">%1$d open tab</item>
         <item quantity="other">%1$d open tabs</item>
     </plurals>
+    <string name="fx_outside_box">A copy of this project, in a container that cannot see your other files</string>
+    <string name="fx_outside_copy">A copy of this project. The program itself runs with the rights of your account</string>
+    <string name="fx_outside_net">Whatever this program connects to</string>
+    <string name="fx_outside_leaves">What it reads of the copy goes to the service it uses, under its own terms</string>
+    <string name="fx_outside_undo">Its changes: yes (Changes). What it used up or sent: no</string>
+    <string name="fx_touches_browser">VARA\'s own browser, with the sign-ins it keeps for that site</string>
+    <string name="fx_touches_clean_browser">A browser that is signed in nowhere</string>
+    <string name="fx_leaves_browser">What the agent types or presses there; sending, buying and deleting ask again</string>
+    <string name="fx_undo_browser">Close the browser at any time</string>
+    <string name="bw_view_phone">Phone page</string>
+    <string name="bw_view_computer">Computer page</string>
+    <string name="attach_blind">%1$s cannot see pictures. The file is kept for the agent, but it will not know what it shows. Choose a model that sees below.</string>
 </resources>

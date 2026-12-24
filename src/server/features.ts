@@ -89,4 +89,5 @@ export function brandPage(html: string, hints: HostedHints): string {
 }
 
 /** The browser tool is on unless somebody turned it off; on a host whose operator owns the settings, unless they turned it on. */
-export const browserOn = (agent: { browser?: boolean | undefined }): boolean => !disabledFeatures().has('browser') && (agent.browser ?? !disabledFeatures().has('expert'))
+export const browserOn = (agent: { browser?: boolean | undefined; browserSet?: boolean | undefined }): boolean =>
+  !disabledFeatures().has('browser') && (agent.browser === true || (agent.browserSet ? false : !disabledFeatures().has('expert')))

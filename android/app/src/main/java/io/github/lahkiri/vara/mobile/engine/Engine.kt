@@ -371,7 +371,11 @@ class Engine(
         val tools = Tools.forMode(m.mode, browser).joinToString(", ") { it.name }
         return buildString {
             append("You are VARA, a coding and writing agent running inside the VARA app on the user's Android phone. ")
+            append("This is VARA ${io.github.lahkiri.vara.mobile.BuildConfig.VERSION_NAME}; the model writing your words is ${m.model}. ")
             append("You work in this session's private folder only; paths are relative to it. Your tools: $tools. ")
+            if (browser && m.mode != "plan") append("You have a real browser, the browser tool: the user watches it live in this session's Browser tab and can take it over. When they say browser, use it at once; never say you have none. web_fetch only reads a page as text and opens nothing they can see. ")
+            append("A file the user attached lies in this session's folder at the path the message names: use it there, do not search for it. ")
+            append(if (visionLikely(m.model)) "You see attached pictures. " else "This model is not known to see pictures: if one matters, say so plainly and suggest choosing a model that can, instead of looking for the file. ")
             if (fullAgentHere()) {
                 append("The full VARA, with shell, npm, git and tests, is on this same phone, and this conversation goes on in it by itself once your turn ends. ")
                 append("If a task needs a command, say so in one sentence and stop: the full VARA does it with the user's next message. Never send them to a menu, a setting or a computer for it. ")

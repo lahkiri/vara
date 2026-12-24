@@ -1,4 +1,5 @@
 import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from '../core/swarm.js'
+import { ownFolderOn } from '../core/own-folders.js'
 import { browserOn } from './features.js'
 import { providerProblem, toolProblem } from '../core/problem.js'
 import { findModel } from '../llm/registry.js'
@@ -396,7 +397,15 @@ export class Manager {
         if (action === 'remove') return removeModel(c, name, id)
         if (!c.providers[name]?.models[id]) throw new Error('No such model.')
         if (action === 'context') {
-          const patch: { contextWindow?: number | null; maxOutputTokens?: number | null } = {}
+          const patch: Parameters<typeof setModelContext>[3] = {}
+          if ('price' in body) {
+            const p = body['price'] as { input?: unknown; output?: unknown } | null
+            const usd = (v: unknown): number => {
+              if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100_000) throw new Error('Price: dollars per million tokens, in and out (e.g. 0.27 and 1.1).')
+              return v
+            }
+            patch.price = p === null ? null : { input: usd(p?.input), output: usd(p?.output) }
+          }
           if ('contextWindow' in body) patch.contextWindow = body['contextWindow'] === null ? null : (int(body['contextWindow'], 512, 20_000_000) ?? (() => { throw new Error('Context window: a whole number of tokens (e.g. 128000).') })())
           if ('maxOutputTokens' in body) patch.maxOutputTokens = body['maxOutputTokens'] === null ? null : (int(body['maxOutputTokens'], 16, 2_000_000) ?? (() => { throw new Error('Max output: a whole number of tokens.') })())
           return setModelContext(c, name, id, patch)
@@ -431,7 +440,7 @@ export class Manager {
     const c = this.d.config()
     const b = (k: 'task' | 'goal') => ({ maxTurns: c.budgets[k].maxTurns, maxMinutes: Math.round(c.budgets[k].maxDurationMs / MIN), maxModelCalls: c.budgets[k].maxModelCalls })
     return {
-      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, privacy: c.agent.privacy, approvalTimeoutMin: c.agent.approvalTimeoutMin, otherChats: c.agent.otherChats, cheapModel: c.agent.cheapModel, browser: browserOn(c.agent), desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
+      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, privacy: c.agent.privacy, approvalTimeoutMin: c.agent.approvalTimeoutMin, otherChats: c.agent.otherChats, otherFiles: c.agent.otherFiles, ownFolder: ownFolderOn(c), cheapModel: c.agent.cheapModel, browser: browserOn(c.agent), desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
       defaultVerifyCommand: c.defaultVerifyCommand,
       allowPublish: c.allowPublish,
       swarm: { maxTasks: c.swarm.maxTasks, maxParallel: c.swarm.maxParallel, maxModelCalls: c.swarm.maxModelCalls, maxCostUsd: c.swarm.maxCostUsd, most: { tasks: MAX_SWARM_TASKS, parallel: MAX_SWARM_PARALLEL } },
@@ -449,7 +458,9 @@ export class Manager {
         if (agent) {
           n = { ...n, agent: { ...n.agent } }
           if (typeof agent['autoIntent'] === 'boolean') n.agent.autoIntent = agent['autoIntent']
-          if (typeof agent['browser'] === 'boolean') n.agent.browser = agent['browser']
+          if (typeof agent['otherFiles'] === 'boolean') n.agent.otherFiles = agent['otherFiles']
+          if (typeof agent['ownFolder'] === 'boolean') n.agent.ownFolder = agent['ownFolder']
+          if (typeof agent['browser'] === 'boolean') Object.assign(n.agent, { browser: agent['browser'], browserSet: true })
           if (typeof agent['desktop'] === 'boolean') n.agent.desktop = agent['desktop']
           const ws = agent['webSearch'] as Record<string, unknown> | undefined
           if (ws) {

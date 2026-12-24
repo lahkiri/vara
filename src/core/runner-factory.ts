@@ -4,7 +4,7 @@ import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
 import { budgetFor } from '../config/config.js'
 import { limitOf } from './budget.js'
-import { contextSettingsFor, thinkingFor, visionFor } from '../config/providers.js'
+import { contextSettingsFor, thinkingFor, visionFor, visionModels } from '../config/providers.js'
 import { previewTool } from '../tools/preview-tool.js'
 import { makeBrowserTool } from '../tools/browser-tool.js'
 import { browsers } from '../browser/chats.js'
@@ -95,6 +95,7 @@ export function makeSessionRunner(opts: {
       swarm: () => config().swarm,
       ...(!s.participant && !disabledFeatures().has('outside') ? { outside: () => config().outside.agents } : {}),
       vision: (m) => visionFor(config(), m),
+      visionModels: () => visionModels(config()),
       ...(opts.applyConfig ? { admin: makeAdminPort({
               session: s,
               config,
@@ -113,7 +114,7 @@ export function makeSessionRunner(opts: {
                 ...(opts.onShared ? { onShared: opts.onShared } : {}),
               },
             }) as AdminPort, interactive: true } : opts.interactive ? { interactive: true } : {}),
-      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(browserOn(config().agent) && (opts.applyConfig || config().agent.browser) ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
+      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(browserOn(config().agent) ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
       ...(opts.applyConfig && !s.participant && browserOn(config().agent)
         ? {
             openBrowser: async () => {

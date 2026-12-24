@@ -1,9 +1,11 @@
 import { mkdtemp, rm } from 'node:fs/promises'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { Provider, ProviderRequest, ProviderEvent } from '../src/llm/provider.js'
 import { DEFAULT_CONFIG } from '../src/config/config.js'
+import { sessionLog } from '../src/core/event-log.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
@@ -26,11 +28,11 @@ afterAll(async () => {
   for (const c of cleanup) await c()
 })
 
-async function setup(model: string) {
+async function setup(model: string, agent: Partial<typeof DEFAULT_CONFIG.agent> = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'vara-ah-'))
   const work = await mkdtemp(join(tmpdir(), 'vara-aw-'))
   const provider = new Recorder()
-  const cfg = { ...DEFAULT_CONFIG, provider: { ...DEFAULT_CONFIG.provider, model } }
+  const cfg = { ...DEFAULT_CONFIG, provider: { ...DEFAULT_CONFIG.provider, model }, agent: { ...DEFAULT_CONFIG.agent, ...agent } }
   const host = new VaraHost({ config: () => cfg, provider: () => provider, hub: new McpHub(), access: new AccessStore(join(dir, 'host')), cwd: work })
   const ownerToken = newOwnerToken()
   const server: RunningServer = await startServer({ host, ownerToken, port: 0, limits: { failures: 10_000, joins: 10_000 } })
@@ -74,6 +76,17 @@ async function setup(model: string) {
 }
 
 describe('web attachments', () => {
+  it('a picture alone starts a chat, and whoever watches is told its name', async () => {
+    const t = await setup('gpt-4o')
+    const up = await t.call('/api/uploads', t.ownerToken, { raw: PNG, name: 'shot.png' })
+    const created = await t.call('/api/sessions', t.ownerToken, { json: { message: '', attachments: [up.body.id] } })
+    expect(created.status).toBe(200)
+    await t.waitIdle(created.body.id)
+    expect(t.provider.requests[0]!.messages.some((m) => m.images?.length)).toBe(true)
+    const said = sessionLog(created.body.id).recent().find((r) => r.event.type === 'message')
+    expect(said?.event).toMatchObject({ text: '', files: ['shot.png'] })
+    expect((await t.call('/api/sessions', t.ownerToken, { json: { message: '' } })).status).toBe(400)
+  })
   it('upload → create: a vision model receives the image block, and the transcript only holds a marker', async () => {
     const t = await setup('gpt-4o')
     const up = await t.call('/api/uploads', t.ownerToken, { raw: PNG, name: 'shot.png' })
@@ -109,7 +122,7 @@ describe('web attachments', () => {
     await t.waitIdle(created.body.id)
     const msgs = t.provider.requests[0]!.messages
     expect(msgs.some((m) => m.images?.length)).toBe(false)
-    expect(msgs.find((m) => m.content.includes('cannot view images'))).toBeTruthy()
+    expect(msgs.find((m) => m.content.includes('cannot see pictures'))).toBeTruthy()
   })
 
   it('text files are inlined, binary files are stored, and an upload can be used once', async () => {
@@ -185,5 +198,37 @@ describe('web attachments', () => {
     expect(pup.status).toBe(200)
     const stolen = await t.call(`/api/sessions/${sid}/messages`, t.ownerToken, { json: { text: 'hi', attachments: [pup.body.id] } })
     expect(stolen.status).toBe(400)
+  })
+})
+
+describe('attached files are where they belong', () => {
+  it('in the chat\'s own folder under their names, listed, told to the model with their place, and removable', async () => {
+    const t = await setup('gpt-3.5-turbo', { ownFolder: true })
+    const ids: string[] = []
+    for (const [name, raw] of [['my shot.png', PNG], ['my shot.png', PNG], ['prices.csv', Buffer.from('a,b\n1,2\n')], ['clip.mp4', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(40)])]] as const) ids.push((await t.call('/api/uploads', t.ownerToken, { raw, name })).body.id)
+    const made = await t.call('/api/sessions', t.ownerToken, { json: { message: 'look at these', attachments: ids } })
+    const view = await t.waitIdle(made.body.id)
+    expect(readdirSync(join(view.folder, 'uploads')).sort()).toEqual(['clip.mp4', 'my shot (2).png', 'my shot.png', 'prices.csv'])
+    expect(readFileSync(join(view.folder, 'uploads', 'prices.csv'), 'utf8')).toBe('a,b\n1,2\n')
+    const told = t.provider.requests[0]!.messages.map((m) => m.content).join('\n')
+    expect(told).toContain('saved at uploads/my shot.png')
+    expect(told).toContain('Do not look for it anywhere else')
+    expect(told).toContain('<file name="prices.csv" path="uploads/prices.csv"')
+    expect(told).toContain('saved at uploads/clip.mp4')
+    const list = (await t.call(`/api/sessions/${view.id}/attachments`, t.ownerToken)).body as Array<{ id: string; name: string; path: string; there: boolean; mime: string }>
+expect(list.map((f) => f.path).sort()).toEqual(['uploads/clip.mp4', 'uploads/my shot (2).png', 'uploads/my shot.png', 'uploads/prices.csv'])
+    expect(list.every((f) => f.there)).toBe(true)
+    expect((await t.call(`/api/sessions/${view.id}/attachments/${list[0]!.id}`, t.ownerToken, { method: 'DELETE' })).status).toBe(200)
+    expect(existsSync(join(view.folder, list[0]!.path))).toBe(false)
+    expect((await t.call(`/api/sessions/${view.id}/attachments`, t.ownerToken)).body).toHaveLength(3)
+    const guest = await t.guest('collaborator')
+    expect((await t.call(`/api/sessions/${view.id}/attachments`, guest)).status).toBe(404)
+  })
+
+  it('refuses what it cannot take in words that say why', async () => {
+    const t = await setup('gpt-4o')
+    const empty = await t.call('/api/uploads', t.ownerToken, { raw: Buffer.alloc(0), name: 'nothing.txt' })
+    expect(empty.status).toBe(400)
+    expect(empty.body.error).toContain('the file is empty')
   })
 })

@@ -92,6 +92,10 @@ data class HostAgentSettings(
     val contextWindow: Long?, val contextReserve: Long,
     /** The largest team this host carries (4 and 3 on hosts that do not say). */
     val swarmMostTasks: Int = 4, val swarmMostParallel: Int = 3,
+    /** With [otherChats]: their files too, to read. */
+    val otherFiles: Boolean = false,
+    /** Every new session gets a folder of its own. Null on hosts that do not know it. */
+    val ownFolder: Boolean? = null,
 )
 
 data class HostPreset(val name: String, val label: String, val type: String, val baseUrl: String, val keyless: Boolean, val note: String, val added: Boolean)
@@ -503,6 +507,8 @@ object ManageParse {
             approvalTimeoutMin = if (a.has("approvalTimeoutMin")) a.optInt("approvalTimeoutMin") else 15,
             otherChats = a.str("otherChats").ifBlank { "off" },
             cheapModel = a.str("cheapModel"),
+            otherFiles = a.optBoolean("otherFiles"),
+            ownFolder = if (a.has("ownFolder")) a.optBoolean("ownFolder") else null,
             browser = a.optBoolean("browser"),
             desktop = a.optBoolean("desktop"),
             webSearch = ws.optBoolean("enabled"),

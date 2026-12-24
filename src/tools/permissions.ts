@@ -257,7 +257,7 @@ export interface Denial {
 }
 
 export function checkToolAllowed(tool: Tool<never>, mode: Mode): Denial {
-  if (mode === 'plan' && !tool.readonly) {
+  if (mode === 'plan' && !tool.readonly && !tool.anytime) {
     return { denied: true, reason: PLAN_DENIED_TOOL_HINT }
   }
   return { denied: false, reason: '' }

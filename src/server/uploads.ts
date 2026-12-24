@@ -36,7 +36,7 @@ export class Uploads {
     this.sweep(now)
     const mine = [...this.items.values()].filter((e) => e.who === who).length
     if (mine >= MAX_PENDING_PER_PRINCIPAL) throw new Error('too many files waiting — send your message first')
-    const staged = Buffer.isBuffer(file) ? await stage(prepareAttachment(name, file), this.dir) : await stageFile(name, file.path, this.dir ? { dir: this.dir } : {})
+    const staged = Buffer.isBuffer(file) ? await stage(prepareAttachment(name, file), this.dir, file) : await stageFile(name, file.path, this.dir ? { dir: this.dir } : {})
     const id = `u_${randomBytes(9).toString('base64url')}`
     this.items.set(id, { who, staged, at: now })
     return { id, name: staged.name, kind: staged.kind, size: staged.size, ...(staged.mime ? { mime: staged.mime } : {}), ...(staged.note ? { note: staged.note } : {}) }

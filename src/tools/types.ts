@@ -44,6 +44,8 @@ export interface ToolContext {
   smartRead?: boolean
   /** Full text of tool outputs that were shortened (for the `tool_output` tool). */
   outputs?: { get(id: string): Promise<string | null> }
+  /** Every tool with its state in this very turn (core/self.ts). */
+  toolsNow?: () => import('../core/self.js').ToolNow[]
   /** Skills available to this session (for the `skill` tool). */
   skills?: Array<{ name: string; description: string; body: string }>
   /** Tools this turn may use that were not sent with the request (tools/shelf.ts). */
@@ -82,6 +84,8 @@ export interface Tool<A = unknown> {
   schema: z.ZodType
   /** True when the tool cannot change anything (allowed in plan mode). */
   readonly: boolean
+  /** Touches no file of the project and asks for itself before it sends anything: also offered while planning and answering. */
+  anytime?: boolean
   /** Raw JSON Schema for the arguments (MCP tools bring their own; zod is skipped). */
   jsonSchema?: Record<string, unknown>
   /** True for tools served by an MCP server. */

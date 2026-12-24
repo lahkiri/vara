@@ -6,7 +6,8 @@ import { z } from 'zod'
 import { configFile } from './paths.js'
 import { configRef, CONFIG_REF_EXPECTATION } from './refs.js'
 import type { Budget } from '../core/types.js'
-import { ensureProviders } from './providers.js'
+import { activeProviderName, ensureProviders } from './providers.js'
+import { setOwnPrices, type ModelPricing } from '../llm/registry.js'
 
 /** The colours a custom agent's tag can have (named, so every screen draws them from its own palette). */
 export const AGENT_COLORS = ['blue', 'green', 'purple', 'orange', 'red', 'teal', 'pink', 'yellow', 'gray'] as const
@@ -25,6 +26,9 @@ export const ModelEntrySchema = z.object({
   reasoning: z.boolean().optional(),
   /** The model accepts images (provider list or the user's override); unset = guessed from the id. */
   vision: z.boolean().optional(),
+  /** Dollars per million tokens: typed by the person, or from the provider's own list. Nobody guesses one. */
+  price: z.object({ input: z.number().min(0).max(100_000), output: z.number().min(0).max(100_000), cached: z.number().min(0).max(100_000).optional() }).optional(),
+  priceSource: z.enum(['manual', 'discovered']).optional(),
   /** ok = last test call succeeded, fail = it failed, unknown = never tested. */
   status: z.enum(['ok', 'fail', 'unknown']).default('unknown'),
   statusDetail: z.string().optional(),
@@ -203,6 +207,8 @@ export const AgentSchema = z.object({
   /** Offer the `browser` tool: VARA's own browser, which the person can watch and take over. Every new site asks.
    *  Unset: on, except where an operator holds the settings (features.ts, browserOn). */
   browser: z.boolean().optional(),
+  /** The owner turned that switch. Until 0.9.2-beta.61 every saved file held `false`, though nobody had chosen it. */
+  browserSet: z.boolean().optional(),
   /** Offer the `desktop` tool (screen, mouse and keyboard). Off until the owner turns it on; still asks once per session. */
   desktop: z.boolean().default(false),
   /**
@@ -210,6 +216,10 @@ export const AgentSchema = z.object({
    * chat's messages costs tokens); workspace: chats in the same workspace; all: every chat on this machine.
    */
   otherChats: z.enum(['off', 'workspace', 'all']).default('off'),
+  /** With `otherChats`: the files in those chats' folders too, to read (never private ones). */
+  otherFiles: z.boolean().default(false),
+  /** A folder for every new chat (core/own-folders.ts). Unset: on in the phone's Linux, off elsewhere. */
+  ownFolder: z.boolean().optional(),
   /**
    * Names the owner lets back into the agent's shell although VARA uses them itself (security/shell-env.ts), e.g.
    * OPENAI_API_KEY for a project whose tests call the API. Owner only; never VARA_* credentials.
@@ -381,7 +391,7 @@ export async function loadConfig(): Promise<VaraConfig> {
   if (!parsed.success) {
     throw new Error(`Invalid config at ${configFile}: ${parsed.error.issues.map((i) => i.message).join('; ')}`)
   }
-  return ensureProviders(withoutOldDefaults(parsed.data))
+  return withPrices(ensureProviders(withoutOldDefaults(parsed.data)))
 }
 
 /**
@@ -401,7 +411,21 @@ export function withoutOldDefaults(c: VaraConfig): VaraConfig {
   }
 }
 
+/** Costs are worked out far from the settings: the prices known here are handed over whenever settings are read or written. */
+function withPrices(c: VaraConfig): VaraConfig {
+  // The provider in use comes last: its price holds when two sell a model under one name.
+  const inUse = activeProviderName(c)
+  const list = Object.entries(c.providers).sort(([a], [b]) => Number(a === inUse) - Number(b === inUse))
+  const prices: Array<[string, ModelPricing]> = []
+  for (const [, p] of list)
+    for (const [id, m] of Object.entries(p.models))
+      if (m.price) prices.push([id, { inputPer1M: m.price.input, outputPer1M: m.price.output, ...(m.price.cached !== undefined ? { cachedInputPer1M: m.price.cached } : {}) }])
+  setOwnPrices(prices)
+  return c
+}
+
 export async function saveConfig(config: VaraConfig): Promise<void> {
+  withPrices(config)
   await mkdir(dirname(configFile), { recursive: true })
   await writeFile(configFile, JSON.stringify(config, null, 2), 'utf8')
 }

@@ -60,6 +60,20 @@ function outputOf(m: Record<string, unknown>): number | undefined {
   return num(m['max_completion_tokens']) ?? num(m['max_output_tokens']) ?? num(m['max_tokens']) ?? num(top?.['max_completion_tokens'])
 }
 
+/** Some lists carry prices, in dollars per token as text (OpenRouter's shape). Nothing that is not plainly a price counts. */
+function priceIn(m: Record<string, unknown>): { input: number; output: number; cached?: number } | null {
+  const p = m['pricing']
+  if (!p || typeof p !== 'object') return null
+  const usd = (k: string): number | undefined => {
+    const v = (p as Record<string, unknown>)[k]
+    const n = typeof v === 'string' && v.trim() ? Number(v) : NaN
+    // Per token: a whole cent for one would be another unit.
+    return n >= 0 && n < 0.01 ? Math.round(n * 1e12) / 1e6 : undefined
+  }
+  const [input, output, cached] = [usd('prompt'), usd('completion'), usd('input_cache_read')]
+  return input === undefined || output === undefined ? null : { input, output, ...(cached !== undefined ? { cached } : {}) }
+}
+
 /** Pure parser (exported for tests): `/models` response body → models. */
 export function parseModelList(body: unknown): FoundModel[] {
   const list = Array.isArray(body)
@@ -86,7 +100,8 @@ export function parseModelList(body: unknown): FoundModel[] {
     const arch = m['architecture']
     const modalities = arch && typeof arch === 'object' ? (arch as Record<string, unknown>)['input_modalities'] : undefined
     const vision = Array.isArray(modalities) ? modalities.includes('image') : undefined
-    out.push({ id, ...(contextWindow ? { contextWindow } : {}), ...(maxOutputTokens ? { maxOutputTokens } : {}), ...(reasoning !== undefined ? { reasoning } : {}), ...(vision !== undefined ? { vision } : {}) })
+    const price = priceIn(m)
+    out.push({ id, ...(price ? { price } : {}), ...(contextWindow ? { contextWindow } : {}), ...(maxOutputTokens ? { maxOutputTokens } : {}), ...(reasoning !== undefined ? { reasoning } : {}), ...(vision !== undefined ? { vision } : {}) })
   }
   return out.sort((a, b) => a.id.localeCompare(b.id))
 }

@@ -111,6 +111,7 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs, private v
             PhoneDesk(
                 browser, { ctx.assets.open("browser/reader.js").bufferedReader().use { it.readText() } },
                 PageSize(minOf(c.screenWidthDp, c.screenHeightDp).coerceIn(320, 600), (maxOf(c.screenWidthDp, c.screenHeightDp) - 120).coerceIn(480, 1000), density.coerceIn(1.0, 2.0)),
+                chosen = { prefs.browserView }, choose = { prefs.browserView = it },
                 news = { e -> for (l in listeners) l(id, e) },
             ).also { it.taken = { handOver[id]?.let { aid -> decide(aid, true) } } }
         }
@@ -315,11 +316,10 @@ object LocalViews {
                             else -> c.getString(R.string.declined_by, c.getString(R.string.place_phone))
                         }
                         val title = asked?.title ?: approvalTitle(c, e.optString("tool"), e.optString("title"), e.optJSONObject("decision")?.optString("rulePattern") ?: "")
-                        val line = c.getString(
-                            R.string.pf_decision, "$title — $who", formatWait(e.optLong("waitedMs")),
-                            scopeWord(c, d?.optString("scope") ?: "action"), durationWord(c, d?.optString("duration") ?: "once"),
-                            ruleWord(c, d?.optString("ruleKind") ?: "exact") + ": " + e.optString("editedDetail").ifEmpty { d?.optString("rulePattern") ?: "" },
-                        ) + if (e.optString("editedDetail").isNotEmpty()) ", " + c.getString(R.string.ap_edited) else ""
+                        val line = decisionLine(
+                            c, "$title: $who", e.optLong("waitedMs"), d?.optString("scope") ?: "", d?.optString("duration") ?: "",
+                            d?.optString("ruleKind") ?: "", d?.optString("rulePattern") ?: "", e.optString("editedDetail"),
+                        )
                         items += ChatItem.Proof("r$seq", listOf(line), e.optBoolean("approved"))
                     } else {
                         val text = c.getString(if (e.optBoolean("expired")) R.string.n_expired else if (e.optBoolean("approved")) R.string.approved_by else R.string.declined_by, c.getString(R.string.place_phone))

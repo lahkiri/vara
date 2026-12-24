@@ -111,7 +111,7 @@ describe('staging, adoption and the model view', () => {
     expect(resolveImages('sess-a', msg, true).images).toHaveLength(0)
     expect(await adoptStaged('sess-a', msg, stagingDir)).toEqual([s.id])
     expect(await readdir(stagingDir)).toHaveLength(0)
-    expect((await readdir(attachmentsDir('sess-a'))).length).toBe(1)
+    expect((await readdir(attachmentsDir('sess-a'))).filter((f) => f !== 'index.json').length).toBe(1)
 
     const seen = resolveImages('sess-a', msg, true)
     expect(seen.images).toHaveLength(1)
@@ -121,7 +121,7 @@ describe('staging, adoption and the model view', () => {
 
     const blind = resolveImages('sess-a', msg, false)
     expect(blind.images).toHaveLength(0)
-    expect(blind.content).toContain('cannot view images')
+    expect(blind.content).toContain('cannot see pictures')
 
     expect(resolveImages('sess-b', msg, true).images).toHaveLength(0)
     expect(resolveImages('sess-b', msg, true).content).toContain('could not be loaded')
@@ -228,7 +228,7 @@ describe('TUI mentions with images', () => {
     expect(r.files).toEqual(['a.png', 'notes.txt'])
     expect(r.text).toContain('<image id=')
     expect(r.text).toContain('<file path="notes.txt"')
-    expect((await readdir(stagingDir)).length).toBe(1)
+    expect((await readdir(stagingDir)).filter((f) => f.endsWith('.png')).length).toBe(1)
 
     const abs = join(cwd, 'a.png')
     expect(findDroppedPaths(`explain "${abs}" please`)).toContain(abs)

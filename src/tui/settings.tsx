@@ -197,7 +197,7 @@ export function settingItems(skills: SkillRow[]): SettingItem[] {
     },
     toggle('webSearch', 'Agent', 'Web search', 'Let the agent search the live internet (from this computer, no paid API needed). Results are untrusted text. Providers and optional Brave/Tavily/Serper keys: docs/WEB-SEARCH.md.', (c) => c.agent.webSearch.enabled, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, enabled: v } } })),
     toggle('webFetch', 'Agent', 'Read web pages', 'Let the agent read one web page as plain text. Private and local addresses are always refused.', (c) => c.agent.webSearch.fetch, (c, v) => ({ ...c, agent: { ...c.agent, webSearch: { ...c.agent.webSearch, fetch: v } } })),
-    toggle('browser', 'Agent', 'Use a browser', 'A browser of VARA\'s own for the agent, with its own sign-ins. Each new site asks; passwords are yours to type.', (c) => browserOn(c.agent), (c, v) => ({ ...c, agent: { ...c.agent, browser: v } })),
+    toggle('browser', 'Agent', 'Use a browser', 'A browser of VARA\'s own for the agent, with its own sign-ins. Each new site asks; passwords are yours to type.', (c) => browserOn(c.agent), (c, v) => ({ ...c, agent: { ...c.agent, browser: v, browserSet: true } })),
     toggle('desktop', 'Agent', 'Use the mouse and keyboard', 'Let the agent see the screen and use the mouse and keyboard (asks once per session; never in password or bank windows). Use only on a machine you can watch.', (c) => c.agent.desktop, (c, v) => ({ ...c, agent: { ...c.agent, desktop: v } })),
     {
       id: 'approvalTimeoutMin',

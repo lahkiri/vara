@@ -7,7 +7,8 @@ import { accountName, accounts, findBrowser, MAIN, sharedRoom, wipeAccount } fro
 import { browserInWindow, NoBrowser, startEngine, type Engine, type Page, type StartEngine } from './engine.js'
 import { CHROME_MB, chromePlatform, fetchChrome } from './fetch-chrome.js'
 import { hostOf, isDenied, isLoopback, OriginPolicy } from './policy.js'
-import { DESK, KEYS, Tab, type Dialog, type Size } from './tab.js'
+import { KEYS, sizeFor, Tab, type Dialog, type Size, type View } from './tab.js'
+import { savedView, saveView } from './view.js'
 
 /** Closed after this long with nobody working in it or looking at it. The addresses are kept, and opened again on demand. */
 const IDLE_MS = 10 * 60_000
@@ -28,6 +29,10 @@ export interface BrowserState {
   account: string
   accounts: string[]
   size: Size
+  /** Laid out as on a phone or on a computer: the person's choice. */
+  view: View
+  /** While a person holds it: the cursor is in a field, so a phone shows its keyboard. */
+  typing?: boolean
   dialog?: Dialog
   menu?: { id: number; x: number; y: number; options: Array<{ n: number; text: string; on: boolean; off: boolean }> }
   fetching?: { done: number; total: number }
@@ -68,7 +73,10 @@ export class ChatBrowser {
   holder: Hand = 'agent'
   by?: string
   ask?: string
-  size: Size = DESK
+  view: View = savedView()
+  /** The room the person has for the picture, as their screen last said. */
+  private room: Size | null = null
+  size: Size = sizeFor(this.view, null)
   account = MAIN
   status: BrowserState['status'] = 'none'
   menu: BrowserState['menu']
@@ -116,6 +124,8 @@ export class ChatBrowser {
       account: this.account,
       accounts: await this.hub.accountNames(),
       size: this.size,
+      view: this.view,
+      ...(this.holder === 'person' ? { typing: this.typing } : {}),
       ...(tab?.dialog ? { dialog: tab.dialog } : {}),
       ...(this.menu ? { menu: this.menu } : {}),
       ...(this.hub.fetching ? { fetching: this.hub.fetching } : {}),
@@ -234,7 +244,24 @@ export class ChatBrowser {
       this.changed()
     }
   }
-  async setSize(size: Size): Promise<void> {
+  /** Phone or computer, from now on, for every chat until it is chosen again. */
+  async setView(view: View): Promise<void> {
+    saveView(view)
+    this.view = view
+    await this.fit()
+  }
+  /** The person's screen has another room: only while they hold it, and it never changes what kind of page it is. */
+  async setRoom(room: Size): Promise<void> {
+    if (this.holder !== 'person') return
+    this.room = room
+    await this.fit()
+  }
+  private async fit(): Promise<void> {
+    const size = sizeFor(this.view, this.room)
+    if (browserInWindow() || JSON.stringify(size) === JSON.stringify(this.size)) return this.changed()
+    await this.setSize(size)
+  }
+  private async setSize(size: Size): Promise<void> {
     this.size = size
     const tab = this.tab
     if (tab) await this.engine?.show?.(tab.target, size)
@@ -291,21 +318,24 @@ export class ChatBrowser {
       audit({ who: by, what: 'did', kind: 'connect', text: `took the browser${this.tab ? ` at ${hostOf(this.tab.url) ?? 'a new page'}` : ''}`, result: 'done', session: this.id })
       await this.saveTo(this.downloadDir)
     }
-    if (size && JSON.stringify(size) !== JSON.stringify(this.size) && !browserInWindow()) await this.setSize(size)
+    // Theirs from here on, whatever happens with the size.
     this.changed()
+    if (size) await this.setRoom(size)
   }
   async giveBack(by: string): Promise<void> {
     if (this.holder !== 'person') return
     const tab = this.tab
-    if (tab?.dialog) await tab.answer(false).catch(() => {})
-    await this.saveTo(null)
-    if (JSON.stringify(this.size) !== JSON.stringify(DESK) && !browserInWindow()) await this.setSize(DESK)
-    audit({ who: by, what: 'did', kind: 'connect', text: `gave the browser back${tab ? ` at ${hostOf(tab.url) ?? 'a new page'}` : ''}`, result: 'done', session: this.id })
+    // Given back is given back: nothing that a page may keep waiting stands in front of it.
     this.hold('agent')
+    this.pressed = null
     this.changed()
+    if (tab?.dialog) await soon(tab.answer(false))
+    await soon(this.saveTo(null))
+    audit({ who: by, what: 'did', kind: 'connect', text: `gave the browser back${tab ? ` at ${hostOf(tab.url) ?? 'a new page'}` : ''}`, result: 'done', session: this.id })
   }
   private hold(h: Hand): void {
     this.holder = h
+    this.typing = false
     if (h === 'agent') {
       delete this.by
       delete this.ask
@@ -466,11 +496,28 @@ export class ChatBrowser {
         if (e.phase === 'start' && points.length === 1 && (await menu(points[0]!))) continue
         if (this.menu) continue
         void send('Input.dispatchTouchEvent', { type: { start: 'touchStart', move: 'touchMove', end: 'touchEnd' }[e.phase], touchPoints: e.phase === 'end' ? [] : points }).catch(() => {})
-      } else if (e.t === 'text') await send('Input.insertText', { text: e.text.slice(0, 20_000) })
+      } else if (e.t === 'text') await soon(send('Input.insertText', { text: e.text.slice(0, 20_000) }))
       else if (e.t === 'key') await this.pressKey(tab, e)
     }
+    if (events.some((e) => e.t === 'up' || e.t === 'key' || (e.t === 'touch' && e.phase === 'end'))) this.lookForCursor(tab)
   }
   private pressed: string | null = null
+  private typing = false
+  private looking: ReturnType<typeof setTimeout> | null = null
+  /** A press or a key may have put the cursor into a field, or taken it away. Asked once, after the last of them. */
+  private lookForCursor(tab: Tab): void {
+    if (this.looking) clearTimeout(this.looking)
+    this.looking = setTimeout(() => {
+      this.looking = null
+      if (this.holder !== 'person' || this.tab !== tab || tab.dialog) return
+      void tab.typing().then((now) => {
+        if (this.holder !== 'person' || now === this.typing) return
+        this.typing = now
+        this.changed()
+      }, () => {})
+    }, 180)
+    this.looking.unref?.()
+  }
   private async openMenu(tab: Tab, p: { x: number; y: number }, seen: { x: number; y: number }): Promise<boolean> {
     this.menu = undefined
     const m = await tab.menuAt(p.x, p.y)
@@ -488,8 +535,9 @@ export class ChatBrowser {
     // Shortcuts of the system's own text fields, which a browser without a window does not get by itself. Its clipboard
     // stays out of it: what is copied goes to the person's own (act: copy).
     const commands = command && !(mods & 1) ? ({ a: ['selectAll'], z: [mods & 8 ? 'redo' : 'undo'], y: ['redo'] } as Record<string, string[]>)[e.key.toLowerCase()] : undefined
-    await tab.s('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, ...(text ? { text, unmodifiedText: text } : {}), ...(commands ? { commands } : {}) })
-    await tab.s('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+    // A key can open a question of the page, and then its own answer waits for the person's.
+    await soon(tab.s('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, ...(text ? { text, unmodifiedText: text } : {}), ...(commands ? { commands } : {}) }))
+    await soon(tab.s('Input.dispatchKeyEvent', { type: 'keyUp', ...base }))
   }
   async choose(id: number, n: number): Promise<void> {
     const m = this.menu
@@ -500,6 +548,8 @@ export class ChatBrowser {
   }
 }
 
+/** Wait for it, but not for ever: a page that is stuck answers late or never. */
+const soon = async (p: Promise<unknown>, ms = 2000): Promise<void> => void (await Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, ms))]))
 const clamp = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0)
 const num = (v: number): number => (Number.isFinite(v) ? Math.min(10_000, Math.max(-10_000, v)) : 0)
 

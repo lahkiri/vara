@@ -15,7 +15,7 @@ import { PERMISSION_MODES } from '../types'
 import { Problem } from './Problem'
 import { Approvals, Question } from './Approvals'
 import { BrowserLine } from './Browser'
-import { Composer } from './Composer'
+import { blindOf, Composer } from './Composer'
 import { FolderDialog, type FolderInfo } from './Folder'
 import { modelDisplay, modelOptions, Picker } from './Picker'
 import type { Route } from './Sidebar'
@@ -465,6 +465,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
             mentions={mentionList}
             onUnknownCommand={(n) => toast(t('cmd_unknown', { n }), 'err')}
             onSend={sendText}
+            blind={blindOf(models, view.model)}
             controls={
               simple ? null : (
                 <>

@@ -14,7 +14,7 @@ import { QUIET_TOOLS, simpleFlag, toolWord } from './Simple'
 import { useToast } from './toast'
 import { Button, CopyButton, Icon } from './ui'
 
-const ICON: Record<StepKind, string> = { read: 'eye', find: 'search', change: 'edit', add: 'edit', delete: 'trash', run: 'terminal', web: 'globe', agents: 'branch', plan: 'list', ask: 'help', done: 'check', tool: 'link', outside: 'branch' }
+const ICON: Record<StepKind, string> = { read: 'eye', find: 'search', change: 'edit', add: 'edit', delete: 'trash', run: 'terminal', web: 'globe', page: 'globe', browser: 'globe', agents: 'branch', plan: 'list', ask: 'help', done: 'check', tool: 'link', outside: 'branch' }
 
 /** `+5 −2`, always left to right. */
 export function Count({ adds, dels }: { adds: number; dels: number }) {
@@ -96,7 +96,7 @@ function StepRow({ step, onOpen, selected }: { step: Step; onOpen?: () => void; 
 /** What a folded run did, in words: "Read, changed 5 files, ran commands". */
 function foldedWords(b: Extract<Block, { kind: 'folded' }>, t: (k: Key, v?: Record<string, string | number>) => string): string {
   const has = (k: StepKind): boolean => b.kinds.includes(k)
-  const parts = [has('read') || has('find') ? t('fold_read') : '', b.files ? t('fold_files', { n: b.files }) : '', has('run') ? t('fold_run') : '', has('web') ? t('fold_web') : '', has('agents') ? t('fold_agents') : ''].filter(Boolean)
+  const parts = [has('read') || has('find') ? t('fold_read') : '', b.files ? t('fold_files', { n: b.files }) : '', has('run') ? t('fold_run') : '', has('web') || has('page') ? t('fold_web') : '', has('browser') ? t('fold_browser') : '', has('agents') ? t('fold_agents') : ''].filter(Boolean)
   return parts.join(t('comma'))
 }
 
@@ -181,6 +181,30 @@ function WaitLine({ w, provider, onStop }: { w: Waiting; provider?: string; onSt
         : <bdi className="t3 num" dir="ltr">{clock}</bdi>}
       {onStop && s >= 4 ? <button className="link" onClick={onStop}>{t('wt_stop')}</button> : null}
       {w.phase === 'asking' && s >= 30 ? <p className="t3 small">{t('wt_long')}</p> : null}
+    </div>
+  )
+}
+
+/**
+ * The model has begun, and nothing new is on the page: it thinks, or writes a long step that shows when it is whole. How
+ * long that has lasted is counted from the last thing that changed (`mark`), so it never looks as if everything stopped.
+ */
+function QuietLine({ mark, onStop }: { mark: string; onStop?: () => void }) {
+  const t = useT()
+  const [from, setFrom] = useState({ mark, at: Date.now() })
+  if (from.mark !== mark) setFrom({ mark, at: Date.now() })
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  const s = Math.max(0, Math.floor((now - from.at) / 1000))
+  if (s < 5) return <span className="t3 working">{t('working')}</span>
+  return (
+    <div className="waitline" role="status">
+      <span className="working">{t('wt_writing')}</span>
+      <bdi className="t3 num" dir="ltr">{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}</bdi>
+      {onStop && s >= 15 ? <button className="link" onClick={onStop}>{t('wt_stop')}</button> : null}
     </div>
   )
 }
@@ -283,7 +307,7 @@ export function Thread({ view, stream, thinking, waiting, provider, activeTool, 
       {stream ? (
         <Node className="say" end><Markdown text={stream} /></Node>
       ) : running && !activeTool && !pendingRuns.length ? (
-        <Node tone="run" end>{waiting ? <WaitLine w={waiting} {...(provider ? { provider } : {})} {...(view.can.pause && actions.onPause ? { onStop: actions.onPause } : {})} /> : <span className="t3 working">{t('working')}</span>}</Node>
+        <Node tone="run" end>{waiting ? <WaitLine w={waiting} {...(provider ? { provider } : {})} {...(view.can.pause && actions.onPause ? { onStop: actions.onPause } : {})} /> : <QuietLine mark={`${view.id} ${items.length} ${thinking.length}`} {...(view.can.pause && actions.onPause ? { onStop: actions.onPause } : {})} />}</Node>
       ) : null}
       {problem && !tail ? (
         <Node icon="alert" tone={view.state === 'paused' ? 'wait' : 'bad'} end>

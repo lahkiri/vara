@@ -140,6 +140,8 @@ function withProvider(config: VaraConfig, name: string, fn: (p: ProviderEntry) =
 }
 
 export interface FoundModel {
+  /** Dollars per million tokens, when the list says so. */
+  price?: { input: number; output: number; cached?: number }
   id: string
   contextWindow?: number
   maxOutputTokens?: number
@@ -162,7 +164,7 @@ export function mergeDiscovered(config: VaraConfig, name: string, found: FoundMo
     const offered = new Set(found.map((f) => f.id))
     for (const [id, m] of Object.entries(p.models)) {
       const inUse = name === activeProviderName(config) && id === config.provider.model
-      const untouched = m.status === 'unknown' && m.contextSource !== 'manual' && m.maxOutputTokens === undefined
+      const untouched = m.status === 'unknown' && m.contextSource !== 'manual' && m.priceSource !== 'manual' && m.maxOutputTokens === undefined
       if (!offered.has(id) && untouched && !inUse) delete models[id]
     }
     for (const f of found) {
@@ -172,6 +174,7 @@ export function mergeDiscovered(config: VaraConfig, name: string, found: FoundMo
         ...prev,
         ...(f.contextWindow && !manual ? { contextWindow: f.contextWindow, contextSource: 'discovered' as const } : {}),
         ...(f.maxOutputTokens && prev.maxOutputTokens === undefined ? { maxOutputTokens: f.maxOutputTokens } : {}),
+        ...(f.price && prev.priceSource !== 'manual' ? { price: f.price, priceSource: 'discovered' as const } : {}),
         ...(f.reasoning !== undefined ? { reasoning: f.reasoning } : {}),
         ...(f.vision !== undefined && prev.vision === undefined ? { vision: f.vision } : {}),
       }
@@ -220,7 +223,7 @@ export function setModelContext(
   config: VaraConfig,
   name: string,
   modelId: string,
-  patch: { contextWindow?: number | null; maxOutputTokens?: number | null },
+  patch: { contextWindow?: number | null; maxOutputTokens?: number | null; price?: { input: number; output: number } | null },
 ): VaraConfig {
   return withProvider(config, name, (p) => {
     const prev = p.models[modelId] ?? { status: 'unknown' as const }
@@ -231,6 +234,13 @@ export function setModelContext(
     } else if (patch.contextWindow !== undefined) {
       next.contextWindow = patch.contextWindow
       next.contextSource = 'manual'
+    }
+    if (patch.price === null) {
+      delete next.price
+      delete next.priceSource
+    } else if (patch.price) {
+      next.price = patch.price
+      next.priceSource = 'manual'
     }
     if (patch.maxOutputTokens === null) delete next.maxOutputTokens
     else if (patch.maxOutputTokens !== undefined) next.maxOutputTokens = patch.maxOutputTokens
@@ -343,6 +353,12 @@ export function visionFor(config: VaraConfig, modelId: string, providerName = ac
     model: modelId,
     ...(m?.vision !== undefined ? { visionHint: m.vision } : {}),
   })
+}
+
+/** Models of the active provider that see pictures, the ones the person uses first. */
+export function visionModels(config: VaraConfig, max = 3): string[] {
+  const name = activeProviderName(config)
+  return Object.keys(config.providers[name]?.models ?? {}).filter((m) => visionFor(config, m, name)).slice(0, max)
 }
 
 /** Store a thinking level for a model of a provider. */

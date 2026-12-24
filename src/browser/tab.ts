@@ -11,6 +11,18 @@ export interface Size {
   mobile: boolean
 }
 export const DESK: Size = { width: 1280, height: 800, dpr: 1, mobile: false }
+export const PHONE: Size = { width: 412, height: 860, dpr: 2, mobile: true }
+/** How a page is laid out: the person's choice, and it stays until they choose again, whoever holds the browser. */
+export type View = 'phone' | 'computer'
+/**
+ * The page for this choice in this room. Only the choice says phone or computer; the room says how much of the page is
+ * seen at once, so that turning the phone or opening its keyboard never turns one kind of page into the other.
+ */
+export function sizeFor(view: View, room: Size | null): Size {
+  const clamp = (v: number, a: number, b: number): number => Math.round(Math.min(b, Math.max(a, v)))
+  if (view === 'computer') return room ? { ...DESK, height: clamp((DESK.width * room.height) / room.width, 480, 1600) } : DESK
+  return room && room.width <= 600 ? { width: clamp(room.width, 320, 600), height: clamp(room.height, 240, 1200), dpr: Math.min(3, Math.max(1, room.dpr)), mobile: true } : PHONE
+}
 
 export interface Dialog {
   type: string
@@ -237,6 +249,12 @@ export class Tab {
     }
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split('\n')[0] ?? r.exceptionDetails.text ?? 'script error')
     return r.result?.value as T
+  }
+  /** Is the cursor in a field one writes in? A phone brings its keyboard then (the app asks the same: WebTab.kt). */
+  async typing(): Promise<boolean> {
+    const ask = `(()=>{let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;return !!a&&document.hasFocus()&&!a.readOnly&&!a.disabled&&(a.isContentEditable||a.tagName==='TEXTAREA'||a.tagName==='INPUT'&&!/^(button|checkbox|radio|submit|reset|file|image|range|color|hidden)$/.test(a.type))})()`
+    for (const f of [...this.frames.values()]) if (await this.world(f).then((w) => this.run<boolean>(f, w, ask)).catch(() => false)) return true
+    return false
   }
   /** Call one of the reader's functions. A page that changed under it gets one more try. */
   private async call<T>(f: Frame, fn: string, ...args: unknown[]): Promise<T> {

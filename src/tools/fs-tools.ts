@@ -1,13 +1,13 @@
 import { z } from 'zod'
 import { hidesPrivate, isPrivateName, privateGate, PRIVATE_NOTE } from '../security/private-access.js'
-import { readFile, writeFile, mkdir, readdir, stat, rm } from 'node:fs/promises'
+import { open, readFile, writeFile, mkdir, readdir, stat, rm } from 'node:fs/promises'
 import { dirname, join, relative, resolve, extname } from 'node:path'
 import type { Tool, ToolContext, ToolResult } from './types.js'
 import { outlineOf } from '../core/repomap.js'
 import { checkpoint, noteSeen, staleReason } from './file-guard.js'
 import { fuzzyReplace } from './fuzzy-edit.js'
 import { staysInside } from './real-path.js'
-import { attachmentsDir, isAttachmentId } from '../core/attachments.js'
+import { adoptStaged, attachmentsDir, isAttachmentId, MAX_IMAGE_BYTES, prepareAttachment, sniffImage, stage } from '../core/attachments.js'
 import { basename } from 'node:path'
 
 const MAX_READ_BYTES = 200_000
@@ -52,6 +52,16 @@ export const readFileTool: Tool<{ path: string; offset?: number; limit?: number 
     if ('error' in target) return { ok: false, output: target.error }
     try {
       const info = await stat(target.path)
+      // A picture is looked at, not read: it goes to a model that sees; one that does not is told so by the engine.
+      const head = Buffer.alloc(16)
+      const fh = await open(target.path, 'r')
+      await fh.read(head, 0, 16, 0).finally(() => fh.close())
+      if (sniffImage(head)) {
+        if (info.size > MAX_IMAGE_BYTES) return { ok: false, output: `${args.path} is a picture of ${Math.round(info.size / 1024 / 1024)} MB; the most that can be looked at is ${MAX_IMAGE_BYTES / 1024 / 1024} MB. Make a smaller copy first.` }
+        const s = await stage(prepareAttachment(basename(args.path), await readFile(target.path)))
+        await adoptStaged(ctx.sessionId, s.block)
+        return { ok: true, output: `${args.path} is a picture (${info.size} bytes); it follows, if your model can see pictures.`, images: [s.block] }
+      }
       if (info.size > MAX_READ_BYTES) {
         return { ok: false, output: `File too large (${info.size} bytes). Read a slice with offset/limit.` }
       }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { VARA_HOME } from '../config/paths.js'
 
 /**
@@ -82,6 +82,12 @@ export async function checkpoint(sessionId: string, abs: string, relPath: string
   } catch {
     /* a failed backup must never stop the work itself */
   }
+}
+
+/** The chat's folder has moved: its earlier versions belong to the files in the new place. */
+export async function moveCheckpoints(sessionId: string, from: string, to: string): Promise<void> {
+  const list = await readIndex(sessionId)
+  if (list.length) await writeIndex(sessionId, list.map((c) => ({ ...c, abs: resolve(to, relative(from, c.abs)) })))
 }
 
 export async function listCheckpoints(sessionId: string): Promise<Checkpoint[]> {

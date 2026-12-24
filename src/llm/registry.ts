@@ -176,6 +176,20 @@ function claude(id: string, contextWindow: number, maxOutputTokens: number, pric
 export function findModel(modelId: string, providerId?: string): ModelSpec | null {
   if (!modelId) return null
   const id = modelId.trim().toLowerCase()
+  const spec = findListed(id, providerId)
+  const price = ownPrices.get(id)
+  if (!price) return spec
+  const { longPrompt: _, ...rest } = spec ?? { providerId: 'openai-compatible' as const }
+  return { ...rest, id: modelId.trim(), pricing: price }
+}
+
+/** Prices the person typed, or the provider's own list gave: a custom provider's models are in no list of ours. */
+let ownPrices = new Map<string, ModelPricing>()
+export function setOwnPrices(prices: Iterable<[model: string, price: ModelPricing]>): void {
+  ownPrices = new Map([...prices].map(([m, p]) => [m.trim().toLowerCase(), p]))
+}
+
+function findListed(id: string, providerId?: string): ModelSpec | null {
   const candidates = providerId
     ? MODELS.filter((m) => m.providerId === providerId || m.providerId === 'openai-compatible')
     : MODELS

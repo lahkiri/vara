@@ -38,6 +38,8 @@ export interface PromptOptions {
   outside?: string
   /** `web_search` / `web_fetch` are offered this turn. */
   web?: boolean
+  /** The `browser` tool is offered this turn; `window`: in a window of its own, not next to the chat. */
+  browser?: { seen: boolean }
 }
 
 const WEB_NOTE = `
@@ -51,9 +53,16 @@ let hostNoteCache: string | null = null
  * for example a hosting service telling its agent which bot it works on. Read once; trusted like the rest of the
  * system prompt because only the operator can set it. At most 6000 characters.
  */
+/** Said plainly every time it is there: a model that only skims its tools says it has no browser. */
+const browserNote = (seen: boolean): string => `
+# Your browser
+You have a real browser: the \`browser\` tool. It is on, now, in this chat${seen ? '; the person sees it live in the Browser tab next to the chat and can take it over' : ''}. Use it directly when they say "browser", or when a page needs clicking, typing, signing in, scrolling or looking at. Do not search settings, files or the shell for one, and never say you have none. \`web_search\` finds pages and \`web_fetch\` reads one as text: cheaper, but they open nothing the person can see. You press and type in it with real input.
+`
+
 /** A chat started in a home, root or system folder works in a folder of its own (security/wide-folders.ts). */
-function folderNote(startedIn: string | undefined): string {
+function folderNote(startedIn: string | undefined, own?: boolean): string {
   if (!startedIn) return ''
+  if (own) return `\n(This chat has this folder to itself. Other chats have theirs beside it in ${startedIn}: they are not yours to open or change from here; \`chat_read\` shows them where the owner allows it.)`
   return `\n(This chat was started in ${startedIn}, a home, root or system folder. VARA never works there, so this chat has a folder of its own: you cannot see or open the rest of the machine, and private files stay private. If the user wants a project, ask them to open its folder.)`
 }
 
@@ -157,7 +166,7 @@ ${publishBlock}
 ${platformBlock}
 
 # Working Directory
-${config.cwd}${folderNote(config.startedIn)}
+${config.cwd}${folderNote(config.startedIn, config.ownFolder)}
 
 # Language
 - Reply in the user's language (Arabic stays Arabic, English stays English). Be concise and concrete.
@@ -168,7 +177,7 @@ Load one with the \`skill\` tool when it matches the work, before you start:
 ${opts.skills}
 ` : ''}${surfaceBlock(session.config.client)}${hostBlock()}${workspaceBlock(session)}${projectBlock(session)}${opts.memory ? `
 ${opts.memory}
-` : ''}${opts.web ? WEB_NOTE : ''}
+` : ''}${opts.web ? WEB_NOTE : ''}${opts.browser ? browserNote(opts.browser.seen) : ''}
 # How you work
 - **Act, do not announce.** When you say you will run, read or change something, make that call in the same reply. Every reply moves the work with a tool or delivers the result.
 - **Know first how you will know.** Before the first change, say what must be true at the end and what you would see if it were not: that is your check. Hard to check, or a kind of project you have not proven before: load the \`prove-it\` skill.
@@ -217,7 +226,7 @@ function conversationPrompt(session: Session, intent: 'chat' | 'question', opts:
   return `You are an engineering agent.
 ${whoBlock(session)}
 
-Working directory: ${config.cwd}${folderNote(config.startedIn)}
+Working directory: ${config.cwd}${folderNote(config.startedIn, config.ownFolder)}
 Platform: ${platformLine()}
 ${modeNote}
 ${opts.modeNote ? `${opts.modeNote}
@@ -233,7 +242,7 @@ If the user asks you to DO something — create, change, fix, build, run, instal
 - Be direct. No filler, no emojis unless the user uses them.
 ${surfaceBlock(session.config.client)}${hostBlock()}${workspaceBlock(session)}${intent === 'question' ? projectBlock(session) : ''}${intent === 'question' && opts.memory ? `
 ${opts.memory}
-` : ''}${opts.web ? WEB_NOTE : ''}${skills ? `\n# Skills\nLoad one with the \`skill\` tool when it clearly matches:\n${skills}\n` : ''}${opts.mcp ? `\n# MCP servers (external tools you can call)\n${opts.mcp}\n` : ''}${opts.agents && intent === 'question' && !opts.noDelegate ? `\n${opts.agents}\n` : ''}${opts.selfManage && intent === 'question' ? `\n${SELF_MANAGE_NOTE}\n` : ''}${opts.subagent ? SUBAGENT_NOTE : ''}`
+` : ''}${opts.web ? WEB_NOTE : ''}${opts.browser ? browserNote(opts.browser.seen) : ''}${skills ? `\n# Skills\nLoad one with the \`skill\` tool when it clearly matches:\n${skills}\n` : ''}${opts.mcp ? `\n# MCP servers (external tools you can call)\n${opts.mcp}\n` : ''}${opts.agents && intent === 'question' && !opts.noDelegate ? `\n${opts.agents}\n` : ''}${opts.selfManage && intent === 'question' ? `\n${SELF_MANAGE_NOTE}\n` : ''}${opts.subagent ? SUBAGENT_NOTE : ''}`
 }
 
 const SUBAGENT_NOTE = `

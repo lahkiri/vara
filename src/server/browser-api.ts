@@ -123,6 +123,18 @@ export class BrowserApi {
       await b.shut()
       return done()
     }
+    if (what === 'view') {
+      if (body['view'] !== 'phone' && body['view'] !== 'computer') return no(400, 'view is phone or computer')
+      await b.setView(body['view'])
+      return done()
+    }
+    if (what === 'room') {
+      const room = sizeOf(body['size'])
+      if (!room) return no(400, 'a size has width, height and dpr')
+      // Told late, after it was given back: nothing to do, and above all it takes nothing.
+      await b.setRoom(room)
+      return done()
+    }
     if (what === 'tab') {
       await b.show(Number(body['tab']))
       return done()

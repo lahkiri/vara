@@ -150,7 +150,8 @@ jobs:
       - name: Checksums
         run: |
           cd dist-release
-          sha256sum vara-* > SHA256SUMS.txt
+          # vara.mjs is downloaded alone too (Docker, by hand): whoever does can check it like the packages.
+          sha256sum vara-* vara.mjs > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Update manifest (what the phone app reads to update itself and its VARA)
         run: |

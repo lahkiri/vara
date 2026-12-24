@@ -50,12 +50,18 @@ fun proofDecisionLine(act: MainActivity, d: JSONObject): String {
         d.optBoolean("approved") -> act.getString(R.string.approved_by, d.optString("by").ifEmpty { "—" })
         else -> act.getString(R.string.declined_by, d.optString("by").ifEmpty { "—" })
     }
-    val line = act.getString(
-        R.string.pf_decision, d.optString("title") + " — " + who, formatWait(d.optLong("waitedMs")),
-        scopeWord(act, d.optString("scope").ifEmpty { "action" }), durationWord(act, d.optString("duration").ifEmpty { "once" }),
-        ruleWord(act, d.optString("ruleKind").ifEmpty { "exact" }) + ": " + d.optString("editedDetail").ifEmpty { d.optString("rulePattern") },
-    )
-    return line + if (d.optString("editedDetail").isNotEmpty()) ", " + act.getString(R.string.ap_edited) else ""
+    return decisionLine(act, d.optString("title") + ": " + who, d.optLong("waitedMs"), d.optString("scope"), d.optString("duration"), d.optString("ruleKind"), d.optString("rulePattern"), d.optString("editedDetail"))
+}
+
+/** What was decided, by whom, and how far the answer reaches when that is more than "this once". */
+fun decisionLine(c: android.content.Context, said: String, waitedMs: Long, scope: String, duration: String, rule: String, pattern: String, edited: String): String {
+    val parts = arrayListOf(said)
+    if (waitedMs >= 5_000) parts += c.getString(R.string.pf_waited, formatWait(waitedMs))
+    if (scope.isNotEmpty() && scope != "action") parts += scopeWord(c, scope)
+    if (duration.isNotEmpty() && duration != "once") parts += durationWord(c, duration)
+    if (rule.isNotEmpty() && rule != "exact") parts += ruleWord(c, rule) + ": " + pattern
+    if (edited.isNotEmpty()) parts += c.getString(R.string.ap_edited) + ": " + edited
+    return parts.joinToString(c.getString(R.string.comma))
 }
 
 /** The host's proof receipt as lines in the app's language. */
@@ -73,7 +79,6 @@ fun proofLines(act: MainActivity, receipt: JSONObject): List<String> {
     }
     val decisions = receipt.optJSONArray("decisions")
     if (decisions != null) for (i in decisions.length() - 1 downTo 0) lines += proofDecisionLine(act, decisions.getJSONObject(i))
-    if (receipt.optInt("waiting") > 0) lines += act.getString(R.string.pf_waiting_now, receipt.optInt("waiting"))
     return lines
 }
 
@@ -229,7 +234,7 @@ class AppModel(private val act: MainActivity) {
             val r = runCatching {
                 val refused = if (app.outbox.items().isNotEmpty()) app.flushOutbox() else emptyList()
                 val pending = JSONArray(c.call("GET", "/api/approvals"))
-                val list = JSONArray(c.call("GET", "/api/sessions"))
+                val list = JSONArray(c.call("GET", "/api/sessions?all=1"))
                 val h = JSONObject(c.call("GET", "/api/host"))
                 mirror.saveList(list)
                 Triple(pending, list, h) to (refused to c.base)

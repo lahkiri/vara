@@ -85,7 +85,7 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         }
     }
 
-    fun sessions(): JSONArray = JSONArray(call("GET", "/api/sessions"))
+    fun sessions(): JSONArray = JSONArray(call("GET", "/api/sessions?all=1"))
     fun approvals(): JSONArray = JSONArray(call("GET", "/api/approvals"))
 
     /** Whether the Linux VARA has a provider it can use (its active one has a key, or needs none). */

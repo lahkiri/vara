@@ -118,6 +118,8 @@ data class ChatActions(
     val setMode: (() -> Unit)? = null,
     /** Change what the agent may do without asking (owner only; null when not allowed). */
     val setPermissions: (() -> Unit)? = null,
+    /** Whether chats may read the other chats of that host, and their files (owner only). */
+    val otherChats: (() -> Unit)? = null,
     /** Go on in another folder (owner only). */
     val pickFolder: (() -> Unit)? = null,
     /** Trust the chat's folder as it is now (owner only; null where the host cannot). */
@@ -180,6 +182,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
                             @Composable fun entry(label: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, go: () -> Unit) = DropdownMenuItem(text = { Text(stringResource(label)) }, leadingIcon = { Icon(icon, null, Modifier.size(20.dp)) }, onClick = { menu = false; go() })
                             if (s.running) entry(R.string.pause, VIcons.Pause, a.pause)
                             a.files?.let { entry(R.string.files, VIcons.Folder, it) }
+                            a.otherChats?.let { entry(R.string.ag_chats, VIcons.Chat, it) }
                             if (!s.running) a.undoLast?.let { entry(R.string.undo_last, VIcons.History, it) }
                             if (!s.running) a.shorten?.let { entry(R.string.compact, VIcons.Collapse, it) }
                             a.export?.let { entry(R.string.export, VIcons.Share, it) }
@@ -428,7 +431,7 @@ private fun stepIcon(k: Steps.Kind) = when (k) {
     Steps.Kind.FIND -> VIcons.Find
     Steps.Kind.CHANGE, Steps.Kind.ADD, Steps.Kind.DELETE -> VIcons.Pencil
     Steps.Kind.RUN -> VIcons.Prompt
-    Steps.Kind.WEB -> VIcons.Globe
+    Steps.Kind.WEB, Steps.Kind.PAGE, Steps.Kind.BROWSER -> VIcons.Globe
     else -> VIcons.Wrench
 }
 
@@ -460,6 +463,8 @@ private fun StepRow(g: Steps.Step, joined: Boolean) {
         Steps.Kind.DELETE -> stringResource(R.string.sp_delete)
         Steps.Kind.RUN -> stringResource(R.string.sp_run)
         Steps.Kind.WEB -> stringResource(R.string.sp_web)
+        Steps.Kind.PAGE -> stringResource(R.string.sp_page)
+        Steps.Kind.BROWSER -> stringResource(R.string.sp_browser)
         Steps.Kind.AGENTS -> stringResource(R.string.sp_agents)
         Steps.Kind.ASK -> stringResource(R.string.sp_ask)
         Steps.Kind.TOOL -> ToolRows.title(first.name, rtl)
@@ -493,7 +498,7 @@ private fun StepRow(g: Steps.Step, joined: Boolean) {
                 else -> Text(Steps.took(g.ms), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(start = 8.dp))
             }
         }
-        if (open) CodeBlock(g.output.take(20_000), Modifier.padding(top = 8.dp).heightIn(max = 360.dp))
+        if (open) CodeBlock(g.output.take(20_000), Modifier.padding(top = 8.dp).heightIn(max = 360.dp), wrap = true)
         // Why it failed, without a tap: the last lines it printed.
         else if (failed && tests == null && g.output.isNotBlank()) Text(g.output.trim().lines().takeLast(2).joinToString("\n"), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr, fontFamily = VaraMono), color = Vara.colors.soft, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
     }
@@ -578,6 +583,15 @@ private val FACT_WORDS: Map<String, Int> = mapOf(
     "touchesPrivate" to R.string.fx_touches_private,
     "touchesSelf" to R.string.fx_touches_self,
     "touchesChosen" to R.string.fx_touches_chosen,
+    "outsideBox" to R.string.fx_outside_box,
+    "outsideCopy" to R.string.fx_outside_copy,
+    "outsideNet" to R.string.fx_outside_net,
+    "outsideLeaves" to R.string.fx_outside_leaves,
+    "outsideUndo" to R.string.fx_outside_undo,
+    "touchesBrowser" to R.string.fx_touches_browser,
+    "touchesCleanBrowser" to R.string.fx_touches_clean_browser,
+    "leavesBrowser" to R.string.fx_leaves_browser,
+    "undoBrowser" to R.string.fx_undo_browser,
     "githubTouches" to R.string.fx_github_touches,
     "githubLeaves" to R.string.fx_github_leaves,
     "githubUndo" to R.string.fx_github_undo,
@@ -843,6 +857,7 @@ private fun Composer(s: ChatState, a: ChatActions, draft: String, onDraft: (Stri
                 if (s.running && !ready) SendButton(true, onClick = a.pause, stop = true)
                 else SendButton(ready, onClick = { a.send(if (draft.isBlank()) "" else Slash.expand(draft.trim(), s.skills), picks); onDraft(""); picks = emptyList() })
             },
+            model = s.model.orEmpty(),
         ) {
             // Nothing asks in bypass: that is said here, in the colour of what needs watching.
             val free = s.permissions == "bypass"
@@ -872,6 +887,7 @@ fun WriteBox(
     draft: String, onDraft: (String) -> Unit, hint: String,
     picks: List<PickedFile>, onPicks: (List<PickedFile>) -> Unit,
     end: @Composable () -> Unit,
+    model: String = "",
     foot: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large).padding(bottom = 10.dp)) {
@@ -882,7 +898,7 @@ fun WriteBox(
             textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
-        Attachments(picks, onPicks) { clip ->
+        Attachments(picks, onPicks, model) { clip ->
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 clip()
                 foot()

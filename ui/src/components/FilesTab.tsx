@@ -14,6 +14,8 @@ const IMAGE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpe
 const BINARY = new Set(['pdf', 'zip', 'gz', 'tgz', 'xz', '7z', 'rar', 'apk', 'jar', 'so', 'exe', 'bin', 'class', 'woff', 'woff2', 'ttf', 'otf', 'ico', 'sqlite', 'db', 'mp4', 'webm', 'mkv', 'mov', 'mp3', 'm4a', 'ogg', 'wav', 'flac'])
 const ext = (name: string): string => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '')
 
+interface Kept { id: string; name: string; mime: string; size: number; path?: string; there: boolean }
+
 /** 812 B, 2.1 KB, 5.4 MB: Western digits, the same in both languages. */
 export function fileSize(n: number): string {
   if (n < 1024) return `${n} B`
@@ -55,6 +57,9 @@ export function FilesTab({ sessionId, changes }: { sessionId: string; changes: C
   const [open, setOpen] = useState<TreeEntry | null>(null)
   const [shown, setShown] = useState<Shown | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [kept, setKept] = useState<Kept[]>([])
+  const reload = (): void => void api<Kept[]>('GET', `/api/sessions/${encodeURIComponent(sessionId)}/attachments`).then(setKept).catch(() => setKept([]))
+  useEffect(reload, [sessionId])
   const changed = new Map((changes?.files ?? []).map((f) => [f.path, f]))
 
   const load = (dir: string): void => {
@@ -133,6 +138,20 @@ export function FilesTab({ sessionId, changes }: { sessionId: string; changes: C
         <label className="find"><Icon name="search" size={14} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('fb_search')} aria-label={t('fb_search')} /></label>
         {error ? <p className="bad small pad">{/home or system folder/.test(error) ? t('fb_tooWide') : error}</p> : null}
         {!top ? <p className="t3 pad">{t('loading')}</p> : top.length ? top.map((e) => row(e, 0, results ? parentOf(e.path) : undefined)) : <p className="t3 pad">{results ? t('fb_noMatch') : t('fb_none')}</p>}
+        {kept.length && !results ? (
+          <section aria-label={t('fb_attached')}>
+            <p className="t3 small pad">{t('fb_attached')}</p>
+            {kept.map((f) => (
+              <div key={f.id} className="fl">
+                <span className="t3"><Icon name={f.mime.startsWith('image/') ? 'eye' : 'file'} size={14} /></span>
+                <bdi className="clip" title={f.path ?? f.name}>{f.name}</bdi>
+                <span className="t3 num small">{fileSize(f.size)}</span>
+                <span className="sp" />
+                <button className="icon-btn" aria-label={t('fb_removeAttached', { name: f.name })} title={t('fb_removeAttached', { name: f.name })} onClick={() => void api('DELETE', `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${f.id}`).then(reload).catch((e: Error) => setError(e.message))}><Icon name="x" size={12} /></button>
+              </div>
+            ))}
+          </section>
+        ) : null}
       </nav>
       {open ? (
         <div className="diff" dir="ltr">

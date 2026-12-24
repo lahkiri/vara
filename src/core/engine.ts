@@ -8,6 +8,8 @@ import { randomUUID } from 'node:crypto'
 import type { GithubAccount } from '../github/account.js'
 import { pushedHere, type GithubBroker } from '../github/broker.js'
 import { connectGithub, forModel, forPerson, type GithubDone } from '../github/connect.js'
+import type { ToolNow } from './self.js'
+import { fitArgs } from '../tools/fit-args.js'
 import { githubWish } from '../github/intent.js'
 import { browserOpen, browserWish } from '../browser/intent.js'
 import type {
@@ -49,7 +51,7 @@ const hostOfUrl = (u: string): string => {
     return u.slice(0, 60)
   }
 }
-import { findTool, offerTools, toolsFor } from '../tools/registry.js'
+import { ALL_TOOLS, findTool, offerTools, toolsFor } from '../tools/registry.js'
 import { FIND_TOOL, openShelf, USE_TOOL } from '../tools/shelf.js'
 import type { CompletionClaim, Tool, ToolResult } from '../tools/types.js'
 import { createSession, CreateSessionInput } from './session.js'
@@ -81,7 +83,7 @@ import { sessionDir } from '../config/paths.js'
 import { join as joinPath } from 'node:path'
 
 const MAX_TOOL_OUTPUT_CHARS = 12_000
-const WHOLE_OUTPUT: ReadonlySet<string> = new Set(['delegate', 'skill'])
+const WHOLE_OUTPUT: ReadonlySet<string> = new Set(['vara_system', 'delegate', 'skill'])
 /** Identical consecutive calls tolerated before the run is paused (the 3rd already warns the model). */
 const LOOP_HARD_STOP = 5
 /** Control tools that cannot change files, so they do not invalidate a verification result. */
@@ -222,6 +224,8 @@ export interface EngineOptions {
   modePolicy?: () => ModePolicy | undefined
   /** Whether a model can view images; without it attached images are described as not viewable. */
   vision?: (model: string) => boolean
+  /** Models with a key here that see pictures, to name to a person whose model does not. */
+  visionModels?: () => string[]
   /** Swarm limits from the user's config (read live; can only lower the built-in ceilings). */
   swarm?: () => Partial<SwarmLimits> | undefined
   /** The agent may change its own setup through this port, after the user approves each change. */
@@ -926,7 +930,7 @@ export class Engine {
       const m = msgs[i]!
       // Folded into the summary: the model no longer carries it (the history still does).
       if (m.summarized) continue
-      const sees = m.role === 'user' ? resolveImages(this.session.id, m.content, this.vision?.(model) ?? false) : null
+      const sees = m.role === 'user' ? resolveImages(this.session.id, m.content, this.vision?.(model) ?? false, { model, others: this.options.visionModels?.() ?? [] }) : null
       const msg: ModelMessage = {
         role: m.role === 'system' ? 'user' : m.role,
         content: sees ? sees.content : m.content,
@@ -1471,6 +1475,18 @@ export class Engine {
     await this.save()
   }
 
+  /** What the agent has in this turn, for `vara_system` "self": the list the model was really sent, and why the rest is not in it. */
+  private toolsNow(allowed: Set<string>, shelf: Tool<never>[], extra: Tool<never>[]): ToolNow[] {
+    const waits = new Set(shelf.map((t) => t.name))
+    const all = [...ALL_TOOLS, ...extra].filter((t, i, l) => l.findIndex((x) => x.name === t.name) === i)
+    const plan = this.session.config.mode === 'plan'
+    return all.map((t) => ({
+      name: t.name,
+      does: t.description.split(/(?<=[.!?])\s/)[0]!.slice(0, 160),
+      state: waits.has(t.name) ? 'now, through use_tool' : allowed.has(t.name) ? 'now' : !isWorkIntent(this.intent) && t.name !== 'escalate' ? 'after `escalate`: this message is being answered as a question, and this changes things' : plan ? 'not while planning: the person switches to build' : 'not in this chat (its mode, its settings or a guest)',
+    }))
+  }
+
   private async runTurn(): Promise<'continue' | 'stop'> {
     this.emit({ type: 'turn', turn: this.session.usage.turns + 1 })
     const ctx = this.toolContext()
@@ -1480,6 +1496,7 @@ export class Engine {
     const toolSet = { hasSkills, extra, canDelegate: this.depth === 0 && !disabledFeatures().has('subagents'), canManage: !!this.options.admin && this.depth === 0, canOutside: !!this.outsideAgents(), ...(policy ? { policy } : {}) }
     const allowed = new Set(toolsFor(this.intent, this.session.config.mode, toolSet).map((t) => t.name))
     const { definitions: toolDefs, shelf } = offerTools(this.session.config.mode, this.intent, toolSet)
+    ctx.toolsNow = () => this.toolsNow(allowed, shelf, extra)
     if (shelf.length) {
       ctx.shelf = shelf
       for (const n of [FIND_TOOL, USE_TOOL]) allowed.add(n)
@@ -1515,6 +1532,7 @@ export class Engine {
       mcp: this.mcpSummary?.() || undefined,
       ...(memoryText ? { memory: memoryText } : {}),
       ...(extra.some((t) => t.name === 'web_search' || t.name === 'web_fetch') && this.intent !== 'chat' ? { web: true } : {}),
+      ...(allowed.has('browser') ? { browser: { seen: !!this.options.openBrowser } } : {}),
       subagent: this.depth > 0,
       ...(disabledFeatures().has('subagents') ? { noDelegate: true } : { team: clampLimits(this.options.swarm?.()) }),
       ...(ctx.rules?.publish === 'ask' && ctx.approveCommand ? { publishAsks: true } : {}),
@@ -1739,6 +1757,21 @@ export class Engine {
         }
         parsed = repaired
       }
+
+      // What the model sent is checked against what the tool takes, once, for every tool: a field left out used to
+      // crash the run or show up as "undefined".
+      // A claim that names no proven requirement is judged as one, and refused for that (0 of 0 is not success).
+      if (call.name === 'complete' && parsed && typeof parsed === 'object') parsed = { verifiedRequirements: [], ...parsed }
+      const fits = fitArgs(tool, parsed)
+      if (!fits.ok) {
+        const msg = `${call.name} was not run: ${fits.why}. Call it again with that put right.`
+        this.appendToolResult(call.id, call.name, false, msg)
+        this.emit({ type: 'tool_end', id: call.id, name: call.name, ok: false, output: msg })
+        turnTools.push(call.name)
+        turnAllOk = false
+        continue
+      }
+      parsed = fits.args
 
       const decision = authorize(tool, parsed, ctx)
       if (!decision.allowed) {
@@ -2222,6 +2255,9 @@ export class Engine {
       } catch {
         continue
       }
+      const fits = fitArgs(tool, args)
+      if (!fits.ok) continue
+      args = fits.args
       if (!authorize(tool, args, ctx).allowed) continue
       if (await this.tryDedupeRead(c.name, args, c.id)) continue
       todo.push({ id: c.id, tool, args })

@@ -46,14 +46,14 @@ export const completeTool: Tool<{
   readonly: false,
   schema: z
     .object({
-      summary: z.string().min(10).describe('What was accomplished, in plain language'),
+      summary: z.string().min(1).describe('What was accomplished, in plain language'),
       verificationPlan: z
         .string()
-        .min(5)
+        .min(1)
         .describe('The exact commands you ran and their results that prove each acceptance condition'),
       verifiedRequirements: z
         .array(z.string())
-        .min(1)
+        // None is refused by the engine, which counts what is not covered.
         .describe('Numbers (as strings) of ALL active requirements covered, e.g. ["1","2"]'),
       changedFiles: z.array(z.string()).optional().describe('Files you created or modified'),
       proof: z

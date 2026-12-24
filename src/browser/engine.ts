@@ -165,7 +165,8 @@ export function doorEngine(door: string, connect: (url: string) => Promise<Trans
     onPageGone: (h) => void gone.add(h),
     onGone: () => {},
     show: async (target, s) => {
-      await post(`${door}/size?w=${Math.round(s.width)}&h=${Math.round(s.height)}&dpi=${Math.round(160 * s.dpr)}`)
+      // The door counts the display's own pixels, not the page's points.
+      await post(`${door}/size?w=${Math.round(s.width * s.dpr)}&h=${Math.round(s.height * s.dpr)}&dpi=${Math.round(160 * s.dpr)}&target=${encodeURIComponent(target)}`)
       await post(`${door}/show?target=${encodeURIComponent(target)}`)
     },
     downloads: async (dir) => {

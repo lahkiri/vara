@@ -27,7 +27,7 @@ describe('the skills that ship with VARA', () => {
 
   it('name only tools that exist', () => {
     const { shelf } = offerTools('build', 'task', { hasSkills: true, canManage: true })
-    const known = new Set([...toolsFor('task', 'build', { hasSkills: true, canManage: true }), ...shelf].map((t) => t.name).concat('find_tool', 'use_tool', 'preview', 'web_fetch'))
+    const known = new Set([...toolsFor('task', 'build', { hasSkills: true, canManage: true }), ...shelf].map((t) => t.name).concat('find_tool', 'use_tool', 'preview', 'web_fetch', 'web_search'))
     for (const s of BUILTIN_SKILLS) for (const [, name] of s.body.matchAll(/`([a-z]+_[a-z_]+)`/g)) expect(known.has(name!), `${s.name}: ${name}`).toBe(true)
   })
 

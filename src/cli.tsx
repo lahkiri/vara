@@ -4,7 +4,7 @@ import React from 'react'
 import { render } from 'ink'
 import { App } from './tui/App.js'
 import { loadConfig, saveConfig, DEFAULT_CONFIG, persistConfig, type VaraConfig } from './config/config.js'
-import { activate, activeProviderName, defaultModelFor, thinkingFor } from './config/providers.js'
+import { activate, activeProviderName, defaultModelFor, setModelContext, thinkingFor } from './config/providers.js'
 import { keySource } from './runtime.js'
 import { SetupApp } from './tui/setup.js'
 import { applyTheme } from './tui/theme.js'
@@ -185,6 +185,10 @@ async function main(): Promise<void> {
     return
   }
   if (cmd === 'providers') {
+    if (args[1] === 'price') {
+      await priceCommand(args.slice(2))
+      return
+    }
     await listProviders(await loadConfig())
     return
   }
@@ -202,6 +206,21 @@ async function main(): Promise<void> {
 function fail(message: string): never {
   console.error(message)
   process.exit(1)
+}
+
+/** `vara providers price <model> <in> <out>`: what a model costs, when nobody published it. */
+async function priceCommand(a: string[]): Promise<void> {
+  const [model = '', ...rest] = a
+  const config = await loadConfig()
+  const [input, output] = rest.map(Number)
+  const good = (n: number | undefined): n is number => n !== undefined && Number.isFinite(n) && n >= 0 && n <= 100_000
+  const off = rest[0] === 'off'
+  if (!model || (!off && (!good(input) || !good(output)))) fail('Usage: vara providers price <model> <in> <out>   (dollars per million tokens; "off" forgets it)')
+  const active = activeProviderName(config)
+  const at = config.providers[active]?.models[model] ? active : Object.keys(config.providers).find((n) => config.providers[n]!.models[model])
+  if (!at) fail(`No provider here has a model called "${model}". See: vara providers`)
+  await saveConfig(setModelContext(config, at, model, { price: off ? null : { input: input!, output: output! } }))
+  console.log(off ? `The price of ${model} is unknown again.` : `${model} (${at}): $${input} in, $${output} out, per million tokens. New calls are counted with it.`)
 }
 
 /** Case-insensitive, trailing-slash-free directory comparison (Windows-safe). */

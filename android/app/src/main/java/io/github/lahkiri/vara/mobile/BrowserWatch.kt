@@ -11,7 +11,9 @@ import io.github.lahkiri.vara.mobile.ui.BrowserUi
 import io.github.lahkiri.vara.mobile.web.BrowserDesk
 import io.github.lahkiri.vara.mobile.web.BrowserState
 import io.github.lahkiri.vara.mobile.web.PageSize
+import io.github.lahkiri.vara.mobile.web.layout
 import io.github.lahkiri.vara.mobile.web.o
+import io.github.lahkiri.vara.mobile.web.room
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -30,6 +32,8 @@ class BrowserWatch(private val desk: BrowserDesk, private val said: (Throwable) 
     @Volatile private var looking = false
     private val line = Executors.newSingleThreadExecutor { r -> Thread(r, "vara-hands").apply { isDaemon = true } }
     private val waiting = ArrayList<JSONObject>()
+    /** Giving back has a line of its own: it never stands behind a page that is slow to answer a key. */
+    private val door = Executors.newSingleThreadExecutor { r -> Thread(r, "vara-give-back").apply { isDaemon = true } }
 
     private fun put(next: BrowserUi) { ui = next; show(next) }
 
@@ -93,13 +97,13 @@ class BrowserWatch(private val desk: BrowserDesk, private val said: (Throwable) 
     private fun nap(ms: Long) = try { Thread.sleep(ms) } catch (_: InterruptedException) { }
 
     /** Something with an answer: one after the other, the screen says that it is under way and what went wrong. */
-    private fun does(busy: Boolean = true, job: () -> BrowserState) {
+    private fun does(busy: Boolean = true, on: java.util.concurrent.Executor = line, quiet: Boolean = false, job: () -> BrowserState) {
         if (busy) put(ui.copy(busy = true, error = null))
-        line.execute {
+        on.execute {
             val r = runCatching(job)
             App.main.post {
                 r.onSuccess { got(it) }
-                put(ui.copy(busy = false, error = r.exceptionOrNull()?.let(said)))
+                if (busy || !quiet) put(ui.copy(busy = if (busy) false else ui.busy, error = if (quiet) ui.error else r.exceptionOrNull()?.let(said)))
             }
         }
     }
@@ -109,18 +113,18 @@ class BrowserWatch(private val desk: BrowserDesk, private val said: (Throwable) 
         val first = synchronized(waiting) { waiting.isEmpty().also { waiting += events } }
         if (first) line.execute {
             val now = synchronized(waiting) { gather(waiting).also { waiting.clear() } }
-            runCatching { desk.input(now) }
+            if (now.isNotEmpty()) runCatching { desk.input(now) }
         }
     }
 
     fun actions(engine: (() -> Unit)?) = BrowserActions(
-        watch = ::watch, take = { size -> does { desk.control(true, size) } }, give = { does { desk.control(false) } }, open = { url -> does { desk.open(url) } },
-        hands = ::hands, resize = { size -> does(busy = false) { desk.control(true, size) } }, fetch = { does { desk.fetch() } },
+        watch = ::watch, take = { size -> does { desk.control(true, size) } }, give = { synchronized(waiting) { waiting.clear() }; does(on = door) { desk.control(false) } }, open = { url -> does { desk.open(url) } },
+        hands = ::hands, resize = { size -> does(busy = false, quiet = true) { desk.act(room(size)).first } }, view = { v -> does { desk.act(layout(v)).first } }, fetch = { does { desk.fetch() } },
         act = { what -> does(busy = false) { val (s, text) = desk.act(what); if (what.optString("do") == "copy") App.main.post { copy(text.orEmpty()) }; s } },
         close = { does { desk.act(o("do" to "close")).first } }, updateEngine = engine, dismiss = { put(ui.copy(error = null)) },
     )
 
-    fun end() { watch(false); line.shutdown() }
+    fun end() { watch(false); line.shutdown(); door.shutdown() }
 
     companion object {
         /** A finger moves more often than a slow line can tell: of moves in a row the last one counts. */

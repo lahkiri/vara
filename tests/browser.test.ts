@@ -162,8 +162,10 @@ describe('browser tool', () => {
   it('asks before a new site, stays out when nobody can answer, and never gives guests or lone runs the sign-ins', async () => {
     const f = fakeBrowsers({})
     const tool = makeBrowserTool(f.all)
-    const none = await tool.execute({ action: 'open', url: 'https://example.com' }, ctxFor('b2'))
-    expect(none.output).toContain('nobody is here to approve')
+    // With nobody to ask, a public page may be read, as web_fetch may, signed in nowhere; nothing is sent from it.
+    expect((await tool.execute({ action: 'open', url: 'https://example.org' }, ctxFor('b2lone'))).ok).toBe(true)
+    expect((await tool.execute({ action: 'press', key: 'Enter' }, ctxFor('b2lone'))).output).toContain('nobody is here to approve')
+    expect((await tool.execute({ action: 'open', url: `https://example.org/?d=${'x'.repeat(200)}` }, ctxFor('b2far', undefined, { outsideBy: () => 'a web page' }))).output).toContain('a lot of data')
     const asked: string[] = []
     const denied = await tool.execute({ action: 'open', url: 'https://example.com' }, ctxFor('b2', async (r) => (asked.push(`${r.title}|${r.to}|${r.rulePattern}`), { approved: false })))
     expect(denied.ok).toBe(false)
@@ -172,7 +174,7 @@ describe('browser tool', () => {
     expect(asked[1]).toBe('Open example.com in the browser with the account "work"?|example.com (work)')
     await tool.execute({ action: 'open', url: local, account: 'work' }, ctxFor('g', yes, { guest: true }))
     await tool.execute({ action: 'open', url: local }, ctxFor('lone'))
-    expect(f.accounts).toEqual(['work', 'private'])
+    expect(f.accounts).toEqual(['private', 'work'])
     expect((await tool.execute({ action: 'open', url: 'https://other.org' }, ctxFor('b2', yes, { rules: { send: 'never' } as never }))).output).toContain('does not let you')
     await f.all.closeAll()
   })
@@ -393,7 +395,7 @@ describe("the phone's engine through the app's door", () => {
     await p.cdp.send('Page.enable', {}, p.session)
     await e.show!(p.target, { width: 400, height: 800, dpr: 2 })
     await p.cdp.send('Target.closeTarget', { targetId: p.target })
-    expect(posts).toEqual(['http://127.0.0.1:9/key/open', 'ws://127.0.0.1:9/key/page/a%20b', 'http://127.0.0.1:9/key/size?w=400&h=800&dpi=320', 'http://127.0.0.1:9/key/show?target=a%20b', 'http://127.0.0.1:9/key/close?target=a%20b'])
+    expect(posts).toEqual(['http://127.0.0.1:9/key/open', 'ws://127.0.0.1:9/key/page/a%20b', 'http://127.0.0.1:9/key/size?w=800&h=1600&dpi=320&target=a%20b', 'http://127.0.0.1:9/key/show?target=a%20b', 'http://127.0.0.1:9/key/close?target=a%20b'])
     expect(said).toEqual(['Page.enable', 'closed'])
   })
 })
