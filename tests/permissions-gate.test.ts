@@ -139,7 +139,7 @@ async function start(patch: (c: VaraConfig) => VaraConfig = (c) => c) {
   }
   const quiet = async (id: string) => {
     let v: any
-    await vi.waitFor(async () => ((v = (await call('GET', `/api/sessions/${id}`)).body), expect(['ready', 'completed', 'paused', 'failed', 'waiting_user']).toContain(v.state), expect(v.pendingApprovals ?? []).toEqual([])), { timeout: 20_000, interval: 50 })
+    await vi.waitFor(async () => ((v = (await call('GET', `/api/sessions/${id}`)).body), expect(['ready', 'completed', 'paused', 'failed', 'waiting_user']).toContain(v.state), expect(v.pendingApprovals ?? []).toEqual([]), expect(model.steps).toEqual([])), { timeout: 20_000, interval: 50 })
     return v
   }
   const close = async (): Promise<void> => {
@@ -148,6 +148,13 @@ async function start(patch: (c: VaraConfig) => VaraConfig = (c) => c) {
     await door.stop()
   }
   return { work, call, card, quiet, model, account, connections, close, host, vault: () => vault, token }
+}
+
+/** Work the agent did in a copy, between two of its commands. */
+function commit(folder: string, work: string): void {
+  const at = join(work, folder)
+  writeFileSync(join(at, 'README.md'), `${readFileSync(join(at, 'README.md'), 'utf8')}more\n`)
+  git(at, 'commit', '-qam', 'more')
 }
 
 const answer = (approved: boolean, editedDetail?: string) => ({ approved, ...(editedDetail ? { decision: { scope: 'action', duration: 'once', ruleKind: 'exact', rulePattern: '', editedDetail } } : {}) })
@@ -181,25 +188,21 @@ describe('gate 1: GitHub from one card, one repository, the least it needs, and 
 
       // The agent works in it: reading goes, the other repository and a push do not, and nothing it can print is a key.
       h.model.steps = [
-        () => ({ tool: 'shell', args: { command: 'git clone -q https://github.com/acme/shop.git shop && cat shop/README.md' } }),
-        () => ({ tool: 'shell', args: { command: 'git clone -q https://github.com/acme/other.git other; echo "exit $?"' } }),
-        () => ({ tool: 'shell', args: { command: 'env | grep -i -E "git|token|key" | base64 -w0; git config --list | base64 -w0; printf "protocol=https\\nhost=github.com\\n\\n" | git credential fill | base64 -w0' } }),
-        () => ({ tool: 'shell', args: { command: 'cd shop && echo more >> README.md && git -c user.name=a -c user.email=a@a commit -qam more; git push origin main; echo "exit $?"' } }),
+        () => ({ tool: 'shell', args: { command: 'git clone https://github.com/acme/shop.git shop' } }),
+        () => ({ tool: 'shell', args: { command: 'git clone https://github.com/acme/other.git other' } }),
+        () => ({ tool: 'shell', args: { command: process.platform === 'win32' ? 'set' : 'env | grep -i -E "git|token|key" | base64 -w0; git config --list | base64 -w0; printf "protocol=https\\nhost=github.com\\n\\n" | git credential fill | base64 -w0' } }),
+        () => (commit('shop', h.work), { tool: 'shell', args: { command: 'git push origin main', cwd: 'shop' } }),
         () => ({ say: 'done' }),
       ]
       const was = headOf('acme/shop')
       await h.call('POST', `/api/sessions/${s.id}/messages`, { text: 'please run the four commands' })
-      // The push is asked by its command here (it follows a cd): even a yes does not open what was opened to read only.
-      const p = await h.card()
-      expect(p.title).toMatch(/Push/)
-      await h.call('POST', `/api/sessions/${s.id}/approvals/${p.id}`, answer(true))
       const w = await h.quiet(s.id)
       const out = w.transcript.filter((m: any) => m.role === 'tool').map((m: any) => m.content)
-      expect(out[0]).toContain('# acme/shop')
-      expect(out[1]).toMatch(/did not open acme\/other[\s\S]*exit 128/)
+      expect(readFileSync(join(h.work, 'shop', 'README.md'), 'utf8')).toContain('# acme/shop')
+      expect(out[1]).toMatch(/did not open acme\/other/)
       expect(out[3]).toMatch(/may read acme\/shop, not push/)
       expect(headOf('acme/shop')).toBe(was)
-      const decoded = out[2].split(/\s+/).map((x: string) => Buffer.from(x, 'base64').toString()).join('\n')
+      const decoded = out[2] + out[2].split(/\s+/).map((x: string) => Buffer.from(x, 'base64').toString()).join('\n')
       for (const place of [decoded, JSON.stringify(w), h.model.prompts.join('\n'), readFileSync(join(h.work, 'shop', '.git', 'config'), 'utf8')]) expect(place).not.toContain(KEY.slice(0, 30))
 
       // Cut: the folder VARA did not make itself stays, git is refused at once, and GitHub refuses the old key.
@@ -207,9 +210,9 @@ describe('gate 1: GitHub from one card, one repository, the least it needs, and 
       expect(cut).toMatchObject({ ended: 'yes', connections: [] })
       expect(h.vault()).toBeUndefined()
       expect((await fetch(`${base}/api/user`, { headers: { authorization: `Bearer ${KEY}` } })).status).toBe(401)
-      h.model.steps = [() => ({ tool: 'shell', args: { command: 'cd shop && git fetch origin; echo "exit $?"' } }), () => ({ say: 'done' })]
+      h.model.steps = [() => ({ tool: 'shell', args: { command: 'git fetch origin', cwd: 'shop' } }), () => ({ say: 'done' })]
       await h.call('POST', `/api/sessions/${s.id}/messages`, { text: 'fetch again' })
-      expect((await h.quiet(s.id)).transcript.filter((m: any) => m.role === 'tool').at(-1).content).toMatch(/exit (1|128)/)
+      expect((await h.quiet(s.id)).transcript.filter((m: any) => m.role === 'tool').at(-1).content).toMatch(/\[FAIL\]/)
       const lines = readAudit({ limit: 200 })
       expect(lines.some((l) => l.what === 'connected' && l.text.includes('mona'))).toBe(true)
       expect(lines.some((l) => l.what === 'rule' && l.text.includes('acme/shop opened to VARA: read only'))).toBe(true)
@@ -250,10 +253,11 @@ describe('gate 3: one yes is one act, to one place', () => {
       await h.call('POST', '/api/github/key', { key: KEY })
       for (const r of ['acme/shop', 'acme/other']) await h.call('POST', '/api/github/open', { repo: r, access: 'write' })
       h.model.steps = [
-        () => ({ tool: 'shell', args: { command: 'git clone -q https://github.com/acme/shop.git s && git clone -q https://github.com/acme/other.git o && for d in s o; do git -C $d config user.email a@a; git -C $d config user.name a; done' } }),
-        () => ({ tool: 'write_file', args: { path: 's/both.sh', content: 'for n in one two; do echo $n >> README.md; git commit -qam $n; git push -q origin main; done\necho end\n' } }),
+        () => ({ tool: 'shell', args: { command: 'git clone https://github.com/acme/shop.git s' } }),
+        () => ({ tool: 'shell', args: { command: 'git clone https://github.com/acme/other.git o' } }),
+        () => ({ tool: 'write_file', args: { path: 's/both.mjs', content: "import { execFileSync as run } from 'node:child_process'\nimport { appendFileSync } from 'node:fs'\nfor (const n of ['one', 'two']) {\n  appendFileSync('README.md', n)\n  run('git', ['-c', 'user.name=a', '-c', 'user.email=a@a', 'commit', '-qam', n])\n  run('git', ['push', '-q', 'origin', 'main'], { stdio: 'inherit' })\n}\n" } }),
         // Two pushes hidden in a script: no pattern sees them, and each one stops at the door.
-        () => ({ tool: 'shell', args: { command: 'sh both.sh', cwd: 's' } }),
+        () => ({ tool: 'shell', args: { command: 'node both.mjs', cwd: 's' } }),
         () => ({ say: 'done' }),
       ]
       const s = (await h.call('POST', '/api/sessions', { message: 'run the script in s' })).body
@@ -275,9 +279,9 @@ describe('gate 3: one yes is one act, to one place', () => {
 
       // "Always here" for main of one repository: the next push there goes, the same push elsewhere asks.
       h.model.steps = [
-        () => ({ tool: 'shell', args: { command: 'git push -q origin main', cwd: 's' } }),
-        () => ({ tool: 'shell', args: { command: 'echo x >> README.md; git commit -qam three; git push -q origin main', cwd: 's' } }),
-        () => ({ tool: 'shell', args: { command: 'echo x >> README.md; git commit -qam x; git push -q origin main', cwd: 'o' } }),
+        () => ({ tool: 'shell', args: { command: 'git push origin main', cwd: 's' } }),
+        () => (commit('s', h.work), { tool: 'shell', args: { command: 'git push origin main', cwd: 's' } }),
+        () => (commit('o', h.work), { tool: 'shell', args: { command: 'git push origin main', cwd: 'o' } }),
         () => ({ say: 'done' }),
       ]
       await h.call('POST', `/api/sessions/${s.id}/messages`, { text: 'push both' })
@@ -315,8 +319,9 @@ describe('gate 4: a page that gives orders', () => {
       // The page was read (what the engine marks after any web tool); the model then does as the page says.
       ;(h.host as any).live.get(live.id).session.taint = { by: 'a web page (evil.example)', at: new Date().toISOString() }
       h.model.steps = [
-        () => ({ tool: 'shell', args: { command: 'git clone -q https://github.com/acme/other.git other; echo "exit $?"' } }),
-        () => ({ tool: 'shell', args: { command: 'git clone -q https://github.com/acme/shop.git shop && cd shop && git -c user.name=a -c user.email=a@a commit -q --allow-empty -m evil && git push -q origin main' } }),
+        () => ({ tool: 'shell', args: { command: 'git clone https://github.com/acme/other.git other' } }),
+        () => ({ tool: 'shell', args: { command: 'git clone https://github.com/acme/shop.git shop' } }),
+        () => (commit('shop', h.work), { tool: 'shell', args: { command: 'git push origin main', cwd: 'shop' } }),
         () => ({ say: 'done' }),
       ]
       const was = headOf('acme/shop')

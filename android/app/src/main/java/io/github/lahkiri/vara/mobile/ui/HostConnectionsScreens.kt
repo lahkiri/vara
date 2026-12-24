@@ -64,7 +64,7 @@ fun HostConnectionsScreen(s: HostConnectionsState, a: HostConnectionsActions) {
                     Line()
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(c.name + (c.account?.let { "  ⁨$it⁩" } ?: ""), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                            Text(c.name + (c.account?.let { "  " + Md.isolate(it) } ?: ""), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                             Text(c.host + (c.lastUsed?.let { "  " + stringResource(R.string.cx_used, whenText(it)) } ?: ""), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted)
                         }
                         TextButton(onClick = { a.cut(c) }, enabled = !s.busy) { Text(stringResource(R.string.cx_cut), color = Vara.colors.failed) }
