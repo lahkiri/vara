@@ -42,6 +42,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The agent's browser runs pages from the internet in a process of its own: none of what follows belongs there.
+        if (inBrowserProcess()) return
         // First: whatever fails after this line leaves a file that says why (Settings → Last crash).
         Crash.install(File(filesDir, "crashes"), "VARA ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
         prefs = Prefs(this)
@@ -79,6 +81,11 @@ class App : Application() {
         // The notification service is started from the screens (and after a reboot), never from here: this runs
         // in the background too, when the system restarts the process, and Android refuses a foreground service
         // started from the background, which would crash the app.
+    }
+
+    private fun inBrowserProcess(): Boolean {
+        val name = if (Build.VERSION.SDK_INT >= 28) getProcessName() else runCatching { File("/proc/self/cmdline").readText().trimEnd('\u0000') }.getOrDefault("")
+        return name.endsWith(":web")
     }
 
     /** Told when the phone's Linux was given a model, so lists of models read before that are read again. */

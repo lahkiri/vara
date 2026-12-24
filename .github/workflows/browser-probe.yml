@@ -35,10 +35,11 @@ jobs:
           for i in $(seq 1 120); do [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && exit 0; sleep 3; done; exit 1
       - name: Probe
         run: |
+          set +e
           P=io.github.lahkiri.vara.mobile; mkdir -p out
           adb install -r android/app/build/outputs/apk/debug/app-debug.apk
           adb shell am start -n $P/.web.BrowserProbe
-          for i in $(seq 1 60); do adb shell run-as $P cat files/probe.txt > out/probe.txt; grep -q '^done' out/probe.txt && break; sleep 3; done
+          for i in $(seq 1 60); do adb shell run-as $P cat files/probe.txt > out/probe.txt 2>/dev/null || true; grep -q '^done' out/probe.txt && break; sleep 3; done
           cat out/probe.txt
           for f in probe.png probe-closed.png; do adb exec-out run-as $P cat files/$f > out/$f; done
           adb logcat -d | grep -iE "VARAPROBE|AndroidRuntime|cr_|chromium|BrowserService" | tail -200 > out/log.txt
