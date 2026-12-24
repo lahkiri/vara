@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0E0F10" />
+    <meta name="description" content="VARA — a coding agent that proves its work. Runs on your phone, in the terminal and in the browser. Free, open source (MIT), downloads and releases straight from GitHub." />
+    <meta property="og:title" content="VARA — A coding agent that proves its work" />
+    <meta property="og:description" content="Reads your project, makes the change, runs the checks, and shows which ones really passed. Download for Windows, macOS, Linux and Android." />
+    <meta property="og:type" content="website" />
+    <title>VARA — A coding agent that proves its work</title>
+    <script>
+      window.__staticMode = new URLSearchParams(location.search).get('static') === '1';
+      if (!window.__staticMode) {
+        document.documentElement.classList.add('motion-ready');
+        setTimeout(function () {
+          if (!window.__motionStarted) document.documentElement.classList.remove('motion-ready');
+        }, 3000);
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
