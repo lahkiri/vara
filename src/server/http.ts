@@ -547,7 +547,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (!opts.devices) return json(res, 404, { error: 'not found' })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       // Only the owner's own link may add a device: a device cannot make more of itself.
-      if (method === 'POST') return who.device || who.paired ? json(res, 403, { error: 'already a remembered device' }) : json(res, 200, opts.devices.issue(`${ip}|${String(req.headers['user-agent'] ?? '').slice(0, 200)}`, String(req.headers['user-agent'] ?? '')))
+      if (method === 'POST') return who.device || who.paired ? json(res, 403, { error: 'already a remembered device' }) : json(res, 200, opts.devices.issue(String(req.headers['x-vara-was'] ?? '').slice(0, 100) || undefined, String(req.headers['user-agent'] ?? '')))
       if (method === 'DELETE') return json(res, 200, { ok: who.device ? opts.devices.revoke(who.token) : false })
     }
     if (a === 'me' && method === 'GET') {

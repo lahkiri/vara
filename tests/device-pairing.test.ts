@@ -302,9 +302,15 @@ describe('pairing refuses what it must', () => {
 describe('remembered browsers', () => {
   it('the same browser asking again replaces its token; another browser can be signed out by id', () => {
     const d = new DeviceStore(dir, createHash('sha256').update('owner').digest(), 30)
-    d.issue('1.2.3.4|Chrome', 'Mozilla/5.0 (Linux; Android 15) Chrome/130.0')
-    d.issue('1.2.3.4|Chrome', 'Mozilla/5.0 (Linux; Android 15) Chrome/130.0')
-    const other = d.issue('5.6.7.8|Firefox', 'Mozilla/5.0 (Windows NT 10.0) Firefox/133.0')
+    const chrome = 'Mozilla/5.0 (Linux; Android 15) Chrome/130.0'
+    const first = d.issue(undefined, chrome)
+    const again = d.issue(first.token, chrome)
+    expect(d.authenticate(first.token)).toBe(false)
+    // Two people at one address with the same browser: neither signs the other out.
+    const friend = d.issue(undefined, chrome)
+    expect([again, friend].map((x) => d.authenticate(x.token))).toEqual([true, true])
+    d.revokeId(d.idOf(friend.token)!)
+    const other = d.issue(undefined, 'Mozilla/5.0 (Windows NT 10.0) Firefox/133.0')
     expect(d.list().map((x) => x.name).sort()).toEqual(['Chrome on Android', 'Firefox on Windows'])
     const id = d.idOf(other.token)!
     expect(d.revokeId(id)).toBe(true)
