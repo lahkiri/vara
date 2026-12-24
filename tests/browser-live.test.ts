@@ -236,11 +236,17 @@ describe.skipIf(!exe)('a real browser', () => {
     const box = (await tab.s('Runtime.evaluate', { expression: "JSON.stringify((r=>[(r.x+r.width/2)/innerWidth,(r.y+r.height/2)/innerHeight])(document.getElementById('pw').getBoundingClientRect()))", returnByValue: true }))['result'] as { value: string }
     const [x, y] = JSON.parse(box.value) as [number, number]
     await input([{ t: 'touch', phase: 'start', points: [{ x, y }] }, { t: 'touch', phase: 'end', points: [] }])
-    await new Promise((r) => setTimeout(r, 500))
+    // The page itself says when it is so: a slow machine needs longer than any fixed time.
+    const page = async (expression: string): Promise<void> => {
+      const said = async (): Promise<unknown> => ((await tab.s('Runtime.evaluate', { expression, returnByValue: true }).catch(() => null)) as { result?: { value?: unknown } } | null)?.result?.value
+      for (let i = 0; i < 150 && !(await said()); i++) await new Promise((r) => setTimeout(r, 100))
+    }
+    await page("document.activeElement?.id === 'pw'")
     const calls = d.model.prompts.length
     await input([...SECRET].map((c): InputEvent => ({ t: 'key', key: c, code: '', vk: c.toUpperCase().charCodeAt(0), mods: 0 })))
     await input([{ t: 'key', key: 'Enter', code: 'Enter', vk: 13, mods: 0 }])
-    await new Promise((r) => setTimeout(r, 1500))
+    await page("document.body?.innerText.includes('Welcome, Mona')")
+    await new Promise((r) => setTimeout(r, 1000))
     expect(d.model.prompts.length).toBe(calls)
     const back = await d.call<BrowserState>('POST', `${path}/control`, { hold: false })
     expect(back.body).toMatchObject({ holder: 'agent', view: 'phone', size: { width: 390, mobile: true } })
