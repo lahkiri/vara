@@ -9,6 +9,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ## Unreleased (on dev)
 **In short:** a first use that works, waits that say what they wait for, and a guide for every system
 
+- **Early, little tested:** the browser on the phone itself, VARA inside other tools (`vara acp` and as an MCP server, [guide](docs/INTEGRATIONS.md)), and other coding agents inside VARA. Tell us what breaks.
 - **A real browser the agent works in, and you can watch and take over.** Say "open a browser and …" and the pages appear live next to the chat. It uses the Chrome, Edge or Chromium you have, with sign-ins of its own that last. It reads a page as text with numbered buttons and links, presses with real input, and takes a picture to check. For a password, a code or a payment it stops and hands the browser to you; what you type stays between you and the page.
 - **Each new site asks once; sending, buying, deleting, uploading and downloading ask every time,** with what the form holds on the card. The browser was off by default and could not stay signed in or be seen; it is on now, and off again with one switch in Settings, Agent.
 - **Fixed: sites that keep their pictures and scripts on other addresses came out broken in the agent's browser,** because it blocked everything from elsewhere. A page may now load what it needs from the internet. What it may never reach is this computer and the network around it, and that now covers WebSockets and names that lead there, which got through before.

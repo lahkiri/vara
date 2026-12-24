@@ -57,27 +57,27 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
-| `src/core/` | 46 | 10,660 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
-| `src/tools/` | 27 | 4,172 | 36 built-in tools, `authorize()`, the file guard and checkpoints |
-| `src/tui/` | 30 | 6,634 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
-| `src/server/` | 23 | 8,329 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/core/` | 48 | 11,037 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
+| `src/tools/` | 28 | 4,259 | 37 built-in tools, `authorize()`, the file guard and checkpoints |
+| `src/tui/` | 30 | 6,635 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
+| `src/server/` | 24 | 8,692 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
 | `src/llm/` | 14 | 2,118 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
-| `src/mcp/` | 6 | 1,546 | MCP client (stdio + HTTP), hub, connectors, OAuth |
+| `src/mcp/` | 8 | 2,074 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
 | `src/eval/` | 6 | 1,054 | the measuring harness: 19 tasks, scripted and real providers, report |
 | `src/web/` | 4 | 593 | web search chain, page extraction, provider keys |
 | `src/browser/` | 10 | 2,386 | DevTools-protocol driver, launch, policy per site |
 | `src/schedule/` | 4 | 510 | cron/interval spec, job store, headless runs |
-| `src/config/` | 5 | 894 | config shape, paths, provider presets, secret refs |
+| `src/config/` | 5 | 915 | config shape, paths, provider presets, secret refs |
 | `src/update/` | 2 | 412 | release fetch, SHA-256, atomic swap, rollback |
 | `src/preview/` | 1 | 365 | the reverse proxy that fronts your dev server |
 | `src/security/` | 11 | 1,123 | the vault (AES-256-GCM) and the scrubber |
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
 | **`src/` total** | **191** | **39,176** | |
-| `ui/src/` | 91 | 18,594 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 92 Kotlin files | 21,428 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
-| `tests/` | 181 test files | 26,369 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `ui/src/` | 92 | 19,031 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `android/app/` | 101 Kotlin files | 24,210 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
+| `tests/` | 187 test files | 28,157 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 

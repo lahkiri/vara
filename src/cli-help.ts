@@ -75,6 +75,25 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
   {
     label: 'Connect and extend',
     commands: [
+      {
+        name: 'acp',
+        usage: 'vara acp',
+        summary: 'use VARA inside an editor or another program (Agent Client Protocol)',
+        details: [
+          'vara acp [--setup]',
+          '',
+          'The program starts this command itself and talks to it over standard input and output.',
+          '--setup   add a provider and pick a model, then end (what a program runs to sign in)',
+          '',
+          'Guide: docs/INTEGRATIONS.md',
+        ],
+      },
+      {
+        name: 'mcp-serve',
+        usage: 'vara mcp-serve',
+        summary: 'offer VARA as tools to a program that speaks only MCP',
+        details: ['vara mcp-serve', '', 'The program starts this command itself and talks to it over standard input and output.', 'To add MCP servers to VARA instead: /mcp in the terminal, or Settings → Tools.', '', 'Guide: docs/INTEGRATIONS.md'],
+      },
       { name: 'connectors', usage: 'vara connectors', summary: 'ready-made connections: GitHub, Notion…', details: ['vara connectors [list | add <id> | remove <id> | login <id> | logout <id>]', '', 'login opens a browser sign-in for the connectors that support it.'] },
       {
         name: 'outside',

@@ -33,8 +33,10 @@ import { previews, type PreviewInfo } from '../preview/manager.js'
 import { gitBranch } from '../core/git-branch.js'
 import { proofOf, type Proof } from '../core/proof.js'
 import { sessionChanges } from '../core/session-changes.js'
-import { findSessionByUid, listSessions, loadSession, saveSession, standing, type SessionSummary } from '../core/store.js'
-import { sessionLog, type LogEvent, type LogRecord } from '../core/event-log.js'
+import { changedElsewhere, findSessionByUid, listSessions, loadSession, saveSession, seenSession, standing, type SessionSummary } from '../core/store.js'
+import type { Card, OwnerDesk } from '../core/owner-desk.js'
+import { runsElsewhere } from '../core/run-mark.js'
+import { dropSessionLog, sessionLog, type LogEvent, type LogRecord } from '../core/event-log.js'
 import { personWords } from '../core/follow-up.js'
 import { isChatModel } from '../llm/prove.js'
 import { sessionProblem, type ProblemCode } from '../core/problem.js'
@@ -161,6 +163,8 @@ export interface HostOptions {
   browsers?: Browsers
   /** What this host reports about itself to the owner's agent (never a token, an invite or a link). */
   hostStatus?: () => import('../core/systeminfo.js').HostStatus | undefined
+  /** Approvals that wait in other VARA processes (an editor that started `vara acp`): shown and answered here (core/owner-desk.ts). */
+  desk?: OwnerDesk
 }
 
 /** The inline proof receipt: decisions, evidence and the check, in one place a client can draw in the chat. */
@@ -310,6 +314,7 @@ export class VaraHost {
       if (live) this.publish(live, { type: 'browser', ...n, url: scrubAll(n.url), title: scrubAll(n.title) })
     })
     this.folder = resolve(opts.cwd)
+    opts.desk?.watch((came, went) => this.deskLook(came, went))
   }
 
   private sameFolder(a: string, b: string): boolean {
@@ -544,13 +549,42 @@ export class VaraHost {
 
   private async load(id: string): Promise<Live | null> {
     const existing = this.live.get(id)
-    if (existing) return existing
+    if (existing) {
+      // Another VARA process went on with it (an editor, a terminal): what is held here is old, and must not be saved over it.
+      if (!existing.runner.isRunning && changedElsewhere(id)) await this.renew(existing)
+      return existing
+    }
+    seenSession(id)
     const session = await loadSession(id)
     if (!session) return null
-    return this.adopt(session)
+    return this.live.get(id) ?? this.adopt(session)
   }
 
-  private adopt(session: Session): Live {
+  /** Take the session as another process left it. Whoever has it open reads it again. */
+  private async renew(live: Live): Promise<void> {
+    const id = live.session.id
+    seenSession(id)
+    const session = await loadSession(id).catch(() => null)
+    if (!session || live.runner.isRunning) return
+    this.settle(session)
+    live.unlog()
+    dropSessionLog(id)
+    live.session = session
+    live.waiting = undefined
+    live.runner = this.newRunner(live)
+    this.follow(live)
+    this.deliver(live, { at: new Date().toISOString(), event: { type: 'resync' } })
+  }
+
+  /** Null, or the refusal for a session that another VARA process is running at this moment. */
+  private elsewhere(live: Live): ReturnType<typeof fail> | null {
+    const other = live.runner.isRunning ? null : runsElsewhere(live.session.id)
+    return other ? fail(409, `This session is working in ${other.by ?? 'another VARA'} right now. Wait until it stops, or stop it there.`) : null
+  }
+
+  private settle(session: Session): void {
+    // At work in another VARA process: its requests are real there, and come here over the owner's desk.
+    if (runsElsewhere(session.id)) return
     // Asked by a run that is gone (VARA was restarted, the phone stopped it): nobody waits for the answer, so there is
     // no card to show. Only here, in memory: another VARA may still be at work on the same file.
     if (session.pendingApprovals?.length) {
@@ -560,9 +594,19 @@ export class VaraHost {
         session.stateReason = 'VARA was restarted while it waited for your answer. Nothing was run. Continue, and it asks again.'
       }
     }
+  }
+
+  private adopt(session: Session): Live {
+    this.settle(session)
     const live: Live = { session, runner: null as never, unlog: () => {}, listeners: new Set(), pv: this.opts.providerVersion?.() ?? 0 }
     live.runner = this.newRunner(live)
-    live.unlog = sessionLog(session.id).subscribe((r) => {
+    this.follow(live)
+    this.live.set(session.id, live)
+    return live
+  }
+
+  private follow(live: Live): void {
+    live.unlog = sessionLog(live.session.id).subscribe((r) => {
       const e = r.event as HostEvent
       if (e.type === 'model_wait') {
         const { type: _t, ...w } = e
@@ -571,8 +615,22 @@ export class VaraHost {
       this.deliver(live, { ...(r.seq !== undefined ? { id: r.seq } : {}), at: r.at, event: r.event as HostEvent })
       this.toInbox(live, r.seq, r.at, r.event as HostEvent)
     })
-    this.live.set(session.id, live)
-    return live
+  }
+
+  /* ---------- approvals of other VARA processes ---------- */
+
+  private async deskLook(came: Card[], went: Card[]): Promise<void> {
+    for (const c of came) this.cardEvent(c, { type: 'approval_request', request: approvalView(c.request) })
+    for (const c of went) this.cardEvent(c, { type: 'approval_resolved', id: c.request.id, approved: false, expired: true, by: 'timeout' })
+    // A chat somebody is looking at follows the work another process does in it.
+    for (const live of this.live.values()) if (live.listeners.size && !live.runner.isRunning && changedElsewhere(live.session.id)) await this.renew(live).catch(() => {})
+  }
+
+  private cardEvent(c: Card, event: HostEvent & InboxItem['event']): void {
+    const at = new Date().toISOString()
+    const live = this.live.get(c.session)
+    if (live) this.deliver(live, { at, event })
+    this.sayInbox({ sessionId: c.session, title: cleanTitle(scrubAll(c.title)), at, event })
   }
 
   private newRunner(live: Live): SessionRunner {
@@ -630,7 +688,10 @@ export class VaraHost {
     if (!this.inbox.size) return
     const item = inboxEvent(e)
     if (!item) return
-    const out: InboxItem = { sessionId: live.session.id, title: cleanTitle(scrubAll(live.session.config.objective)), at, ...(seq !== undefined ? { seq } : {}), event: item }
+    this.sayInbox({ sessionId: live.session.id, title: cleanTitle(scrubAll(live.session.config.objective)), at, ...(seq !== undefined ? { seq } : {}), event: item })
+  }
+
+  private sayInbox(out: InboxItem): void {
     for (const fn of this.inbox) {
       try {
         fn(out)
@@ -658,7 +719,7 @@ export class VaraHost {
   /** The requests a run here is really waiting on. */
   private asked(s: Session): ApprovalRequest[] {
     const live = this.live.get(s.id)
-    return (s.pendingApprovals ?? []).filter((r) => live?.runner.waitsFor(r.id))
+    return [...(s.pendingApprovals ?? []).filter((r) => live?.runner.waitsFor(r.id)), ...(this.opts.desk?.waiting(s.id) ?? []).map((c) => c.request)]
   }
 
   private pendingAll(): InboxItem[] {
@@ -666,9 +727,10 @@ export class VaraHost {
     for (const live of this.live.values()) {
       const s = live.session
       const title = cleanTitle(scrubAll(s.config.objective))
-      for (const r of this.asked(s)) out.push({ sessionId: s.id, title, at: r.at, event: { type: 'approval_request', request: approvalView(r) } })
+      for (const r of (s.pendingApprovals ?? []).filter((x) => live.runner.waitsFor(x.id))) out.push({ sessionId: s.id, title, at: r.at, event: { type: 'approval_request', request: approvalView(r) } })
       if (s.pendingQuestion) out.push({ sessionId: s.id, title, at: s.pendingQuestion.at, event: { type: 'question', question: { id: s.pendingQuestion.id, text: scrubAll(s.pendingQuestion.text), at: s.pendingQuestion.at } } })
     }
+    for (const c of this.opts.desk?.waiting() ?? []) out.push({ sessionId: c.session, title: cleanTitle(scrubAll(c.title)), at: c.request.at, event: { type: 'approval_request', request: approvalView(c.request) } })
     return out.sort((a, b) => a.at.localeCompare(b.at))
   }
 
@@ -727,10 +789,10 @@ export class VaraHost {
 
   private async summaries(): Promise<SessionSummary[]> {
     const stored = await listSessions()
-    // Live sessions are fresher than their last snapshot on disk.
+    // Live sessions are fresher than their last snapshot on disk, unless another process wrote that snapshot.
     return stored.map((row) => {
       const l = this.live.get(row.id)
-      if (!l) return row
+      if (!l || (!l.runner.isRunning && changedElsewhere(row.id))) return row
       const s = l.session
       return {
         ...row,
@@ -1188,6 +1250,8 @@ export class VaraHost {
     const usage = await this.usageOf(p)
     const d = authorize(p, 'session.send', ref, usage)
     if (!d.ok) return fail(403, d.reason)
+    const other = this.elsewhere(live)
+    if (other) return other
     // The person may have moved (phone → browser): later turns name the screens of the client they write from.
     if (client && !sameClient(live.session.config.client, client)) live.session.config.client = client
     // Already delivered before a host restart (the in-memory record is gone, the log still has it): not again.
@@ -1281,6 +1345,8 @@ export class VaraHost {
     if (!authorize(p, 'session.read', ref).ok) return fail(404, 'no such session')
     const d = authorize(p, 'session.pause', ref)
     if (!d.ok) return fail(403, d.reason)
+    const other = this.elsewhere(live)
+    if (other) return other
     live.runner.pause()
     this.browser.all.has(live.session.id)?.interrupt()
     return { ok: true, value: true }
@@ -1654,6 +1720,15 @@ export class VaraHost {
   async resolveApproval(p: Principal, id: string, approvalId: string, approved: boolean, by?: string, decision?: ApprovalDecision): Promise<Result<true>> {
     const d = authorize(p, 'admin')
     if (!d.ok) return fail(403, d.reason)
+    const who = by ?? (p.kind === 'owner' ? 'owner' : p.name)
+    const card = this.opts.desk?.waiting(id).find((c) => c.request.id === approvalId)
+    if (card) {
+      const why = decision ? validateApprovalDecision(card.request, decision) : null
+      if (why) return fail(400, why)
+      if (!(await this.opts.desk!.answer(card, { approved, by: who, ...(decision ? { decision } : {}) }))) return fail(410, 'This request has ended: its time ran out, or the program that asked was closed. Nothing was run.')
+      this.cardEvent(card, { type: 'approval_resolved', id: approvalId, approved, by: who })
+      return { ok: true, value: true }
+    }
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     // A card answer that does not fit the request (a remembered rule for a private file, an edit where none is
@@ -1701,6 +1776,8 @@ export class VaraHost {
     if (!live || !authorize(p, 'session.read', refOf(live.session)).ok) return fail(404, 'no such session')
     const d = authorize(p, 'session.pause', refOf(live.session))
     if (!d.ok) return fail(403, d.reason)
+    const other = this.elsewhere(live)
+    if (other) return other
     live.runner.pause()
     await previews.stop(live.session.id)
     await this.browser.all.close(live.session.id)
@@ -1768,6 +1845,7 @@ export class VaraHost {
   async closeAll(): Promise<void> {
     this.offBrowser()
     await this.browser.all.closeAll()
+    this.opts.desk?.close()
     await previews.stopAll()
     for (const live of this.live.values()) {
       live.runner.pause()
@@ -1777,7 +1855,8 @@ export class VaraHost {
       log.flushText()
       await log.drain()
       try {
-        await saveSession(live.session)
+        // What another process wrote since stays: this copy is older.
+        if (live.runner.isRunning || !changedElsewhere(live.session.id)) await saveSession(live.session)
       } catch {
         /* shutting down */
       }

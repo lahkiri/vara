@@ -55,6 +55,9 @@ export class McpHub {
   private configs: Record<string, McpServerConfig> = {}
   private listeners = new Set<() => void>()
 
+  /** `foreignEnv`: these servers come from another program, not from the owner's settings (see McpClient). */
+  constructor(private readonly foreignEnv?: Record<string, string>) {}
+
   onChange(fn: () => void): () => void {
     this.listeners.add(fn)
     return () => this.listeners.delete(fn)
@@ -76,7 +79,7 @@ export class McpHub {
     }
     this.configs = JSON.parse(JSON.stringify(next)) as Record<string, McpServerConfig>
     let secrets: Record<string, string> = {}
-    try {
+    if (!this.foreignEnv) try {
       secrets = await getSecretsForScope('global')
       for (const [k, v] of Object.entries(secrets)) registerSecret(v, k)
     } catch {
@@ -85,7 +88,7 @@ export class McpHub {
     const starts: Promise<void>[] = []
     for (const [name, cfg] of Object.entries(next)) {
       if (cfg.enabled === false || this.clients.has(name)) continue
-      const client = new McpClient(name, cfg, secrets, cfg.oauth ? (force) => accessToken(name, { force }) : undefined)
+      const client = new McpClient(name, cfg, secrets, cfg.oauth && !this.foreignEnv ? (force) => accessToken(name, { force }) : undefined, this.foreignEnv)
       this.clients.set(name, client)
       starts.push(
         client.connect().finally(() => this.changed()),

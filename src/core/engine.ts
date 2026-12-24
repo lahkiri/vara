@@ -185,6 +185,8 @@ const KEEP_RECENT_MESSAGES = 16
 /** The connection, not the request, failed: undici and Node's own words, and what gateways answer. */
 const LOST = /\bterminated\b|fetch failed|socket hang up|other side closed|premature close|ECONN(?:RESET|REFUSED|ABORTED)|EPIPE|ETIMEDOUT|EAI_AGAIN|network error|connection (?:lost|reset|closed|error)|stream (?:ended|closed)|UND_ERR|\boverloaded\b|temporarily unavailable|bad gateway|gateway time-?out|\b(?:HTTP|status|error)(?: code)?:? ?5(?:0[0234]|2\d)\b/i
 const TOO_LONG = /context[_ ](?:length|window|size)|maximum context|prompt is too long|input is too long|too many (?:input )?tokens|reduce the length|exceeds? (?:the )?(?:model'?s? )?(?:maximum|max|limit).{0,40}tokens?|n_ctx/i
+/** What a plan waits for. */
+export const PLAN_READY = 'The plan is ready. Switch to build to have it carried out, or say what to change.'
 /** Waits before a request that the connection dropped is sent again. */
 const RECONNECT_MS = [2_000, 8_000, 20_000]
 /** What stays of the model's old thinking when the conversation is shortened. */
@@ -1636,6 +1638,15 @@ export class Engine {
       if (!isWorkIntent(this.intent)) {
         this.turnsWithoutProgress = 0
         this.setState('ready')
+        await this.save()
+        return 'stop'
+      }
+      // Plan mode: the words are the work. `complete` is not there to be called, and asking for it again and again
+      // only spent requests. The next message goes on with the same work, in build when the person switched to it.
+      if (this.session.config.mode === 'plan' && this.depth === 0 && !cut && turn.content.trim()) {
+        this.turnsWithoutProgress = 0
+        this.setState('waiting_user', PLAN_READY)
+        this.emit({ type: 'waiting', reason: PLAN_READY })
         await this.save()
         return 'stop'
       }

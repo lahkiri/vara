@@ -89,6 +89,9 @@
 | `vara send <id> "<message>"` | أكمل جلسة محفوظة بلا واجهة |
 | `vara sessions` | جلسات هذا المجلد؛ و`--all`: كل المجلدات |
 | `vara resume <id>` | أعد فتح جلسة؛ و`--headless`: بلا واجهة |
+| `vara acp` | ‏VARA داخل محرر أو برنامج آخر يتحدث Agent Client Protocol ‏([الإعداد](INTEGRATIONS.md)) |
+| `vara mcp-serve` | ‏VARA أدواتٍ لبرنامج يتحدث MCP ‏([الإعداد](INTEGRATIONS.md)) |
+| `vara outside` | وكلاء برمجيون من صانعين آخرين لعمل تعطيهم إياه ([المزيد](INTEGRATIONS.md)) |
 | `vara serve` | تشغيل كخدمة على خادم ([المزيد](DEPLOYMENT.md)) |
 | `vara settings` | شاشة الإعدادات |
 | `vara providers` | المزوّدون والمفاتيح وأي النماذج يعمل |

@@ -87,6 +87,9 @@ In the browser: `Ctrl K` finds anything, `Ctrl .` shows or hides the work beside
 | `vara send <id> "<message>"` | Go on with a saved session, without an interface |
 | `vara sessions` | Sessions of this folder; `--all`: every folder |
 | `vara resume <id>` | Reopen a session; `--headless`: without the interface |
+| `vara acp` | VARA inside an editor or another program that speaks the Agent Client Protocol ([setup](INTEGRATIONS.md)) |
+| `vara mcp-serve` | VARA as tools for a program that speaks MCP ([setup](INTEGRATIONS.md)) |
+| `vara outside` | Coding agents of other makers, for work you give them ([more](INTEGRATIONS.md)) |
 | `vara serve` | Run as a service on a server ([more](DEPLOYMENT.md)) |
 | `vara settings` | The settings screen |
 | `vara providers` | Providers, keys and which models work |
