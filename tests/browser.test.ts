@@ -395,7 +395,7 @@ describe("the phone's engine through the app's door", () => {
     await p.cdp.send('Page.enable', {}, p.session)
     await e.show!(p.target, { width: 400, height: 800, dpr: 2 })
     await p.cdp.send('Target.closeTarget', { targetId: p.target })
-    expect(posts).toEqual(['http://127.0.0.1:9/key/open', 'ws://127.0.0.1:9/key/page/a%20b', 'http://127.0.0.1:9/key/size?w=400&h=800&dpi=320', 'http://127.0.0.1:9/key/show?target=a%20b', 'http://127.0.0.1:9/key/close?target=a%20b'])
+    expect(posts).toEqual(['http://127.0.0.1:9/key/open', 'ws://127.0.0.1:9/key/page/a%20b', 'http://127.0.0.1:9/key/size?w=800&h=1600&dpi=320&target=a%20b', 'http://127.0.0.1:9/key/show?target=a%20b', 'http://127.0.0.1:9/key/close?target=a%20b'])
     expect(said).toEqual(['Page.enable', 'closed'])
   })
 })

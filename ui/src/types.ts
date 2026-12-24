@@ -667,6 +667,8 @@ export interface BrowserState {
   account: string
   accounts: string[]
   size: import('./browser-live').Size
+  /** Laid out as on a phone or a computer: chosen by the person, kept until chosen again. */
+  view?: 'phone' | 'computer'
   dialog?: { type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; value?: string }
   /** A menu of the page, shown here because Chrome draws it outside the page. x and y are shares of the page. */
   menu?: { id: number; x: number; y: number; options: Array<{ n: number; text: string; on: boolean; off: boolean }> }

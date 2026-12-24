@@ -224,7 +224,10 @@ describe.skipIf(!exe)('a real browser', () => {
     const input = (events: InputEvent[]) => d.call('POST', `${path}/input`, { events })
     expect((await input([{ t: 'text', text: 'x' }])).status).toBe(409)
     const held = await d.call<BrowserState>('POST', `${path}/control`, { hold: true, size: { width: 390, height: 700, dpr: 2, mobile: true } })
-    expect(held.body).toMatchObject({ holder: 'person', status: 'open', ask: 'Please sign in to the shop.', size: { width: 390, mobile: true } })
+    expect(held.body).toMatchObject({ holder: 'person', status: 'open', ask: 'Please sign in to the shop.', view: 'computer', size: { width: 1280, height: 1600, mobile: false } })
+    // Phone or computer is chosen, never guessed from the screen that happens to look.
+    const phone = await d.call<{ state: BrowserState }>('POST', `${path}/act`, { do: 'view', view: 'phone' })
+    expect(phone.body.state).toMatchObject({ holder: 'person', view: 'phone', size: { width: 390, height: 700, dpr: 2, mobile: true } })
     const f = await fetch(`${d.url}${path}/frame?after=0`, { headers: { authorization: `Bearer ${d.token}` } })
     expect(f.status).toBe(200)
     expect(f.headers.get('x-width')).toBe('390')
@@ -240,12 +243,16 @@ describe.skipIf(!exe)('a real browser', () => {
     await new Promise((r) => setTimeout(r, 1500))
     expect(d.model.prompts.length).toBe(calls)
     const back = await d.call<BrowserState>('POST', `${path}/control`, { hold: false })
-    expect(back.body).toMatchObject({ holder: 'agent', size: { width: 1280, mobile: false } })
+    expect(back.body).toMatchObject({ holder: 'agent', view: 'phone', size: { width: 390, mobile: true } })
+    // The keyboard goes away with the button, and that size arrives after it: it must not take the browser back.
+    const late = await d.call<{ state: BrowserState }>('POST', `${path}/act`, { do: 'room', size: { width: 390, height: 844, dpr: 2, mobile: true } })
+    expect(late.body.state).toMatchObject({ holder: 'agent' })
     await d.quiet(id)
     expect(d.model.saw.at(-1)).toContain('Welcome, Mona')
     expect(d.model.prompts.join('')).not.toContain(SECRET)
     expect(written(VARA_HOME)).not.toContain(SECRET)
     expect(written(d.cwd)).not.toContain(SECRET)
+    await d.call('POST', `${path}/act`, { do: 'view', view: 'computer' })
   })
 
   it('keeps sign-ins for the next time, in their own account only, and forgets them when told', async () => {
@@ -356,6 +363,38 @@ describe.skipIf(!exe)('a real browser', () => {
     const [name] = readdirSync(join(d.cwd, 'downloads'))
     expect(name).toMatch(/report\.csv|re_?port\.csv/)
     expect(readFileSync(join(d.cwd, 'downloads', name!), 'utf8')).toBe('a,b\n1,2\n')
+  })
+
+  it('the choice of phone or computer lasts: for the next chat, whoever holds it, and the agent can make it when asked', async () => {
+    const d = await desk()
+    d.model.steps = [() => ({ action: 'open', url: `http://shop.test:${port}/` }), () => ({ action: 'view', text: 'phone' }), () => ({ action: 'screenshot' }), () => ({ say: 'ok' })]
+    const id = await d.chat('see it as on a phone', { permissions: 'bypass' })
+    await d.quiet(id)
+    expect(d.model.saw.join()).toContain('laid out for a phone now (412 by 860)')
+    const other = await d.chat('hello')
+    await d.quiet(other)
+    const st = (await d.call<BrowserState>('POST', `/api/sessions/${other}/browser/open`, { url: `http://shop.test:${port}/form` })).body
+    expect(st).toMatchObject({ view: 'phone', size: { mobile: true, width: 412 } })
+    // A wide screen that takes it does not turn it into a computer's page.
+    const held = await d.call<BrowserState>('POST', `/api/sessions/${other}/browser/control`, { hold: true, size: { width: 1400, height: 800, dpr: 1, mobile: false } })
+    expect(held.body.size).toMatchObject({ mobile: true, width: 412 })
+    const back = await d.call<{ state: BrowserState }>('POST', `/api/sessions/${other}/browser/act`, { do: 'view', view: 'computer' })
+    expect(back.body.state.size).toMatchObject({ width: 1280, mobile: false })
+  })
+
+  it('giving it back works at once, also while the page keeps a question open', async () => {
+    const d = await desk()
+    const id = await d.chat('hello')
+    await d.quiet(id)
+    const path = `/api/sessions/${id}/browser`
+    await d.call('POST', `${path}/open`, { url: `http://shop.test:${port}/form` })
+    await d.all.chat(id).tab!.s('Runtime.evaluate', { expression: "document.querySelector('button').focus()" })
+    void d.call('POST', `${path}/input`, { events: [{ t: 'key', key: 'Enter', code: 'Enter', vk: 13, mods: 0 }] })
+    await new Promise((r) => setTimeout(r, 400))
+    expect((await d.call<BrowserState>('GET', path)).body.dialog?.message).toBe('Really?')
+    const t0 = Date.now()
+    expect((await d.call<BrowserState>('POST', `${path}/control`, { hold: false })).body.holder).toBe('agent')
+    expect(Date.now() - t0).toBeLessThan(3000)
   })
 
   it('the picture moves, and stops being made when nobody looks', async () => {
