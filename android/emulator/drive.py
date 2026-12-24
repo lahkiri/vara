@@ -6,14 +6,15 @@ scripted model, then does what broke before: the app killed, updated, and the ph
 
     python3 android/emulator/drive.py app-debug.apk out-folder [vara.mjs of this branch]
 """
-import http.server, json, os, re, subprocess, sys, threading, time, urllib.request
+import http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 APK, OUT = sys.argv[1], sys.argv[2]
 CORE = sys.argv[3] if len(sys.argv) > 3 else None
 PKG = 'io.github.lahkiri.vara.mobile'
 ROOT = 'files/linux/alpine/rootfs'
-MODEL_PORT, VARA_PORT = 7811, 7791
+MODEL_PORT, VARA_PORT, PAGE_PORT, PC_PORT = 7811, 7791, 7812, 7790
+PAGE = f'http://localhost:{PAGE_PORT}/'
 os.makedirs(OUT, exist_ok=True)
 shots = 0
 
@@ -119,25 +120,58 @@ def alive():
 def launch(): adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity'); time.sleep(2)
 
 
+# What the scripted model does when a message holds these words.
+SCRIPTS = {
+    'look at my page': [{'name': 'browser', 'arguments': {'action': 'open', 'url': PAGE}}],
+    'write in it': [{'name': 'browser', 'arguments': {'action': 'read'}}, {'name': 'browser', 'arguments': {'action': 'type', 'id': 1, 'text': 'by the agent'}}],
+}
+offered = set()
+
+
 class Model(http.server.BaseHTTPRequestHandler):
-    """A model that runs one command, then says what it saw."""
+    """A model that runs one command, then says what it saw; or the calls of a script."""
     def log_message(self, *a): pass
     def do_GET(self):
         self.send_response(200); self.send_header('content-type', 'application/json'); self.end_headers()
         self.wfile.write(b'{"data":[{"id":"fake-1"}]}')
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['content-length'])))
+        said = [i for i, m in enumerate(body['messages']) if m.get('role') == 'user' and any(k in str(m.get('content')) for k in SCRIPTS)]
+        script = next((v for k, v in SCRIPTS.items() if said and k in str(body['messages'][said[-1]]['content'])), None)
+        did = sum(m.get('role') == 'tool' for m in body['messages'][said[-1]:]) if script else 0
+        if script and body.get('tools'): offered.clear(); offered.update(t['function']['name'] for t in body['tools'])
         ran = any(m.get('role') == 'tool' for m in body['messages'])
         self.send_response(200); self.send_header('content-type', 'text/event-stream'); self.end_headers()
         def send(delta, end=None):
             self.wfile.write(('data: ' + json.dumps({'choices': [{'index': 0, 'delta': delta, 'finish_reason': end}], 'usage': {'prompt_tokens': 10, 'completion_tokens': 4}}) + '\n\n').encode()); self.wfile.flush()
-        if body.get('tools') and not ran:
+        if script and body.get('tools') and did < len(script):
+            c = script[did]
+            send({'tool_calls': [{'index': 0, 'id': f'b{time.time_ns()}', 'function': {'name': c['name'], 'arguments': json.dumps(c['arguments'])}}]}); send({}, 'tool_calls')
+        elif script:
+            send({'content': 'All steps are done.'}); send({}, 'stop')
+        elif body.get('tools') and not ran:
             send({'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'shell', 'arguments': json.dumps({'command': 'echo made-on-the-phone > proof.txt && cat proof.txt'})}}]}); send({}, 'tool_calls')
         else:
             for w in ['The file ', 'is written: ', 'made-on-the-phone.']:
                 send({'content': w}); time.sleep(.1)
             send({}, 'stop')
         self.wfile.write(b'data: [DONE]\n\n')
+
+
+typed, sizes = [], []
+
+
+class Page(http.server.BaseHTTPRequestHandler):
+    """A page that is one big field. It tells what is written in it and how wide it is laid out."""
+    def log_message(self, *a): pass
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
+        if u.path == '/typed': typed.append(q.get('v', [''])[0])
+        if u.path == '/size': sizes.append(int(q['w'][0]))
+        self.send_response(200); self.send_header('content-type', 'text/html'); self.end_headers()
+        if u.path == '/': self.wfile.write(b'''<!doctype html><title>Test page</title><meta name=viewport content="width=device-width, initial-scale=1">
+<textarea id=i aria-label="Note" style="position:absolute;left:4%;top:4%;width:92%;height:90%;font-size:32px"></textarea>
+<script>i.oninput=()=>fetch('/typed?v='+encodeURIComponent(i.value));const size=()=>fetch('/size?w='+innerWidth);onresize=size;size()</script>''')
 
 
 CONFIG = {'provider': {'id': 'openai', 'name': 'fake', 'baseUrl': f'http://127.0.0.1:{MODEL_PORT}/v1', 'apiKeySecret': '', 'apiKeyEnv': '', 'keyless': True, 'model': 'fake-1'},
@@ -211,6 +245,109 @@ def github():
     for line in ('You asked', 'github.com', 'the model never sees it'): assert line in texts, f'the card does not say "{line}": {texts[:900]}'
     scroll_to('^Not now$'); tap('^Not now$'); wait('GitHub is not connected', 20); shot('github-not-now')
     home()
+
+
+def gone(text, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if find(text) is None: return
+        time.sleep(.5)
+    shot('still-there'); raise AssertionError(f'"{text}" is still there after {seconds} s')
+
+
+def drive_browser(where):
+    """In an open session whose agent has just been asked to look at the page."""
+    wait('All steps are done', 90); assert 'browser' in offered, f'the agent was not offered its browser, only {sorted(offered)}'
+    assert find('^In the browser:') is not None, 'the step does not say that it was the browser'
+    shot(f'{where}-asked')
+    tap('^Browser$'); wait('^Test page$', 30); assert find('No page is open') is None
+    shot(f'{where}-watching'); say(f'ok: {where}: the agent opened the page in its browser, and the tab shows it')
+    # Phone or computer: chosen here, and it stays.
+    tap('^Computer page$'); until(f'{where}: the page is laid out for a computer', lambda: sizes and sizes[-1] >= 900, 20)
+    shot(f'{where}-computer'); tap('^Session$'); tap('^Browser$'); wait('^Take control$', 20)
+    tap('^Take control$'); wait('^Give it back$', 20); time.sleep(3)
+    assert sizes[-1] >= 900, f'taking it changed the size to {sizes[-1]}'
+    tap('^Phone page$'); until(f'{where}: the page is laid out for a phone', lambda: sizes[-1] < 700, 20)
+    # A person's finger and keyboard.
+    time.sleep(1.5); w, h = map(int, re.findall(r'\d+', adb('shell', 'wm', 'size'))[-2:]); adb('shell', 'input', 'tap', str(w // 2), str(h * 2 // 5)); time.sleep(3)
+    write('by hand'); until(f'{where}: what the person types arrives in the page', lambda: any('by hand' in t for t in typed), 20)
+    assert sizes[-1] < 700, f'the keyboard changed the layout to {sizes[-1]}'
+    shot(f'{where}-held')
+    # One press, with the keyboard still open, and it stays given.
+    tap('^Give it back$'); wait('^Take control$', 8); time.sleep(5)
+    assert find('^Take control$') is not None and find('^Give it back$') is None, 'it came back into the hands of the person'
+    shot(f'{where}-given'); say(f'ok: {where}: one press gives it back')
+    typed.clear(); tap('^Session$'); tap('^Reply$'); write('now write in it'); tap('^Send$')
+    until(f'{where}: the agent works in it again', lambda: any('by the agent' in t for t in typed), 60)
+    assert sizes[-1] < 700, f'the choice did not stay: {sizes[-1]}'
+    shot(f'{where}-agent-again')
+
+
+def browsing():
+    home(); tap('^Start something$'); write('open the browser and look at my page'); tap('^Send$')
+    drive_browser('phone'); home()
+    folders = [f for f in inside(f'ls -d {ROOT}/root/work/*/').split() if f]
+    assert len(folders) >= 2, f'sessions share a folder: {folders}'
+    say(f'ok: each session has a folder of its own ({len(folders)})')
+
+
+def pc(method, path, body=None):
+    r = urllib.request.Request(f'http://127.0.0.1:{PC_PORT}{path}', method=method, data=json.dumps(body).encode() if body is not None else None, headers={'content-type': 'application/json', 'authorization': f'Bearer {PC_TOKEN}'})
+    return json.load(urllib.request.urlopen(r, timeout=20))
+
+
+def ongoing():
+    """The titles of VARA's standing notes, as Android has them."""
+    out = adb('shell', 'dumpsys', 'notification', '--noredact')
+    return re.findall(r'android.title=String \((Connect(?:ed|ing) to [^)]*)\)', out)
+
+
+PC_TOKEN = 'e' * 43
+
+
+def computer():
+    """A computer beside the phone: started in the home folder, so each of its sessions lives in a folder outside it."""
+    if not CORE: return say('skipped: no agent of this branch')
+    base = tempfile.mkdtemp(); person = f'{base}/person'; os.makedirs(f'{person}/.vara')
+    json.dump(CONFIG, open(f'{person}/.vara/config.json', 'w'))
+    env = {**os.environ, 'HOME': person, 'VARA_HOME': f'{person}/.vara', 'VARA_OWNER_TOKEN': PC_TOKEN, 'VARA_BROWSER': shutil.which('google-chrome') or shutil.which('chromium') or ''}
+    log = open(f'{OUT}/computer.txt', 'w')
+    host = subprocess.Popen(['node', CORE, 'serve', '--local', '--port', str(PC_PORT), '--cwd', person], env=env, stdout=log, stderr=log)
+    try:
+        for _ in range(60):
+            try: pc('GET', '/api/health'); break
+            except Exception: time.sleep(1)
+        for port in (PC_PORT, MODEL_PORT, PAGE_PORT): adb('reverse', f'tcp:{port}', f'tcp:{port}')
+        first = pc('POST', '/api/sessions', {'message': 'first from the computer'})
+        start = pc('POST', '/api/pair/start')
+        link = f"vara://pair?u={urllib.parse.quote(f'http://127.0.0.1:{PC_PORT}', safe='')}&c={start['code']}&f={start['fingerprint']}"
+        adb('shell', f"am start -n {PKG}/.MainActivity -a android.intent.action.VIEW -d '{link}'"); scroll_to('^Pair$'); tap('^Pair$')
+        for _ in range(40):
+            asked = pc('GET', '/api/pair/pending')['requests']
+            if asked: pc('POST', f"/api/pair/{asked[0]['id']}/accept"); break
+            time.sleep(1)
+        time.sleep(4); shot('paired'); home()
+        until('the note says connected', lambda: any(t.startswith('Connected') for t in ongoing()), 30)
+        # The app opened again and again: the note must not go back to "Connecting".
+        for _ in range(3): key('KEYCODE_HOME'); launch()
+        time.sleep(3); assert not any(t.startswith('Connecting') for t in ongoing()), f'the note says {ongoing()}'
+        say(f'ok: the note stays {ongoing()}')
+        wait('first from the computer', 20)
+        second = pc('POST', '/api/sessions', {'message': 'second from the computer'}); wait('second from the computer', 30)
+        where = {s['id']: s['cwd'] for s in pc('GET', '/api/sessions?all=1')}
+        assert not any(c == person for c in where.values()), f'not the case to test: {where}'
+        shot('computer-sessions'); say('ok: sessions started on the computer are listed, also those outside its folder')
+        # Opened from a notification, left again: still there.
+        adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity', '--es', 'open', f"h:{second['id']}"); wait('^Reply$', 30); time.sleep(3)
+        home(); time.sleep(6); wait('second from the computer', 15); wait('first from the computer', 5); shot('computer-sessions-after')
+        say('ok: a session opened from a notification stays in the list after leaving it')
+        if not env['VARA_BROWSER']: return say('skipped: no Chrome on this machine')
+        typed.clear(); sizes.clear()
+        third = pc('POST', '/api/sessions', {'message': 'open the browser and look at my page'})
+        adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity', '--es', 'open', f"h:{third['id']}")
+        drive_browser('computer'); home()
+    finally:
+        host.terminate()
 
 
 def link_on_screen():
@@ -292,9 +429,10 @@ def crashes():
 
 
 threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', MODEL_PORT), Model).serve_forever, daemon=True).start()
-adb('reverse', f'tcp:{MODEL_PORT}', f'tcp:{MODEL_PORT}')
+threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', PAGE_PORT), Page).serve_forever, daemon=True).start()
+for port in (MODEL_PORT, PAGE_PORT): adb('reverse', f'tcp:{port}', f'tcp:{port}')
 failed = []
-for part in (install, terminal, session, github, invites, killed, updated, crashes, restarted, crashes):
+for part in (install, terminal, session, github, browsing, invites, killed, updated, crashes, restarted, crashes, computer, crashes):
     say(f'-- {part.__name__}')
     try: part()
     except Exception as e:
