@@ -158,6 +158,13 @@ describe('a card is only for what can be done', () => {
     expect(r.card.title).toBe('Change 3 settings')
     expect(r.card.detail).toContain('The spending limit\nNow: 0\nAfter your yes: 5')
     expect(cfg.limits).toMatchObject({ unit: 'usd', amount: 5, window: { kind: 'day' } })
+    // Seen with a real model: it said that work stops at the limit, when VARA only warns.
+    expect(r.told).toContain('work does NOT stop')
+    expect((await agent('setting_change', { key: 'limits.stop', value: 'true' }, true)).told).toContain('At the limit, work stops.')
+    await agent('undo_change', { id: listChanges().at(-1)!.id }, true)
+    await agent('undo_change', { id: listChanges().filter((c) => !c.undoneAt).at(-1)!.id }, true)
+    expect(cfg.limits).toEqual(before.limits)
+    expect((await agent('setting_change', { key: 'limits.amount', value: '5' }, true)).told).toContain('no spending limit in force')
     await agent('undo_change', { id: listChanges().at(-1)!.id }, true)
     expect(cfg.limits).toEqual(before.limits)
   })
