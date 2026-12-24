@@ -141,9 +141,9 @@ heard, said_to_model = [], []
 
 
 def by_title(title):
-    """The id of a chat, out of a list the agent was given."""
-    row = next((x for x in re.split(r'[{\n]', heard[-1]) if title in x), '')
-    return (re.search(r'\b[0-9a-f]{8}\b', row) or re.search(r'\b[0-9a-f]{8}\b', heard[-1]))[0]
+    """The id of a chat, out of the list the agent was given."""
+    chats = json.loads(heard[-1][heard[-1].index('{'):])['chats']
+    return next(c['id'] for c in chats if title in c['title'])
 
 
 SCRIPTS.update({
