@@ -60,7 +60,7 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 | `src/core/` | 46 | 10,611 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
 | `src/tools/` | 27 | 3,977 | 36 built-in tools, `authorize()`, the file guard and checkpoints |
 | `src/tui/` | 30 | 6,632 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
-| `src/server/` | 22 | 8,107 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/server/` | 22 | 8,112 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
 | `src/llm/` | 14 | 2,118 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
 | `src/mcp/` | 6 | 1,546 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
@@ -77,7 +77,7 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 | **`src/` total** | **191** | **39,176** | |
 | `ui/src/` | 87 | 16,986 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
 | `android/app/` | 89 Kotlin files | 20,957 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
-| `tests/` | 176 test files | 25,103 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `tests/` | 177 test files | 25,263 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 

@@ -111,6 +111,10 @@ class Script implements Provider {
 
 interface Card { id: string; action: string; title: string; detail: string; to?: string; digest?: string; facts: Array<{ label: string; text: string }>; github?: unknown }
 
+// A machine behind a proxy: git must not look for VARA's own door through it.
+process.env['http_proxy'] = 'http://127.0.0.1:9'
+process.env['no_proxy'] = ''
+
 async function start(patch: (c: VaraConfig) => VaraConfig = (c) => c) {
   gh.alive = true
   const work = mkdtempSync(join(root, 'work-'))

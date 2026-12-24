@@ -102,6 +102,8 @@ export class GithubBroker {
       [`url.${at}.insteadOf`, 'git@github.com:'],
       [`url.${at}.insteadOf`, 'ssh://git@github.com/'],
       [`credential.http://127.0.0.1:${port}.helper`, ''],
+      // A proxy this machine uses for the internet is not on the way to itself.
+      [`http.http://127.0.0.1:${port}/.proxy`, ''],
     ]
     return {
       GIT_TERMINAL_PROMPT: '0',
