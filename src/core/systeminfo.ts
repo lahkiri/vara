@@ -354,7 +354,7 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
   at('limits.window.hours', 'hours of a rolling period', whole(1, 720)),
   at('limits.autoEco', 'save by itself near the limit', bool),
   at('limits.ecoAt', 'percent of the limit where saving starts', whole(1, 100)),
-  at('limits.stop', 'stop work at the limit', bool),
+  at('limits.stop', 'stop work at the limit (false: only warn)', bool),
   at('memory.enabled', 'notes kept between chats (each one still asks)', bool),
   at('memory.maxTokens', 'tokens of notes in each request', whole(50, 2000)),
   at('skills.propose', 'propose new skills after long work', bool),
@@ -869,7 +869,10 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       const whole = ConfigSchema.safeParse(next)
       if (!whole.success) throw new Error(whole.error.issues[0]?.message ?? 'these values do not fit together')
       await deps.apply(next)
-      return plans.map((p) => `${p.key} is now ${JSON.stringify(p.next) ?? 'automatic'}.`).join(' ')
+      const l = next.limits
+      // What a limit does at the end is money: said by VARA, not left to a guess.
+      const does = !plans.some((p) => p.key.startsWith('limits.')) ? '' : l.unit === 'none' || !l.amount ? ' There is no spending limit in force: it needs both limits.unit and limits.amount.' : l.stop ? ' At the limit, work stops.' : ` At the limit, work does NOT stop: VARA warns at ${l.warnAt.join(', ')} percent. Tell the user so; limits.stop true makes it stop.`
+      return plans.map((p) => `${p.key} is now ${JSON.stringify(p.next) ?? 'automatic'}.`).join(' ') + does
     },
 
     async connectorNeeds(id, opts) {
