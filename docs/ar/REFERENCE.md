@@ -95,6 +95,7 @@
 | `vara serve` | تشغيل كخدمة على خادم ([المزيد](DEPLOYMENT.md)) |
 | `vara settings` | شاشة الإعدادات |
 | `vara providers` | المزوّدون والمفاتيح وأي النماذج يعمل |
+| `vara providers price <model> <in> <out>` | كم يكلّف نموذج، بالدولار لكل مليون توكن، حين لا ينشر أحد سعره. ‏`off` ينساه |
 | `vara secret set\|list\|delete <NAME>` | المفاتيح والرموز في الخزنة المشفّرة |
 | `vara config show\|init` | اطبع ملف الإعدادات، أو اكتب ملفًا افتراضيًا |
 | `vara connectors list\|add\|remove` | الاتصالات الجاهزة |

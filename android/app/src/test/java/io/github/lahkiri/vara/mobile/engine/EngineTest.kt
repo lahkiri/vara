@@ -343,4 +343,16 @@ class EngineTest {
         assertTrue(off.contains("You cannot run code, a shell, git, npm"))
         assertTrue(off.contains("without a computer"))
     }
+
+    @Test fun `the light agent knows its version, its browser and whether its model sees pictures`() {
+        val e = Engine(LocalStore(tempDir()), { ScriptedClient(script = mutableListOf()) }, FixedApprover(true), FakeFetcher())
+        val sees = e.create("t", "build", "anthropic", "claude-haiku-5-5", 1.0)
+        val with = e.systemPrompt(sees, browser = true)
+        assertTrue(with.contains(io.github.lahkiri.vara.mobile.BuildConfig.VERSION_NAME) && with.contains("claude-haiku-5-5"))
+        assertTrue(with.contains("never say you have none") && with.contains("You see attached pictures"))
+        assertFalse("no browser on this phone: it does not claim one", e.systemPrompt(sees).contains("You have a real browser"))
+        val blind = e.create("t", "plan", "openai", "deepseek-chat", 1.0)
+        assertTrue(e.systemPrompt(blind).contains("not known to see pictures"))
+        assertFalse("plan mode has no browser tool", e.systemPrompt(blind, browser = true).contains("You have a real browser"))
+    }
 }

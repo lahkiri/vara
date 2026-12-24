@@ -10,6 +10,19 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 **In short:** a first use that works, waits that say what they wait for, and a guide for every system
 
 - **Early, little tested:** the browser on the phone itself, VARA inside other tools (`vara acp` and as an MCP server, [guide](docs/INTEGRATIONS.md)), and other coding agents inside VARA. Tell us what breaks.
+- **Fixed: the page went black while a card for a new site waited,** and a refresh did not help. A card can no longer take the page down, and if a part of it ever fails, only that part says so.
+- **Fixed: the agent said that it has no browser** in a question, in a session on the computer and in `vara run`. It has it everywhere now, and knows it. "Opened" is gone: a step says "Searched the web for", "Read the page" or "In the browser".
+- **Fixed: giving the browser back took several presses,** and the keyboard could take it away from the agent again. One press is enough. **Phone page or Computer page** is a choice on the browser's screen, and it stays.
+- **Fixed: sessions of the computer that were missing in the app,** or went away after you left them. Those whose folder is outside the one VARA was started in were left out.
+- **Fixed: "Connecting to …" stayed in the notifications** after the phone was connected.
+- **A folder for every session on the phone.** Older sessions that shared one are separated on the first start, with their files and without deleting anything. The agent may read your other sessions, and their files, if you allow it in the session's menu.
+- **Attached files lie in the session's folder with their names,** are listed under Files, and can be removed there. VARA says before you send that a model cannot see pictures, and the agent is told where the file is. A picture alone can start a session.
+- **VARA knows itself:** version, place, tools, model, permissions and limits are read from the running program. It can change more of its settings when you ask, each on a card.
+- **Two new skills,** `browser` and `web-research`, and better ones for VARA itself and for pages.
+- **Fixed: `vara run` could end with "Cannot read properties of undefined".** What a model sends to a tool is checked before the tool runs, and a mistake goes back to the model in words.
+- **What a model of your own provider costs:** taken from the provider's list when it says so, or typed in Settings, Models, or with `vara providers price`. Without it the cost stays "unknown", never zero.
+- **A quiet run counts its time** on the page while the model works on a long step. Links in the app can be tapped, and long output wraps.
+- `SHA256SUMS.txt` lists `vara.mjs` too.
 - **A real browser the agent works in, and you can watch and take over.** Say "open a browser and …" and the pages appear live next to the chat. It uses the Chrome, Edge or Chromium you have, with sign-ins of its own that last. It reads a page as text with numbered buttons and links, presses with real input, and takes a picture to check. For a password, a code or a payment it stops and hands the browser to you; what you type stays between you and the page.
 - **Each new site asks once; sending, buying, deleting, uploading and downloading ask every time,** with what the form holds on the card. The browser was off by default and could not stay signed in or be seen; it is on now, and off again with one switch in Settings, Agent.
 - **Fixed: sites that keep their pictures and scripts on other addresses came out broken in the agent's browser,** because it blocked everything from elsewhere. A page may now load what it needs from the internet. What it may never reach is this computer and the network around it, and that now covers WebSockets and names that lead there, which got through before.
