@@ -573,6 +573,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (!b && method === 'GET') return reply(await host.list(p, url.searchParams.get('all') === '1', url.searchParams.get('workspace') || undefined))
       if (!b && method === 'POST') {
         const body = await readBody(req)
+        // A device that may write chooses no wider rights for the chat it starts.
+        if (level !== 'full' && body['permissions'] !== undefined) return json(res, 403, { error: 'this device was not given that; the owner can change it on the computer', code: 'not_allowed' })
         const kind = body['kind'] === 'task' || body['kind'] === 'goal' || body['kind'] === 'auto' ? body['kind'] : undefined
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
         return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}), ...(body['keepSecrets'] === true ? { keepSecrets: true } : {}), ...clientOf(req) }))
@@ -653,6 +655,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
       if (b && c === 'approvals' && parts[4] && method === 'POST') {
         const body = await readBody(req)
+        // A device that may answer says yes or no to this one; it makes no rule for the ones to come.
+        const scope = (body['decision'] as { scope?: unknown } | undefined)?.scope
+        if (level !== 'full' && scope !== undefined && scope !== 'action') return json(res, 403, { error: 'this device may answer once, not make a rule', code: 'not_allowed' })
         // A key typed on the card: into the vault first, under the name the card asked for and no other, then the yes.
         const typed = typeof body['secret'] === 'string' ? body['secret'].trim() : ''
         if (typed && body['approved'] === true) {

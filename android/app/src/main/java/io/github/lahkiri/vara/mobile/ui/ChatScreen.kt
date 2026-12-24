@@ -136,6 +136,7 @@ data class ChatActions(
     val models: (() -> Unit)? = null,
     /** The tabs beside the conversation; null for the light sessions of this phone, which have nothing to put there. */
     val work: WorkActions? = null,
+    val github: GithubActions? = null,
 )
 
 @Composable
@@ -199,7 +200,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
             if (work.tab != WorkTab.TALK && a.work != null) {
                 WorkPane(s, work, a.work, onAsk = { f -> draft = context.getString(R.string.ch_ask_draft, f.path) + " "; a.work.tab(WorkTab.TALK) }, modifier = Modifier.weight(1f))
                 // An approval holds the work up: it is answered from wherever you are.
-                s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onExpired = { a.expired(ap.id) }, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
+                s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onExpired = { a.expired(ap.id) }, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }, github = s.github, githubActions = a.github) } }
                 return@Column
             }
             // A chat on a home or system folder can do nothing there: the way on is a project folder.
@@ -223,7 +224,7 @@ fun ChatScreen(s: ChatState, a: ChatActions, work: WorkState = WorkState(), init
             }
             Conversation(s, a, Modifier.weight(1f))
             // One at a time, the oldest first: a decision is made on what is in front of you.
-            s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onExpired = { a.expired(ap.id) }, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }) } }
+            s.approvals.firstOrNull()?.let { ap -> key(ap.id) { ApprovalCard(ap, more = s.approvals.size - 1, onExpired = { a.expired(ap.id) }, onDecide = { yes, decision -> a.decide(ap.id, yes, decision) }, github = s.github, githubActions = a.github) } }
             s.question?.let { QuestionCard(it, if (s.conn == Conn.OFFLINE) null else ({ t -> a.send(t, emptyList()) })) }
             if (s.movedTo == null) Composer(s, a, draft) { draft = it }
         }
@@ -519,6 +520,8 @@ private fun NoticeLine(n: ChatItem.Notice) {
 @Composable
 private fun askedTitle(ap: Approval): String {
     if (ap.tool == "model_use") Regex("^Use (.+) from (.+)$").find(ap.title)?.destructured?.let { (m, p) -> return stringResource(R.string.gate_model, apart(m), apart(p)) }
+    if (ap.tool == "github_connect") return Regex("^Open (\\S+) to VARA$").find(ap.title)?.destructured?.let { (p) -> stringResource(R.string.gate_github_open, apart(p)) } ?: stringResource(R.string.gate_github)
+    if (ap.tool == "github_push") Regex("^(?:Push to|Delete (.+) on) (\\S+)$").find(ap.title)?.destructured?.let { (b, p) -> return if (b.isEmpty()) stringResource(R.string.gate_push, apart(p)) else stringResource(R.string.gate_unbranch, apart(b), apart(p)) }
     if (ap.tool == "connector_add") Regex("^Connect \"(.+)\" to read (only|and write)$").find(ap.title)?.destructured?.let { (p, how) -> return stringResource(if (how == "only") R.string.gate_connect_read else R.string.gate_connect_write, apart(p)) }
     return stringResource(R.string.ap_question, Md.isolate(ap.title.trimEnd('?', '\u061f', '.')))
 }
@@ -528,8 +531,38 @@ private fun factWords(f: ApprovalFact): String = when (f.key) {
     "model" -> stringResource(R.string.fx_model, apart(f.text.substringAfter("now it is ", "")))
     "connectRead" -> stringResource(R.string.fx_connect_read)
     "connectWrite" -> stringResource(R.string.fx_connect_write)
-    else -> f.text
+    "whyAsked" -> stringResource(R.string.fx_why_asked, Md.isolate(f.text.removePrefix("You asked: ")))
+    else -> FACT_WORDS[f.key]?.let { stringResource(it) } ?: f.text
 }
+
+/** The general sentences of a card (src/security/envelope.ts), in the app's language. */
+private val FACT_WORDS: Map<String, Int> = mapOf(
+    "leavesNothing" to R.string.fx_leaves_nothing,
+    "leavesText" to R.string.fx_leaves_text,
+    "leavesCode" to R.string.fx_leaves_code,
+    "leavesModel" to R.string.fx_leaves_model,
+    "leavesNames" to R.string.fx_leaves_names,
+    "networkNone" to R.string.fx_network_none,
+    "undoFiles" to R.string.fx_undo_files,
+    "undoCommand" to R.string.fx_undo_command,
+    "undoNo" to R.string.fx_undo_no,
+    "undoInstall" to R.string.fx_undo_install,
+    "undoSent" to R.string.fx_undo_sent,
+    "undoRead" to R.string.fx_undo_read,
+    "undoSelf" to R.string.fx_undo_self,
+    "undoConnect" to R.string.fx_undo_connect,
+    "touchesFiles" to R.string.fx_touches_files,
+    "touchesMachine" to R.string.fx_touches_machine,
+    "touchesPackages" to R.string.fx_touches_packages,
+    "touchesOutside" to R.string.fx_touches_outside,
+    "touchesPublic" to R.string.fx_touches_public,
+    "touchesPrivate" to R.string.fx_touches_private,
+    "touchesSelf" to R.string.fx_touches_self,
+    "touchesChosen" to R.string.fx_touches_chosen,
+    "githubTouches" to R.string.fx_github_touches,
+    "githubLeaves" to R.string.fx_github_leaves,
+    "githubUndo" to R.string.fx_github_undo,
+)
 
 /**
  * The decision card. It shows the exact action — the command or the file and change — in full and scrollable,
@@ -539,7 +572,7 @@ private fun factWords(f: ApprovalFact): String = when (f.key) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, ApprovalDecision) -> Unit, modifier: Modifier = Modifier, more: Int = 0) {
+fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, ApprovalDecision) -> Unit, modifier: Modifier = Modifier, more: Int = 0, github: io.github.lahkiri.vara.mobile.GithubUi? = null, githubActions: GithubActions? = null) {
     var choices by rememberSaveable(ap.id) { mutableStateOf(false) }
     var scope by rememberSaveable(ap.id) { mutableStateOf("action") }
     var duration by rememberSaveable(ap.id) { mutableStateOf("once") }
@@ -579,7 +612,7 @@ fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, A
         }
         if (ap.detail.isNotBlank()) Box(Modifier.padding(top = 10.dp).heightIn(max = 200.dp).verticalScroll(rememberScrollState())) { CodeBlock(ap.detail) }
         for (f in ap.facts) Row(Modifier.padding(top = 8.dp)) {
-            val label = when (f.label) { "why" -> stringResource(R.string.ap_why); "touches" -> stringResource(R.string.ap_touches); "network" -> stringResource(R.string.ap_network); else -> f.label }
+            val label = when (f.label) { "leaves" -> stringResource(R.string.ap_leaves); "undo" -> stringResource(R.string.ap_undo); "why" -> stringResource(R.string.ap_why); "touches" -> stringResource(R.string.ap_touches); "network" -> stringResource(R.string.ap_network); else -> f.label }
             Text(label, style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.width(78.dp))
             Text(Md.isolate(factWords(f)), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, modifier = Modifier.weight(1f))
         }
@@ -592,7 +625,11 @@ fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, A
             Text(Md.isolate(k.help), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = Vara.colors.muted, modifier = Modifier.padding(top = 6.dp))
             Text(stringResource(R.string.ap_secret_help), style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.padding(top = 4.dp))
         }
-        if (!choices) {
+        if (ap.github != null) {
+            if (githubActions != null) GithubSteps(ap.github, github ?: io.github.lahkiri.vara.mobile.GithubUi(), githubActions) { repo, copy -> onDecide(true, ApprovalDecision(ruleKind = ap.ruleKind, rulePattern = ap.rulePattern, editedDetail = repo + if (copy) " copy" else "")) }
+            else Text(stringResource(R.string.inbox_answer_in_chat), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.muted, modifier = Modifier.padding(top = 12.dp))
+            TextButton(onClick = { onDecide(false, ApprovalDecision(ruleKind = ap.ruleKind, rulePattern = ap.rulePattern)) }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text(stringResource(R.string.gh_not_now)) }
+        } else if (!choices) {
             Button(
                 onClick = { onDecide(true, ApprovalDecision(ruleKind = ap.ruleKind, rulePattern = ap.rulePattern, secret = secret.trim().ifEmpty { null })) },
                 enabled = ap.secret == null || secret.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
@@ -612,7 +649,7 @@ fun ApprovalCard(ap: Approval, onExpired: () -> Unit = {}, onDecide: (Boolean, A
                 if (exp != null) stringResource(R.string.ap_expires_in, formatWait(exp - now)) else if (at != null) stringResource(R.string.ap_waited, formatWait(now - at)) else "",
                 style = MaterialTheme.typography.bodySmall, color = Vara.colors.muted, modifier = Modifier.weight(1f),
             )
-            if (!ap.alwaysAsk || ap.editable) TextButton(onClick = { choices = !choices }) { Text(stringResource(if (choices) R.string.ap_fewer else R.string.ap_choices), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft) }
+            if (ap.github == null && (!ap.alwaysAsk || ap.editable)) TextButton(onClick = { choices = !choices }) { Text(stringResource(if (choices) R.string.ap_fewer else R.string.ap_choices), style = MaterialTheme.typography.bodyMedium, color = Vara.colors.soft) }
         }
         if (choices) {
             if (ap.alwaysAsk) {

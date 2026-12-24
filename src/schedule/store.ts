@@ -34,6 +34,8 @@ export interface Job {
   refused?: Array<{ command: string; why: string }>
   /** Commands the owner allows for this work, exactly as written. */
   allowed?: string[]
+  /** After this the work is over: it is paused by itself and says so. */
+  until?: string
   /** Set while a run is in progress; a mark older than the run limit is treated as stale. */
   runningSince?: string
 }
@@ -146,7 +148,12 @@ export function dueJobs(now: Date, maxRunMinutes: number): Job[] {
   return read().filter((j) => isDue(j, now, maxRunMinutes))
 }
 
+/** Its last day is over. */
+export const over = (j: Pick<Job, 'until'>, now: Date): boolean => !!j.until && Date.parse(j.until) <= now.getTime()
+
 function isDue(j: Job, now: Date, maxRunMinutes: number): boolean {
+  // Work with an end does not run after it.
+  if (over(j, now)) return false
   if (j.paused || new Date(j.nextAt).getTime() > now.getTime()) return false
   return !(j.runningSince && now.getTime() - new Date(j.runningSince).getTime() < (maxRunMinutes + 5) * 60_000)
 }

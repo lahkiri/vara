@@ -121,6 +121,11 @@ async function main(): Promise<void> {
     await guestsCommand(args.slice(1))
     return
   }
+  if (cmd === 'github') {
+    const { githubCommand } = await import('./github/cli.js')
+    await githubCommand(args.slice(1))
+    return
+  }
   if (cmd === 'devices') {
     const { devicesCommand } = await import('./server/devices-cli.js')
     await devicesCommand(args.slice(1))

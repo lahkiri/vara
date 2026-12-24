@@ -57,12 +57,12 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
-| `src/core/` | 44 | 10,387 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
-| `src/tools/` | 27 | 3,950 | 35 built-in tools, `authorize()`, the file guard and checkpoints |
-| `src/tui/` | 30 | 6,631 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
-| `src/server/` | 21 | 7,706 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/core/` | 46 | 10,611 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
+| `src/tools/` | 27 | 3,977 | 36 built-in tools, `authorize()`, the file guard and checkpoints |
+| `src/tui/` | 30 | 6,632 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
+| `src/server/` | 22 | 8,107 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
 | `src/llm/` | 14 | 2,118 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
-| `src/mcp/` | 6 | 1,506 | MCP client (stdio + HTTP), hub, connectors, OAuth |
+| `src/mcp/` | 6 | 1,546 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
 | `src/eval/` | 6 | 1,054 | the measuring harness: 19 tasks, scripted and real providers, report |
 | `src/web/` | 4 | 593 | web search chain, page extraction, provider keys |
@@ -75,9 +75,9 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
 | **`src/` total** | **191** | **39,176** | |
-| `ui/src/` | 84 | 16,261 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 86 Kotlin files | 20,429 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
-| `tests/` | 174 test files | 24,658 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `ui/src/` | 87 | 16,986 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `android/app/` | 89 Kotlin files | 20,957 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
+| `tests/` | 176 test files | 25,103 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 
@@ -397,6 +397,24 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 **Project instructions and verification (`src/core/project.ts`).** When a session is created VARA reads `VARA.md`, else `AGENTS.md`, else `CLAUDE.md`, else `.vara/instructions.md` (first found, 8,000 characters at most) and keeps it with the session, so the system prompt is identical every turn. It is labelled as repository data: guidance, never permission. If no verify command is configured, one is detected from the project (`npm`/`pnpm`/`yarn test` when a real test script exists, `cargo test`, `go test ./...`, `pytest`) — and nothing when unsure.
 
 **The visible plan.** The read-only `todo` tool keeps a checklist; the web side panel shows the newest one (and plan mode allows it).
+
+## 7.8 Permissions, connections and the record
+
+One structure behind every card, every connection and every line of the record. Nothing has a general permission: an act has an owner, a place, a time, a reason and a proof.
+
+| Piece | Where | The rule that matters |
+|---|---|---|
+| **The envelope** | `security/envelope.ts` | Every card says why, what it touches, the network, what leaves this machine, and whether it can be taken back. Tools fill in what they know, the kind of act fills in the rest. A yes belongs to a digest of the action, the whole text, the place and the folder |
+| **Remembered choices** | `core/approval-rules.ts` | Once, this chat, this project, always. A rule is bound to the place it was made for: a yes for one repository or one tool answers for no other. A no beats a yes |
+| **GitHub** | `github/account.ts`, `connect.ts`, `intent.ts` | "Connect my GitHub" raises the card in the person's words, before any model is asked. Sign-in by code (a GitHub App, no secret) or a key GitHub's own form is filled in for; the owner opens single repositories, to read or also to push. Connecting copies nothing |
+| **The door** | `github/broker.ts` | git reaches github.com through 127.0.0.1, where VARA adds the key. The key is in no command, file or output, so a model cannot read or send it. Other private repositories are refused, and every push stops there with the branches and commits git itself named: one yes is one push, also from inside a script |
+| **Standing rules** | `security/sharing.ts` | Per connection (read, change or send, delete), per matter (work, mail, calendar, contacts, location, health, money) and per person: allow, ask or never; the strictest wins. Without rules, reading is free, what changes or sends asks, personal matters ask even to be read and never reach a guest. Kept in a file no tool writes |
+| **Connections** | `server/connections.ts` | One list and one way to cut: running work stops, the vault forgets, the other side is told to end the sign-in, and for GitHub the old key is tried until it is refused. Copies are deleted only when nothing in them is only there |
+| **The record** | `security/audit.ts` | `VARA_HOME/audit/<month>.jsonl`: asked, allowed, declined, done, failed, not certain, connected, cut, undone; also what bypass answered. Each line holds the hash of the one before, so a change shows. It is a record, not a lock: whoever owns the machine can delete it |
+| **Keys typed in a chat** | `security/typed-secrets.ts` | Stopped before a session, a log or a model has them. The owner may have them kept in the vault; only the name is sent |
+| **Devices** | `server/paired.ts`, `deviceMay` in `http.ts` | A paired device has everything, may write and answer, or may only look |
+
+`tests/permissions-gate.test.ts` is the gate: a real host, real git and a GitHub that behaves like the real one.
 
 ---
 

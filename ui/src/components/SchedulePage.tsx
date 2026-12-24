@@ -21,12 +21,14 @@ function Editor({ job, limits, onClose, onSaved }: { job: JobRow | null; limits:
   const [prompt, setPrompt] = useState(job?.prompt ?? '')
   const [mode, setMode] = useState<'plan' | 'build'>(job?.mode ?? 'plan')
   const [cwd, setCwd] = useState(job?.cwd ?? '')
+  const day = job?.until ? new Date(Date.parse(job.until) - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10) : ''
+  const [until, setUntil] = useState(day)
   const [when, setWhen] = useState<When>(job ? readSpec(job.spec) : { kind: 'day', at: '08:10', day: 1 })
   const kinds: When['kind'][] = ['day', 'weekdays', 'week', 'hours', 'other']
   const at = 'at' in when ? when.at : '08:10'
   const pick = (kind: When['kind']): void => setWhen(kind === 'hours' ? { kind, n: 2 } : kind === 'other' ? { kind, text: writeSpec(when) } : { kind, at, day: 'day' in when ? when.day : 1 })
   const save = (): void => {
-    const body = { name: name.trim(), spec: writeSpec(when), prompt, mode, ...(cwd.trim() ? { cwd: cwd.trim() } : {}) }
+    const body = { name: name.trim(), spec: writeSpec(when), prompt, mode, ...(until !== day ? { until } : {}), ...(cwd.trim() ? { cwd: cwd.trim() } : {}) }
     void act('save', () => (job ? api<ScheduleView>('PATCH', `${BASE}/jobs/${job.id}`, body) : api<ScheduleView>('POST', `${BASE}/jobs`, body)), t('saved')).then((r) => r && (onSaved(r), onClose()))
   }
   return (
@@ -45,6 +47,7 @@ function Editor({ job, limits, onClose, onSaved }: { job: JobRow | null; limits:
       <Field label={t('sc_may')} hint={t(mode === 'plan' ? 'sc_planHelp' : 'sc_buildHelp')}>
         <Seg value={mode} label={t('sc_may')} options={[{ value: 'plan', label: t('sc_plan') }, { value: 'build', label: t('sc_build') }]} onChange={setMode} />
       </Field>
+      <Field label={t('sc_until')} hint={t('sc_untilHelp')}><input type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
       <Field label={t('folder')} hint={t('sc_folderHelp')}><input className="m" dir="ltr" value={cwd} onChange={(e) => setCwd(e.target.value)} /></Field>
       <div className="dialog-foot">
         <Button kind="ghost" onClick={onClose}>{t('cancel')}</Button>
@@ -58,6 +61,7 @@ function Editor({ job, limits, onClose, onSaved }: { job: JobRow | null; limits:
 function LastRun({ j }: { j: JobRow }) {
   const t = useT()
   if (j.running) return <span className="state st-run"><i className="dot" />{t('st_working')}</span>
+  if (j.over) return <span className="t3">{t('sc_over')}</span>
   if (!j.lastFinishedAt) return <span className="t3">{t('sc_neverRan')}</span>
   const p = j.lastProof
   const word = j.refused?.length ? <span className="wait">{t('sc_refused')}</span>

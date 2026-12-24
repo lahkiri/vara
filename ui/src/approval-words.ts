@@ -1,4 +1,4 @@
-import type { Key, Lang } from './i18n'
+import { hasText, type Key, type Lang } from './i18n'
 import type { PendingApproval } from './types'
 
 type T = (k: Key, v?: Record<string, string | number>) => string
@@ -47,6 +47,10 @@ export function approvalTitle(r: Pick<PendingApproval, 'title' | 'kind' | 'packa
   const [head, after] = r.title.split(' — ', 2) as [string, string?]
   const tail = after && /this chat read|asked after/.test(after) ? ` ${t('gate_after')}` : ''
   if (r.kind === 'install' && r.packages?.length) return (r.packages.length === 1 ? t('gate_install', { p: `⁨${r.packages[0]}⁩` }) : t('gate_installs', { n: r.packages.length })) + tail
+  const push = r.action === 'github_push' ? /^(Push to|Delete (.+) on) (\S+)$/.exec(head) : null
+  if (push) return t(push[2] ? 'gate_unbranch' : 'gate_push', { p: `\u2068${push[3]}\u2069`, b: `\u2068${push[2] ?? ''}\u2069` }) + tail
+  const open = r.action === 'github_connect' ? /^Open (\S+) to VARA$/.exec(head) : null
+  if (r.action === 'github_connect') return open ? t('gate_githubOpen', { p: `\u2068${open[1]}\u2069` }) : t('gate_github')
   if (r.kind === 'publish') return t('gate_publish') + tail
   if (r.kind === 'commands') return t('gate_command') + tail
   if (r.kind === 'files') return t(/^Delete /.test(head) ? 'gate_delete' : 'gate_change', { p: `⁨${head.replace(/^(Delete|Change) /, '').split('/').pop()}⁩` }) + tail
@@ -65,6 +69,8 @@ export function approvalTitle(r: Pick<PendingApproval, 'title' | 'kind' | 'packa
 }
 
 export function factText(f: NonNullable<PendingApproval['facts']>[number], t: T): string {
+  if (f.key === 'whyAsked') return t('fx_whyAsked', { q: `\u2068${f.text.replace(/^You asked: /, '')}\u2069` })
+  if (f.key && hasText(`fx_${f.key}`) && !['model', 'install', 'git'].includes(f.key)) return t(`fx_${f.key}` as Key)
   if (f.key === 'model') return t('fx_model', { m: `⁨${/now it is (.+)$/.exec(f.text)?.[1] ?? ''}⁩` })
   if (f.label === 'touches' && f.key) return t(`fx_${f.key}` as Key)
   if (f.label === 'network' && f.key === 'install') return t('fx_network', { h: `⁨${f.text.split(', and whatever')[0]}⁩` })

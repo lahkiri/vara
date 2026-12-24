@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import type { ApprovalAsk } from '../src/core/types.js'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { McpClient, expand } from '../src/mcp/client.js'
@@ -121,7 +122,11 @@ describe('MCP hub → agent tools', () => {
     const add = defs.find((d) => d.function.name === 'mcp__fixture__add')!
     expect(add.function.parameters.required).toEqual(['a', 'b'])
 
-    const result = await tools[1]!.execute({ a: 40, b: 2 } as never, {} as never)
+    // It says nothing about what it does, so it counts as acting: with nobody to say yes it does not run.
+    expect((await tools[1]!.execute({ a: 40, b: 2 } as never, {} as never)).output).toMatch(/nobody is here to allow it/)
+    const asked: ApprovalAsk[] = []
+    const result = await tools[1]!.execute({ a: 40, b: 2 } as never, { approveCommand: async (r: ApprovalAsk) => (asked.push(r), { approved: true }) } as never)
+    expect(asked).toEqual([expect.objectContaining({ action: 'connector_call', to: 'fixture/add', detail: expect.stringContaining('40') })])
     // The reply is outside text: fenced and named as untrusted data (security/untrusted.ts), its value intact.
     expect(result.ok).toBe(true)
     expect(result.output).toMatch(/UNTRUSTED_WEB_CONTENT/)

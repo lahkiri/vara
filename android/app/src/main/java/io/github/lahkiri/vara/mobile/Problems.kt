@@ -46,6 +46,7 @@ object Problems {
         "working" to (R.string.pb_working to R.string.pb_working_h),
         "too_large" to (R.string.pb_too_large to null),
         "invalid" to (R.string.pb_invalid to null),
+        "secret_in_chat" to (R.string.pb_secret_in_chat to R.string.pb_secret_in_chat_h),
         "too_many" to (R.string.pb_too_many to R.string.pb_too_many_h),
         "invite_unknown" to (R.string.pb_invite_unknown to R.string.pb_invite_unknown_h),
         "invite_used" to (R.string.pb_invite_used to R.string.pb_invite_used_h),

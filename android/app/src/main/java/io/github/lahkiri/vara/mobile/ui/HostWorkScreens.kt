@@ -105,7 +105,7 @@ private fun FieldRow(
     }
 }
 
-private fun whenText(iso: String): String = "\u2068${shortTime(iso)}\u2069"
+internal fun whenText(iso: String): String = "\u2068${shortTime(iso)}\u2069"
 
 /* ---------------- workspaces ---------------- */
 

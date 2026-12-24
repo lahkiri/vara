@@ -3,6 +3,7 @@ import { defaultDecision, formatWait, ruleCovers } from '../approval-model'
 import { approvalTitle, factText } from '../approval-words'
 import { LangContext, useT, type Key } from '../i18n'
 import type { ApprovalDecision, ApprovalDuration, ApprovalRuleKind, ApprovalScope, PendingApproval } from '../types'
+import { GithubSteps } from './Github'
 import { Node } from './Thread'
 import { Icon, Field } from './ui'
 
@@ -102,7 +103,7 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
 
   return (
     <div className="gate" role="alertdialog" aria-label={title}>
-      <header className="gate-head"><h3 dir="auto">{title}</h3>{!r.alwaysAsk || r.editable ? <button className="icon-btn" aria-expanded={more} aria-label={t(more ? 'ap_less' : 'ap_more')} title={t(more ? 'ap_less' : 'ap_more')} onClick={() => (setMore((m) => !m), setEditing(false))}><Icon name="more" /></button> : null}</header>
+      <header className="gate-head"><h3 dir="auto">{title}</h3>{(!r.alwaysAsk || r.editable) && !r.github ? <button className="icon-btn" aria-expanded={more} aria-label={t(more ? 'ap_less' : 'ap_more')} title={t(more ? 'ap_less' : 'ap_more')} onClick={() => (setMore((m) => !m), setEditing(false))}><Icon name="more" /></button> : null}</header>
       {r.detail && !editing ? <pre className="gate-cmd m" dir="auto">{r.detail}</pre> : null}
       {editing ? <textarea className="gate-edit m" dir="auto" value={edited} rows={Math.min(8, Math.max(2, edited.split('\n').length))} aria-label={r.editLabel ?? t('ap_edit')} onChange={(e) => setEdited(e.target.value)} /> : null}
       <dl className="facts">
@@ -114,12 +115,13 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
         ))}
         {expiresIn !== null && expiresIn < 5 * 60_000 ? (<><dt>{t('fact_waits')}</dt><dd className="num" role="timer">{t('ap_declinesIn', { t: formatWait(expiresIn) })}</dd></>) : null}
       </dl>
+      {r.github ? <GithubSteps {...(r.github.repo ? { want: r.github.repo } : {})} {...(r.github.write ? { write: true } : {})} {...(r.github.here ? { here: true } : {})} done={t('gh_openIt')} onDone={(repo, copy) => onAnswer(r.id, true, { ...once, editedDetail: repo + (copy ? ' copy' : '') })} /> : null}
       {r.secret ? (
         <Field label={r.secret.label} hint={r.secret.help}>
           <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" placeholder={t('ap_secret')} />
         </Field>
       ) : null}
-      {r.secret ? <p className="t3 small">{t('ap_secretHelp')}</p> : r.alwaysAsk ? <p className="t3 small">{t('ap_alwaysAsk')}</p> : null}
+      {r.secret ? <p className="t3 small">{t('ap_secretHelp')}</p> : r.alwaysAsk && !r.github ? <p className="t3 small">{t('ap_alwaysAsk')}</p> : null}
       {more ? (
         <div className="gate-more">
           {r.alwaysAsk ? null : (
@@ -169,12 +171,12 @@ function ApprovalCard({ r, now, first, onAnswer }: { r: PendingApproval; now: nu
         </div>
       ) : null}
       <div className="gate-bar">
-        <button className="btn btn-primary" disabled={!canAllow} onClick={() => onAnswer(r.id, true, more ? decision : once, r.secret ? secret.trim() : undefined)}>
+        {r.github ? null : <button className="btn btn-primary" disabled={!canAllow} onClick={() => onAnswer(r.id, true, more ? decision : once, r.secret ? secret.trim() : undefined)}>
           {r.secret ? t('ap_connect') : more ? t('ap_allow') : t('ap_once')} {first && !more && !r.alwaysAsk ? <kbd>Y</kbd> : null}
-        </button>
+        </button>}
         {always && !more ? <button className="btn" onClick={() => onAnswer(r.id, true, always)}>{t('ap_always')}</button> : null}
         <button className="btn btn-ghost" disabled={!canAnswer} onClick={() => onAnswer(r.id, false, more ? decision : once)}>
-          {t('ap_deny')} {first && !more && !r.alwaysAsk ? <kbd>N</kbd> : null}
+          {t(r.github ? 'gh_notNow' : 'ap_deny')} {first && !more && !r.alwaysAsk ? <kbd>N</kbd> : null}
         </button>
       </div>
     </div>

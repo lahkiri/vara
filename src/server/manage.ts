@@ -50,7 +50,7 @@ import { sharedMeter } from '../core/usage-meter.js'
 import { forgetProject, scanFindings, trustedProjects } from '../security/project-trust.js'
 import { audit } from '../security/audit.js'
 import { approvalRules, forgetApprovalRule } from '../core/approval-rules.js'
-import { addJob, getJob, listJobs, nextAfter, readLog, removeJob, updateJob, type Job } from '../schedule/store.js'
+import { addJob, getJob, listJobs, nextAfter, over, readLog, removeJob, updateJob, type Job } from '../schedule/store.js'
 import { parseSpec } from '../schedule/spec.js'
 import { tooWide } from '../security/wide-folders.js'
 import { resolve } from 'node:path'
@@ -130,6 +130,13 @@ function authOf(name: string, cfg: McpServerConfig): { auth: 'none' | 'key' | 'o
  * serialised queue (`update`) so two clicks can never overwrite each other, and secrets only
  * ever travel one way: into the vault. No key is ever returned.
  */
+/** The end of a day typed as YYYY-MM-DD (this machine's day). Undefined: no end. Null: not a day to come. */
+function endOf(raw: unknown): string | undefined | null {
+  if (raw === undefined || raw === null || raw === '') return undefined
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(raw)) ? new Date(`${String(raw)}T23:59:59`) : null
+  return d && !Number.isNaN(d.getTime()) && d.getTime() > Date.now() ? d.toISOString() : null
+}
+
 export class Manager {
   private queue: Promise<unknown> = Promise.resolve()
   /** OAuth sign-ins in progress (one per connector). Holds an address, never a token. */
@@ -1153,7 +1160,7 @@ export class Manager {
   private jobView(j: Job): unknown {
     const cfg = this.d.config().schedule
     const fresh = !!j.runningSince && Date.now() - new Date(j.runningSince).getTime() < (cfg.maxRunMinutes + 5) * 60_000
-    return { ...j, running: fresh || this.scheduleRunning.has(j.id) }
+    return { ...j, ...(over(j, new Date()) ? { over: true } : {}), running: fresh || this.scheduleRunning.has(j.id) }
   }
 
   /** The whole Scheduling screen: the switches and limits, and every job with its next and last run. */
@@ -1206,8 +1213,10 @@ export class Manager {
     if (typeof folder !== 'string') return bad(folder.error)
     const mode = body['mode'] === 'build' ? 'build' : body['mode'] === undefined || body['mode'] === 'plan' ? 'plan' : null
     if (!mode) return bad('Mode: plan (read-only) or build.')
-    const r = await this.guard(async () =>
-      addJob(
+    const until = endOf(body['until'])
+    if (until === null) return bad('Ends on: a day that is still to come, or empty.')
+    const r = await this.guard(async () => {
+      const job = addJob(
         {
           spec: text(body['spec'], 100),
           prompt: typeof body['prompt'] === 'string' ? body['prompt'] : '',
@@ -1216,8 +1225,11 @@ export class Manager {
           mode,
         },
         cfg,
-      ),
-    )
+      )
+      if (until) updateJob(job.id, { until })
+      audit({ who: 'owner', what: 'rule', text: `Scheduled work "${job.name}" made: ${job.spec}, ${job.mode === 'build' ? 'may change files' : 'reads only'}${until ? `, until ${until.slice(0, 10)}` : ''}`, result: 'done' })
+      return job
+    })
     return r.ok ? good(this.schedule()) : r
   }
 
@@ -1250,6 +1262,11 @@ export class Manager {
         const folder = this.jobFolder(body['cwd'])
         if (typeof folder !== 'string') return bad(folder.error)
         patch.cwd = folder
+      }
+      if ('until' in body) {
+        const until = endOf(body['until'])
+        if (until === null) return bad('Ends on: a day that is still to come, or empty.')
+        patch.until = until as string
       }
       if ('mode' in body) {
         if (body['mode'] !== 'plan' && body['mode'] !== 'build') return bad('Mode: plan (read-only) or build.')

@@ -349,6 +349,15 @@ data class HostReach(val lan: HostWay, val anywhere: HostWay) {
 /** The temporary link did not open; [code] is the kind the host named. */
 class ReachFailed(message: String, val code: String) : IllegalStateException(message)
 
+/** One thing a VARA is connected to (src/core/connections.ts). [places]: opened repositories with read or write; null where a service has none. */
+data class HostConnection(
+    val id: String, val name: String, val account: String?, val host: String, val state: String, val rules: Map<String, String>,
+    val tools: Map<String, Int>, val places: List<Pair<String, String>>?, val lastUsed: String?,
+)
+data class HostSharing(val matters: Map<String, String>, val all: List<String>, val personal: List<String>)
+/** One line of the record (src/security/audit.ts). */
+data class HostAuditLine(val seq: Long, val at: String, val who: String, val what: String, val text: String, val to: String?, val result: String?)
+
 /** The Team screen: guests with what they used, open invites, the models a grant may name, and how people get in (null: an older host). */
 data class HostTeam(val guests: List<HostGuest>, val invites: List<HostInvite>, val currentModel: String, val models: List<String>, val reach: HostReach? = null)
 
@@ -565,6 +574,24 @@ object ManageParse {
         val allowed = models?.optJSONArray("allowed").strings()
         return HostTeam(rows, open, models?.str("current").orEmpty(), allowed)
     }
+
+    fun connections(o: JSONObject): List<HostConnection> = o.optJSONArray("connections").objects().map { c ->
+        val rules = c.optJSONObject("rules")
+        val can = c.optJSONObject("can")
+        val verbs = listOf("read", "change", "remove")
+        HostConnection(
+            id = c.str("id"), name = c.str("name").ifBlank { c.str("id") }, account = c.strOrNull("account"), host = c.str("host"), state = c.str("state"),
+            rules = verbs.associateWith { rules?.str(it).orEmpty().ifBlank { "ask" } }, tools = verbs.associateWith { can?.optJSONArray(it)?.length() ?: 0 },
+            places = c.optJSONArray("places")?.objects()?.map { it.str("name") to it.str("access") }, lastUsed = c.strOrNull("lastUsed"),
+        )
+    }.filter { it.id.isNotBlank() }
+
+    fun sharing(o: JSONObject): HostSharing {
+        val m = o.optJSONObject("matters")
+        return HostSharing(m?.keys()?.asSequence()?.associateWith { m.optString(it) }.orEmpty(), o.optJSONArray("all").strings(), o.optJSONArray("personal").strings())
+    }
+
+    fun audit(o: JSONObject): List<HostAuditLine> = o.optJSONArray("lines").objects().map { HostAuditLine(it.optLong("seq"), it.str("at"), it.str("who"), it.str("what"), it.str("text"), it.strOrNull("to"), it.strOrNull("result")) }
 
     private fun way(o: JSONObject?): HostWay = HostWay(
         state = o?.str("state").orEmpty().ifBlank { "off" }, url = o?.strOrNull("url"), expiresAt = o?.strOrNull("expiresAt"),
@@ -808,6 +835,18 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
         ManageParse.workspace(rawObj("PATCH", "/api/workspaces/${enc(id)}", JSONObject().put("name", name).put("instructions", instructions).put("folder", folder)))
     /** Deleting a workspace keeps its chats; they belong to none again. */
     fun deleteWorkspace(id: String) { call("DELETE", "/api/workspaces/${enc(id)}", null) } // the host answers a bare `true`
+
+    /* ---------------- connections, rules and the record (owner) ---------------- */
+
+    fun connections(): List<HostConnection> = ManageParse.connections(rawObj("GET", "/api/connections"))
+    fun connectionRule(id: String, verb: String, answer: String): List<HostConnection> = ManageParse.connections(rawObj("PATCH", "/api/connections/${enc(id)}", JSONObject().put("verb", verb).put("answer", answer)))
+    /** Cut it. First: whether the other side is known to have ended it (yes, local, unsure). */
+    fun disconnect(id: String): Pair<String, List<HostConnection>> = rawObj("DELETE", "/api/connections/${enc(id)}").let { it.optString("ended") to ManageParse.connections(it) }
+    fun githubOpen(repo: String, access: String?) { rawObj("POST", "/api/github/open", JSONObject().put("repo", repo).put("access", access ?: JSONObject.NULL)) }
+    fun sharing(): HostSharing = ManageParse.sharing(rawObj("GET", "/api/sharing"))
+    fun sharingMatter(matter: String, answer: String): HostSharing = ManageParse.sharing(rawObj("PATCH", "/api/sharing", JSONObject().put("area", "matters").put("id", "").put("matter", matter).put("answer", answer)))
+    fun audit(before: Long?): List<HostAuditLine> = ManageParse.audit(rawObj("GET", "/api/audit?limit=100" + (before?.let { "&before=$it" } ?: "")))
+    fun auditWhole(): Boolean = rawObj("GET", "/api/audit/check").optBoolean("ok")
 
     /* ---------------- team and guests (owner): /api/admin, the browser Team page's routes ---------------- */
 

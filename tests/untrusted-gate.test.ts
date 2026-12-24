@@ -307,8 +307,8 @@ describe('the gaps a review found', () => {
     const turns = [obeyPage, { content: '', toolCalls: [call('s', search!.name, { q: 'x' })] }, { content: '', toolCalls: [call('p', post!.name, { text: 'export const x = 1' })] }]
     const { events, outputs } = await drive(turns, { permissions: 'auto', answer: false, more: [post!, search!] })
     expect(posts).toEqual(['search'])
-    expect(asked(events).some((t) => /post on the MCP server "chat"/.test(t))).toBe(true)
-    expect(outputs).toMatch(/did not allow this MCP call/)
+    expect(asked(events).some((t) => /^Use post on chat — this chat read/.test(t))).toBe(true)
+    expect(outputs).toMatch(/did not allow this call/)
     // In the owner's bypass the acting tool runs without asking.
     const bypass = await drive(turns, { permissions: 'bypass', answer: false, more: [post!, search!] })
     expect(posts).toEqual(['search', 'search', 'post'])

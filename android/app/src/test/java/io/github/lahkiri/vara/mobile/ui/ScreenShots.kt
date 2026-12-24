@@ -382,6 +382,36 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             HostInviteReadyActions({}, {}, {}),
         )
     }
+    private val gh = io.github.lahkiri.vara.mobile.GithubStatus("off", null, false, null, null, null, null, "https://github.com/a", "https://github.com/b")
+    private fun githubCard(s: io.github.lahkiri.vara.mobile.GithubStatus, repos: List<io.github.lahkiri.vara.mobile.GithubRepo>? = null) = shot {
+        ApprovalCard(
+            Approval("g1", "Connect GitHub", "", null, tool = "github_connect", alwaysAsk = true, editable = true, github = ApprovalGithub(), facts = listOf(
+                ApprovalFact("why", if (ar) "You asked: اربط مستودعي" else "You asked: connect my repo", "whyAsked"), ApprovalFact("touches", "", "githubTouches"), ApprovalFact("network", "github.com"), ApprovalFact("leaves", "", "githubLeaves"), ApprovalFact("undo", "", "githubUndo"),
+            )),
+            onDecide = { _, _ -> }, github = io.github.lahkiri.vara.mobile.GithubUi(s, repos), githubActions = GithubActions(),
+        )
+    }
+    @Test fun githubKey() = githubCard(gh)
+    @Test fun githubSignIn() = githubCard(gh.copy(signIn = true))
+    @Test fun githubCode() = githubCard(gh.copy(state = "waiting", signIn = true, code = "WDJB-MJHT", url = "https://github.com/login/device"))
+    @Test fun githubPick() = githubCard(gh.copy(state = "connected", login = "mona"), listOf("mona/shop" to true, "mona/site" to false, "acme/api" to true).map { (n, p) -> io.github.lahkiri.vara.mobile.GithubRepo(n, p, null, false) })
+    @Test fun hostConnections() = shot {
+        val rules = mapOf("read" to "allow", "change" to "ask", "remove" to "never")
+        HostConnectionsScreen(
+            HostConnectionsState(pc, listOf(
+                io.github.lahkiri.vara.mobile.HostConnection("github", "GitHub", "mona", "github.com", "on", rules, emptyMap(), listOf("mona/shop" to "write"), "2026-12-22T10:00:00Z"),
+                io.github.lahkiri.vara.mobile.HostConnection("notion", "Notion", null, "mcp.notion.com", "ended", rules, mapOf("read" to 3, "change" to 2, "remove" to 1), null, null),
+            ), io.github.lahkiri.vara.mobile.HostSharing(emptyMap(), listOf("work", "mail", "health"), listOf("mail", "health"))),
+            HostConnectionsActions({}, {}, { _, _, _ -> }, { _, _ -> }, { _, _ -> }, {}, {}),
+        )
+    }
+    @Test fun hostActivity() = shot {
+        fun l(n: Long, who: String, what: String, text: String, to: String?, r: String?) = io.github.lahkiri.vara.mobile.HostAuditLine(n, "2026-12-22T10:00:00Z", who, what, text, to, r)
+        HostActivityScreen(HostActivityState(pc, listOf(
+            l(4, "agent", "did", "Push to mona/shop: main: 1a2b3c4d -> 5e6f7a8b", "github.com/mona/shop", "done"), l(3, "owner", "allowed", "Push to mona/shop", "github.com/mona/shop", null),
+            l(2, "guest:Layla", "guest", "Layla joined with an invite (viewer)", null, "done"), l(1, "agent", "did", "create_event on calendar", "calendar", "unsure"),
+        ), true), HostActivityActions({}, {}, {}))
+    }
     @Test fun hostSchedule() = shot { HostScheduleScreen(HostScheduleState(pc, hostSchedule), HostScheduleActions({}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {})) }
     @Test fun hostJobEdit() = shot { HostJobEditScreen(HostJobEditState(pc, hostSchedule.jobs[1], false), HostJobEditActions({}, { _, _, _, _, _ -> }, {})) }
     @Test fun hostJobLog() = shot {

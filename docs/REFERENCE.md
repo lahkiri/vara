@@ -99,6 +99,7 @@ In the browser: `Ctrl K` finds anything, `Ctrl .` shows or hides the work beside
 | `vara schedule` | Work that repeats ([more](AUTOMATION.md)) |
 | `vara invite --preset <role>` | A link for someone: `viewer`, `participant` or `collaborator` |
 | `vara guests` | Who has access; `revoke <id>` ends it |
+| `vara github` | Connect GitHub for the repositories you choose; `connect`, `close`, `disconnect` |
 | `vara devices` | Paired phones; `pair` adds one |
 | `vara doctor` | Check the installation and that your key works |
 | `vara update` | Install the newest version. `--check`, `--beta`, `--rollback` |
@@ -136,6 +137,9 @@ Used by `vara serve`; most have a flag of the same meaning ([running VARA anywhe
 | `VARA_FOLDER_ROOT` | none | No session may work outside this folder |
 | `VARA_PUBLIC_HOST` | none | The name your proxy serves |
 | `VARA_TRUST_PROXY` | off | `1`: believe the proxy about who is asking |
+| `VARA_GITHUB_CLIENT_ID` | VARA's own | Your own GitHub App for signing in by code (its client id) |
+| `VARA_GITHUB_APP` | VARA's own | The name of that app in its address, for the page where repositories are chosen |
+| `VARA_GITHUB_API` | set by VARA | In a session's commands: GitHub's API for the opened repositories, without a key |
 | `VARA_FRAME_ANCESTORS` | none | Pages that may show VARA in a frame |
 | `VARA_OWNER_TOKEN` | made for you | Your own secret, as a value |
 | `VARA_OWNER_TOKEN_FILE` | none | The same, from a file (better) |

@@ -83,6 +83,8 @@ import io.github.lahkiri.vara.mobile.ui.HostProvidersScreen
 import io.github.lahkiri.vara.mobile.ui.HostGuestEditScreen
 import io.github.lahkiri.vara.mobile.ui.HostInviteReadyScreen
 import io.github.lahkiri.vara.mobile.ui.HostInviteScreen
+import io.github.lahkiri.vara.mobile.ui.HostConnectionsScreen
+import io.github.lahkiri.vara.mobile.ui.HostActivityScreen
 import io.github.lahkiri.vara.mobile.ui.HostJobEditScreen
 import io.github.lahkiri.vara.mobile.ui.HostJobLogScreen
 import io.github.lahkiri.vara.mobile.ui.HostScheduleScreen
@@ -363,6 +365,14 @@ class MainActivity : ComponentActivity(), Nav {
         loadFiles(sessionId)
     }
 
+    /** A key or a password was in the message. It went nowhere; [keep] sends it again with the key in the host's vault. */
+    fun askAboutSecret(keep: () -> Unit) = showDialog(DialogSpec.Confirm(getString(R.string.pb_secret_in_chat) + "\n\n" + getString(R.string.pb_secret_in_chat_h), getString(R.string.sk_keep), false, keep))
+
+    private fun <T> orAskAboutSecret(again: () -> Unit, post: () -> T): T = try { post() } catch (e: Exception) {
+        if (codeOf(e) == "secret_in_chat") App.main.post { askAboutSecret(again) }
+        throw e
+    }
+
     /** Undoing is asked once, with what it means. */
     fun confirmUndoAll(go: () -> Unit) = showDialog(DialogSpec.Confirm(getString(R.string.ch_undo_all_q), getString(R.string.ch_undo_all), true, go))
 
@@ -467,6 +477,8 @@ class MainActivity : ComponentActivity(), Nav {
                         HostPage.AddMcp -> HostAddMcpScreen(h.mcpState(), h.addMcpActions(nav))
                         is HostPage.McpLogin -> HostMcpLoginScreen(h.loginState(pg.name), h.loginActions(pg.name, nav))
                         HostPage.Memory -> HostMemoryScreen(h.memoryState(), h.memoryActions(nav))
+                        HostPage.Connections -> HostConnectionsScreen(h.connectionsState(), h.connectionsActions(nav))
+                        HostPage.Activity -> HostActivityScreen(h.activityState(), h.activityActions(nav))
                         HostPage.Connectors -> HostConnectorsScreen(h.connectorsState(), h.connectorsActions(nav))
                         is HostPage.Connector -> HostConnectorScreen(h.connectorsState(), pg.id, h.connectorActions(pg.id, nav))
                         HostPage.Permissions -> HostPermissionsScreen(h.permissionsState(), h.permissionsActions(nav))
@@ -598,6 +610,7 @@ class MainActivity : ComponentActivity(), Nav {
         val body = JSONObject().put("message", message).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
         if (workspaceId != null) body.put("workspaceId", workspaceId)
         if (choice.model != null) body.put("model", choice.model)
+        if (choice.keepSecrets) body.put("keepSecrets", true)
         work({
             choice.folder?.let { c.call("POST", "/api/folder", JSONObject().put("path", it)) }
             if (picks.isNotEmpty()) {
@@ -605,7 +618,7 @@ class MainActivity : ComponentActivity(), Nav {
                 for (pick in picks) ids.put(c.upload(AttachmentIO.open(this, pick)))
                 body.put("attachments", ids)
             }
-            JSONObject(c.call("POST", "/api/sessions", body))
+            orAskAboutSecret({ startSession(place, mode, text, workspaceId, picks, choice.copy(keepSecrets = true)) }) { JSONObject(c.call("POST", "/api/sessions", body)) }
         }, {
             newBusy = false
             openChat("h:" + it.getString("id"))
@@ -864,6 +877,7 @@ class MainActivity : ComponentActivity(), Nav {
         newBusy = true
         val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
         choice.model?.takeIf { '\n' !in it }?.let { body.put("model", it) }
+        if (choice.keepSecrets) body.put("keepSecrets", true)
         work({
             app.needLinux()
             val link = app.linuxLink
@@ -878,7 +892,7 @@ class MainActivity : ComponentActivity(), Nav {
                     for (pick in picks) ids.put(link.upload(AttachmentIO.open(this, pick)))
                     body.put("attachments", ids)
                 }
-                JSONObject(link.call("POST", "/api/sessions", body)).getString("id")
+                orAskAboutSecret({ startOnLinux(mode, text, picks, choice.copy(keepSecrets = true)) }) { JSONObject(link.call("POST", "/api/sessions", body)).getString("id") }
             }
         }, { id ->
             newBusy = false

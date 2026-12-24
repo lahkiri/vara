@@ -126,6 +126,18 @@ export interface ApprovalDecision {
   editedDetail?: string
 }
 
+export type { GithubAccess, GithubRepo, GithubStatus } from '../../src/core/github-status'
+export type { ConnectionAnswer, ConnectionView } from '../../src/core/connections'
+/** The owner's standing rules (GET /api/sharing). */
+export interface SharingView {
+  matters: Partial<Record<string, import('../../src/core/connections').ConnectionAnswer>>
+  people: Record<string, Partial<Record<string, import('../../src/core/connections').ConnectionAnswer>>>
+  all: string[]
+  personal: string[]
+}
+export interface SecretRow { name: string; service: string; own?: true; scope?: string; savedAt?: string; lastUsed?: string }
+export interface AuditLine { seq: number; at: string; who: string; what: string; kind?: string; text: string; to?: string; result?: 'done' | 'failed' | 'waiting' | 'unsure'; session?: string }
+
 export interface PendingApproval {
   id: string
   action: string
@@ -141,7 +153,12 @@ export interface PendingApproval {
   editValue?: string
   rule?: { kind: ApprovalRuleKind; pattern: string; partial?: true }
   /** Short facts for the card, each with a known label. */
-  facts?: Array<{ label: 'why' | 'touches' | 'network'; text: string; key?: string }>
+  facts?: Array<{ label: 'why' | 'touches' | 'network' | 'leaves' | 'undo'; text: string; key?: string }>
+  /** Where it goes. A yes is for this place, this text and this folder. */
+  to?: string
+  digest?: string
+  /** The GitHub card (components/Github.tsx). */
+  github?: { repo?: string; write?: boolean; here?: boolean }
   kind?: PermissionKind
   packages?: string[]
   /** A key the change needs: typed on the card, sent once, kept only in the host's vault. */
@@ -593,6 +610,9 @@ export interface JobRow {
   paused: boolean
   running: boolean
   nextAt: string
+  /** Its last moment, when it has an end; `over`: that has passed. */
+  until?: string
+  over?: true
   lastFinishedAt?: string
   lastStatus?: 'ok' | 'failed' | 'skipped'
   lastNote?: string

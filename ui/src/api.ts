@@ -57,6 +57,10 @@ async function reach(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
+/** Set by the page: shows the dialog about a key typed in a message, true = keep it in the vault and send. */
+let askAboutSecret: (() => Promise<boolean>) | null = null
+export const onSecretTyped = (fn: typeof askAboutSecret): void => void (askAboutSecret = fn)
+
 const unauthorizedListeners = new Set<() => void>()
 export const onUnauthorized = (fn: () => void): (() => void) => {
   unauthorizedListeners.add(fn)
@@ -105,6 +109,10 @@ export async function api<T>(method: string, path: string, body?: unknown, opts:
     } catch {
       data = text
     }
+  }
+  // A key in a message: it was stopped at the door. The person decides, and the message goes again without it.
+  if (res.status === 422 && (data as { code?: string } | null)?.code === 'secret_in_chat' && askAboutSecret && body && !(body as { keepSecrets?: boolean }).keepSecrets) {
+    if (await askAboutSecret()) return api<T>(method, path, { ...(body as object), keepSecrets: true }, opts)
   }
   if (!res.ok) {
     if (res.status === 401 && !opts.anonymous) for (const l of unauthorizedListeners) l()

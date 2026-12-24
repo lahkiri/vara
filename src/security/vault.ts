@@ -256,7 +256,7 @@ export async function getSecretsForScope(scope: string): Promise<Record<string, 
 
 /** What a stored value is for, by its name. `own`: VARA wrote it for a sign-in, and nobody types a new one. */
 export function serviceOf(name: string): { service: string; own?: true } {
-  if (name === 'VARA_GITHUB_TOKEN') return { service: 'GitHub', own: true }
+  if (name === 'GITHUB_SIGN_IN') return { service: 'GitHub', own: true }
   const oauth = /^OAUTH_(?:TOKENS|CLIENT_ID|CLIENT_SECRET)_(.+)$/.exec(name)
   if (oauth) return { service: oauth[1]!.toLowerCase().replace(/_/g, ' '), own: true }
   const known = /^(GITHUB|ANTHROPIC|OPENAI|OPENROUTER|GEMINI|GOOGLE|XAI|GROQ|MISTRAL|DEEPSEEK|TOGETHER|TELEGRAM|DISCORD|SLACK|NOTION|SENTRY|SUPABASE|STRIPE|AWS)_/.exec(name)

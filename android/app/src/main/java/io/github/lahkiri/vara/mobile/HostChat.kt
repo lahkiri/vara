@@ -7,6 +7,7 @@ import io.github.lahkiri.vara.mobile.ui.ChangesState
 import io.github.lahkiri.vara.mobile.ui.ChatActions
 import io.github.lahkiri.vara.mobile.ui.Conn
 import io.github.lahkiri.vara.mobile.ui.DialogSpec
+import io.github.lahkiri.vara.mobile.ui.GithubActions
 import io.github.lahkiri.vara.mobile.ui.Place
 import io.github.lahkiri.vara.mobile.ui.PreviewState
 import io.github.lahkiri.vara.mobile.ui.SpendState
@@ -55,6 +56,9 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
     private var providers: HostProviders? = null
     private var relay: PreviewRelay? = null
     @Volatile protected var closed = false
+    private var desk: GithubDesk? = null
+    /** Which reading of the session is the newest: an older one that ends later opens no second stream. */
+    private var reading = 0
 
     protected abstract val source: StreamSource
     protected abstract fun call(method: String, path: String, body: JSONObject? = null): String
@@ -90,8 +94,12 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         stream?.stop()
         stream = null
         relay?.close()
+        desk?.close()
         App.main.removeCallbacks(previewPoll)
     }
+
+    /** The GitHub card's own state, from the moment one is up until it is answered. */
+    private fun githubDesk(): GithubDesk = desk ?: GithubDesk({ m, p, b -> call(m, p, b) }, { Problems.of(act, it) }, { if (!closed) publish() }).also { desk = it }
 
     private fun active(): HostProvider? = providers?.let { p -> p.providers.firstOrNull { it.active } ?: p.providers.firstOrNull { it.name == p.activeName } }
     private fun modelRow(): HostModel? = active()?.models?.firstOrNull { it.id == rc.model }
@@ -103,12 +111,14 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
             outsideHidden = app.prefs.noteHidden(key),
             linuxStarting = starting,
             provider = active()?.label,
+            github = desk?.ui,
             thinking = modelRow()?.takeIf { it.thinkingLevels.isNotEmpty() }?.let { it.thinking ?: it.thinkingLevels.first() },
         )
     }
 
     protected fun load() {
         stream?.stop()
+        val mine = ++reading
         App.io.execute {
             val r = runCatching {
                 var view = JSONObject(call("GET", s()))
@@ -124,7 +134,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
             val skills = if (r.isSuccess) runCatching { Slash.parse(JSONArray(call("GET", "/api/manage/skills"))) }.getOrDefault(emptyList()) else emptyList()
             val known = if (r.isSuccess) runCatching { api.providers() }.getOrNull() else null
             App.main.post {
-                if (closed) return@post
+                if (closed || mine != reading) return@post
                 r.onSuccess { (view, from) ->
                     rc.load(view)
                     rc.skills = skills
@@ -154,9 +164,12 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
     /** From the last event the view holds. A little before it when the host numbers its views: agents still at work say again where they are. */
     private fun openStream(lastSeq: Long, known: Boolean) {
         val from = if (known) maxOf(0, lastSeq - LOOK_BACK) else lastSeq
+        stream?.stop()
+        val mine = reading
         stream = EventStream(source, s("/events"), from.toString(), { _, eventId, data ->
             App.main.post {
-                if (closed) return@post
+                // What an older stream still had under way is not for this view any more.
+                if (closed || mine != reading) return@post
                 val e = try { JSONObject(data) } catch (_: Exception) { return@post }
                 when (e.optString("type")) {
                     "revoked" -> {
@@ -168,13 +181,13 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
                 }
                 val n = eventId?.toLongOrNull()
                 if (n != null && n <= lastSeq) rc.past(e)
-                else if (rc.event(e)) refresh()
+                else if (rc.live(n, e)) refresh()
                 publish()
             }
         }, { ok, _ ->
             val refused = if (ok && outbox?.forSession(id)?.isNotEmpty() == true) flush() else emptyList()
             App.main.post {
-                if (closed) return@post
+                if (closed || mine != reading) return@post
                 rc.conn = if (ok) Conn.LIVE else Conn.OFFLINE
                 refused.forEach { act.toast(act.getString(R.string.outbox_refused) + " " + it) }
                 publish()
@@ -247,6 +260,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         hideOutside = { app.prefs.hideNote(key, it); publish() },
         goOn = { send(act.getString(R.string.er_continue_say)) },
         models = { nav.openModels(key) },
+        github = GithubActions(look = { githubDesk().look() }, signIn = { githubDesk().signIn() }, cancel = { githubDesk().cancel() }, key = { githubDesk().key(it) }, open = { r, x, done -> githubDesk().open(r, x, done) }),
         work = WorkActions(
             tab = ::show,
             reloadChanges = ::loadChanges,
@@ -386,7 +400,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
 
     // ---- sending ----
 
-    protected fun send(msg: String, picks: List<PickedFile> = emptyList()) {
+    protected fun send(msg: String, picks: List<PickedFile> = emptyList(), keepSecrets: Boolean = false) {
         // The same text sent again after a failure keeps its id: the host delivers it once.
         val clientMsgId = unsent?.takeIf { it.first == msg }?.second ?: Protocol.clientMsgId()
         unsent = msg to clientMsgId
@@ -401,7 +415,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
                     if (box.forSession(id).isNotEmpty()) flush()
                     if (box.forSession(id).isNotEmpty()) throw java.io.IOException("still offline")
                 }
-                val body = JSONObject().put("text", msg).put("clientMsgId", clientMsgId)
+                val body = JSONObject().put("text", msg).put("clientMsgId", clientMsgId).apply { if (keepSecrets) put("keepSecrets", true) }
                 if (picks.isNotEmpty()) {
                     val ids = JSONArray()
                     for (pick in picks) ids.put(upload(AttachmentIO.open(act, pick)))
@@ -412,6 +426,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
             } catch (e: Exception) {
                 val answered = e is HttpError || e is io.github.lahkiri.vara.mobile.linux.LinuxLink.Refused
                 when {
+                    codeOf(e) == "secret_in_chat" -> SECRET
                     answered || box == null || e !is java.io.IOException -> friendly(act, e)
                     // Attachments are not queued offline (the picker grant may not survive);
                     // say so instead of pretending the message will go later.
@@ -423,6 +438,8 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
                 when (outcome) {
                     null -> { unsent = null; rc.addOwn(msg, clientMsgId, queued = false) }
                     QUEUED -> unsent = null
+                    // Nothing was sent. The vault may keep it, and the message then holds only its name.
+                    SECRET -> { rc.dropOwn(clientMsgId); unsent = null; act.askAboutSecret { send(msg, picks, keepSecrets = true) } }
                     else -> act.toast(outcome)
                 }
                 publish()
@@ -432,6 +449,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
 
     companion object {
         private const val QUEUED = "queued"
+        private const val SECRET = "secret"
         /** Events read again before the view's own number (the browser uses the same). */
         private const val LOOK_BACK = 400L
     }
@@ -486,3 +504,6 @@ class LinuxChat(act: MainActivity, model: AppModel, id: String) : HostChat(act, 
     /** The preview runs on this phone: its own address opens as it is. */
     override fun relayed(url: String): PreviewRelay? = null
 }
+
+/** The kind the host gave a refusal (core/problem.ts), from either of the two ways to reach one. */
+fun codeOf(e: Throwable): String? = when (e) { is HttpError -> e.code; is io.github.lahkiri.vara.mobile.linux.LinuxLink.Refused -> e.code; else -> null }

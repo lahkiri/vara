@@ -202,6 +202,17 @@ def session():
     home(); wait('make a proof file'); shot('home-with-session')
 
 
+def github():
+    # The card is there because of the words, before any model was asked; connecting itself needs a person on GitHub.
+    home(); tap('^Start something$'); write('connect my GitHub repo'); tap('^Send$')
+    began = time.time(); wait('^Connect GitHub', 20); say(f'ok: the GitHub card is there ({time.time() - began:.1f} s)')
+    wait('^Create a key on GitHub$|^Sign in with GitHub$', 20); shot('github-card')
+    texts = ' '.join(n.get('text', '') for n in screen())
+    for line in ('You asked', 'github.com', 'the model never sees it'): assert line in texts, f'the card does not say "{line}": {texts[:900]}'
+    scroll_to('^Not now$'); tap('^Not now$'); wait('GitHub is not connected', 20); shot('github-not-now')
+    home()
+
+
 def link_on_screen():
     n = wait(r'^https?://\S+/join/', 20)
     return n.get('text').strip()
@@ -283,7 +294,7 @@ def crashes():
 threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', MODEL_PORT), Model).serve_forever, daemon=True).start()
 adb('reverse', f'tcp:{MODEL_PORT}', f'tcp:{MODEL_PORT}')
 failed = []
-for part in (install, terminal, session, invites, killed, updated, crashes, restarted, crashes):
+for part in (install, terminal, session, github, invites, killed, updated, crashes, restarted, crashes):
     say(f'-- {part.__name__}')
     try: part()
     except Exception as e:

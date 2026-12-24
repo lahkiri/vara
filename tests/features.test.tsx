@@ -84,6 +84,8 @@ describe('agent awareness: MCP + skills + sub-agents', () => {
       { content: '', toolCalls: [{ id: 'm1', name: 'mcp__fixture__add', arguments: JSON.stringify({ a: 20, b: 22 }) }] },
       { content: '', toolCalls: [{ id: 'q', name: 'ask_user', arguments: JSON.stringify({ question: 'The answer is 42. Anything else?' }) }] },
     ])
+    // The owner's own yes for this: the tool acts, and nobody watches this run.
+    session.config.permissions = 'bypass'
     await new Engine({
       session,
       provider,

@@ -101,6 +101,7 @@
 | `vara schedule` | عمل يتكرر ([المزيد](AUTOMATION.md)) |
 | `vara invite --preset <role>` | رابط لشخص: `viewer` أو `participant` أو `collaborator` |
 | `vara guests` | من له وصول؛ و`revoke <id>` ينهيه |
+| `vara github` | ربط GitHub للمستودعات التي تختارها؛ `connect` و`close` و`disconnect` |
 | `vara devices` | الهواتف المربوطة؛ و`pair` يضيف واحدًا |
 | `vara doctor` | افحص التثبيت وأن مفتاحك يعمل |
 | `vara update` | ثبّت أحدث نسخة. ‏`--check` و`--beta` و`--rollback` |
@@ -138,6 +139,9 @@
 | `VARA_FOLDER_ROOT` | لا شيء | لا تعمل أي جلسة خارج هذا المجلد |
 | `VARA_PUBLIC_HOST` | لا شيء | الاسم الذي يخدمه وسيطك |
 | `VARA_TRUST_PROXY` | مُطفأ | `1`: صدّق الوسيط بشأن من يسأل |
+| `VARA_GITHUB_CLIENT_ID` | الخاص بـVARA | تطبيق GitHub خاص بك لتسجيل الدخول برمز (معرّفه client id) |
+| `VARA_GITHUB_APP` | الخاص بـVARA | اسم ذلك التطبيق في عنوانه، لصفحة اختيار المستودعات |
+| `VARA_GITHUB_API` | يضبطه VARA | في أوامر الجلسة: واجهة GitHub للمستودعات المفتوحة، بلا مفتاح |
 | `VARA_FRAME_ANCESTORS` | لا شيء | الصفحات التي يُسمح لها بعرض VARA في إطار |
 | `VARA_OWNER_TOKEN` | يُصنع لك | سرّك أنت، كقيمة |
 | `VARA_OWNER_TOKEN_FILE` | لا شيء | نفسه من ملف (أفضل) |

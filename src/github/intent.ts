@@ -3,11 +3,11 @@
  * depend on which model is in use, and costs nothing. A miss is harmless (the model has the same card as a tool); a
  * false hit would put a card in somebody's way, so only short, plain requests count.
  */
-const HUB = String.raw`(?:git ?hub|جي?ت ?هاب|جي?ت ?هب|[قغگك]ي?ت ?ها?ب)`
+const HUB = String.raw`(?:git ?hub|جي?ت ?ها?ب|[قغگك]ي?ت ?ها?ب)`
 const REPO = String.raw`(?:repos?(?:itor(?:y|ies))?|(?:ال)?(?:مستودع|ريبو|رِيبو|repo)(?:ي|ات|اتي|ه|نا)?)`
 const DO_EN = String.raw`(?:connect|link|hook up|sync|log ?in(?:to)?|sign ?in(?:to)?|authori[sz]e|set ?up|integrate|attach|access|import)(?:ing|ed)?`
-const DO_AR = String.raw`(?:[اأ]?ربط(?:لي|ه|ها)?|تربط(?:لي)?|ن?ربط|[اأ]?وصّ?ل(?:لي|ني)?|توصيل|شبّ?ك|[اأ]?ضف|سجّ?ل (?:ال)?دخول(?:ي)?|ادخل(?:ني)?)`
-const MINE = String.raw`(?:(?:to|with|my|the|a|this|our|vara|account|حساب(?:ي)?|مع|بـ?|لـ?|على|من|في|الى|إلى|ب|ل|private|it|up|هذا|git)\s+){0,4}`
+const DO_AR = String.raw`(?:تربط(?: ?لي)?|[اأ]?ربط(?:لي|ه|ها)?|تربط(?:لي)?|ن?ربط|[اأ]?وصّ?ل(?:لي|ني)?|توصيل|شبّ?ك|[اأ]?ضف|سجّ?ل (?:ال)?دخول(?:ي)?|ادخل(?:ني)?)`
+const MINE = String.raw`(?:(?:لي|to|with|my|the|a|this|our|vara|account|حساب(?:ي)?|مع|بـ?|لـ?|على|من|في|الى|إلى|ب|ل|private|it|up|هذا|git)\s+){0,4}`
 const AR_PRE = String.raw`(?:ب|ل|ال|بال|لل|و)?`
 
 const ASKS = [

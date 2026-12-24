@@ -116,7 +116,7 @@ async function start(patch: (c: VaraConfig) => VaraConfig = (c) => c) {
   const work = mkdtempSync(join(root, 'work-'))
   let vault: string | undefined
   const via = ((u: string, o?: RequestInit) => fetch(String(u).replace('https://api.github.com', `${base}/api`).replace('https://github.com', base), o)) as typeof fetch
-  const account = new GithubAccount({ fetch: via, clientId: () => '', second: 5, read: async () => (vault ? { VARA_GITHUB_TOKEN: vault } : {}), write: async (v) => void (vault = v), forget: async () => void (vault = undefined) })
+  const account = new GithubAccount({ fetch: via, clientId: () => '', second: 5, read: async () => (vault ? { GITHUB_SIGN_IN: vault } : {}), write: async (v) => void (vault = v), forget: async () => void (vault = undefined) })
   const door = new GithubBroker(account, { web: base, api: `${base}/api` })
   const model = new Script()
   let config = patch(structuredClone(DEFAULT_CONFIG))

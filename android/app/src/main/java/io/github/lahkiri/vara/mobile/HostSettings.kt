@@ -76,6 +76,8 @@ sealed interface HostPage {
     data class WorkspaceEdit(val id: String?) : HostPage
     data object Team : HostPage
     data object InviteNew : HostPage
+    data object Connections : HostPage
+    data object Activity : HostPage
     data object InviteReady : HostPage
     data class GuestEdit(val id: String) : HostPage
     data object Schedule : HostPage
@@ -247,6 +249,8 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         mcp = { loadMcp(); nav(HostPage.Mcp) },
         memory = { loadMemory(); nav(HostPage.Memory) },
         connectors = { loadConnectors(); nav(HostPage.Connectors) },
+        connections = { loadConnections(); nav(HostPage.Connections) },
+        activity = { loadActivity(); nav(HostPage.Activity) },
         gateways = { loadGateways(); nav(HostPage.Gateways) },
         trust = { loadTrust(); nav(HostPage.Trust) },
         permissions = { loadPermissions(); nav(HostPage.Permissions) },
@@ -434,6 +438,34 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
             })
         },
         retry = ::loadWorkspaces,
+    )
+
+    /* ---------------- connections, standing rules, and the record ---------------- */
+
+    private var connections by mutableStateOf<List<HostConnection>?>(null)
+    private var sharing by mutableStateOf<HostSharing?>(null)
+    private var audit by mutableStateOf<List<HostAuditLine>?>(null)
+    private var auditWhole by mutableStateOf<Boolean?>(null)
+
+    fun loadConnections() = run({ api.connections() to runCatching { api.sharing() }.getOrNull() }) { (c, r) -> connections = c; sharing = r }
+    fun connectionsState() = io.github.lahkiri.vara.mobile.ui.HostConnectionsState(view, connections, sharing, busy, error)
+    fun connectionsActions(nav: (HostPage?) -> Unit) = io.github.lahkiri.vara.mobile.ui.HostConnectionsActions(
+        back = { nav(null) }, retry = ::loadConnections,
+        rule = { id, verb, answer -> run({ api.connectionRule(id, verb, answer) }) { connections = it } },
+        place = { repo, access -> run({ api.githubOpen(repo, access); api.connections() }) { connections = it } },
+        matter = { m, answer -> run({ api.sharingMatter(m, answer) }) { sharing = it } },
+        cut = { c ->
+            act.showDialog(DialogSpec.Confirm(act.getString(R.string.cx_cut_q, c.name) + "\n\n" + act.getString(if (c.id == "github") R.string.cx_cut_github else R.string.cx_cut_help), act.getString(R.string.cx_cut), true) {
+                run({ api.disconnect(c.id) }) { (ended, rows) -> connections = rows; act.toast(act.getString(if (ended == "unsure") R.string.cx_cut_unsure else R.string.cx_cut_done, c.name)) }
+            })
+        },
+        tools = { loadConnectors(); nav(HostPage.Connectors) },
+    )
+
+    fun loadActivity() = run({ api.audit(null) to runCatching { api.auditWhole() }.getOrNull() }) { (l, w) -> audit = l; auditWhole = w }
+    fun activityState() = io.github.lahkiri.vara.mobile.ui.HostActivityState(view, audit, auditWhole, busy, error)
+    fun activityActions(nav: (HostPage?) -> Unit) = io.github.lahkiri.vara.mobile.ui.HostActivityActions(
+        back = { nav(null) }, retry = ::loadActivity, older = { run({ api.audit(audit?.lastOrNull()?.seq) }) { audit = audit.orEmpty() + it } },
     )
 
     /* ---------------- team and guests ---------------- */

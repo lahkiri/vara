@@ -57,6 +57,8 @@ data class Approval(
     /** The rule would not cover all of the action, so "always" cannot be offered. */
     val rulePartial: Boolean = false,
     val secret: ApprovalSecret? = null,
+    /** Connecting GitHub: the card has its own steps (GithubCard.kt). */
+    val github: ApprovalGithub? = null,
 )
 
 /** The full grammar of an approval card answer: scope, duration, matching rule, and an optional edit. */
@@ -163,6 +165,8 @@ data class ChatState(
     val agentRuns: List<AgentRun> = emptyList(),
     /** The agent's own plan: each point and whether it is pending, in_progress or done. */
     val plan: List<PlanPoint> = emptyList(),
+    /** The GitHub card of this chat, while one is up. */
+    val github: io.github.lahkiri.vara.mobile.GithubUi? = null,
 )
 
 /** The model was asked and has not answered ([again] false), or the request goes out again by itself, and why. */
@@ -238,7 +242,7 @@ data class StartSet(
 data class StartOption(val id: String, val label: String, val hint: String? = null)
 
 /** What was chosen in the box: null leaves the place's own default. */
-data class StartChoice(val mode: String = "build", val model: String? = null, val folder: String? = null, val workspace: String? = null)
+data class StartChoice(val mode: String = "build", val model: String? = null, val folder: String? = null, val workspace: String? = null, val keepSecrets: Boolean = false)
 
 data class CostRow(val label: String, val place: Place?, val costUsd: Double?, val partial: Boolean, val sessions: Int)
 

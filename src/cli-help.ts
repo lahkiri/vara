@@ -94,6 +94,18 @@ export const CLI_GROUPS: Array<{ label: string; commands: CliCommand[] }> = [
       { name: 'invite', usage: 'vara invite --preset <role>', summary: 'invite a viewer, participant or collaborator', details: ['vara invite --preset viewer|participant|collaborator […]'] },
       { name: 'guests', usage: 'vara guests [revoke <id>]', summary: 'who has access; revoke someone' },
       {
+        name: 'github',
+        usage: 'vara github [connect | close | disconnect]',
+        summary: 'open chosen GitHub repositories, or cut it',
+        details: [
+          'vara github                      whose account, and which repositories are open to VARA',
+          'vara github connect owner/name   sign in if needed and open one repository, to read only',
+          '  --write                        also push to it, each time after your yes',
+          'vara github close owner/name     VARA may no longer open it',
+          'vara github disconnect           forget the key here, and have GitHub end it',
+        ],
+      },
+      {
         name: 'devices',
         usage: 'vara devices [pair | revoke <id>]',
         summary: 'pair your phone with this host; list or revoke paired devices',

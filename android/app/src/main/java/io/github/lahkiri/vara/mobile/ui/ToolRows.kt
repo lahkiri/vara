@@ -22,6 +22,7 @@ object ToolRows {
         "git_diff" to ("Git changes" to "تغييرات git"),
         "git_log" to ("Git history" to "سجل git"),
         "git_commit" to ("Commit" to "حفظ في git"),
+        "github_connect" to ("GitHub" to "GitHub"),
         "gh" to ("GitHub" to "GitHub"),
         "web_search" to ("Web search" to "بحث في الويب"),
         "web_fetch" to ("Read web page" to "قراءة صفحة ويب"),

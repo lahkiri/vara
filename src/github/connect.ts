@@ -110,6 +110,8 @@ export async function connectGithub(s: GithubSteps): Promise<GithubDone> {
     copy ||= / copy$/.test(picked)
     const name = picked.replace(/ copy$/, '')
     if (name) repo = isRepo(name) ? name : repoIn(name)
+    // Answered where the card has no list (a terminal): the one that is open is the one that was meant.
+    else if (!repo && st.open.length === 1) repo = st.open[0]!.name
     access = await far()
   }
   const login = st.login!

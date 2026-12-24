@@ -58,7 +58,7 @@ export class Connections {
         places: gh.open,
         copies,
         ...(gh.endsAt ? { endsAt: gh.endsAt } : {}),
-        ...(uses['VARA_GITHUB_TOKEN'] ? { lastUsed: uses['VARA_GITHUB_TOKEN'] } : {}),
+        ...(uses['GITHUB_SIGN_IN'] ? { lastUsed: uses['GITHUB_SIGN_IN'] } : {}),
       })
     }
     const servers = this.d.servers()

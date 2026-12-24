@@ -10,8 +10,8 @@ import { githubClientId, installPage, keyPage } from './app.js'
  * door (broker.ts), which adds it on the way out, for the repositories opened here and nothing else.
  */
 
-/** One vault entry for all of it. Its name is VARA's own: commands never see the entry itself (shell-env.ts). */
-export const GITHUB_SECRET = 'VARA_GITHUB_TOKEN'
+/** One vault entry for all of it. Commands never see it (VARA_OWN_NAMES in security/shell-env.ts). */
+export const GITHUB_SECRET = 'GITHUB_SIGN_IN'
 /** Where a token given to the older GitHub connector is. */
 const OLD_KEY = 'GITHUB_PERSONAL_ACCESS_TOKEN'
 /** A sign-in lasts eight hours; it is renewed this long before its end, so that no push falls into the gap. */
