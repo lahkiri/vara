@@ -5,12 +5,16 @@ It installs Alpine in the app, works in the terminal (vim and htop included), ha
 scripted model, then does what broke before: the app killed, updated, and the phone restarted. No real model, no key.
 
     python3 android/emulator/drive.py app-debug.apk out-folder [vara.mjs of this branch]
+
+RELEASED=1: the apk is a published one, as people install it. It cannot be entered with run-as, so the emulator's root
+looks into its folder, and it keeps the agent that it fetched itself.
 """
 import http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 APK, OUT = sys.argv[1], sys.argv[2]
 CORE = sys.argv[3] if len(sys.argv) > 3 else None
+RELEASED = os.environ.get('RELEASED') == '1'
 PKG = 'io.github.lahkiri.vara.mobile'
 ROOT = 'files/linux/alpine/rootfs'
 MODEL_PORT, VARA_PORT, PAGE_PORT, PC_PORT = 7811, 7791, 7812, 7790
@@ -37,7 +41,13 @@ def shot(name):
 
 def inside(cmd):
     """A command as the app's own user, in its private folder."""
-    return adb('shell', f"run-as {PKG} sh -c '{cmd}'")
+    return adb('shell', f"cd /data/data/{PKG} && sh -c '{cmd}'" if RELEASED else f"run-as {PKG} sh -c '{cmd}'")
+
+
+def put(path, data):
+    """A file in the app's private folder, owned by the app."""
+    if not RELEASED: return adb('shell', f"run-as {PKG} sh -c 'mkdir -p $(dirname {path}) && cat > {path}'", data=data, check=True)
+    adb('shell', f"cd /data/data/{PKG} && mkdir -p $(dirname {path}) && cat > {path} && chown -R $(stat -c %u:%g .) $(dirname {path}) && restorecon -R $(dirname {path})", data=data, check=True)
 
 
 def screen():
@@ -126,6 +136,26 @@ SCRIPTS = {
     'write in it': [{'name': 'browser', 'arguments': {'action': 'read'}}, {'name': 'browser', 'arguments': {'action': 'type', 'id': 1, 'text': 'by the agent'}}],
 }
 offered = set()
+#: The answer of the tool before, for a step that depends on it; and everything the model was told, for the checks.
+heard, said_to_model = [], []
+
+
+def by_title(title):
+    """The id of a chat, out of the list the agent was given."""
+    chats = json.loads(heard[-1][heard[-1].index('{'):])['chats']
+    return next(c['id'] for c in chats if title in c['title'])
+
+
+SCRIPTS.update({
+    # The light agent of the app has these two at hand; the full one takes the second from its shelf.
+    'light setup': [{'name': 'vara_system', 'arguments': {}}, {'name': 'setting_change', 'arguments': {'key': 'app.theme', 'value': 'dark'}}, {'name': 'setting_change', 'arguments': {'key': 'app.terminalText', 'value': '20'}}],
+    'whole setup': [{'name': 'vara_system', 'arguments': {'topic': 'self'}}, {'name': 'setting_change', 'arguments': {'key': 'app.theme', 'value': 'light'}}, {'name': 'setting_change', 'arguments': {'key': 'agent.defaultMode', 'value': 'plan'}},
+                    {'name': 'setting_change', 'arguments': {'key': 'limits.unit', 'value': 'usd', 'also': [{'key': 'limits.amount', 'value': '7'}, {'key': 'limits.window.kind', 'value': 'day'}]}}],
+    'my other chat': [{'name': 'chat_read', 'arguments': {'action': 'list'}}, lambda: {'name': 'chat_read', 'arguments': {'action': 'files', 'id': by_title('make a proof file')}},
+                      lambda: {'name': 'chat_read', 'arguments': {'action': 'file', 'id': OTHER['id'], 'path': 'proof.txt'}}],
+    'in my picture': [],
+})
+OTHER = {}
 
 
 class Model(http.server.BaseHTTPRequestHandler):
@@ -139,15 +169,20 @@ class Model(http.server.BaseHTTPRequestHandler):
         said = [i for i, m in enumerate(body['messages']) if m.get('role') == 'user' and any(k in str(m.get('content')) for k in SCRIPTS)]
         script = next((v for k, v in SCRIPTS.items() if said and k in str(body['messages'][said[-1]]['content'])), None)
         did = sum(m.get('role') == 'tool' for m in body['messages'][said[-1]:]) if script else 0
-        if script and body.get('tools'): offered.clear(); offered.update(t['function']['name'] for t in body['tools'])
+        if script is not None and body.get('tools'): offered.clear(); offered.update(t['function']['name'] for t in body['tools'])
+        if script is not None and body.get('tools'):
+            said_to_model.append(str(body['messages'][said[-1]]['content']))
+            if did: heard.append(str([m for m in body['messages'] if m.get('role') == 'tool'][-1]['content']))
         ran = any(m.get('role') == 'tool' for m in body['messages'])
         self.send_response(200); self.send_header('content-type', 'text/event-stream'); self.end_headers()
         def send(delta, end=None):
             self.wfile.write(('data: ' + json.dumps({'choices': [{'index': 0, 'delta': delta, 'finish_reason': end}], 'usage': {'prompt_tokens': 10, 'completion_tokens': 4}}) + '\n\n').encode()); self.wfile.flush()
         if script and body.get('tools') and did < len(script):
             c = script[did]
+            if callable(c): c = c()
+            if c['arguments'].get('action') == 'files': OTHER['id'] = c['arguments']['id']
             send({'tool_calls': [{'index': 0, 'id': f'b{time.time_ns()}', 'function': {'name': c['name'], 'arguments': json.dumps(c['arguments'])}}]}); send({}, 'tool_calls')
-        elif script:
+        elif script is not None:
             send({'content': 'All steps are done.'}); send({}, 'stop')
         elif body.get('tools') and not ran:
             send({'tool_calls': [{'index': 0, 'id': 'c1', 'function': {'name': 'shell', 'arguments': json.dumps({'command': 'echo made-on-the-phone > proof.txt && cat proof.txt'})}}]}); send({}, 'tool_calls')
@@ -194,8 +229,13 @@ def install():
     launch(); tap('Look around first'); shot('home')
     linux_page(); tap('^Install Alpine'); shot('installing')
     until('Alpine and VARA are installed', lambda: find('VARA is running|VARA is stopped|failed|Remove and start over') is not None, 900)
-    assert find('failed|Remove and start over') is None, 'the install failed'
+    if find('failed|Remove and start over') is not None:
+        shot('install-failed'); raise AssertionError(f'the install failed: {[n.get("text") for n in screen() if n.get("text")][:12]}')
     wait('Space used: [1-9]', 20); shot('installed')
+    # A test build of the app with an official, older agent knew nothing of its own browser.
+    agent = re.search(r'Agent: \S+', '\n'.join(n.get('text', '') for n in screen())); agent = agent[0] if agent else 'no agent at all'
+    assert '-beta.' in agent, f'a test build of the app set up: {agent}'
+    say(f'ok: {agent}')
     if find('^Start VARA$') is not None: tap('^Start VARA$')
     until('VARA answers in the phone', alive, 120)
 
@@ -224,9 +264,8 @@ def terminal():
 def session():
     # The model's address goes in as a file: the page that adds one is tested elsewhere.
     adb('shell', 'am', 'force-stop', PKG); time.sleep(2)
-    adb('shell', f"run-as {PKG} sh -c 'mkdir -p {ROOT}/root/.vara && cat > {ROOT}/root/.vara/config.json'", data=json.dumps(CONFIG).encode())
-    if CORE:
-        adb('shell', f"run-as {PKG} sh -c 'cat > {ROOT}/opt/vara/vara.mjs'", data=open(CORE, 'rb').read(), check=True)
+    put(f'{ROOT}/root/.vara/config.json', json.dumps(CONFIG).encode())
+    if CORE and not RELEASED: put(f'{ROOT}/opt/vara/vara.mjs', open(CORE, 'rb').read())
     launch()
     until('Linux starts by itself when the app opens', alive, 90)
     home(); time.sleep(3); tap('^Start something$'); write('make a proof file'); shot('compose'); tap('^Send$')
@@ -285,6 +324,90 @@ def drive_browser(where):
     until(f'{where}: the agent works in it again', lambda: any('by the agent' in t for t in typed), 60)
     assert sizes[-1] < 700, f'the choice did not stay: {sizes[-1]}'
     shot(f'{where}-agent-again')
+
+
+def answer(button, what):
+    """The card says what changes; then the person presses."""
+    # The app calls it "Allow once", the host "Approve".
+    if button == 'Approve': button = '(Approve|Allow once)'
+    wait('^(Approve|Allow once)$', 60); texts = '\n'.join(n.get('text', '') for n in screen()); shot('card')
+    for w in what: assert w in texts, f'the card does not say "{w}": {texts[:900]}'
+    assert find('^Always in this project$') is None, 'a change of a setting can be remembered'
+    tap(f'^{button}$'); time.sleep(1)
+
+
+def prefs(): return inside('cat shared_prefs/vara.xml')
+
+
+def light():
+    """Before Linux is there: the small agent of the app itself, with a model of its own."""
+    adb('install', '-r', '-g', APK, check=True)
+    row = {'active': {'name': 'fake', 'model': 'fake-1'}, 'providers': [{'name': 'fake', 'label': 'fake', 'type': 'openai', 'baseUrl': f'http://127.0.0.1:{MODEL_PORT}/v1', 'keyless': True, 'models': [{'id': 'fake-1', 'status': 'ok'}]}]}
+    esc = json.dumps(row).replace('&', '&amp;').replace('"', '&quot;')
+    put('shared_prefs/vara.xml', f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><boolean name=\"onboarded\" value=\"true\" /><string name=\"phoneModels\">{esc}</string></map>".encode())
+    launch(); tap('^Start something$'); write('tell me your light setup'); tap('^Send$')
+    answer('Approve', ['Change a setting: Look', 'Now: Same as the phone', 'After your yes: Dark'])
+    answer('Decline', ['Size of the letters in the terminal', 'After your yes: 20'])
+    wait('All steps are done', 40); shot('light-knows-itself')
+    me = json.loads(next(h for h in heard if '"toolsNow"' in h))
+    assert set(me['session']['toolsNow']) == offered, f"it says {me['session']['toolsNow']}, the model was sent {sorted(offered)}"
+    assert me['app']['fullAgentInLinux'].startswith('not installed') and me['session']['model'] == 'fake-1', me
+    assert find('null') is None, 'a line on the screen says "null"'
+    kept = prefs()
+    assert '<string name="theme">dark</string>' in kept, f'the yes changed nothing: {kept[:600]}'
+    assert 'terminalSp' not in kept, 'a declined change was made'
+    say(f"ok: the light agent knows itself (version {me['app']['version']}, {len(me['settings'])} settings) and changes one only after a yes")
+    adb('shell', 'pm', 'clear', PKG); heard.clear(); time.sleep(1)
+
+
+def itself():
+    """The full agent in the phone's Linux: itself, the app around it, a yes and two kinds of no."""
+    heard.clear(); home(); tap('^Start something$'); write('tell me your whole setup'); tap('^Send$')
+    answer('Approve', ['Change a setting: Look', 'After your yes: Light'])
+    answer('Decline', ['How new chats start', 'Now: may change files', 'After your yes: reading only'])
+    answer('Approve', ['Change 3 settings', 'After your yes: 7', 'After your yes: a day'])
+    wait('All steps are done', 60); shot('knows-itself')
+    me = next(h for h in heard if '"phoneApp"' in h)
+    for w in ('"app.theme"', '"version"', '"browser"', '"byHand"', '"workspaces"', 'android'): assert w in me, f'its report has no {w}: {me[:1200]}'
+    assert '<string name="theme">light</string>' in prefs(), 'the app did not follow'
+    c = json.loads(inside(f'cat {ROOT}/root/.vara/config.json'))
+    assert c['limits']['amount'] == 7 and c['limits']['window']['kind'] == 'day' and c.get('agent', {}).get('defaultMode', 'build') == 'build', f"limits {c['limits']}, mode {c.get('agent')}"
+    say('ok: in the phone Linux it knows itself and the app, changes both after a yes, and nothing after a no'); home()
+
+
+def other_chats():
+    home(); tap('^make a proof file'); wait('^Reply$', 30); tap('^More$'); tap('^Other chats$'); shot('other-chats'); tap('^All chats and their files$')
+    until('other chats may be read', lambda: '"otherChats": "all"' in inside(f'cat {ROOT}/root/.vara/config.json'), 20)
+    heard.clear(); home(); tap('^Start something$'); write('look into my other chat'); tap('^Send$'); wait('All steps are done', 60); shot('other-chats-read')
+    assert 'proof.txt' in ' '.join(heard) and 'made-on-the-phone' in heard[-1], f'it did not read the file: {heard}'
+    say("ok: the agent lists another chat's files and reads one"); home()
+
+
+def picture():
+    import struct, zlib
+    def part(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+    png = b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', 64, 64, 8, 2, 0, 0, 0)) + part(b'IDAT', zlib.compress((b'\0' + b'\x30\x80\x50' * 64) * 64)) + part(b'IEND', b'')
+    open(f'{OUT}/cat.png', 'wb').write(png); adb('push', f'{OUT}/cat.png', '/sdcard/Download/cat.png')
+    adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file:///sdcard/Download/cat.png'); time.sleep(3)
+    said_to_model.clear(); home(); tap('^Start something$'); write('what is in my picture'); tap('^Attach a file'); time.sleep(3); shot('picker')
+    if find('^cat.png') is None: tap('^Show roots$'); tap('^Downloads$')
+    tap('^cat.png'); time.sleep(2)
+    if find('^Select$|^SELECT$|^Open$|^OPEN$') is not None and find('^Send$') is None: tap('^Select$|^SELECT$|^Open$|^OPEN$')
+    wait('cat.png', 20); shot('picture-attached'); assert find('cannot see pictures') is not None, 'nobody said that this model sees no pictures'
+    tap('^Send$'); wait('All steps are done', 60); shot('picture-sent')
+    kept = inside(f'ls {ROOT}/root/work/*/uploads/')
+    assert 'cat.png' in kept, f'it is not in the folder of the session: {kept}'
+    assert any('cat.png' in x and 'uploads/' in x for x in said_to_model), f'the model was not told where it is: {said_to_model[-1:]}'
+    say("ok: a picture chosen in Android's own picker is in the session's folder, and the model is told where"); home()
+
+
+def price():
+    home(); tap('^Settings$'); scroll_to('^Settings on phone Linux$'); tap('^Settings on phone Linux$'); scroll_to('^Models$'); tap('^Models$'); tap('^fake$'); scroll_to('^fake-1$')
+    wait('Price: unknown', 15); tap('^fake-1$'); tap('^Set the price$'); tap('^In: '); write('0.5'); tap('^Out: '); write('2'); shot('price'); tap('^Save$')
+    wait('Price per million tokens: .*0.5.* in, .*2.* out', 20); shot('price-set')
+    c = json.loads(inside(f'cat {ROOT}/root/.vara/config.json'))
+    assert c['providers']['fake']['models']['fake-1']['price'] == {'input': 0.5, 'output': 2}, c['providers']
+    say("ok: a model's price is set from the app"); home()
 
 
 def browsing():
@@ -436,12 +559,15 @@ threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', MODEL_PORT
 threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', PAGE_PORT), Page).serve_forever, daemon=True).start()
 for port in (MODEL_PORT, PAGE_PORT): adb('reverse', f'tcp:{port}', f'tcp:{port}')
 failed = []
-for part in (install, terminal, session, github, browsing, invites, killed, updated, crashes, restarted, crashes, computer, crashes):
+if RELEASED: adb('root'); time.sleep(4); adb('wait-for-device'); [adb('reverse', f'tcp:{port}', f'tcp:{port}') for port in (MODEL_PORT, PAGE_PORT)]
+for part in (light, install, terminal, session, github, itself, browsing, other_chats, picture, price, invites, killed, updated, crashes, restarted, crashes, computer, crashes):
     say(f'-- {part.__name__}')
     try: part()
     except Exception as e:
         say(f'FAILED {part.__name__}: {e}'); failed.append(part.__name__)
         if part is install: break
+        shot(f'{part.__name__}-end')
+        if part is light: adb('shell', 'pm', 'clear', PKG); continue
         launch(); home()
 open(f'{OUT}/logcat.txt', 'w').write(adb('logcat', '-d')[-3_000_000:])
 sys.exit(f'failed: {", ".join(failed)}' if failed else 0)

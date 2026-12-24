@@ -16,7 +16,9 @@ import type { McpHub } from '../mcp/hub.js'
 import { oauthStatus } from '../mcp/oauth.js'
 import { CONNECTORS, connectorServer, findConnector } from '../mcp/connectors.js'
 import type { ProviderEntry, VaraConfig } from '../config/config.js'
-import { ModeSchema } from '../config/config.js'
+import { ConfigSchema, ModeSchema } from '../config/config.js'
+import { THEMES } from '../tui/theme.js'
+import { liveState } from './live-state.js'
 import { activate, activeProviderName } from '../config/providers.js'
 import type { CheckResult } from '../llm/discovery.js'
 import { isChatModel } from '../llm/prove.js'
@@ -108,7 +110,11 @@ export interface SystemPort {
   deleteAgent(name: string, scope: 'kept' | 'chat'): Promise<string>
   /** Put back one change the agent made to itself (core/self-changes.ts), if nothing changed it again since. */
   undoChange(id: string): Promise<string>
+  /** What a change would do, before anybody is asked. Throws the reason when it cannot be done. */
+  settingPlan(key: string, value: unknown): { key: string; now: unknown; next: unknown; lang: 'ar' | 'en' | undefined }
   setSetting(key: string, value: unknown): Promise<string>
+  /** Several that belong to one wish: all of them or none, and one change to take back. */
+  setSettings(list: Array<{ key: string; value: unknown }>): Promise<string>
   connector(action: 'add' | 'remove', id: string, opts?: { write?: boolean }): Promise<string>
   /** Before anything is asked: is it known, connected already, and which key is missing. Throws what the agent is told. */
   connectorNeeds(id: string, opts?: { write?: boolean }): Promise<{ secret?: { name: string; label: string; help: string } }>
@@ -221,24 +227,24 @@ export function describeMcpServer(name: string, cfg: McpServerConfig, extra: { s
 
 /* ---------- the settings the agent may change (everything else is the owner's, by hand) ---------- */
 
-type Parse = (v: unknown) => unknown
-const bool: Parse = (v) => {
+/** Reads a value as text; `takes` says what it accepts, for the agent and for the error. */
+type Parse = ((v: unknown) => unknown) & { takes: string }
+const takes = (what: string, read: (v: unknown) => unknown): Parse => Object.assign(read, { takes: what })
+const bool: Parse = takes('true, false', (v) => {
   if (typeof v === 'boolean') return v
   if (v === 'true' || v === 'on') return true
   if (v === 'false' || v === 'off') return false
   throw new Error('a true/false value')
-}
-const whole = (min: number, max: number): Parse => (v) => {
+})
+const whole = (min: number, max: number): Parse => takes(`a whole number from ${min} to ${max}`, (v) => {
   const n = typeof v === 'string' && v.trim() ? Number(v) : v
   if (typeof n !== 'number' || !Number.isInteger(n) || n < min || n > max) throw new Error(`a whole number from ${min} to ${max}`)
   return n
-}
-const oneOf =
-  (...options: string[]): Parse =>
-  (v) => {
-    if (typeof v !== 'string' || !options.includes(v)) throw new Error(`one of: ${options.join(', ')}`)
-    return v
-  }
+})
+const oneOf = (...options: string[]): Parse => takes(options.join(', '), (v) => {
+  if (typeof v !== 'string' || !options.includes(v)) throw new Error(`one of: ${options.join(', ')}`)
+  return v
+})
 
 interface SettingDef {
   help: string
@@ -246,6 +252,30 @@ interface SettingDef {
   get(c: VaraConfig): unknown
   set(c: VaraConfig, v: never): VaraConfig
 }
+
+/** A plain value at its place in the settings. */
+const at = (path: string, help: string, parse: Parse): [string, SettingDef] => {
+  const keys = path.split('.')
+  const put = (o: Record<string, unknown>, i: number, v: unknown): Record<string, unknown> => {
+    const k = keys[i]!
+    if (i < keys.length - 1) return { ...o, [k]: put((o[k] ?? {}) as Record<string, unknown>, i + 1, v) }
+    const next = { ...o, [k]: v }
+    if (v === undefined) delete next[k]
+    return next
+  }
+  return [path, { help, parse, get: (c) => keys.reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], c), set: (c, v) => put(c as unknown as Record<string, unknown>, 0, v) as unknown as VaraConfig }]
+}
+const between = (min: number, max: number): Parse => takes(`a number from ${min} to ${max}`, (v) => {
+  const n = typeof v === 'string' && v.trim() ? Number(v) : v
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max) throw new Error(`a number from ${min} to ${max}`)
+  return n
+})
+/** A number, or nothing: VARA finds it out by itself. */
+const orAutomatic = (parse: Parse): Parse => takes(`${parse.takes}, or automatic`, (v) => (v === null || v === undefined || v === '' || v === 'null' || v === 'none' || v === 'automatic' ? undefined : parse(v)))
+const minutesKey = (kind: 'task' | 'goal'): [string, SettingDef] => [
+  `budgets.${kind}.maxMinutes`,
+  { help: `minutes a ${kind} may take (0 = no limit)`, parse: whole(0, 100_000), get: (c) => Math.round(c.budgets[kind].maxDurationMs / 60_000), set: (c, v: number) => ({ ...c, budgets: { ...c.budgets, [kind]: { ...c.budgets[kind], maxDurationMs: v * 60_000 } } }) },
+]
 
 const budgetKey = (kind: 'task' | 'goal', field: 'maxTurns' | 'maxModelCalls', max: number, help: string): [string, SettingDef] => [
   `budgets.${kind}.${field}`,
@@ -259,10 +289,10 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
     'agent.cheapModel',
     {
       help: 'cheaper model id for chat, questions and sub-agents ("" = none)',
-      parse: (v: unknown) => {
+      parse: takes('a model id, or empty for none', (v) => {
         if (typeof v !== 'string' || v.length > 200 || /[\r\n]/.test(v)) throw new Error('a model id (or empty)')
         return v.trim()
-      },
+      }),
       get: (c: VaraConfig) => c.agent.cheapModel,
       set: (c: VaraConfig, v: string) => ({ ...c, agent: { ...c.agent, cheapModel: v } }),
     },
@@ -288,12 +318,12 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
     'swarm.maxCostUsd',
     {
       help: 'stop starting sub-agents once the known cost reaches this many USD (null = no cap)',
-      parse: (v: unknown) => {
+      parse: takes('a positive amount in USD, or null', (v) => {
         if (v === null || v === 'null' || v === '') return null
         const n = typeof v === 'string' ? Number(v) : v
         if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) throw new Error('a positive amount in USD, or null')
         return n
-      },
+      }),
       get: (c: VaraConfig) => c.swarm.maxCostUsd,
       set: (c: VaraConfig, v: number | null) => ({ ...c, swarm: { ...c.swarm, maxCostUsd: v } }),
     },
@@ -302,6 +332,40 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
   budgetKey('task', 'maxModelCalls', 1_000_000, 'model calls a task may make'),
   budgetKey('goal', 'maxTurns', 100_000, 'turns a goal may take'),
   budgetKey('goal', 'maxModelCalls', 1_000_000, 'model calls a goal may make'),
+  minutesKey('task'),
+  minutesKey('goal'),
+  at('agent.webSearch.maxResults', 'results of one web search', whole(1, 20)),
+  at('agent.webSearch.maxPageChars', 'characters read of one web page', whole(1000, 100_000)),
+  at('agent.webSearch.cacheMinutes', 'minutes a page is remembered', whole(0, 1440)),
+  at('agent.webSearch.perMinute', 'web requests a minute', whole(1, 120)),
+  at('context.windowTokens', 'context window for every model, in tokens ("automatic" = detected per model)', orAutomatic(whole(1000, 20_000_000))),
+  at('context.maxOutputTokens', 'tokens kept free for an answer', whole(256, 1_000_000)),
+  at('context.summarize', 'sum up the old part of a long chat', bool),
+  at('context.autoCompact', 'shorten a full chat by itself', bool),
+  at('context.autoCompactAt', 'how full a chat is before it is shortened, 0.5 to 0.95', between(0.5, 0.95)),
+  at('context.toolOutputChars', "characters of a tool's output that the model sees", whole(500, 200_000)),
+  at('context.smartRead', 'read large files by their outline first', bool),
+  at('routing.enabled', 'choose a model by how hard a step is', bool),
+  at('routing.floor', 'weakest tier for work', oneOf('cheap', 'standard', 'strong')),
+  at('routing.escalateOnFailure', 'a stronger model after failures', bool),
+  at('limits.unit', 'what the spending limit counts; a limit of 5 dollars a day is limits.unit usd, limits.amount 5 and limits.window.kind day, together', oneOf('none', 'tokens', 'usd', 'percent')),
+  at('limits.amount', 'the spending limit, in limits.unit (0 = none)', between(0, 1_000_000_000_000)),
+  at('limits.window.kind', 'period of the spending limit', oneOf('rolling', 'day', 'week', 'month')),
+  at('limits.window.hours', 'hours of a rolling period', whole(1, 720)),
+  at('limits.autoEco', 'save by itself near the limit', bool),
+  at('limits.ecoAt', 'percent of the limit where saving starts', whole(1, 100)),
+  at('limits.stop', 'stop work at the limit', bool),
+  at('memory.enabled', 'notes kept between chats (each one still asks)', bool),
+  at('memory.maxTokens', 'tokens of notes in each request', whole(50, 2000)),
+  at('skills.propose', 'propose new skills after long work', bool),
+  at('schedule.maxJobs', 'how many scheduled jobs there may be', whole(1, 50)),
+  at('schedule.maxRunMinutes', 'minutes one scheduled run may take', whole(1, 240)),
+  at('schedule.minIntervalMinutes', 'shortest minutes between scheduled runs', whole(1, 1440)),
+  at('updates.channel', 'stable (tested releases) or beta (every test version)', oneOf('stable', 'beta')),
+  at('ui.theme', `colours of the terminal: ${THEMES.map((t) => t.name).join(', ')}`, oneOf(...THEMES.map((t) => t.name))),
+  at('ui.fullscreen', 'full screen in the terminal', bool),
+  at('ui.mouse', 'mouse in the terminal', bool),
+  ...(['session', 'context', 'requirements', 'files', 'cost', 'budget', 'skills'] as const).map((s) => at(`ui.sections.${s}`, `side panel section "${s}" (terminal)`, bool)),
 ]) as Record<string, SettingDef>
 
 /** Settings the agent can NEVER change, with the reason it is told. Anything not in AGENT_SETTINGS is refused too. */
@@ -318,6 +382,26 @@ export const OWNER_ONLY_SETTINGS: Record<string, string> = {
   provider: 'providers and API keys are managed by the owner only (a model that is there already is chosen with model_use)',
   mcp: 'use the mcp_manage / connector_manage tools',
   modes: 'use the mode_manage tool',
+  'memory.agentWrites': 'it decides whether the agent may keep notes without asking',
+  'agent.webSearch.searxngInstances': 'it decides which sites the agent sends your searches to',
+  'agent.webSearch.keyNames': 'it names the keys of search services',
+  'routing.tiers': 'it says which provider and model does which work (Settings → Models)',
+  'limits.warnAt': 'when you are warned (Settings → Limits)',
+  'limits.cachedWeight': 'how cached tokens count (Settings → Limits)',
+  'limits.readings': 'numbers you typed from your provider (Settings → Limits)',
+  'outside.agents': "it lets another maker's program run on this computer (Settings → Outside agents)",
+  gateway: 'it opens a way in from a messaging app, and needs its token (Settings → Messaging apps)',
+  'swarm.roles': 'use the agent_manage tool',
+  'skills.disabled': 'use the skill_toggle tool',
+}
+/** The reason a key is not the agent's to change, also for what lies under it. */
+export function onlyByHand(key: string): string | undefined {
+  const parts = key.split('.')
+  for (let n = parts.length; n > 0; n--) {
+    const why = OWNER_ONLY_SETTINGS[parts.slice(0, n).join('.')]
+    if (why) return why
+  }
+  return undefined
 }
 
 /* ---------- the port ---------- */
@@ -429,6 +513,9 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
     })
   }
 
+  const live = (cfg: VaraConfig): Promise<Record<string, string>> =>
+    session.participant ? Promise.resolve({}) : liveState({ cfg, session, servers: deps.hub.view(cfg.mcp.servers as never), ...(deps.host?.() ? { host: deps.host()! } : {}), ...(deps.update?.() ? { newer: deps.update()!.latest } : {}) })
+
   const inspect = async (q: SystemQuery, now?: { tools: ToolNow[]; github: boolean }): Promise<string> => {
     const cfg = deps.config()
     switch (q.topic) {
@@ -448,7 +535,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       case 'features':
         return json({
           note: 'What VARA can do, live from this setup: what each feature is for, whether it is on here, your own tools for it, and where the person changes it on the screen they use. Answer questions about VARA from this, not from memory.',
-          features: featureMap(cfg, session.config.client, { guest: !!session.participant }),
+          features: featureMap(cfg, session.config.client, { guest: !!session.participant, live: await live(cfg) }),
         })
       case 'self':
         // One line a part: whole, and a third shorter than the usual form.
@@ -460,8 +547,9 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
             tools: now?.tools ?? [],
             github: !!now?.github,
             servers: deps.hub.view(cfg.mcp.servers as never).map((v) => ({ name: v.name, status: v.status, tools: v.tools ?? 0 })),
-            changeable: Object.fromEntries(Object.entries(AGENT_SETTINGS).map(([k, d]) => [k, { value: d.get(cfg), meaning: d.help }])),
+            changeable: Object.fromEntries(Object.entries(AGENT_SETTINGS).map(([k, d]) => [k, d.get(cfg) ?? 'automatic'])),
             ownerOnly: OWNER_ONLY_SETTINGS,
+            live: await live(cfg),
           }),
         )
       case 'overview': {
@@ -483,8 +571,10 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
         })
       }
       case 'settings':
-        return json({
-          changeableByYou: Object.fromEntries(Object.entries(AGENT_SETTINGS).map(([k, d]) => [k, { value: d.get(cfg), meaning: d.help }])),
+        return parts({
+          note: 'changeableByYou: setting_change takes these keys. Several that belong to one wish go in one call.',
+          changeableByYou: Object.entries(AGENT_SETTINGS).map(([key, d]) => ({ key, value: d.get(cfg) ?? 'automatic', takes: d.parse.takes, means: d.help })),
+          onlyByHand: OWNER_ONLY_SETTINGS,
           ownerOnly: { allowPublish: cfg.allowPublish, 'agent.desktop': cfg.agent.desktop, defaultVerifyCommand: scrubSystem(cfg.defaultVerifyCommand) || null, note: 'only the owner changes these' },
           context: { windowTokens: cfg.context.windowTokens ?? 'automatic', maxOutputTokens: cfg.context.maxOutputTokens },
           budgets: { task: { ...cfg.budgets.task, maxMinutes: Math.round(cfg.budgets.task.maxDurationMs / 60_000) }, goal: { ...cfg.budgets.goal, maxMinutes: Math.round(cfg.budgets.goal.maxDurationMs / 60_000) } },
@@ -747,23 +837,39 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       return `Undone: ${entry.title}.`
     },
 
-    async setSetting(key, value) {
-      if (OWNER_ONLY_SETTINGS[key] || OWNER_ONLY_SETTINGS[key.split('.')[0] ?? ''] !== undefined) {
-        const why = OWNER_ONLY_SETTINGS[key] ?? OWNER_ONLY_SETTINGS[key.split('.')[0] ?? '']
-        const place = key === 'providers' || key === 'provider' ? 'models' : key === 'agent.shellApproval' ? 'permissions' : key === 'mcp' ? 'mcp' : null
-        throw new Error(`"${key}" can only be changed by the owner by hand: ${why}.${place ? ` For this person that is: ${whereIs(place, session.config.client)}.` : ''}`)
-      }
+    settingPlan(asked, value) {
+      // "browser" is enough when only one setting ends that way.
+      const ends = Object.keys(AGENT_SETTINGS).filter((k) => k.endsWith(`.${asked}`))
+      const key = AGENT_SETTINGS[asked] ? asked : ends.length === 1 ? ends[0]! : asked
       const def = AGENT_SETTINGS[key]
-      if (!def) throw new Error(`"${key}" is not a setting you may change. Changeable: ${Object.keys(AGENT_SETTINGS).join(', ')}.`)
-      let parsed: unknown
+      if (!def) {
+        const why = onlyByHand(key)
+        const place = key.startsWith('provider') || key.startsWith('routing') ? 'models' : /shellApproval|kinds|privacy|allowPublish/.test(key) ? 'permissions' : key.startsWith('limits') ? 'limits' : key.startsWith('gateway') ? 'gateways' : key === 'mcp' ? 'mcp' : null
+        if (why) throw new Error(`"${key}" can only be changed by the owner by hand: ${why}.${place ? ` For this person that is: ${whereIs(place, session.config.client)}.` : ''}`)
+        throw new Error(`"${key}" is not a setting. Changeable: ${Object.keys(AGENT_SETTINGS).join(', ')}.`)
+      }
+      let next: unknown
       try {
-        parsed = def.parse(value)
+        next = def.parse(value)
       } catch (err) {
         throw new Error(`${key}: expected ${(err as Error).message}.`)
       }
       const c = deps.config()
-      await deps.apply(def.set(c, parsed as never))
-      return `${key} is now ${JSON.stringify(parsed)}.`
+      const whole = ConfigSchema.safeParse(def.set(c, next as never))
+      if (!whole.success) throw new Error(`${key}: ${whole.error.issues[0]?.message ?? 'not a value VARA can work with'}.`)
+      return { key, now: def.get(c), next, lang: session.config.client?.lang }
+    },
+    setSetting(asked, value) {
+      return this.setSettings([{ key: asked, value }])
+    },
+    async setSettings(list) {
+      // Read each one again now: something may have changed while the card waited.
+      const plans = list.map((x) => this.settingPlan(x.key, x.value))
+      const next = plans.reduce((c, p) => AGENT_SETTINGS[p.key]!.set(c, p.next as never), deps.config())
+      const whole = ConfigSchema.safeParse(next)
+      if (!whole.success) throw new Error(whole.error.issues[0]?.message ?? 'these values do not fit together')
+      await deps.apply(next)
+      return plans.map((p) => `${p.key} is now ${JSON.stringify(p.next) ?? 'automatic'}.`).join(' ')
     },
 
     async connectorNeeds(id, opts) {

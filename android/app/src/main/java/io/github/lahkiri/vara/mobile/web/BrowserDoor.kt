@@ -1,5 +1,8 @@
 package io.github.lahkiri.vara.mobile.web
 
+import io.github.lahkiri.vara.mobile.engine.AgentSelf
+import io.github.lahkiri.vara.mobile.engine.SelfTools
+import io.github.lahkiri.vara.mobile.engine.ToolError
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.Closeable
@@ -29,7 +32,7 @@ interface DoorTabs {
  * DevTools protocol to each. It listens on 127.0.0.1 only, where any app of the phone could knock: without the secret in
  * the address nothing is answered but 403, and a request with an `Origin` comes from a web page and is never answered.
  */
-class BrowserDoor(private val tabs: DoorTabs, private val secret: String, port: Int, private val clock: () -> Long = System::currentTimeMillis) : Closeable {
+class BrowserDoor(private val tabs: DoorTabs, private val secret: String, port: Int, private val self: AgentSelf? = null, private val clock: () -> Long = System::currentTimeMillis) : Closeable {
     private class Target(val tab: Int, @Volatile var lines: Int = 0, @Volatile var used: Long)
 
     private val server = ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"))
@@ -93,6 +96,19 @@ class BrowserDoor(private val tabs: DoorTabs, private val secret: String, port: 
                 // Every page has a display of its own and is always shown: there is nothing to do but to know the page.
                 "show" -> answer(s, if (open.containsKey(q["target"] ?: "")) 200 else 404, "no such page")
                 "close" -> { open.remove(q["target"] ?: "")?.let { tabs.close(it.tab) }; answer(s, 200, null) }
+                // The app's own state and its harmless settings, for the VARA in this phone's Linux. It asks the person on its own card.
+                "app" -> {
+                    val me = self ?: return answer(s, 404, "no such act")
+                    json(s, 200, o("app" to me.app(), "settings" to JSONObject().apply { for (x in me.settings) if (x.shared) put(x.key, o("now" to x.read(), "means" to x.means)) }, "byHand" to JSONObject(me.byHand as Map<*, *>)))
+                }
+                "plan", "set" -> {
+                    val me = self ?: return answer(s, 404, "no such act")
+                    val (x, now, next) = try { SelfTools.plan(me, q["key"].orEmpty(), q["value"].orEmpty()) } catch (e: ToolError) { return answer(s, 400, e.message) }
+                    if (!x.shared) return answer(s, 403, "${x.key} is changed in the app itself")
+                    if (what == "set") { x.write(next); return json(s, 200, o("key" to x.key, "now" to x.read())) }
+                    val (title, detail) = me.card(x, now, next)
+                    json(s, 200, o("key" to x.key, "now" to now, "next" to next, "title" to title, "detail" to detail))
+                }
                 "wipe" -> { tabs.wipe(); answer(s, 200, null) }
                 else -> answer(s, 404, "no such act")
             }

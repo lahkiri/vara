@@ -8,6 +8,7 @@ import { browserOn } from '../server/features.js'
 import { keptFiles, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from './attachments.js'
 import { featureMap } from './feature-map.js'
 import { surfaceFacts, whereIs } from './surfaces.js'
+import { phoneApp } from './phone-app.js'
 import type { Session } from './types.js'
 
 /** A tool as this very turn has it: read from the engine, never from a description of it. */
@@ -22,7 +23,7 @@ export interface ToolNow {
  * `vara_system` topic "self": what the agent is and has at this moment, in one answer. Every line is read from what runs
  * (the engine's tool list, the settings, the browser, the files), so it holds when the model's memory does not.
  */
-export async function selfReport(o: { session: Session; cfg: VaraConfig; version: string; tools: ToolNow[]; servers: Array<{ name: string; status: string; tools: number }>; github: boolean; changeable: Record<string, { value: unknown; meaning: string }>; ownerOnly: Record<string, string> }): Promise<unknown> {
+export async function selfReport(o: { session: Session; cfg: VaraConfig; version: string; tools: ToolNow[]; servers: Array<{ name: string; status: string; tools: number }>; github: boolean; changeable: Record<string, unknown>; ownerOnly: Record<string, string>; live: Record<string, string> }): Promise<unknown> {
   const { session: s, cfg } = o
   const guest = !!s.participant
   const model = s.config.model ?? cfg.provider.model
@@ -64,10 +65,12 @@ export async function selfReport(o: { session: Session; cfg: VaraConfig; version
     },
     connected: { github: guest ? 'not for guests' : o.github ? 'offered here (github_connect says whether it is signed in)' : 'not here', servers: o.servers },
     otherChats: { messages: cfg.agent.otherChats, files: cfg.agent.otherChats !== 'off' && cfg.agent.otherFiles, change: whereIs('otherChats', s.config.client) },
-    features: featureMap(cfg, s.config.client, { guest }).map((f) => ({ feature: f.feature, state: f.state, tools: f.agentTools, change: f.change })),
+    ...(guest ? {} : await phoneApp().then((p) => (p ? { phoneApp: typeof p === 'string' ? p : { ...p, change: 'setting_change with these keys; a card asks the person' } } : {}))),
+    features: featureMap(cfg, s.config.client, { guest, live: o.live }).map((f) => ({ feature: f.feature, state: f.state, tools: f.agentTools, change: f.change })),
     change: {
-      byYou: 'setting_change with one of these keys, when the person asks; a card shows the exact change and nothing happens without their yes',
+      byYou: 'setting_change with one of these keys (shown with their value now; topic "settings" says what each means), when the person asks; a card shows the value now and after, and nothing happens without their yes. undo_change takes one back',
       keys: o.changeable,
+      otherTools: 'skill_write, skill_toggle, skill_delete; mode_manage, switch_mode; agent_manage; mcp_manage, connector_manage, github_connect; model_use: each with its own card',
       onlyByHand: o.ownerOnly,
     },
   }

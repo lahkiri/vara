@@ -66,6 +66,10 @@ class Engine(
     private val fullAgentHere: () -> Boolean = { false },
     /** The browser of a session, on a phone that has one. */
     private val browserOf: (sessionId: String) -> AgentBrowser? = { null },
+    /** The app itself: what it is, and the settings that may be changed on a card. */
+    private val self: AgentSelf? = null,
+    /** What a model costs here: typed by the person, or published. */
+    private val priceOf: (provider: String, model: String) -> Pricing.Price? = { _, model -> Pricing.of(model) },
 ) {
     fun create(title: String, mode: String, provider: String, model: String, budgetUsd: Double): Meta =
         store.create(title, if (mode == "plan") "plan" else "build", provider, model, budgetUsd)
@@ -113,7 +117,8 @@ class Engine(
             return m.state
         }
         val approvedHosts = HashSet<String>()
-        val ctx = ToolContext(store.workspace(m.id), store.memory, fetcher, browserOf(m.id)?.takeIf { it.usable })
+        val ctx = ToolContext(store.workspace(m.id), store.memory, fetcher, browserOf(m.id)?.takeIf { it.usable }, self)
+        ctx.about = { about(m, ctx.browser != null) }
         var steps = 0
         while (true) {
             if (cancelled()) { setState(m, "paused", "stopped by you"); return m.state }
@@ -128,7 +133,7 @@ class Engine(
                 return m.state
             }
             steps++
-            val tools = Tools.forMode(m.mode, ctx.browser != null)
+            val tools = Tools.forMode(m.mode, ctx.browser != null, self != null)
             val turn = try {
                 client.turn(systemPrompt(m, ctx.browser != null), withImageData(m), tools.map { it.spec() }, { d -> listener(m.id, Json.obj("type" to "text", "delta" to d)) }, cancelled)
             } catch (e: ModelError) {
@@ -144,7 +149,7 @@ class Engine(
             }
             if (cancelled()) { setState(m, "paused", "stopped by you"); return m.state }
 
-            val cost = Pricing.cost(client.model, turn.usage)
+            val cost = Pricing.cost(client.model, turn.usage, priceOf(m.provider, client.model))
             if (cost == null) m.unpricedCalls++ else { m.pricedCalls++; m.knownCostUsd += cost }
             store.save(m)
             store.ledgerAdd(m.id, client.model, cost)
@@ -233,7 +238,7 @@ class Engine(
             return ToolOutcome(call.id, call.name, msg, true)
         }
         emit(m.id, "tool_start", Json.obj("id" to call.id, "name" to call.name, "summary" to scrub.clean(tool?.summary(call.input) ?: "")))
-        if (tool == null) return fail("unknown tool “${call.name}”; the tools are: ${Tools.forMode(m.mode, ctx.browser != null).joinToString { it.name }}")
+        if (tool == null) return fail("unknown tool “${call.name}”; the tools are: ${Tools.forMode(m.mode, ctx.browser != null, self != null).joinToString { it.name }}")
         if (call.badInput != null) return fail("INVALID_JSON: the input was not valid JSON; send the call again with complete JSON")
         // Enforced here, not only by what the model was offered.
         if (m.mode == "plan" && (tool.kind == Kind.WRITE || tool.kind == Kind.BROWSER)) return fail("plan mode is read-only: switch the session to build mode to ${if (tool.kind == Kind.BROWSER) "use the browser" else "change files"}", "denied")
@@ -366,13 +371,29 @@ class Engine(
         return if (c == s) j else try { JSONObject(c) } catch (_: Exception) { JSONObject().put("note", "input hidden: it contained a secret") }
     }
 
+    /** One session, read from what runs: for vara_system. */
+    private fun about(m: Meta, browser: Boolean): JSONObject = Json.obj(
+        "agent" to "the light agent of the VARA app: it works in this session's private folder",
+        "id" to m.id, "mode" to m.mode, "model" to m.model, "provider" to m.provider, "seesPictures" to visionLikely(m.model),
+        "toolsNow" to Json.arr(Tools.forMode(m.mode, browser, self != null).map { it.name }),
+        "notHere" to JSONObject().apply {
+            put("shell, git, npm, tests, web_search, skills, sub-agents, MCP servers, schedules", if (fullAgentHere()) "the full VARA in this phone's Linux has them; this conversation goes on there by itself after this turn" else "they come with the full VARA in this phone's Linux, which is not installed")
+            if (m.mode == "plan") put("write_file, edit_file, delete_file, browser", "this session is in plan mode, which only reads; the user can switch it to build")
+            else if (!browser) put("browser", "this phone has no web engine that can be used")
+        },
+        "permissions" to "every file change, the first visit of each site and each setting asks on a card; a remembered answer decides the first two; passwords and payments are never typed (browser hand_over)",
+        "limits" to Json.obj("modelCallsPerMessage" to maxStepsPerMessage, "approvalWaitMinutes" to approvalTimeoutMs / 60_000, "spendingUsd" to if (Budget.limited(m.budgetUsd)) m.budgetUsd else "none"),
+        "spentUsd" to if (m.costPartial || m.costUsd == null) "unknown for some or all calls" else m.costUsd,
+    )
+
     fun systemPrompt(m: Meta, browser: Boolean = false): String {
         val notes = if (store.memory.isFile) store.memory.readText().take(20_000) else ""
-        val tools = Tools.forMode(m.mode, browser).joinToString(", ") { it.name }
+        val tools = Tools.forMode(m.mode, browser, self != null).joinToString(", ") { it.name }
         return buildString {
             append("You are VARA, a coding and writing agent running inside the VARA app on the user's Android phone. ")
             append("This is VARA ${io.github.lahkiri.vara.mobile.BuildConfig.VERSION_NAME}; the model writing your words is ${m.model}. ")
             append("You work in this session's private folder only; paths are relative to it. Your tools: $tools. ")
+            if (self != null) append("Asked what you are, have or can do, or what is set: call vara_system first, and answer only from it. To change a setting of the app when they ask, use setting_change: the card is their yes. ")
             if (browser && m.mode != "plan") append("You have a real browser, the browser tool: the user watches it live in this session's Browser tab and can take it over. When they say browser, use it at once; never say you have none. web_fetch only reads a page as text and opens nothing they can see. ")
             append("A file the user attached lies in this session's folder at the path the message names: use it there, do not search for it. ")
             append(if (visionLikely(m.model)) "You see attached pictures. " else "This model is not known to see pictures: if one matters, say so plainly and suggest choosing a model that can, instead of looking for the file. ")

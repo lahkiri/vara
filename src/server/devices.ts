@@ -16,8 +16,6 @@ interface DeviceRow {
   hash: string
   /** Which browser it is (from its user agent), for the device list. */
   name?: string
-  /** Hash of address + user agent: the same browser asking again replaces its old token instead of adding one. */
-  client?: string
   owner: string
   createdAt: number
   lastSeen: number
@@ -55,15 +53,16 @@ export class DeviceStore {
   }
 
   /**
-   * A new device token (shown once, to the browser that asked). `client` identifies the asking browser: when the
-   * same one asks again (the panel opened once more), its previous token is replaced, so tokens do not pile up.
+   * A new device token (shown once, to the browser that asked). `was` is the token that browser had before: it is
+   * replaced, so tokens do not pile up. Nothing else tells two browsers apart: told by address and kind, as it was until
+   * 0.9.2-beta.62, two people behind one address signed each other out.
    */
-  issue(client?: string, userAgent?: string): { token: string; expiresAt: number } {
+  issue(was?: string, userAgent?: string): { token: string; expiresAt: number } {
     const token = `vd_${randomBytes(32).toString('base64url')}`
     const t = this.now()
-    const key = client ? sha(client) : undefined
-    const row: DeviceRow = { id: randomBytes(6).toString('hex'), hash: sha(token), owner: this.ownerDigest.toString('hex'), createdAt: t, lastSeen: t, expiresAt: t + this.ttl, ...(key ? { client: key } : {}), name: browserName(userAgent ?? '') }
-    this.rows = [...this.rows.filter((r) => r.expiresAt > t && !(key && r.client === key)), row].sort((a, b) => b.lastSeen - a.lastSeen).slice(0, MAX_DEVICES)
+    const old = was ? sha(was) : undefined
+    const row: DeviceRow = { id: randomBytes(6).toString('hex'), hash: sha(token), owner: this.ownerDigest.toString('hex'), createdAt: t, lastSeen: t, expiresAt: t + this.ttl, name: browserName(userAgent ?? '') }
+    this.rows = [...this.rows.filter((r) => r.expiresAt > t && r.hash !== old), row].sort((a, b) => b.lastSeen - a.lastSeen).slice(0, MAX_DEVICES)
     this.save()
     return { token, expiresAt: row.expiresAt }
   }

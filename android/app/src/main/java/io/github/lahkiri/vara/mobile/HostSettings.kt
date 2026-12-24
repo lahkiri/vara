@@ -379,6 +379,7 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         acts += act.getString(R.string.pr_test) to { applying({ api.test(provider, m.id) }) { p -> p.providers.firstOrNull { it.name == provider }?.models?.firstOrNull { it.id == m.id }?.let { act.getString(if (it.status == "ok") R.string.pr_test_ok else R.string.pr_test_failed, m.id) } } }
         if (m.thinkingLevels.isNotEmpty()) acts += act.getString(R.string.pr_set_thinking) to { pickThinking(provider, m) }
         acts += act.getString(R.string.pr_set_context) to { editContext(provider, m) }
+        acts += act.getString(R.string.pr_set_price) to { editPrice(provider, m) }
         acts += act.getString(R.string.pr_remove_model) to {
             act.showDialog(DialogSpec.Confirm(act.getString(R.string.pr_remove_model_q, m.id), act.getString(R.string.pr_remove_model), true) { applying({ api.removeModel(provider, m.id) }) })
         }
@@ -395,6 +396,25 @@ class HostSettings(private val act: MainActivity, val target: HostTarget, privat
         act.showDialog(DialogSpec.Choice(act.getString(R.string.pr_set_thinking), names, m.thinkingLevels.indexOf(m.thinking ?: ""), { i ->
             applying({ api.thinking(provider, m.id, m.thinkingLevels[i]) }) { act.getString(R.string.saved) }
         }))
+    }
+
+    /** Dollars per million tokens. Both empty: forgotten, and the cost is unknown again. */
+    private fun editPrice(provider: String, m: HostModel) {
+        fun word(v: Double?) = v?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }.orEmpty()
+        act.showDialog(DialogSpec.Fields(
+            act.getString(R.string.pr_set_price),
+            listOf(
+                Field(act.getString(R.string.pr_price_in), initial = word(m.price?.first), required = false, decimal = true),
+                Field(act.getString(R.string.pr_price_out), initial = word(m.price?.second), required = false, decimal = true),
+            ),
+            act.getString(R.string.save),
+            { v ->
+                val (a, b) = v.map { it.trim().replace(',', '.').toDoubleOrNull() }
+                if ((a == null) != (b == null)) act.toast(act.getString(R.string.pr_price_both))
+                else applying({ api.price(provider, m.id, if (a == null || b == null) null else a to b) }) { act.getString(R.string.saved) }
+            },
+            body = act.getString(R.string.pr_price_help),
+        ))
     }
 
     private fun editContext(provider: String, m: HostModel) {

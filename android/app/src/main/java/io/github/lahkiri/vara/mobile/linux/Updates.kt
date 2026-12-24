@@ -14,6 +14,8 @@ object Updates {
     const val STABLE_URL = "https://github.com/$REPO/releases/latest/download/update.json"
     const val RELEASES_API = "https://api.github.com/repos/$REPO/releases?per_page=15"
 
+    const val FEED = "https://github.com/$REPO/releases.atom"
+
     enum class Channel(val id: String) { STABLE("stable"), BETA("beta");
         companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } ?: STABLE }
     }
@@ -70,6 +72,9 @@ object Updates {
         return 0
     }
 
+    /** The channel an app of this version belongs to: "0.9.2-beta.62" is a test build. */
+    fun channelOf(version: String): String = if ('-' in version) "beta" else "stable"
+
     /** Whether the release [latest] is newer than the installed [tag]. An unreadable or missing tag counts as behind. */
     fun behind(tag: String?, latest: String): Boolean {
         val l = order(latest) ?: return false
@@ -90,6 +95,22 @@ object Updates {
     /** Network: the manifest for [channel]. Background thread only. */
     fun latest(channel: Channel): Manifest = when (channel) {
         Channel.STABLE -> parse(Fetch.text(STABLE_URL))
-        Channel.BETA -> parse(Fetch.text(pickBeta(Fetch.text(RELEASES_API)) ?: throw java.io.IOException("no beta build is published yet")))
+        Channel.BETA -> newestBeta(Fetch::text)
     }
+
+    /**
+     * GitHub answers its list to 60 askers an hour from one address, and phones of one mobile network share an address.
+     * Refused there, the public feed names the same releases; one without the update file (a build that broke off) is passed over.
+     */
+    fun newestBeta(text: (String) -> String): Manifest {
+        val listed = try { pickBeta(text(RELEASES_API)) } catch (_: Exception) { null }
+        if (listed != null) return parse(text(listed))
+        var why: Exception? = null
+        for (tag in tagsInFeed(text(FEED)).take(4)) try { return parse(text("https://github.com/$REPO/releases/download/$tag/update.json")) } catch (e: Exception) { why = e }
+        throw java.io.IOException(why?.message ?: "no beta build is published yet")
+    }
+
+    /** The releases a feed names, newest version first. */
+    fun tagsInFeed(feed: String): List<String> =
+        Regex("/releases/tag/(v[0-9A-Za-z.-]+)").findAll(feed).map { it.groupValues[1] }.distinct().filter { order(it) != null }.sortedWith { a, b -> compare(order(b)!!, order(a)!!) }.toList()
 }

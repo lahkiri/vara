@@ -24,8 +24,8 @@ object Pricing {
     fun of(model: String): Price? = table[model]
 
     /** Dollars for one call, or null when the model or the usage is unknown. */
-    fun cost(model: String, u: Usage?): Double? {
-        val p = of(model) ?: return null
+    fun cost(model: String, u: Usage?, price: Price? = of(model)): Double? {
+        val p = price ?: return null
         if (u == null) return null
         val prompt = u.input + u.cacheRead + u.cacheWrite
         val long = prompt > p.longAbove

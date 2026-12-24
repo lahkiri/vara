@@ -17,10 +17,13 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 - **Fixed: "Connecting to …" stayed in the notifications** after the phone was connected.
 - **A folder for every session on the phone.** Older sessions that shared one are separated on the first start, with their files and without deleting anything. The agent may read your other sessions, and their files, if you allow it in the session's menu.
 - **Attached files lie in the session's folder with their names,** are listed under Files, and can be removed there. VARA says before you send that a model cannot see pictures, and the agent is told where the file is. A picture alone can start a session.
-- **VARA knows itself:** version, place, tools, model, permissions and limits are read from the running program. It can change more of its settings when you ask, each on a card.
+- **VARA knows itself:** version, place, tools, model, permissions and limits are read from the running program. Every setting it has is changed on a card, by a tool of its own, or by you by hand with the reason said. The card names the setting in your language and shows the value now and after; a no changes nothing, and a yes can be taken back. The app's own agent has this too, and the VARA in the phone's Linux can change the app's language, look and notifications.
 - **Two new skills,** `browser` and `web-research`, and better ones for VARA itself and for pages.
 - **Fixed: `vara run` could end with "Cannot read properties of undefined".** What a model sends to a tool is checked before the tool runs, and a mistake goes back to the model in words.
 - **What a model of your own provider costs:** taken from the provider's list when it says so, or typed in Settings, Models, or with `vara providers price`. Without it the cost stays "unknown", never zero.
+- **Fixed: a test build of the app, installed by hand, set up the last official agent** in the phone's Linux: older than the app, without the browser and most of what is listed here. It now takes the test build that belongs to it, unless you choose the official channel.
+- **Fixed: opening VARA in a second browser of the same kind signed the first one out,** also for two people behind one address.
+- The price of a model can be set in the app too.
 - **A quiet run counts its time** on the page while the model works on a long step. Links in the app can be tapped, and long output wraps.
 - `SHA256SUMS.txt` lists `vara.mjs` too.
 - **A real browser the agent works in, and you can watch and take over.** Say "open a browser and …" and the pages appear live next to the chat. It uses the Chrome, Edge or Chromium you have, with sign-ins of its own that last. It reads a page as text with numbered buttons and links, presses with real input, and takes a picture to check. For a password, a code or a payment it stops and hands the browser to you; what you type stays between you and the page.

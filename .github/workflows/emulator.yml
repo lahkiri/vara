@@ -5,6 +5,10 @@ on:
   pull_request:
     paths: ['android/**', 'src/server/**', '.github/workflows/emulator.yml']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Try a published version instead of this branch, e.g. v0.9.2-beta.62'
+        default: ''
 
 permissions:
   contents: read
@@ -29,8 +33,10 @@ jobs:
           node-version: 22
           cache: npm
       - name: Build the agent of this branch, as a release does
+        if: ${{ !inputs.tag }}
         run: npm ci && npm run build:ui && node scripts/package-release.mjs --version 0.8.2-beta.9999
       - name: Build the app
+        if: ${{ !inputs.tag }}
         working-directory: android
         env:
           # A beta name, so the app takes the newest beta of the agent before it gets the one built above.
@@ -54,7 +60,19 @@ jobs:
           timeout 180 "$ANDROID_HOME/platform-tools/adb" wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
           for i in $(seq 1 120); do [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && exit 0; sleep 3; done
           cat "$RUNNER_TEMP/emulator.log"; exit 1
+      - name: Use a published app, as people install it
+        if: ${{ inputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          RELEASED: '1'
+        run: |
+          mkdir published && cd published
+          gh release download "$TAG" -p 'vara-mobile-*.apk' -p vara.mjs -p SHA256SUMS.txt
+          sha256sum --ignore-missing -c SHA256SUMS.txt
+          cd .. && python3 android/emulator/drive.py published/vara-mobile-*.apk "$RUNNER_TEMP/out" published/vara.mjs
       - name: Use the app
+        if: ${{ !inputs.tag }}
         run: python3 android/emulator/drive.py android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out" release/stage/vara/vara.mjs
       - uses: actions/upload-artifact@v4
         if: always()

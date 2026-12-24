@@ -296,6 +296,8 @@ export function HostedSignIn({ meta }: { meta: HostMeta }) {
   )
 }
 
+const DEVICE = 'vara.device'
+
 /**
  * The owner's link, just opened, is traded for this browser's own device token, kept across visits and tabs. The
  * owner's token itself is not kept. Nothing happens where the host turned this off (VARA_REMEMBER_DAYS=0).
@@ -303,9 +305,12 @@ export function HostedSignIn({ meta }: { meta: HostMeta }) {
 export async function rememberDevice(ownerToken: string): Promise<void> {
   if (!hostMeta().remember) return
   try {
-    const r = await fetch('/api/device', { method: 'POST', headers: { authorization: `Bearer ${ownerToken}` } })
+    // The token this browser had before is replaced; another browser's, however alike the two look, is left alone.
+    const was = localStorage.getItem(DEVICE)
+    const r = await fetch('/api/device', { method: 'POST', headers: { authorization: `Bearer ${ownerToken}`, ...(was ? { 'x-vara-was': was } : {}) } })
     if (!r.ok) return
     const d = (await r.json()) as { token?: string }
+    if (d.token) localStorage.setItem(DEVICE, d.token)
     if (d.token && auth.get() === ownerToken) auth.set(d.token, 'local')
   } catch {
     /* stays signed in for this tab only */
@@ -316,6 +321,7 @@ export async function rememberDevice(ownerToken: string): Promise<void> {
 export async function forgetDevice(): Promise<void> {
   const token = auth.get()
   if (token.startsWith('vd_')) await fetch('/api/device', { method: 'DELETE', headers: { authorization: `Bearer ${token}` } }).catch(() => {})
+  localStorage.removeItem(DEVICE)
   auth.clear()
 }
 

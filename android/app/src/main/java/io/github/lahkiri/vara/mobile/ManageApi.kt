@@ -63,6 +63,8 @@ data class HostModel(
     val problem: String? = null,
     /** False: it answers with something else than words (vectors, speech, pictures). */
     val chat: Boolean = true,
+    /** Dollars per million tokens, in and out. Null: nobody said it, and the cost is shown as unknown. */
+    val price: Pair<Double, Double>? = null,
 )
 
 data class HostProvider(
@@ -475,6 +477,7 @@ object ManageParse {
                             thinking = t?.strOrNull("level"),
                             problem = m.strOrNull("problem"),
                             chat = m.optBoolean("chat", true),
+                            price = m.optJSONObject("price")?.let { it.optDouble("input") to it.optDouble("output") }?.takeIf { !it.first.isNaN() && !it.second.isNaN() },
                         )
                     },
                 )
@@ -808,6 +811,10 @@ class ManageApi(val target: HostTarget, private val call: (method: String, path:
     /** Context window and longest answer, in tokens; null clears the override. */
     fun context(provider: String, id: String, window: Long?, maxOutput: Long?): HostProviders =
         prov("POST", "/providers/${enc(provider)}/model", JSONObject().put("action", "context").put("id", id).put("contextWindow", window ?: JSONObject.NULL).put("maxOutputTokens", maxOutput ?: JSONObject.NULL))
+
+    /** What a model costs, when its provider or VARA does not say; null forgets it. */
+    fun price(provider: String, id: String, price: Pair<Double, Double>?): HostProviders =
+        prov("POST", "/providers/${enc(provider)}/model", JSONObject().put("action", "context").put("id", id).put("price", if (price == null) JSONObject.NULL else JSONObject().put("input", price.first).put("output", price.second)))
 
     fun agentSettings(): HostAgentSettings = ManageParse.agentSettings(obj("GET", "/settings"))
     /** One partial change, the same PATCH body the browser sends; the host checks it and answers the whole state. */

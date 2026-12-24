@@ -125,9 +125,13 @@ class Prefs(context: Context) : HostConfig {
         get() = p.getFloat("terminalSp", 12.5f)
         set(v) = p.edit().putFloat("terminalSp", v).apply()
 
-    /** "stable" or "beta": where the app and the Linux agent look for updates. */
+    /**
+     * "stable" or "beta": where the app and the Linux agent look for updates. Until the person chooses, a test build
+     * follows the test builds: installed by hand it used to fetch the last official agent, older than itself, which knew
+     * nothing of the browser and the other things this app shows.
+     */
     var channel: String
-        get() = p.getString("channel", "stable") ?: "stable"
+        get() = p.getString("channel", null) ?: io.github.lahkiri.vara.mobile.linux.Updates.channelOf(BuildConfig.VERSION_NAME)
         set(v) = p.edit().putString("channel", v).apply()
 
     val paired: Boolean get() = deviceId != null && (localUrl != null || remoteUrl != null)

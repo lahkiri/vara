@@ -359,6 +359,7 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
                 "thinking" -> (m ?: refuse("No such model.")).put("thinking", b.optString("level")).put("mine", true)
                 "context" -> (m ?: refuse("No such model.")).apply {
                     for (k in listOf("contextWindow", "maxOutputTokens")) if (b.has(k)) { if (b.isNull(k)) remove(k) else put(k, b.optLong(k)) }
+                    if (b.has("price")) { if (b.isNull("price")) remove("price") else put("price", b.getJSONObject("price")) }
                     put("mine", true)
                 }
                 else -> refuse("Unknown action.")
@@ -366,6 +367,14 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         }
         return null
     }
+
+    /** What the person typed, else what is published for it. */
+    private fun priceOf(m: JSONObject): io.github.lahkiri.vara.mobile.engine.Pricing.Price? =
+        m.optJSONObject("price")?.let { io.github.lahkiri.vara.mobile.engine.Pricing.Price(it.optDouble("input"), it.optDouble("output")) } ?: io.github.lahkiri.vara.mobile.engine.Pricing.of(m.optString("id"))
+
+    /** The price a session's calls are counted with; null when nobody knows it. */
+    fun price(provider: String, model: String): io.github.lahkiri.vara.mobile.engine.Pricing.Price? =
+        rows(read()).firstOrNull { it.optString("name") == provider }?.let { p -> models(p).firstOrNull { it.optString("id") == model } }?.let(::priceOf) ?: io.github.lahkiri.vara.mobile.engine.Pricing.of(model)
 
     private fun state(): JSONObject {
         val o = read()
@@ -382,6 +391,7 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
                         JSONObject().put("id", id).put("status", m.optString("status", "unknown")).put("active", active && id == on.optString("model"))
                             .put("statusDetail", m.optString("statusDetail")).put("problem", m.optString("problem"))
                             .apply { if (!ModelNames.isChat(id)) put("chat", false) }
+                            .apply { priceOf(m)?.let { put("price", JSONObject().put("input", it.input).put("output", it.output)) } }
                             .put("contextTokens", window ?: m.optLong("listed")).put("contextOrigin", if (window != null) "manual" else "known").put("maxOutputTokens", m.optLong("maxOutputTokens"))
                             .apply { if (levels.isNotEmpty()) put("thinking", JSONObject().put("levels", JSONArray(levels)).put("level", m.optString("thinking").ifEmpty { "medium" })) }
                     }))
