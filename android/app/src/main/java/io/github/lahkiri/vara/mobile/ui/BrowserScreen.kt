@@ -490,7 +490,10 @@ class KeysView(context: Context, private val send: (List<JSONObject>) -> Unit) :
     }
 
     fun show() { requestFocus(); post { ime.showSoftInput(this, 0) }; up = true }
-    fun hide() { word = ""; ime.hideSoftInputFromWindow(windowToken, 0); clearFocus(); up = false }
+    fun hide() { word = ""; ime.hideSoftInputFromWindow(windowToken, 0); up = false }
+
+    /** The keys are the page's from the moment the person holds it: a real keyboard writes without a tap first. */
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); post { requestFocus() } }
     fun toggle() = if (up && ime.isActive(this)) hide() else show()
 
     override fun onCheckIsTextEditor() = true

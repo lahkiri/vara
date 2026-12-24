@@ -470,7 +470,11 @@ class WebTab(
     fun selected(): String = frames.values.firstNotNullOfOrNull { f -> runCatching { call(f, "selected") as? String }.getOrNull()?.ifEmpty { null } }.orEmpty()
 
     /** A text field has the cursor: the keyboard belongs on the screen. */
-    fun typing(): Boolean = frames.values.any { f -> runCatching { eval(f, TYPING) == true }.getOrDefault(false) }
+    fun typing(): Boolean {
+        // Not asked of the page as "do you have the focus": its window is one nobody sees, and it says no with a cursor in a field.
+        val top = eval(main, "(()=>{const a=document.activeElement;return !!a&&/^I?FRAME$/.test(a.tagName)})()") == true
+        return if (!top) eval(main, TYPING) == true else frames.values.any { f -> f.parent != null && runCatching { eval(f, TYPING) == true }.getOrDefault(false) }
+    }
 
     /** The keyboard came up: the field stays in sight. */
     fun showField() { for (f in frames.values) runCatching { eval(f, "(()=>{const a=document.activeElement;if(a&&a!==document.body&&a.scrollIntoView)a.scrollIntoView({block:'nearest'})})()") } }
@@ -495,6 +499,6 @@ class WebTab(
         private const val NO_WINDOWS = "(()=>{const w=$WINDOWED,at=e=>e.composedPath().some(w);for(const t of ['mousedown','click'])addEventListener(t,e=>{if(at(e))e.preventDefault()},true);addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' '||e.altKey)&&at(e))e.preventDefault()},true)})()"
         /** And in the page's: a page may ask for the window itself. */
         private const val NO_PICKER = "for(const c of [self.HTMLInputElement,self.HTMLSelectElement])if(c&&c.prototype.showPicker)c.prototype.showPicker=function(){}"
-        private const val TYPING = "(()=>{let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;return !!a&&document.hasFocus()&&!a.readOnly&&!a.disabled&&(a.isContentEditable||a.tagName==='TEXTAREA'||a.tagName==='INPUT'&&!/^(button|checkbox|radio|submit|reset|file|image|range|color|hidden)$/.test(a.type))})()"
+        private const val TYPING = "(()=>{let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;return !!a&&!a.readOnly&&!a.disabled&&(a.isContentEditable||a.tagName==='TEXTAREA'||a.tagName==='INPUT'&&!/^(button|checkbox|radio|submit|reset|file|image|range|color|hidden)$/.test(a.type))})()"
     }
 }
