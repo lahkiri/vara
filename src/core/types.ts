@@ -168,6 +168,8 @@ export type PermissionMode = 'ask' | 'risky' | 'auto' | 'bypass'
 export const PERMISSION_MODES: readonly PermissionMode[] = ['ask', 'risky', 'auto', 'bypass']
 
 export interface SessionConfig {
+  /** This chat's own provider (a name in `config.providers`), when its model was chosen from another one than the default. */
+  provider?: string
   kind: SessionKind
   mode: Mode
   /** Name of a user-defined mode this session runs in; `mode` is then its base. */
@@ -220,6 +222,8 @@ export interface Session {
    * the provider it started with, and must not ask that one for another provider's model.
    */
   nextModel?: string
+  /** How many times heavier this chat's requests are than four characters a token, as its provider last measured one. */
+  tokenScale?: number
   /** Short id: shown to people, the folder name, the key in URLs. */
   id: string
   /** Full UUID, unique across devices (absent on sessions saved before 0.6; given on the next save). */

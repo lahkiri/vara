@@ -249,6 +249,10 @@ For Claude, `claudeThinkStyle()` reads the generation from the id and `anthropic
 | **Waste control**: loop stop, skipped re-verification, parallel read-only tools (R4) | `engine.ts` | active when `EngineOptions.costSettings` is present |
 | **Usage meter**: limit, pace, plan-percentage calibration, savings report, eco | `core/usage-meter.ts`, `core/cost-report.ts`, `server/cost-api.ts` | ledger `~/.vara/usage.jsonl`; `/limit`, `/savings`, `/route`; web `CostMeter`/`CostBoard` |
 
+**A chat's own provider.** `config.provider` is the default. A chat whose model was chosen from another provider keeps that provider's name in its own config, and `chatConfig()` (`config/providers.ts`) gives it the settings with that provider in place. That view is only read: whatever the chat changes starts from the real settings, or the choice of one chat would become everybody's default. Keys are resolved per call, prices are the provider's own, a guest cannot name a provider, and a chat whose provider was removed goes back to the default.
+
+**How heavy a request is.** Four characters a token is wrong for Arabic, Chinese and dense code. After each call the engine compares its count with what the provider reported (`Session.tokenScale`) and plans with that. A refusal as too long is recognised in the providers' own words (`TOO_LONG` in `core/problem.ts`), and the request is made smaller and sent again, files written in old calls included.
+
 Every mechanism that changes what the model sees (compression, summaries, outline, loop stop, parallel reads, verification reuse) is off unless `EngineOptions.costSettings` is present, and the router with no tiers configured reproduces v0.4.0's model choice; `makeSessionRunner` passes everything through `costExtras()`. Always on: compaction keeps error lines, the four Anthropic breakpoints, two guidance lines in the work prompt, and the `route` event.
 
 Counters live in `session.savings`, shown by `/cost`, the terminal side panel and the web *Cost* tab (which also estimates dollar savings from cache and compaction when pricing is known). Sub-agent cost is added to the parent's ledger so the numbers stay honest.

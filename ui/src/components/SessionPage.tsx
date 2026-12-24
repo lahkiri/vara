@@ -17,7 +17,7 @@ import { Approvals, Question } from './Approvals'
 import { BrowserLine } from './Browser'
 import { blindOf, Composer } from './Composer'
 import { FolderDialog, type FolderInfo } from './Folder'
-import { modelDisplay, modelOptions, Picker } from './Picker'
+import { modelChoices, modelDisplay, modelOf, modelValue, Picker } from './Picker'
 import type { Route } from './Sidebar'
 import { isSimple } from './Simple'
 import { Splitter } from './Splitter'
@@ -107,9 +107,16 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
   }
   const post = (path: string, body: unknown = {}): Promise<unknown> => api('POST', `/api/sessions/${encodeURIComponent(id)}${path}`, body)
   const busy = view?.state === 'running'
-  const modelList = models ? (models.allowed === 'any' ? [] : models.allowed) : []
+  const choices = modelChoices(models, t('p_default'))
+  const modelList = [...new Set(choices.map((c) => modelOf(c.value).model))]
+  /** A model typed by name: this chat's provider first, then the default one, then whoever has it. */
+  const pickModel = (id: string, provider?: string): Promise<unknown> => {
+    const has = (p?: string): boolean => !!p && choices.some((c) => c.value === modelValue(p, id))
+    const from = provider ?? (has(view?.provider) ? view?.provider : has(models?.provider) ? models?.provider : choices.map((c) => modelOf(c.value)).find((c) => c.model === id)?.provider)
+    return post('/model', { model: id, ...(isOwner && from ? { provider: from } : {}) })
+  }
 
-  const activeProv = providers.data?.providers.find((p) => p.name === providers.data?.active.name)
+  const activeProv = providers.data?.providers.find((p) => p.name === (view?.provider ?? providers.data?.active.name))
   const thinkRow = activeProv?.models.find((m) => m.id === (view?.model ?? providers.data?.active.model))
   const setThink = (level: ThinkLevel): void => {
     if (!activeProv || !thinkRow) return
@@ -161,7 +168,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
     if (view.can.manage)
       add({ id: 'kind', slash: 'kind', args: 'task|goal', options: ['task', 'goal'], group: 'session', title: t('cmd_kind'), description: t('cmd_kindHelp'), run: (a) => (a === 'task' || a === 'goal' ? run(() => post('/kind', { kind: a }), t('saved')) : toast(t('cmd_usage', { u: '/kind task | goal' }), 'err')) })
     if (view.can.setModel && modelList.length > 1)
-      add({ id: 'model', slash: 'model', args: '<model>', options: modelList, group: 'session', title: t('cmd_model'), description: t('cmd_modelHelp'), run: (a) => (a ? run(() => post('/model', { model: a }), t('saved')) : toast(t('cmd_usage', { u: '/model <id>' }), 'err')) })
+      add({ id: 'model', slash: 'model', args: '<model>', options: modelList, group: 'session', title: t('cmd_model'), description: t('cmd_modelHelp'), run: (a) => (a ? run(() => pickModel(a), t('saved')) : toast(t('cmd_usage', { u: '/model <id>' }), 'err')) })
     if (view.can.manage && thinkRow?.thinking) {
       const levels = thinkRow.thinking.levels
       add({ id: 'think', slash: 'think', args: levels.join('|'), options: levels, group: 'session', title: t('cmd_think'), description: thinkRow.thinking.note, run: (a) => (levels.includes(a as ThinkLevel) ? setThink(a as ThinkLevel) : toast(t('cmd_usage', { u: `/think ${levels.join(' | ')}` }), 'err')) })
@@ -367,7 +374,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
         <span className="top-state"><StatusText status={{ ...status, asks: undefined }} /></span>
         {view.shared ? <span className="chip" title={t('share')}><Icon name="users" size={12} /> {t('sharedBadge')}</span> : null}
         {view.participant ? <span className="chip">{view.participant.name}</span> : null}
-        {view.permissions === 'bypass' && !simple ? <span className="wait small" title={t('perm_bypassWarn')}>{t('perm_bypass')}</span> : null}
+        {view.permissions === 'bypass' && !simple ? <span className="wait small top-perm" title={t('perm_bypassWarn')}>{t('perm_bypass')}</span> : null}
         {isOwner && view.outside && noteOff ? <button className="icon-btn wait" onClick={() => hideNote(false)} aria-label={t('outside_show')} title={t('outside_show')}><Icon name="shield" size={14} /></button> : null}
         {!live.connected ? <span className="t3 small">{t('connecting')}</span> : null}
         <span className="sp" />
@@ -446,11 +453,13 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
             </div>
           ) : null}
           {isOwner && view.outside && !noteOff ? (
-            <details className="note" role="status">
+            <div className="note note-shut" role="status">
+            <details>
               <summary><Icon name="shield" size={14} /> <span>{t('outside_title', { what: outsideName(view, t) })} {t(view.permissions === 'bypass' ? 'outside_rule_bypass' : 'outside_rule')}</span></summary>
               <p className="t3">{t('outside_why')}</p>
-              <button className="link" onClick={() => hideNote(true)}>{t('outside_hide')}</button>
             </details>
+            <button className="icon-btn note-x" onClick={() => hideNote(true)} aria-label={t('outside_hide')} title={t('outside_hide')}><Icon name="x" size={14} /></button>
+            </div>
           ) : null}
           <Composer
             key={id}
@@ -478,8 +487,8 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
                     />
                   ) : null}
                   {view.can.setPermissions && view.permissions ? <PermissionSelect value={view.permissions} onChange={(m) => void run(() => post('/permissions', { permissions: m }), m === 'bypass' ? t('perm_bypassWarn') : t('saved'))} /> : null}
-                  {view.can.setModel && modelList.length > 1 ? (
-                    <Picker className="model-picker" value={view.model ?? ''} options={modelOptions(modelList, models?.provider)} onChange={(m) => void run(() => post('/model', { model: m }))} label={t('model')} display={modelDisplay(view.model ?? '')} search={modelList.length > 6} />
+                  {view.can.setModel && choices.length > 1 ? (
+                    <Picker className="model-picker" value={modelValue(view.provider ?? models?.provider ?? '', view.model ?? '')} options={choices} onChange={(m) => void run(() => pickModel(modelOf(m).model, modelOf(m).provider))} label={t('model')} display={modelDisplay(view.model ?? '')} search={choices.length > 6} />
                   ) : view.model ? <span className="t3 clip" title={t('model')}><bdi>{modelDisplay(view.model)}</bdi></span> : null}
                   {view.can.manage && thinkRow?.thinking ? (
                     <Picker

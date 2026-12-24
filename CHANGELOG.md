@@ -9,6 +9,13 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 ## Unreleased (on dev)
 **In short:** a first use that works, waits that say what they wait for, and a guide for every system
 
+- **Every provider's models are in the chat's list,** the default one's first. Picking one changes that chat only; the others and new ones stay as they are. Each provider has a **Make default** button of its own under Settings → Models. In the app too; in the terminal `/model` lists them all, and there the choice also becomes the default.
+- **Update from Settings:** About and updates has **Update now**. It downloads, compares the fingerprint, tries the new version once, installs it and starts it, and the page comes back by itself. If a session is working it asks first. One press goes back to the version before. On Windows the new version opens in a window of its own.
+- **Fixed: a long session stopped with "Prompt exceeds max length"** while a new one worked. VARA did not know those words, and counted Arabic, Chinese and files it had written as lighter than they are. It now makes the request smaller and goes on, and learns from each answer what a request really weighs.
+- **Fixed: one badly written step ended a session for good** ("arguments must be a JSON object", "invalid JSON"): it was sent again with every message. Such a step, and half an emoji left by shortening a text, no longer reach the provider. Sessions that were stuck go on.
+- **Fixed: what the agents found was squeezed into columns two letters wide,** the panel's tabs were drawn over each other when it was narrow, and a refused plan looked like agents that had finished.
+- **The note about outside text closes with one press.** The browser no longer writes a saved address into the search box for models, which hid all of them.
+- **An unknown cost says why:** the model has no known price, or the provider reported nothing. They used to look the same.
 - **Early, little tested:** the browser on the phone itself, VARA inside other tools (`vara acp` and as an MCP server, [guide](docs/INTEGRATIONS.md)), and other coding agents inside VARA. Tell us what breaks.
 - **Fixed: the page went black while a card for a new site waited,** and a refresh did not help. A card can no longer take the page down, and if a part of it ever fails, only that part says so.
 - **Fixed: the agent said that it has no browser** in a question, in a session on the computer and in `vara run`. It has it everywhere now, and knows it. "Opened" is gone: a step says "Searched the web for", "Read the page" or "In the browser".

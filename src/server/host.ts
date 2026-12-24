@@ -13,7 +13,6 @@ import { PERMISSION_MODES } from '../core/types.js'
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
 import { buildShellEnv, internalSecretNames } from '../security/shell-env.js'
-import { activeProviderName } from '../config/providers.js'
 import { existsSync, statSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
@@ -21,12 +20,13 @@ import { homedir } from 'node:os'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { contextStatus, estimateSessionTokens } from '../core/context.js'
 import { limitOf, runUsage } from '../core/budget.js'
-import { contextSettingsFor, modelNow, visionFor } from '../config/providers.js'
+import { activeProviderName, chatConfig, chatModel, contextSettingsFor, visionFor } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
 import { BrowserApi } from './browser-api.js'
 import { ownFolderOn } from '../core/own-folders.js'
 import type { Browsers } from '../browser/chats.js'
 import { findModel } from '../llm/registry.js'
+import { keySource } from '../runtime.js'
 import { cleanTitle, expandMentions, withBlocks } from '../tui/mentions.js'
 import { adoptStaged, attachmentsDir, dropFile, keptFiles, neutralize, readAttachment, type KeptFile } from '../core/attachments.js'
 import { Uploads, type UploadInfo } from './uploads.js'
@@ -198,6 +198,13 @@ export interface ProofReceipt {
   updatedAt: string
 }
 
+/** One provider's models, as the owner may choose from them. */
+export interface ProviderChoice {
+  name: string
+  label: string
+  models: string[]
+}
+
 /** A session as a client may see it: no reasoning blocks, everything scrubbed. */
 export interface SessionView {
   id: string
@@ -215,6 +222,8 @@ export interface SessionView {
   /** What the session asks before acting: its own choice, or what the owner's agent.shellApproval means. */
   permissions: PermissionMode
   model?: string
+  /** Owner only: the provider that model is asked from (this chat's own, or the default one). */
+  provider?: string
   /** Owner only, while it runs: what it waits for. */
   waiting?: Waiting
   intent?: string
@@ -677,7 +686,9 @@ export class VaraHost {
     const v = this.opts.providerVersion?.() ?? 0
     if (live.pv === v || live.runner.isRunning) return
     const cfg = this.opts.config()
-    const model = live.session.nextModel ?? modelNow(cfg, live.session.config.model)
+    // A model chosen from inside the chat (`model_use`) is of the provider that is the default since then.
+    if (live.session.nextModel) delete live.session.config.provider
+    const model = live.session.nextModel ?? chatModel(cfg, live.session.config).model
     live.session.nextModel = undefined
     if (live.session.config.model && model !== live.session.config.model) {
       this.publish(live, { type: 'model_changed', from: live.session.config.model, model, provider: activeProviderName(cfg) })
@@ -718,6 +729,16 @@ export class VaraHost {
     if (!d.ok) return fail(403, d.reason)
     this.inbox.add(listen)
     return { ok: true, value: { pending: this.pendingAll(), close: () => this.inbox.delete(listen) } }
+  }
+
+  /** Where new chats work (the person may have moved it since the start). */
+  get workingFolder(): string {
+    return this.folder
+  }
+
+  /** How many chats are at work right now. */
+  working(): number {
+    return [...this.live.values()].filter((l) => l.runner.isRunning).length
   }
 
   /** Every approval and question waiting in a running session (owner only; `GET /api/approvals`). */
@@ -881,7 +902,8 @@ export class VaraHost {
       ...(p.kind === 'owner' && s.projectOff ? { projectOff: projectInputs(s.config.cwd).map((i) => i.file) } : {}),
       ...(s.taint ? { outside: scrubAll(s.taint.by), outsideKind: s.taint.kind ?? 'web', ...(s.taint.detail ? { outsideDetail: scrubAll(s.taint.detail) } : {}) } : {}),
       // The model the next message goes to: another provider may be in use since the last one.
-      ...(s.config.model ? { model: s.state === 'running' ? s.config.model : s.nextModel ?? modelNow(this.opts.config(), s.config.model) } : {}),
+      ...(s.config.model ? { model: s.state === 'running' ? s.config.model : s.nextModel ?? chatModel(this.opts.config(), s.config).model } : {}),
+      ...(p.kind === 'owner' ? { provider: s.nextModel ? activeProviderName(this.opts.config()) : chatModel(this.opts.config(), s.config).provider } : {}),
       ...(p.kind === 'owner' && s.state === 'running' && this.live.get(s.id)?.waiting ? { waiting: this.live.get(s.id)!.waiting! } : {}),
       ...(s.intent ? { intent: s.intent } : {}),
       shared: s.shared === true,
@@ -1016,10 +1038,20 @@ export class VaraHost {
   }
 
   /** Models a principal may choose (names only — never keys). */
-  models(p: Principal): { provider: string; current: string; allowed: string[] | 'any'; sees: string[] } {
+  async models(p: Principal): Promise<{ provider: string; current: string; allowed: string[] | 'any'; sees: string[]; providers?: ProviderChoice[] }> {
     const r = this.modelChoice(p)
     const cfg = this.opts.config()
-    return { ...r, sees: [...new Set([r.current, ...(r.allowed === 'any' ? [] : r.allowed)])].filter((m) => visionFor(cfg, m)) }
+    const sees = [...new Set([r.current, ...(r.allowed === 'any' ? [] : r.allowed)])].filter((m) => visionFor(cfg, m))
+    if (p.kind !== 'owner' || disabledFeatures().has('expert')) return { ...r, sees }
+    // The owner chooses from every provider that can answer, the default one first.
+    const providers: ProviderChoice[] = []
+    for (const [name, e] of Object.entries(cfg.providers).sort(([a], [b]) => Number(b === r.provider) - Number(a === r.provider))) {
+      const ids = name === r.provider ? (r.allowed as string[]) : Object.keys(e.models).filter(isChatModel)
+      if (!ids.length || (name !== r.provider && (await keySource(e)) === 'none')) continue
+      providers.push({ name, label: e.label ?? name, models: ids })
+      if (name !== r.provider) sees.push(...ids.filter((m) => !sees.includes(m) && visionFor(cfg, m, name)))
+    }
+    return { ...r, sees, providers }
   }
   private modelChoice(p: Principal): { provider: string; current: string; allowed: string[] | 'any' } {
     const cfg = this.opts.config()
@@ -1041,7 +1073,7 @@ export class VaraHost {
     })
   }
 
-  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo; keepSecrets?: boolean }): Promise<Result<SessionView>> {
+  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; provider?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo; keepSecrets?: boolean }): Promise<Result<SessionView>> {
     return this.idempotent(p, 'create', input.clientMsgId, () => this.createOnce(p, input))
   }
 
@@ -1067,7 +1099,7 @@ export class VaraHost {
     return { ok: true, value: out }
   }
 
-  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo; keepSecrets?: boolean }): Promise<Result<SessionView>> {
+  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; provider?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo; keepSecrets?: boolean }): Promise<Result<SessionView>> {
     const said = await this.withoutSecrets(p, input.message, input.keepSecrets)
     if (!said.ok) return said
     const typed = neutralize(said.value.trim())
@@ -1093,6 +1125,8 @@ export class VaraHost {
     if (!wanted.ok) return fail(400, wanted.error)
     const wantMode = wanted.mode
     const modelAsked = input.model !== undefined || (p.kind === 'guest' && p.grant.modelPolicy === 'list')
+    const from = this.providerOf(p, input.provider, input.model)
+    if (!from.ok) return from
     const usage = await this.usageOf(p)
     const d = authorize(p, 'session.create', undefined, { mode: wantMode, ...(modelAsked ? { model } : {}), ...usage })
     if (!d.ok) return fail(403, d.reason)
@@ -1110,6 +1144,7 @@ export class VaraHost {
     })
     // Work in a project the owner opened stays in that project; only where chats have folders of their own do they get one.
     const session = createSession(parsed, cfg, { ownFolder: ownFolderOn(cfg) && this.sameFolder(folder, this.opts.cwd) })
+    if (from.value) session.config.provider = from.value
     if (wanted.customMode) session.config.customMode = wanted.customMode
     if (input.permissions && p.kind === 'owner') session.config.permissions = input.permissions as PermissionMode
     if (input.client) session.config.client = input.client
@@ -1334,6 +1369,7 @@ export class VaraHost {
     if (g.mode === 'plan' && s.config.mode === 'build') s.config.mode = 'plan'
     if (g.modelPolicy === 'list' && s.config.model && !g.allowedModels.includes(s.config.model)) {
       s.config.model = g.allowedModels[0]
+      delete s.config.provider
       live.runner = this.newRunner(live)
     }
   }
@@ -1476,15 +1512,33 @@ export class VaraHost {
     return { ok: true, value: true }
   }
 
-  async setModel(p: Principal, id: string, model: string): Promise<Result<true>> {
+  /**
+   * The provider a model was chosen from, when it is not the default one. Only the owner names one; a guest's grant
+   * lists models of the default provider and nothing else.
+   */
+  private providerOf(p: Principal, name: string | undefined, model: string | undefined): Result<string | undefined> {
+    const cfg = this.opts.config()
+    if (!name || !model || name === activeProviderName(cfg)) return { ok: true, value: undefined }
+    if (p.kind !== 'owner') return fail(403, 'only the owner can choose another provider')
+    if (disabledFeatures().has('expert')) return fail(403, 'the model is chosen by whoever runs this host')
+    if (!cfg.providers[name]?.models[model]) return fail(400, `no provider "${name}" with the model "${model}" here`)
+    return { ok: true, value: name }
+  }
+
+  async setModel(p: Principal, id: string, model: string, provider?: string): Promise<Result<true>> {
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     const ref = refOf(live.session)
     if (!authorize(p, 'session.read', ref).ok) return fail(404, 'no such session')
     const d = authorize(p, 'session.setModel', ref, { model })
     if (!d.ok) return fail(403, d.reason)
+    const from = this.providerOf(p, provider, model)
+    if (!from.ok) return from
     live.runner.pause()
     live.session.config.model = model
+    live.session.nextModel = undefined
+    if (from.value) live.session.config.provider = from.value
+    else delete live.session.config.provider
     live.runner = this.newRunner(live)
     await saveSession(live.session)
     return { ok: true, value: true }
@@ -1663,7 +1717,7 @@ export class VaraHost {
     const cacheUsd = pricing && cached ? (cached / 1e6) * (pricing.inputPer1M - (pricing.cachedInputPer1M ?? pricing.inputPer1M)) : null
     const compactTokens = Math.round(sv.compactedChars / 4)
     const compactUsd = pricing ? (compactTokens / 1e6) * pricing.inputPer1M * Math.max(1, u.turns / 2) : null
-    const cfg = this.opts.config()
+    const cfg = chatConfig(this.opts.config(), s.config)
     const ctx = contextStatus(s, contextSettingsFor(cfg, s.config.model ?? cfg.provider.model))
     const used = estimateSessionTokens(s)
     return {

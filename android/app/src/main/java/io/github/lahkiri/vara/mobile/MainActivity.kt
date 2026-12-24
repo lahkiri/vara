@@ -624,7 +624,7 @@ class MainActivity : ComponentActivity(), Nav {
         newBusy = true
         val body = JSONObject().put("message", message).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
         if (workspaceId != null) body.put("workspaceId", workspaceId)
-        if (choice.model != null) body.put("model", choice.model)
+        if (choice.model != null) body.putModel(choice.model)
         if (choice.keepSecrets) body.put("keepSecrets", true)
         work({
             choice.folder?.let { c.call("POST", "/api/folder", JSONObject().put("path", it)) }
@@ -891,7 +891,7 @@ class MainActivity : ComponentActivity(), Nav {
     private fun startOnLinux(mode: String, text: String, picks: List<PickedFile> = emptyList(), choice: StartChoice = StartChoice()) {
         newBusy = true
         val body = JSONObject().put("message", text).put("clientMsgId", Protocol.clientMsgId()).put("mode", mode)
-        choice.model?.takeIf { '\n' !in it }?.let { body.put("model", it) }
+        choice.model?.takeIf { '\n' !in it }?.let { body.putModel(it) }
         if (choice.keepSecrets) body.put("keepSecrets", true)
         work({
             app.needLinux()

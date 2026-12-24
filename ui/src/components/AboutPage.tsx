@@ -6,6 +6,7 @@ import type { Grant, HealthLine, Me, SettingsState } from '../types'
 import { Page, Part, Row, Rows, Seg, Toggle } from './rows'
 import { useAct } from './toast'
 import { Button, CopyButton, Dialog, Icon } from './ui'
+import { UpdateCard } from './UpdateCard'
 
 function describeGrant(g: Grant, t: ReturnType<typeof useT>): string[] {
   const out: string[] = []
@@ -37,18 +38,10 @@ export function AboutPage({ me }: { me: Me }) {
   const settings = useResource<SettingsState>(owner ? '/api/manage/settings' : null)
   const [text, setText] = useState<string | null>(null)
   const patch = (updates: unknown): void => void act('save', () => api<SettingsState>('PATCH', '/api/manage/settings', { updates })).then((r) => r && settings.set(r))
-  const up = me.host.update
   const u = settings.data?.updates
   return (
     <Page title={t('t_about')} about={t(owner ? 'ab_about' : 'ab_guest')}>
-      <div className="card hd ab-version">
-        <div>
-          <b>{up ? t('ab_ready', { v: up.latest }) : t('ab_version', { v: me.host.version })}</b>
-          <p className="t3">{up ? t('ab_have', { v: up.current }) : owner ? t(u?.check === false ? 'ab_notChecked' : 'ab_newest') : null}</p>
-        </div>
-        {up ? <><a className="btn" href={up.url} target="_blank" rel="noreferrer noopener">{t('ab_changes')}</a><span className="cell-acts"><code>vara update</code><CopyButton text="vara update" /></span></> : null}
-      </div>
-      {up ? <p className="t3 note-line">{t('ab_how')}</p> : null}
+      {owner ? <UpdateCard me={me} {...(u ? { channel: u.channel } : {})} about={t(u?.check === false ? 'ab_notChecked' : 'ab_newest')} /> : <div className="card hd ab-version"><b>{t('ab_version', { v: me.host.version })}</b></div>}
       {u ? (
         <Rows>
           <Row label={t('a_channel')} help={t('ab_channelHelp')}><Seg value={u.channel} label={t('a_channel')} options={[{ value: 'stable', label: t('a_channelStable') }, { value: 'beta', label: t('a_channelBeta') }]} onChange={(v) => patch({ channel: v })} /></Row>

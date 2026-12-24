@@ -11,6 +11,10 @@ describe('what went wrong, as a kind every interface has words for', () => {
     expect(providerProblem('429 rate_limit_error')).toBe('provider_busy')
     expect(providerProblem('The model `x` does not exist')).toBe('model_gone')
     expect(providerProblem("This model's maximum context length is 8192 tokens")).toBe('context_full')
+    // z.ai, a gateway that passes it on, and a few more ways to say it.
+    for (const m of ['Model error 400 (upstream_error): Prompt exceeds max length', 'Input length exceeds the limit', 'The input token count (200000) exceeds the maximum number of tokens allowed (131072)', 'prompt is too long: 210000 tokens > 200000 maximum', 'context_length_exceeded'])
+      expect(providerProblem(m), m).toBe('context_full')
+    expect(providerProblem('402 usage exceeds your balance')).toBe('no_credit')
     expect(providerProblem('fetch failed')).toBe('provider_down')
     expect(providerProblem('something new')).toBe('unknown')
   })

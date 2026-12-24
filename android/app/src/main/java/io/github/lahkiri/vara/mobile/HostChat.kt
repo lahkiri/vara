@@ -106,7 +106,8 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
     /** The GitHub card's own state, from the moment one is up until it is answered. */
     private fun githubDesk(): GithubDesk = desk ?: GithubDesk({ m, p, b -> call(m, p, b) }, { Problems.of(act, it) }, { if (!closed) publish() }).also { desk = it }
 
-    private fun active(): HostProvider? = providers?.let { p -> p.providers.firstOrNull { it.active } ?: p.providers.firstOrNull { it.name == p.activeName } }
+    /** The provider this chat works with: its own, else the one new sessions start with. */
+    private fun active(): HostProvider? = providers?.let { p -> rc.provider?.let { n -> p.providers.firstOrNull { it.name == n } } ?: p.providers.firstOrNull { it.active } ?: p.providers.firstOrNull { it.name == p.activeName } }
     private fun modelRow(): HostModel? = active()?.models?.firstOrNull { it.id == rc.model }
 
     protected open val starting: Boolean get() = false
@@ -316,7 +317,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         }
     }
 
-    /** Every model of every provider that has a key here; one of another provider makes that provider the active one. */
+    /** Every model of every provider that has a key here, the default one first. The choice is this chat's alone; only an older VARA has to change its default for it. */
     private fun pickModel(nav: Nav) {
         val state = providers ?: return
         val on = active()
@@ -326,12 +327,13 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         val labels = options.map { (p, m) -> apart(shortModel(m.id)) + if (many) ", " + apart(p.label) else "" } + act.getString(R.string.models_more)
         act.showDialog(DialogSpec.Choice(act.getString(R.string.pv_model), labels, options.indexOfFirst { (p, m) -> p.name == on?.name && m.id == rc.model }, { i ->
             val (p, m) = options.getOrNull(i) ?: return@Choice nav.openModels(key)
+            val own = rc.provider != null
             act.work({
-                val next = if (p.name != on?.name) api.activate(p.name, m.id) else null
-                call("POST", s("/model"), JSONObject().put("model", m.id))
+                val next = if (!own && p.name != on?.name) api.activate(p.name, m.id) else null
+                call("POST", s("/model"), JSONObject().put("model", m.id).apply { if (own) put("provider", p.name) })
                 next
-            }, { next -> if (next != null) { providers = next; act.modelsChanged() }; rc.model = m.id; rc.problem = null; publish() })
-        }, if (many) act.getString(R.string.models_switch) else null))
+            }, { next -> if (next != null) { providers = next; act.modelsChanged() }; rc.model = m.id; if (own) rc.provider = p.name; rc.problem = null; publish() })
+        }, if (many && rc.provider == null) act.getString(R.string.models_switch) else null))
     }
 
     /** Another folder for this session. One that was refused goes on there by itself: that is what the person came for. */

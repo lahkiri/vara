@@ -132,6 +132,7 @@ export function ProviderManager({
   const cfgRef = useRef(config)
   const [screen, setScreen, screenR] = useSync<Screen>(initial === 'models' ? 'models' : 'list')
   const [prov, setProv, provR] = useSync(activeProviderName(config))
+  const every = initial === 'models'
   const [index, setIndex, indexR] = useSync(0)
   const [query, setQuery, queryR] = useSync('')
   const [text, setText, textR] = useSync('')
@@ -247,9 +248,11 @@ export function ProviderManager({
     // "Custom provider" sits right under the configured ones so it is always in view.
     const rows: Row[] = [...configured, { kind: 'custom' }, ...available]
     const entry = c.providers[provR.current]
-    const allModels = Object.entries(entry?.models ?? {}).sort(([x], [y]) => x.localeCompare(y))
+    // `/model` chooses from every provider that has a key, the one in use first; a provider's own page shows its own.
+    const from = every ? configured.flatMap((r) => (r.kind === 'provider' && (r.name === activeName || (keys[r.name] ?? 'none') !== 'none') ? [r] : [])) : entry ? [{ name: provR.current, entry }] : []
+    const allModels = from.flatMap((r) => Object.entries(r.entry.models).sort(([x], [y]) => x.localeCompare(y)).map(([id, m]) => [id, m, r.name] as const))
     const q = queryR.current.toLowerCase()
-    const modelRows = q ? allModels.filter(([id]) => id.toLowerCase().includes(q)) : allModels
+    const modelRows = q ? allModels.filter(([id, , from]) => `${id} ${from} ${c.providers[from]?.label ?? ''}`.toLowerCase().includes(q)) : allModels
     const listLen = screenR.current === 'list' ? rows.length : modelRows.length
     const sel = Math.min(indexR.current, Math.max(0, listLen - 1))
     return { c, activeName, rows, entry, allModels, modelRows, listLen, sel }
@@ -364,6 +367,10 @@ export function ProviderManager({
     const screen = screenR.current
     const text = textR.current
     const query = queryR.current
+    // In the list of every provider, what a key does is done to the provider of the row it is on.
+    const at = every && screen === 'models' ? derive() : null
+    const rowOf = at?.modelRows[at.sel]?.[2]
+    if (rowOf && rowOf !== provR.current) setProv(rowOf)
     const prov = provR.current
     const custom = customR.current
     const ctxStep = ctxR.current
@@ -532,7 +539,7 @@ export function ProviderManager({
       return use(prov, id)
     }
     if (raw === 't' && id) return void testModels(prov, [id])
-    if (raw === 'a') return void testModels(prov, modelRows.slice(0, 60).map(([m]) => m))
+    if (raw === 'a') return void testModels(prov, modelRows.filter(([, , from]) => from === prov).slice(0, 60).map(([m]) => m))
     if (raw === 'r') return void fetchModels(prov)
     if (raw === 'n') {
       setText('')
@@ -687,29 +694,31 @@ export function ProviderManager({
 
   // models screen
   const start = windowStart(sel, maxRows, modelRows.length)
-  const selId = modelRows[sel]?.[0]
-  const selModel = selId ? entry?.models[selId] : undefined
-  const name = Math.min(46, Math.floor(width * 0.45))
+  const [, selModel] = modelRows[sel] ?? []
+  const mixed = new Set(allModels.map(([, , from]) => from)).size > 1
+  const from = mixed ? 14 : 0
+  const name = Math.min(46, Math.floor(width * 0.45) - from)
   const detail = selModel && selModel.status !== 'unknown' && selModel.statusDetail ? selModel.statusDetail : ''
   return (
     <Screen
-      title={`Models of ${entry?.label ?? prov}`}
+      title={mixed ? 'Models, all providers' : `Models of ${entry?.label ?? prov}`}
       right={query || screen === 'filter' ? `find: ${query}${screen === 'filter' ? '▏' : ''}` : `${allModels.length} model${allModels.length === 1 ? '' : 's'}`}
       foot={banner ?? <Text color={selModel?.status === 'fail' ? theme.err : theme.soft} wrap="truncate-end">{detail || 'c sets how much fits in a conversation, h how hard it thinks, n adds a model by name.'}</Text>}
       keys={[['Enter', 'use'], ['t', 'test'], ['a', 'all'], ['r', 'refresh'], ['c', 'room'], ['h', 'thinking'], ['n', 'add'], ['x', 'remove'], ['/', 'find'], ['Esc', 'back']]}
     >
       {modelRows.length === 0 ? <Text color={theme.soft}>{allModels.length ? 'No model has that name.' : 'No models yet. Press r to ask the provider for them, or n to add one by name.'}</Text> : (
-        <Text color={theme.muted}>{'  '}{'Model'.padEnd(name)}{'Room'.padEnd(22)}State</Text>
+        <Text color={theme.muted}>{'  '}{'Model'.padEnd(name)}{mixed ? 'From'.padEnd(from) : ''}{'Room'.padEnd(22)}State</Text>
       )}
-      {modelRows.slice(start, start + maxRows).map(([id, m], i) => {
-        const o = contextOrigin(cfg, prov, id)
-        const inUse = prov === activeName && id === cfg.provider.model
+      {modelRows.slice(start, start + maxRows).map(([id, m, at], i) => {
+        const o = contextOrigin(cfg, at, id)
+        const inUse = at === activeName && id === cfg.provider.model
         return (
-          <Text key={id} wrap="truncate-end" {...chosen(start + i === sel)}>
+          <Text key={`${at} ${id}`} wrap="truncate-end" {...chosen(start + i === sel)}>
             {'  '}<Text bold={inUse}>{truncate(id, name - 2).padEnd(name)}</Text>
+            {mixed ? <Text color={theme.soft}>{truncate(cfg.providers[at]?.label ?? at, from - 2).padEnd(from)}</Text> : null}
             <Text color={o.origin === 'assumed' ? theme.warn : theme.soft}>{`${formatTokens(o.windowTokens)}, ${ORIGIN_LABEL[o.origin]}`.padEnd(22)}</Text>
             <Text color={m.status === 'ok' || (inUse && m.status !== 'fail') ? theme.ok : m.status === 'fail' ? theme.err : theme.muted}>{`${inUse ? 'in use' : ''}${m.status === 'fail' ? `${inUse ? ', ' : ''}down` : inUse ? '' : m.status === 'ok' ? 'works' : 'not tested'}`.padEnd(14)}</Text>
-            <Text color={theme.muted}>{thinkWords(cfg, prov, id).padEnd(Math.max(1, width - name - 38))}</Text>
+            <Text color={theme.muted}>{thinkWords(cfg, at, id).padEnd(Math.max(1, width - name - from - 38))}</Text>
           </Text>
         )
       })}

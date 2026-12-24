@@ -17,7 +17,7 @@ import { folderOf, type Route } from './Sidebar'
 import { useToast } from './toast'
 import { Ask } from './rows'
 import { Button, Icon, PermissionSelect, StatusText } from './ui'
-import { modelDisplay, modelOptions, Picker } from './Picker'
+import { modelChoices, modelDisplay, modelOf, modelValue, Picker } from './Picker'
 
 const SUGGESTIONS: Record<Lang, Array<{ text: string; note: Key }>> = {
   en: [
@@ -79,7 +79,8 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
   const [more, setMore] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const canPickMode = !guest || (guest.grant.canChangeMode && guest.grant.mode === 'build')
-  const modelList = models && models.allowed !== 'any' ? models.allowed : []
+  const choices = modelChoices(models, t('p_default'))
+  const picked = model ? modelOf(model) : null
   const canPickModel = !guest || guest.grant.modelPolicy !== 'locked'
   const simple = isSimple(me)
   const { lang } = useContext(LangContext)
@@ -90,7 +91,7 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
     setError(null)
     try {
       // Simple hosted interface: the host decides the kind (it understands each message), the mode (the owner's default) and the model.
-      const choice = simple ? {} : { kind, mode, ...(model ? { model } : {}), ...(owner && perm ? { permissions: perm } : {}) }
+      const choice = simple ? {} : { kind, mode, ...(picked ? { model: picked.model, provider: picked.provider } : {}), ...(owner && perm ? { permissions: perm } : {}) }
       const v = await api<SessionView>('POST', '/api/sessions', { message, ...choice, ...(attachments.length ? { attachments } : {}), ...(workspace ? { workspaceId: workspace.id } : {}) })
       onOpen(v.id)
     } catch (e) {
@@ -118,7 +119,7 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
   // The folder of new chats is known from the start; its list comes a moment later and must not push the row around.
   const where = place ?? (owner && me.features?.folder !== false ? { current: me.host.folder, recent: [], pick: () => undefined, more: () => undefined } : undefined)
   // Known from the start as well, so the row under the box has its height before the list of models is here.
-  const current = (models?.allowed === 'any' || !guest ? model || models?.current : models?.current) ?? me.host.model ?? ''
+  const current = (models?.allowed === 'any' || !guest ? picked?.model || models?.current : models?.current) ?? me.host.model ?? ''
   // A new person without a key gets another page (adding a provider): with nothing to go by, wait instead of guessing.
   if (!loaded && !drawn.current) return <main className="home" aria-busy="true" />
   if (owner && !simple && first && !drawn.current && !providers.data && !providers.error) return <main className="home" aria-busy="true" />
@@ -142,7 +143,7 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
               files={owner}
               onUnknownCommand={(n) => toast(t('cmd_unknown', { n }), 'err')}
               onSend={create}
-              blind={blindOf(models, model || models?.current)}
+              blind={blindOf(models, picked?.model || models?.current)}
               placeholder={simple ? hw.placeholder : t('hm_placeholder')}
               controls={
                 simple ? null : (
@@ -165,8 +166,8 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
                     ) : (
                       <span className="t3" title={t('mode')}>{mode === 'plan' ? t('mode_s_plan') : mode === 'build' ? t('mode_build') : mode}</span>
                     )}
-                    {canPickModel && modelList.length > 1 ? (
-                      <Picker className="model-picker" value={model || models?.current || ''} options={modelOptions(modelList, models?.provider)} onChange={(m) => setModel(m === models?.current ? '' : m)} label={t('model')} display={modelDisplay(current)} search={modelList.length > 6} />
+                    {canPickModel && choices.length > 1 ? (
+                      <Picker className="model-picker" value={model || modelValue(models?.provider ?? '', models?.current ?? '')} options={choices} onChange={(m) => setModel(m === modelValue(models?.provider ?? '', models?.current ?? '') ? '' : m)} label={t('model')} display={modelDisplay(current)} search={choices.length > 6} />
                     ) : current ? <span className="t3 clip" title={t('model')}><bdi>{modelDisplay(current)}</bdi></span> : null}
                     {/* Rarely changed, so on a phone they wait behind one button. */}
                     <button type="button" className="icon-btn only-narrow cmp-tune" aria-expanded={more} aria-label={t('more')} onClick={() => setMore(!more)}><Icon name="more" /></button>

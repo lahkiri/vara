@@ -173,6 +173,8 @@ class RemoteTranscript(
     var reason: String? = null
     var mode: String? = null
     var model: String? = null
+    /** The provider that model is asked from; null from a VARA that has one provider for every chat (before 0.9.2-beta.65). */
+    var provider: String? = null
     /** The session's permission mode (ask, risky, auto, bypass) and whether this device may change it (owner only). */
     var permissions: String? = null
     var canSetPermissions = false
@@ -214,6 +216,7 @@ class RemoteTranscript(
         reason = view.optString("stateReason").ifEmpty { null }
         mode = view.optJSONObject("config")?.optString("mode")?.ifEmpty { null } ?: view.optString("mode").ifEmpty { null }
         model = view.optJSONObject("config")?.optString("model")?.ifEmpty { null } ?: view.optString("model").ifEmpty { null }
+        provider = view.optString("provider").ifEmpty { null }
         permissions = view.optString("permissions").ifEmpty { null }
         val can = view.optJSONObject("can")
         canSetPermissions = can?.optBoolean("setPermissions") ?: false
@@ -370,7 +373,7 @@ class RemoteTranscript(
         }
         when (e.optString("type")) {
             // Another provider is in use now: this chat goes on with its model.
-            "model_changed" -> { model = e.optString("model").ifEmpty { model }; return true }
+            "model_changed" -> { model = e.optString("model").ifEmpty { model }; if (provider != null) provider = e.optString("provider").ifEmpty { provider }; return true }
             "permissions" -> permissions = e.optString("permissions").ifEmpty { permissions }
             "project_untrusted" -> projectOff = files(e.optJSONArray("files")).ifEmpty { projectOff }
             "outside_read" -> outside = outside ?: e.optString("by").ifEmpty { null }?.let { Outside(e.optString("kind"), e.optString("detail").ifEmpty { null }, it) }

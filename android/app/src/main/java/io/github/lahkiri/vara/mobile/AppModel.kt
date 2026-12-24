@@ -179,12 +179,11 @@ class AppModel(private val act: MainActivity) {
 
     private fun startSet(call: (String, String) -> String): StartSet? {
         val m = runCatching { JSONObject(call("GET", "/api/models")) }.getOrNull() ?: return null
-        val names = m.optJSONArray("allowed")
         val modes = runCatching { JSONArray(call("GET", "/api/manage/modes")) }.getOrNull()
         val f = runCatching { JSONObject(call("GET", "/api/folder")) }.getOrNull()
         val recent = f?.optJSONArray("recent")
         return StartSet(
-            if (names == null) emptyList() else List(names.length()) { i -> names.getString(i).let { StartOption(it, shortModel(it), m.optString("provider").ifBlank { null }) } },
+            hostModels(m),
             m.optString("current").ifBlank { null },
             listOf("plan", "build") + if (modes == null) emptyList() else List(modes.length()) { modes.getJSONObject(it).optString("name") }.filter { it.isNotBlank() && it != "plan" && it != "build" },
             listOfNotNull(f?.optString("current")?.ifBlank { null }) + if (recent == null) emptyList() else List(recent.length()) { recent.getString(it) },
@@ -638,3 +637,24 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
         })
     }
 }
+
+/** Between a provider and its model in a [StartOption] of a computer. */
+private const val FROM = '\t'
+
+/** What a new session on a computer may start with: every provider that can answer there, the default one first. */
+internal fun hostModels(m: JSONObject): List<StartOption> {
+    val default = m.optString("provider")
+    val all = m.optJSONArray("providers")
+    if (all == null || all.length() == 0) {
+        val names = m.optJSONArray("allowed") ?: return emptyList()
+        return List(names.length()) { i -> names.getString(i).let { StartOption(it, shortModel(it), default.ifBlank { null }) } }
+    }
+    return List(all.length()) { all.getJSONObject(it) }.flatMap { p ->
+        val name = p.optString("name")
+        val ids = p.optJSONArray("models") ?: JSONArray()
+        List(ids.length()) { i -> ids.getString(i).let { StartOption(if (name == default) it else name + FROM + it, shortModel(it), p.optString("label").ifBlank { name }) } }
+    }
+}
+
+/** The chosen model, and its provider when it is not the default one. */
+internal fun JSONObject.putModel(id: String): JSONObject = if (FROM in id) put("provider", id.substringBefore(FROM)).put("model", id.substringAfter(FROM)) else put("model", id)

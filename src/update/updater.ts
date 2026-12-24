@@ -268,7 +268,8 @@ export async function runUpdate(opts: { apply: boolean; force?: boolean }, deps:
   if (!asset) throw new Error(`release ${release.tag} has no ${name}`)
   if (!sums) throw new Error(`release ${release.tag} has no SHA256SUMS.txt — refusing to install something that cannot be verified`)
 
-  const work = await mkdtemp(join(deps.tmp ?? tmpdir(), 'vara-update-'))
+  // Next to the installed folder: files are moved in, and a move works only within one disk (/tmp is often another).
+  const work = await mkdtemp(join(deps.tmp ?? dirname(root), '.vara-update-')).catch(() => mkdtemp(join(tmpdir(), 'vara-update-')))
   try {
     log(`downloading ${name} (${release.tag})…`)
     const sumsRes = await f(sums.url, { signal: AbortSignal.timeout(deps.timeoutMs ?? 30_000) })

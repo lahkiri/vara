@@ -280,6 +280,31 @@ export function modelNow(config: VaraConfig, model: string | undefined): string 
   return Object.entries(config.providers).some(([n, p]) => n !== name && p.models[model]) ? inUse : model
 }
 
+/** The provider and model a chat works with. Its own provider holds while it exists; without one it follows the default. */
+export function chatModel(config: VaraConfig, chat: { provider?: string; model?: string }): { provider: string; model: string } {
+  const own = chat.provider ? config.providers[chat.provider] : undefined
+  if (own && chat.provider && chat.model) return { provider: chat.provider, model: chat.model }
+  return { provider: activeProviderName(config), model: modelNow(config, chat.model) }
+}
+
+/**
+ * The settings as ONE chat sees them: with its own provider in place of the default. For reading only — saved, it would
+ * make that provider the default of every chat.
+ */
+export function chatConfig(config: VaraConfig, chat: { provider?: string; model?: string }): VaraConfig {
+  const inUse = activeProviderName(config)
+  if (!chat.provider || !chat.model || chat.provider === inUse || !config.providers[chat.provider]) return config
+  const own = activate(config, chat.provider, chat.model)
+  // A model named without its provider means the default one's; this chat's provider may not have it.
+  const placed = (t: VaraConfig['routing']['tiers']['cheap']): typeof t => (!t ? t : typeof t === 'string' ? { model: t, provider: inUse } : { provider: inUse, ...t })
+  const { strong, standard, cheap } = config.routing.tiers
+  return {
+    ...own,
+    agent: { ...own.agent, cheapModel: own.providers[chat.provider]?.models[own.agent.cheapModel] ? own.agent.cheapModel : '' },
+    routing: { ...own.routing, tiers: { ...own.routing.tiers, ...(strong ? { strong: placed(strong) } : {}), ...(standard ? { standard: placed(standard) } : {}), ...(cheap ? { cheap: placed(cheap) } : {}) } },
+  }
+}
+
 /** First model worth selecting for a provider: a healthy one, else any. */
 export function defaultModelFor(entry: ProviderEntry): string | undefined {
   const every = Object.entries(entry.models)

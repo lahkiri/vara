@@ -1,3 +1,4 @@
+import { fitting } from '../ui/src/components/Work'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -220,6 +221,30 @@ describe('swarm model', () => {
     s = reduceSwarm(s, ev('tool_end', { name: 'delegate', id: 'c2', ok: false, output: 'Swarm plan rejected: The dependencies form a cycle.' }), 2)
     expect(runStatus(s.runs[0]!)).toBe('rejected')
     expect(s.runs[0]!.rejected).toBe('The dependencies form a cycle.')
+  })
+
+  it('a call that was refused before it began did not run either', () => {
+    let s = reduceSwarm(EMPTY_SWARM, ev('tool_start', { name: 'delegate', id: 'c4', args: plan }), 1)
+    s = reduceSwarm(s, ev('tool_end', { name: 'delegate', id: 'c4', ok: false, output: 'delegate was not run: `tasks.0.title` is missing (string).' }), 2)
+    expect(runStatus(s.runs[0]!)).toBe('rejected')
+    expect(s.runs[0]!.rejected).toContain('title')
+  })
+
+  it('the panel shows as many tabs as fit, and keeps room for the chosen one', () => {
+    const w = [90, 100, 90, 80, 80, 60]
+    expect(fitting(w, 0, 0, 90)).toBe(6)
+    expect(fitting(w, 500, 0, 90)).toBe(6)
+    expect(fitting(w, 499, 0, 90)).toBe(5)
+    expect(fitting(w, 300, 5, 60)).toBe(2)
+    // One that is under More by nature (cost, the log) takes its place at the end.
+    expect(fitting(w, 300, -1, 110)).toBe(2)
+    expect(fitting(w, 40, 0, 90)).toBe(1)
+  })
+
+  it('styles of a list are for its own rows, not for lists inside a report', () => {
+    const css = readFileSync('ui/src/app.css', 'utf8')
+    expect(css).not.toMatch(/\.plan li/)
+    expect(css).toContain('.plan > li')
   })
 
   it('stopping the session closes an open swarm honestly', () => {

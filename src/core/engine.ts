@@ -1,4 +1,5 @@
 import { mentionHint } from './capability-mentions.js'
+import { repairTruncatedJson, shortArguments } from '../llm/arguments.js'
 import { agentsBlock, allAgents, mentioned } from './agents.js'
 import { findOutside, outsideBlock, type OutsideAgent } from '../outside/agents.js'
 import { OUTSIDE_TOOL } from '../tools/outside-tool.js'
@@ -33,6 +34,7 @@ import { openThinking, type ModelMessage, type OpenThinking, type Provider } fro
 import type { NormalizedUsage } from '../llm/usage.js'
 import { emptyUsage } from '../llm/usage.js'
 import { computeCost, aggregateModelCalls, type AggregatedUsage } from '../llm/cost.js'
+import type { ModelSpec } from '../llm/registry.js'
 import { proofOf, staleChecks, weakPoints, wholeObjective, withPoints } from './proof.js'
 import { FILE_TOOLS } from './proof-tools.js'
 import type { SessionRules } from '../security/kinds.js'
@@ -76,7 +78,7 @@ import { compressToolOutput, contentHash, OutputStore, shrinkForCompaction } fro
 import { planSummary, renderForSummary, SUMMARY_SYSTEM, summaryMessage } from './summarize.js'
 import { naiveInputTokens, recordFromCall, type LimitsConfig, type UsageMeter, DEFAULT_LIMITS, windowStart } from './usage-meter.js'
 import { sleep } from '../llm/retry.js'
-import { providerProblem } from './problem.js'
+import { providerProblem, TOO_LONG } from './problem.js'
 import { invalidateRepoMap } from './repomap.js'
 import { wrapFollowUp } from './follow-up.js'
 import { sessionDir } from '../config/paths.js'
@@ -102,82 +104,7 @@ const NON_MUTATING = new Set(['complete', 'ask_user', 'escalate', 'skill', 'todo
 /** Read-only tools whose calls in one turn may run side by side (R4). */
 const PARALLEL_SAFE = new Set(['read_file', 'list_dir', 'glob', 'grep', 'git_status', 'git_diff', 'git_log', 'repo_map', 'read_symbol', 'tool_output'])
 
-/**
- * Some models emit tool arguments whose JSON is truncated mid-stream (a common
- * trait of small/fast models). Before giving up, try to salvage it by closing
- * any dangling string/object/array. Returns null when it cannot be repaired.
- */
-export function repairTruncatedJson(raw: string): Record<string, unknown> | null {
-  const trimmed = raw.trim()
-  if (!trimmed) return {}
-  try {
-    const direct = JSON.parse(trimmed) as unknown
-    return direct && typeof direct === 'object' && !Array.isArray(direct)
-      ? (direct as Record<string, unknown>)
-      : null
-  } catch {
-    /* fall through to repair */
-  }
-
-  // Strip markdown code fences if the model wrapped it in ```json ... ```
-  let cleaned = trimmed
-  if (cleaned.startsWith('```')) {
-    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
-    try {
-      const parsed = JSON.parse(cleaned) as unknown
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : null
-    } catch {
-      /* continue */
-    }
-  }
-
-  if (!cleaned.startsWith('{')) {
-    return null
-  }
-
-  const stack: string[] = []
-  let inString = false
-  let escaped = false
-  for (const ch of cleaned) {
-    if (inString) {
-      if (escaped) escaped = false
-      else if (ch === '\\') escaped = true
-      else if (ch === '"') inString = false
-      continue
-    }
-    if (ch === '"') inString = true
-    else if (ch === '{') stack.push('}')
-    else if (ch === '[') stack.push(']')
-    else if (ch === '}' || ch === ']') {
-      if (stack.length && stack[stack.length - 1] === ch) stack.pop()
-      else if (stack.length) stack.pop()
-    }
-  }
-
-  let candidate = cleaned
-  if (inString) candidate += '"'
-
-  candidate = candidate.trimEnd()
-  // Clean dangling comma outside strings: e.g. {"a": 1, -> {"a": 1
-  candidate = candidate.replace(/,\s*$/, '')
-  // Clean dangling key or colon: e.g. {"a": 1, "b": -> {"a": 1, "b": ""
-  if (/:\s*$/.test(candidate)) {
-    candidate += '""'
-  }
-
-  while (stack.length) candidate += stack.pop()
-
-  try {
-    const repaired = JSON.parse(candidate) as unknown
-    return repaired && typeof repaired === 'object' && !Array.isArray(repaired)
-      ? (repaired as Record<string, unknown>)
-      : null
-  } catch {
-    return null
-  }
-}
+export { repairTruncatedJson } from '../llm/arguments.js'
 /** Consecutive turns that produce neither tool calls nor evidence before we pause (goal stall detection). */
 const STALL_LIMIT = 5
 /** The engine refuses a completion claim at most this many times before pausing for the user. */
@@ -186,7 +113,6 @@ const MAX_FAILED_CLAIMS = 3
 const KEEP_RECENT_MESSAGES = 16
 /** The connection, not the request, failed: undici and Node's own words, and what gateways answer. */
 const LOST = /\bterminated\b|fetch failed|socket hang up|other side closed|premature close|ECONN(?:RESET|REFUSED|ABORTED)|EPIPE|ETIMEDOUT|EAI_AGAIN|network error|connection (?:lost|reset|closed|error)|stream (?:ended|closed)|UND_ERR|\boverloaded\b|temporarily unavailable|bad gateway|gateway time-?out|\b(?:HTTP|status|error)(?: code)?:? ?5(?:0[0234]|2\d)\b/i
-const TOO_LONG = /context[_ ](?:length|window|size)|maximum context|prompt is too long|input is too long|too many (?:input )?tokens|reduce the length|exceeds? (?:the )?(?:model'?s? )?(?:maximum|max|limit).{0,40}tokens?|n_ctx/i
 /** What a plan waits for. */
 export const PLAN_READY = 'The plan is ready. Switch to build to have it carried out, or say what to change.'
 /** Waits before a request that the connection dropped is sent again. */
@@ -272,6 +198,8 @@ export interface EngineOptions {
   meter?: UsageMeter
   /** The user's limit (read live). */
   limits?: () => LimitsConfig
+  /** What this chat's own provider asks for a model: two providers may sell one name at two prices. */
+  priceOf?: (model: string) => ModelSpec | undefined
   /** Cost-engine switches (read live). */
   costSettings?: () => { summarize: boolean; toolOutputChars: number; smartRead: boolean; /** false = keep the v0.4.0 cut (benchmarks/ablation) */ compress?: boolean }
   onEvent?: (event: EngineEvent) => void
@@ -899,7 +827,21 @@ export class Engine {
 
   private contextLimits(): ContextSettings {
     const cs = this.contextSettings?.() ?? { maxOutputTokens: DEFAULT_CONFIG.context.maxOutputTokens }
-    return this.learnedCap ? { ...cs, promptCapTokens: Math.min(cs.promptCapTokens ?? Number.POSITIVE_INFINITY, this.learnedCap) } : cs
+    const scale = this.session.tokenScale
+    // Measured, not guessed: what this chat's last requests really weighed (weigh), with the instructions and tools in them.
+    const measured = scale ? Math.max(4_000, Math.floor(contextStatus(this.session, { ...cs, promptCapTokens: undefined }).requestBudgetTokens / scale) - Math.ceil(this.lastOverheadChars / 4)) : Number.POSITIVE_INFINITY
+    const cap = Math.min(cs.promptCapTokens ?? Number.POSITIVE_INFINITY, this.learnedCap ?? Number.POSITIVE_INFINITY, measured)
+    return Number.isFinite(cap) ? { ...cs, promptCapTokens: cap } : cs
+  }
+
+  /**
+   * VARA counts four characters a token. Arabic, Chinese and dense code take more, and a request it thought half full was
+   * refused as too long. The provider says what each request weighed: from then on this chat counts with that.
+   */
+  private weigh(sent: number, usage: NormalizedUsage | undefined): void {
+    const real = usage ? (usage.inputTokens ?? 0) + (usage.cachedInputTokens ?? 0) + (usage.cacheWriteTokens ?? 0) : 0
+    if (sent < 4_000 || !real) return
+    this.session.tokenScale = Math.round(Math.min(4, Math.max(1, real / sent)) * 100) / 100
   }
 
   private toModelMessages(model: string): ModelMessage[] {
@@ -953,8 +895,10 @@ export class Engine {
         } else if (!msg.toolCalls?.length) {
           continue
         } else {
-          kept.push(msg)
-          used += cost
+          // The call stays, what it carried goes: the files it wrote are on disk.
+          const short = { ...msg, toolCalls: msg.toolCalls.map((c) => ({ ...c, arguments: shortArguments(c.arguments) })) }
+          kept.push(short)
+          used += messageTokens(short)
         }
         continue
       }
@@ -1031,20 +975,19 @@ export class Engine {
 
   /** Worth sending the same request again: the connection broke, the provider is busy, or the request was too long. */
   private canSendAgain(message: string, attempt: number, shrunk: number): boolean {
-    if (TOO_LONG.test(message)) return shrunk < 2
+    if (TOO_LONG.test(message)) return shrunk < 4
     // Silence was already waited out once in full: one more try, not four.
     if (providerProblem(message) === 'provider_silent') return attempt - shrunk < 1
     return attempt - shrunk < RECONNECT_MS.length && LOST.test(message)
   }
 
   /** The provider refused a request as too long: from now on this session stays under what it takes. */
-  private learnWindow(message: string): void {
-    const sent = this.session.transcript.reduce((n, m) => (m.summarized ? n : n + messageTokens(m)), 0) + Math.ceil(this.lastOverheadChars / 4)
+  private learnWindow(message: string, sent: number): void {
     // "maximum context length is 32768 tokens": the largest round number it names is the window.
     const named = [...message.matchAll(/(\d[\d,_]{3,8})\s*(?:tokens?\b|\))/gi)].map((m) => Number(m[1]!.replace(/[,_]/g, ''))).filter((n) => n >= 2_000)
-    const window = named.length ? Math.min(...named) : sent
+    const window = named.length ? Math.min(...named) / (this.session.tokenScale ?? 1) : sent
     // VARA counts about four characters a token; code has more. What the instructions and tools take is not history.
-    this.learnedCap = Math.max(4_000, Math.floor(Math.min(window, sent) * 0.7) - Math.ceil(this.lastOverheadChars / 4))
+    this.learnedCap = Math.max(4_000, Math.floor(Math.min(window, sent) * 0.65) - Math.ceil(this.lastOverheadChars / 4))
   }
 
   /** A reply cut short (paused, or the connection dropped) stays in the conversation: the person has already read it. */
@@ -1548,13 +1491,16 @@ export class Engine {
     // A dropped connection or a busy provider is not the end of the work: the same request goes out again. Nothing of
     // this turn has run yet, so nothing can happen twice.
     let shrunk = 0
+    let sent = 0
     for (let attempt = 0; ; attempt++) {
       let trouble = ''
+      const messages = this.toModelMessages(model)
+      sent = Math.ceil(this.lastOverheadChars / 4) + messages.reduce((n, m) => n + messageTokens(m) + (m.images?.length ?? 0) * IMAGE_TOKENS, 0)
       this.emit({ type: 'model_wait', phase: 'asking', model })
       try {
         for await (const event of provider.chat({
           system: systemPrompt,
-          messages: this.toModelMessages(model),
+          messages,
           tools: toolDefs,
           model,
           cacheKey: this.session.id,
@@ -1616,7 +1562,7 @@ export class Engine {
       result = null
       if (TOO_LONG.test(trouble)) {
         shrunk += 1
-        this.learnWindow(trouble)
+        this.learnWindow(trouble, sent)
         this.compactIfNeeded()
       } else {
         this.recordModelCall(undefined, `Connection lost, sent again: ${trouble}`)
@@ -1642,6 +1588,7 @@ export class Engine {
     // Every completed call is one ledger entry — successes and failures alike,
     // so retries are counted exactly once each and never silently dropped.
     this.recordModelCall(usage, undefined, { tier: decision.tier, phase: decision.phase })
+    this.weigh(sent, usage)
     const turn = result ?? { content: assistantText, toolCalls: [] }
     const { reasoning, cut } = (result ?? {}) as { reasoning?: unknown[]; cut?: true }
     this.lastReasoningModel = reasoning?.length && !openThinking(reasoning) ? model : undefined
@@ -2520,7 +2467,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
   private recordModelCall(usage: NormalizedUsage | undefined, note?: string, meta?: { tier?: Tier; phase?: string; overhead?: boolean }): void {
     const normalized = usage ?? emptyUsage('provider')
     const model = this.lastModelUsed || (this.model ?? this.session.config.model ?? 'unknown')
-    const cost = computeCost(normalized, null, model, this.currentProvider.id)
+    const cost = computeCost(normalized, (this.currentProvider === this.options.provider ? this.options.priceOf?.(model) : undefined) ?? null, model, this.currentProvider.id)
     const notes = [note, cost.reason].filter((n): n is string => Boolean(n))
     this.session.modelCalls ??= []
     // Defense in depth: cost notes can carry provider error text — scrub them

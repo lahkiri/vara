@@ -48,6 +48,7 @@ import { agentProblem, asAgent, type AgentDef } from '../core/agents.js'
 import { listChanges, markUndone, reverted, undoProblem } from '../core/self-changes.js'
 import { applyCostPatch, costBoard } from './cost-api.js'
 import { findOllama, healthView } from './health-api.js'
+import type { SelfUpdate } from '../update/self-update.js'
 import { applyPermissionsPatch, permissionsView } from './permissions-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
 import { forgetProject, scanFindings, trustedProjects } from '../security/project-trust.js'
@@ -90,6 +91,8 @@ export interface ManagerDeps {
    * runner's (schedule/run.ts); the manager only starts it and refuses a second run of the same job.
    */
   scheduleRun?: (job: Job) => Promise<{ ok: boolean; note: string }>
+  /** Updating this program from its own page. Absent where nothing can restart it. */
+  selfUpdate?: SelfUpdate
 }
 
 const MODEL_RE = /^[\w.:/@+\-[\] ]{1,200}$/
@@ -1398,6 +1401,17 @@ export class Manager {
         const r = await this.guard(() => this.update((c) => applyPermissionsPatch(c, body)))
         if (r.ok) audit({ who: 'owner', what: 'rule', text: `Permissions: ${JSON.stringify(body['preset'] ?? body['rules'])}`, result: 'done' })
         return r.ok ? good(await permissionsView(this.d.config())) : r
+      }
+    }
+    if (a === 'self-update' && !b) {
+      const u = this.d.selfUpdate
+      if (!u) return bad('not found', 404)
+      if (method === 'GET') return good(await u.state())
+      if (method === 'POST') {
+        const what = body['do']
+        if (what !== 'install' && what !== 'back' && what !== 'restart' && what !== 'look') return bad('do must be look, install, back or restart')
+        const no = what === 'look' ? await u.look() : what === 'install' ? await u.start() : what === 'back' ? await u.back() : u.restart(body['sure'] === true)
+        return no ? bad(no, 409) : good(await u.state())
       }
     }
     if (a === 'health' && !b && method === 'GET') return good(await healthView(await this.d.secretNames()))

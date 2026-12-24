@@ -4,7 +4,7 @@ import { useT } from '../i18n'
 import { Icon } from './ui'
 import { filterOptions, type PickerOption } from '../picker-model'
 
-export { modelDisplay, modelOptions, type PickerOption } from '../picker-model'
+export { modelChoices, modelDisplay, modelOf, modelOptions, modelValue, type PickerOption } from '../picker-model'
 
 /**
  * The one menu used instead of the browser's <select> (which phones draw as a huge system sheet and computers as a

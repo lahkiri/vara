@@ -21,10 +21,14 @@ export const PROBLEMS = [
 ] as const
 export type ProblemCode = (typeof PROBLEMS)[number]
 
+/** A request the model cannot take because it is too long, in the words of the providers seen so far. */
+export const TOO_LONG =
+  /context[_ ](?:length|window|size)|maximum context|too many (?:input )?tokens|reduce the length|n_ctx|(?:prompt|input|request|message|conversation)s?\b.{0,30}\b(?:is|are) too long|(?:prompt|input|context|token|request|message)s?\b.{0,30}\bexceed.{0,40}\b(?:max|maximum|limit|length|window|context)|exceeds? (?:the )?(?:model'?s? )?(?:maximum|max|limit).{0,40}tokens?/i
+
 const PROVIDER: Array<[RegExp, ProblemCode]> = [
   [/^No answer for \d+ s|no answer within/i, 'provider_silent'],
   [/\b402\b|out of credit|insufficient|quota|billing|balance/i, 'no_credit'],
-  [/context.{0,20}(length|window)|maximum context|too many tokens|prompt is too long/i, 'context_full'],
+  [TOO_LONG, 'context_full'],
   [/\b401\b|invalid.{0,20}key|unauthori[sz]ed|incorrect api key|authentication/i, 'key_refused'],
   [/\b429\b|rate.?limit|too many requests|overloaded|\b529\b/i, 'provider_busy'],
   [/refus(al|ed to answer)|content.?(policy|filter)|safety/i, 'declined'],

@@ -87,10 +87,11 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4)
 }
 
-/** What one message weighs in a request: its words, and the thinking that goes back with it. */
-export function messageTokens(m: { content: string; reasoning?: unknown[] }): number {
+/** What one message weighs in a request: its words, the calls it makes (a file it wrote is in there), and the thinking that goes back with it. */
+export function messageTokens(m: { content: string; reasoning?: unknown[]; toolCalls?: Array<{ name: string; arguments: string }> }): number {
   const t = openThinking(m.reasoning)
-  return estimateTokens(m.content) + (t ? Math.ceil((t.details?.length ? JSON.stringify(t.details).length : t.text.length) / 4) : 0)
+  const calls = (m.toolCalls ?? []).reduce((n, c) => n + c.name.length + c.arguments.length, 0)
+  return estimateTokens(m.content) + Math.ceil(calls / 4) + (t ? Math.ceil((t.details?.length ? JSON.stringify(t.details).length : t.text.length) / 4) : 0)
 }
 
 /** Window from the built-in pattern table alone, or null when the model is unknown. */
@@ -133,10 +134,11 @@ export function contextStatus(session: Session, settings: ContextSettings): Cont
 export function estimateSessionTokens(session: Session): number {
   let chars = session.config.objective.length
   for (const r of session.activeRequirements ?? []) chars += r.length
-  for (const m of session.transcript) chars += messageTokens(m) * 4
+  if (session.summary) chars += session.summary.text.length
+  for (const m of session.transcript) if (!m.summarized) chars += messageTokens(m) * 4
   // Tool definitions and system prompt overhead (rough).
   chars += 2_000
-  return Math.ceil(chars / 4)
+  return Math.ceil((chars / 4) * (session.tokenScale ?? 1))
 }
 
 export function formatTokens(n: number): string {

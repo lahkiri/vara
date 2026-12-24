@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs'
 import { isAbsolute, resolve, sep } from 'node:path'
 import type { VaraConfig } from '../config/config.js'
 import { loadConfig } from '../config/config.js'
-import { ensureProviders, modelNow } from '../config/providers.js'
+import { chatModel, ensureProviders } from '../config/providers.js'
 import { adoptStaged, neutralize } from '../core/attachments.js'
 import { sessionLog } from '../core/event-log.js'
 import { layCard, type CardAnswer } from '../core/owner-desk.js'
@@ -286,7 +286,7 @@ export class DrivenSession {
     const message = withBlocks(typed, blocks)
     await adoptStaged(s.id, message)
     this.limit = this.error = undefined
-    s.config.model = modelNow(this.d.owner.config, s.config.model)
+    s.config.model = chatModel(this.d.owner.config, s.config).model
     s.config.client = { surface: 'program', program: this.d.program, door: this.d.door, lang: this.lang }
     // These words were written by a program, not by a person at VARA: steps that send something out ask a person.
     if (this.d.door === 'mcp') s.taint ??= { by: `instructions from ${this.d.program}`, kind: 'mcp', detail: this.d.program, at: new Date().toISOString() }
