@@ -4,8 +4,9 @@ import { useResource, type LiveEvent } from '../hooks'
 import type { WorkTab } from '../layout'
 import type { SwarmRunModel } from '../swarm-model'
 import { formatCost, formatTokens } from '../transcript'
-import type { Changes, Insights, McpServerRow, SessionView, SkillRow, Workspace } from '../types'
+import type { BrowserNow, Changes, Insights, McpServerRow, SessionView, SkillRow, Workspace } from '../types'
 import { AgentsPanel, type SwarmLimitsView } from './AgentsPanel'
+import { Browser } from './Browser'
 import { ChangesTab } from './ChangesTab'
 import { FilesTab } from './FilesTab'
 import { ChatMemory } from './Memory'
@@ -115,13 +116,15 @@ export interface WorkProps {
   onCancelAgents: (id?: string) => void
   onForgetRule?: (id: string) => void
   onSend?: (text: string) => void
+  /** VARA's browser in this chat; absent where the host has none to offer. */
+  browser?: { now: BrowserNow | null; /** The session being worked in: only its picture is fetched. */ focused: boolean; take: boolean; onTook: () => void }
   focusFile?: { path: string; n: number }
   focusCommand?: { id: string; n: number }
   /** Owner only: per-session switches. */
   tools?: { skills: SkillRow[]; servers: McpServerRow[]; onToggle: (kind: 'skill' | 'mcp', name: string, enabled: boolean) => void }
 }
 
-const LABEL: Record<WorkTab, Key> = { proof: 'tab_proof', changes: 'tab_changes', terminal: 'tab_terminal', preview: 'tab_preview', files: 'tab_files', agents: 'tab_agents', cost: 'tab_cost', tools: 'tab_tools', log: 'tab_log' }
+const LABEL: Record<WorkTab, Key> = { proof: 'tab_proof', changes: 'tab_changes', terminal: 'tab_terminal', preview: 'tab_preview', browser: 'tab_browser', files: 'tab_files', agents: 'tab_agents', cost: 'tab_cost', tools: 'tab_tools', log: 'tab_log' }
 
 /** The tabs over the work, and in one column over the conversation too. The rarely needed ones live under More. */
 export function WorkTabs(p: WorkProps) {
@@ -132,7 +135,7 @@ export function WorkTabs(p: WorkProps) {
   const agents = p.swarm.at(-1)?.agents.length ?? 0
   const live = p.swarm.some((r) => r.live)
   const usage = lang === 'ar' ? 'الاستهلاك' : 'Usage'
-  const main: WorkTab[] = ['proof', 'changes', ...(agents && !simple ? (['agents'] as WorkTab[]) : []), 'terminal', ...(mine ? (['preview', 'files'] as WorkTab[]) : [])]
+  const main: WorkTab[] = ['proof', 'changes', ...(agents && !simple ? (['agents'] as WorkTab[]) : []), 'terminal', ...(mine ? (['preview', ...(p.browser ? ['browser'] : []), 'files'] as WorkTab[]) : [])]
   const rest: WorkTab[] = [...(simple || agents ? [] : (['agents'] as WorkTab[])), 'cost', ...(p.tools && !simple ? (['tools'] as WorkTab[]) : []), ...(simple ? [] : (['log'] as WorkTab[]))]
   // In one column there is room for three; the chosen one always shows.
   const cut = p.talk ? 2 : main.length
@@ -147,6 +150,10 @@ export function WorkTabs(p: WorkProps) {
     if (x === 'agents' && agents) return <span className={live ? 'run' : ''}>{agents}</span>
     return null
   }
+  /** A browser is open: seen on its tab, wherever the person is. */
+  const seen = p.browser?.now?.open ? p.browser.now : null
+  const dot = (x: WorkTab): ReactNode =>
+    x === 'browser' && seen ? <><i className={`dot tab-dot st-${seen.ask ? 'wait' : seen.holder === 'agent' && p.busy ? 'run' : 'part'}`} aria-hidden="true" /><span className="sr-only">{t(seen.ask ? 'bw_needs' : seen.holder === 'person' ? 'bw_youHave' : 'bw_agentHas')}</span></> : null
   const name = (x: WorkTab): string => (simple && x === 'cost' ? usage : t(LABEL[x]))
   const onKey = (e: React.KeyboardEvent): void => {
     const rtl = document.documentElement.dir === 'rtl'
@@ -165,12 +172,13 @@ export function WorkTabs(p: WorkProps) {
           <button key={x} role="tab" id={`wtab-${x}`} aria-controls="work-pane" aria-selected={chosen === x} tabIndex={chosen === x || !chosen ? 0 : -1} className={`tab${chosen === x ? ' on' : ''}`} onClick={() => p.onTab(x)}>
             {name(x)}
             {n(x) !== null ? <span className="t3 num">{n(x)}</span> : null}
+            {dot(x)}
           </button>
         ))}
       </div>
       {more.length ? (
         <Menu label={t('more')} className="tab" trigger={<>{t('more')}<Icon name="caret" size={13} /></>}>
-          {(close) => more.map((x) => <MenuItem key={x} onClick={() => (close(), p.onTab(x))}>{name(x)}{n(x) !== null ? <span className="t3 num"> {n(x)}</span> : null}</MenuItem>)}
+          {(close) => more.map((x) => <MenuItem key={x} onClick={() => (close(), p.onTab(x))}>{name(x)}{n(x) !== null ? <span className="t3 num"> {n(x)}</span> : null}{dot(x)}</MenuItem>)}
         </Menu>
       ) : null}
       <span className="sp" />
@@ -192,6 +200,8 @@ export function WorkPane(p: WorkProps) {
         return <TerminalTab view={p.view} owner={p.owner} {...(p.focusCommand ? { focus: p.focusCommand } : {})} />
       case 'preview':
         return mine ? <Preview sessionId={p.view.id} /> : null
+      case 'browser':
+        return mine && p.browser ? <Browser sessionId={p.view.id} focused={p.browser.focused} take={p.browser.take} onTook={p.browser.onTook} /> : null
       case 'files':
         return mine ? <FilesTab sessionId={p.view.id} changes={p.changes} /> : null
       case 'agents':

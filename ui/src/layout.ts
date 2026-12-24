@@ -5,7 +5,7 @@
  */
 
 export type PaneId = 'nav' | 'talk'
-export type WorkTab = 'proof' | 'changes' | 'terminal' | 'preview' | 'files' | 'agents' | 'cost' | 'tools' | 'log'
+export type WorkTab = 'proof' | 'changes' | 'terminal' | 'preview' | 'browser' | 'files' | 'agents' | 'cost' | 'tools' | 'log'
 export type PresetId = 'focus' | 'review' | 'agents' | 'preview'
 
 export interface LayoutState {
@@ -34,7 +34,7 @@ export const NO_SPLIT = 1100
 export const KEY_STEP = 16
 export const KEY_STEP_BIG = 64
 
-export const WORK_TABS: WorkTab[] = ['proof', 'changes', 'terminal', 'preview', 'files', 'agents', 'cost', 'tools', 'log']
+export const WORK_TABS: WorkTab[] = ['proof', 'changes', 'terminal', 'preview', 'browser', 'files', 'agents', 'cost', 'tools', 'log']
 
 export const DEFAULT_LAYOUT: LayoutState = {
   nav: { size: LIMITS.nav.def, open: true },

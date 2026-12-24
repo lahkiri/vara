@@ -40,7 +40,7 @@ export const settingsTab = (v: string | undefined): SettingsTab | undefined => (
 const INDEX: Array<[SettingsTab, Key[]]> = [
   ['models', ['mo_which', 'mo_strong', 'mo_standard', 'mo_cheap', 'mo_providers', 'p_add', 'mo_floor', 'mo_escalate']],
   ['perm', ['pm_files', 'pm_commands', 'pm_risky', 'pm_install', 'pm_send', 'pm_publish', 'pm_private', 'pm_self', 'pm_saved', 'tf_title']],
-  ['agent', ['ag_start', 'ag_each', 'ag_check', 'ag_waits', 'ag_web', 'ag_pages', 'ag_browser', 'ag_desktop', 'ag_chats', 'ag_pause', 'ma_title', 'm_title', 'ag_team', 'ag_room', 'ch_title']],
+  ['agent', ['ag_start', 'ag_each', 'ag_check', 'ag_waits', 'ag_web', 'ag_pages', 'ag_browser', 'bw_kept', 'ag_desktop', 'ag_chats', 'ag_pause', 'ma_title', 'm_title', 'ag_team', 'ag_room', 'ch_title']],
   ['memory', ['mem_enable', 'mem_writes', 'mem_budget', 'mem_user']],
   ['skills', ['t_skills', 's_new']],
   ['connections', ['cx_list', 'cx_matters', 'cx_people', 'cx_keys', 'cx_github']],
@@ -84,7 +84,7 @@ export function Settings({ me, models, onOpenSession, tab, onTab, theme, onTheme
     switch (active) {
       case 'models': return <ModelsPage />
       case 'perm': return <PermissionsPage me={me} />
-      case 'agent': return <AgentPage />
+      case 'agent': return <AgentPage browser={f?.browser !== false} />
       case 'memory': return <MemoryPage folder={me.host.folder} />
       case 'skills': return <SkillsPage />
       case 'connections': return <ConnectionsPage onAdd={() => onTab('tools')} />
