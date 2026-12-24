@@ -21,14 +21,14 @@ import { homedir } from 'node:os'
 import { createSession, CreateSessionInput } from '../core/session.js'
 import { contextStatus, estimateSessionTokens } from '../core/context.js'
 import { limitOf, runUsage } from '../core/budget.js'
-import { contextSettingsFor, modelNow } from '../config/providers.js'
+import { contextSettingsFor, modelNow, visionFor } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
 import { BrowserApi } from './browser-api.js'
 import { ownFolderOn } from '../core/own-folders.js'
 import type { Browsers } from '../browser/chats.js'
 import { findModel } from '../llm/registry.js'
 import { cleanTitle, expandMentions, withBlocks } from '../tui/mentions.js'
-import { adoptStaged, neutralize, readAttachment } from '../core/attachments.js'
+import { adoptStaged, attachmentsDir, dropFile, keptFiles, neutralize, readAttachment, type KeptFile } from '../core/attachments.js'
 import { Uploads, type UploadInfo } from './uploads.js'
 import { previews, type PreviewInfo } from '../preview/manager.js'
 import { gitBranch } from '../core/git-branch.js'
@@ -300,6 +300,9 @@ function approvalView(r: ApprovalRequest): ApprovalRequest {
  * acting Principal and goes through `authorize()` — the HTTP layer adds
  * authentication, but permissions live here so no front end can bypass them.
  */
+/** A folder that VARA made for this chat takes its uploads too; somebody's project does not get files put into it unasked. */
+const uploadsFolder = (s: Session): string | undefined => (s.config.startedIn ? s.config.cwd : undefined)
+
 export class VaraHost {
   private live = new Map<string, Live>()
   /** Files uploaded and waiting for their message. */
@@ -1007,7 +1010,12 @@ export class VaraHost {
   }
 
   /** Models a principal may choose (names only — never keys). */
-  models(p: Principal): { provider: string; current: string; allowed: string[] | 'any' } {
+  models(p: Principal): { provider: string; current: string; allowed: string[] | 'any'; sees: string[] } {
+    const r = this.modelChoice(p)
+    const cfg = this.opts.config()
+    return { ...r, sees: [...new Set([r.current, ...(r.allowed === 'any' ? [] : r.allowed)])].filter((m) => visionFor(cfg, m)) }
+  }
+  private modelChoice(p: Principal): { provider: string; current: string; allowed: string[] | 'any' } {
     const cfg = this.opts.config()
     const entry = cfg.providers[activeProviderName(cfg)]
     // What cannot hold a conversation (embeddings, speech, pictures) is no choice here; Settings lists it, marked.
@@ -1101,7 +1109,7 @@ export class VaraHost {
     if (input.client) session.config.client = input.client
     if (p.kind === 'guest') session.participant = { id: p.id, name: p.name }
     if (ws) session.workspaceId = ws.id
-    await adoptStaged(session.id, text)
+    await adoptStaged(session.id, text, undefined, uploadsFolder(session))
     await saveSession(session)
     const live = this.adopt(session)
     if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
@@ -1157,6 +1165,18 @@ export class VaraHost {
     } catch (err) {
       return fail(400, (err as Error).message) as { ok: false; status: 400; error: string }
     }
+  }
+
+  /** What people attached to this chat: names, sizes, and where each is. The owner's. */
+  async attachments(p: Principal, id: string): Promise<Result<Array<KeptFile & { there: boolean }>>> {
+    const s = await this.previewGate(p, id)
+    if (!s) return fail(404, 'no such session')
+    return { ok: true, value: keptFiles(s.id).map((f) => ({ ...f, there: existsSync(join(attachmentsDir(s.id), f.id)) })) }
+  }
+  async removeAttachment(p: Principal, id: string, file: string): Promise<Result<true>> {
+    const s = await this.previewGate(p, id)
+    if (!s) return fail(404, 'no such session')
+    return (await dropFile(s.id, file, s.config.cwd)) ? { ok: true, value: true } : fail(404, 'no such file')
   }
 
   /** Keep an uploaded file until its message is sent. Anyone who can write a message may attach to it. */
@@ -1263,7 +1283,7 @@ export class VaraHost {
     const claimed = this.claimUploads(p, attachments)
     if (!Array.isArray(claimed)) return claimed
     const message = withBlocks(mentioned || '(see the attached files)', claimed)
-    await adoptStaged(live.session.id, message)
+    await adoptStaged(live.session.id, message, undefined, uploadsFolder(live.session))
     this.refresh(live)
 
     if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)

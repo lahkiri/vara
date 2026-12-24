@@ -852,6 +852,7 @@ private fun Composer(s: ChatState, a: ChatActions, draft: String, onDraft: (Stri
                 if (s.running && !ready) SendButton(true, onClick = a.pause, stop = true)
                 else SendButton(ready, onClick = { a.send(if (draft.isBlank()) "" else Slash.expand(draft.trim(), s.skills), picks); onDraft(""); picks = emptyList() })
             },
+            model = s.model.orEmpty(),
         ) {
             // Nothing asks in bypass: that is said here, in the colour of what needs watching.
             val free = s.permissions == "bypass"
@@ -881,6 +882,7 @@ fun WriteBox(
     draft: String, onDraft: (String) -> Unit, hint: String,
     picks: List<PickedFile>, onPicks: (List<PickedFile>) -> Unit,
     end: @Composable () -> Unit,
+    model: String = "",
     foot: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large).padding(bottom = 10.dp)) {
@@ -891,7 +893,7 @@ fun WriteBox(
             textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
         )
-        Attachments(picks, onPicks) { clip ->
+        Attachments(picks, onPicks, model) { clip ->
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 clip()
                 foot()

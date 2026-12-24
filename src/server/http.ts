@@ -598,6 +598,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const body = await readBody(req)
         return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId, clientOf(req).client, body['keepSecrets'] === true))
       }
+      if (b && c === 'attachments' && !parts[4] && method === 'GET') return reply(await host.attachments(p, b))
+      if (b && c === 'attachments' && parts[4] && method === 'DELETE') return reply(await host.removeAttachment(p, b, parts[4]))
       if (b && c === 'attachments' && parts[4] && method === 'GET') {
         const r = await host.attachment(p, b, parts[4])
         if (!r.ok) return json(res, r.status, { error: r.error })

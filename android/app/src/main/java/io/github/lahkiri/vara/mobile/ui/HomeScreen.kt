@@ -186,7 +186,7 @@ private fun StartBar(s: HomeState, a: HomeActions) {
         Column {
             if (s.startError != null) ErrorNote(s.startError, Modifier.padding(bottom = 4.dp), onClose = a.dismissError)
             // The words stay in the box until the session is there: a failed start loses nothing.
-            WriteBox(draft, { draft = it }, stringResource(R.string.home_compose_hint), picks, { picks = it }, end = { SendButton(ready, onClick = { a.start(place, choice, draft.trim(), picks) }, busy = s.starting) }) {
+            WriteBox(draft, { draft = it }, stringResource(R.string.home_compose_hint), picks, { picks = it }, end = { SendButton(ready, onClick = { a.start(place, choice, draft.trim(), picks) }, busy = s.starting) }, model = (model ?: set.model).orEmpty().substringAfterLast('\n')) {
                 RunButton(runWith(mode, model ?: set.model), if (place == Place.PHONE) VIcons.Phone else VIcons.Computer) { a.choosing(); sheet = true }
             }
         }

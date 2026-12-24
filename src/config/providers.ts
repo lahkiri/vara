@@ -345,6 +345,12 @@ export function visionFor(config: VaraConfig, modelId: string, providerName = ac
   })
 }
 
+/** Models of the active provider that see pictures, the ones the person uses first. */
+export function visionModels(config: VaraConfig, max = 3): string[] {
+  const name = activeProviderName(config)
+  return Object.keys(config.providers[name]?.models ?? {}).filter((m) => visionFor(config, m, name)).slice(0, max)
+}
+
 /** Store a thinking level for a model of a provider. */
 export function setModelThinking(config: VaraConfig, name: string, modelId: string, level: ThinkLevel): VaraConfig {
   return withProvider(config, name, (p) => ({

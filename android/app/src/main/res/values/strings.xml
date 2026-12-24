@@ -1521,4 +1521,5 @@
     <string name="fx_undo_browser">Close the browser at any time</string>
     <string name="bw_view_phone">Phone page</string>
     <string name="bw_view_computer">Computer page</string>
+    <string name="attach_blind">%1$s cannot see pictures. The file is kept for the agent, but it will not know what it shows. Choose a model that sees below.</string>
 </resources>

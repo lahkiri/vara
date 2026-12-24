@@ -57,6 +57,8 @@ export interface HostFeatures {
 }
 
 export interface ModelsInfo {
+  /** Those that see pictures. */
+  sees?: string[]
   provider: string
   current: string
   allowed: string[] | 'any'

@@ -10,7 +10,7 @@ import { nameOf, needsYou, statusOf } from '../status'
 import { formatCost, relativeTime } from '../transcript'
 import type { Me, ModeRow, ModelsInfo, ProvidersState, SessionSummary, SessionView, Workspace } from '../types'
 import { parseQuestion } from './Approvals'
-import { Composer } from './Composer'
+import { blindOf, Composer } from './Composer'
 import { Count } from './Thread'
 import { VaraNotice, homeWords, isSimple } from './Simple'
 import { folderOf, type Route } from './Sidebar'
@@ -142,6 +142,7 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
               files={owner}
               onUnknownCommand={(n) => toast(t('cmd_unknown', { n }), 'err')}
               onSend={create}
+              blind={blindOf(models, model || models?.current)}
               placeholder={simple ? hw.placeholder : t('hm_placeholder')}
               controls={
                 simple ? null : (

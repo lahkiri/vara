@@ -1542,4 +1542,5 @@
     <string name="fx_undo_browser">أغلق المتصفح في أي وقت</string>
     <string name="bw_view_phone">صفحة هاتف</string>
     <string name="bw_view_computer">صفحة حاسوب</string>
+    <string name="attach_blind">%1$s لا يرى الصور. يُحفظ الملف للوكيل، لكنه لن يعرف ما فيها. اختر من الأسفل نموذجًا يراها.</string>
 </resources>

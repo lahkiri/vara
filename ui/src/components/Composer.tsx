@@ -5,7 +5,7 @@ import { matchCommands, parseSlash, type Cmd } from '../commands'
 import { LangContext, useT } from '../i18n'
 import { Icon } from './ui'
 import { AgentTag } from './MyAgents'
-import type { AgentColor } from '../types'
+import type { AgentColor, ModelsInfo } from '../types'
 
 interface MenuItem {
   key: string
@@ -42,6 +42,9 @@ function writeDraft(key: string | undefined, value: string): void {
  * matters for Arabic and CJK). `/` opens the commands you may use; `@` completes project files
  * (owner). A half-written message survives switching sessions.
  */
+/** Told by the host; an older one that does not say leaves it unsaid here too. */
+export const blindOf = (m: ModelsInfo | null | undefined, model: string | undefined): { model: string; others: string[] } | null => (m?.sees && model && !m.sees.includes(model) ? { model, others: m.sees } : null)
+
 export function Composer({
   onSend,
   disabled,
@@ -58,10 +61,13 @@ export function Composer({
   draftKey,
   onUnknownCommand,
   attachable = true,
+  blind,
 }: {
   onSend: (text: string, attachments: string[]) => Promise<void> | void
   /** Allow attaching files (drag, paste, the clip button). On by default. */
   attachable?: boolean
+  /** The model in use sees no pictures; `others` that they have do. */
+  blind?: { model: string; others: string[] } | null
   disabled?: boolean
   busy?: boolean
   placeholder?: string
@@ -238,6 +244,7 @@ export function Composer({
         addFiles(e.dataTransfer.files)
       }}
     >
+      {blind && ready.some((p) => p.kind === 'image') ? <p className="t2 small pad" role="status">{t('attach_novision', { m: `\u2068${blind.model}\u2069` })}{blind.others.length ? ` ${t('attach_seers', { list: blind.others.slice(0, 3).map((m) => `\u2068${m}\u2069`).join(', ') })}` : ''}</p> : null}
       {picks.length ? (
         <div className="picks">
           {picks.map((p) => (

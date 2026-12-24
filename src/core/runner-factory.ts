@@ -4,7 +4,7 @@ import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
 import { budgetFor } from '../config/config.js'
 import { limitOf } from './budget.js'
-import { contextSettingsFor, thinkingFor, visionFor } from '../config/providers.js'
+import { contextSettingsFor, thinkingFor, visionFor, visionModels } from '../config/providers.js'
 import { previewTool } from '../tools/preview-tool.js'
 import { makeBrowserTool } from '../tools/browser-tool.js'
 import { browsers } from '../browser/chats.js'
@@ -95,6 +95,7 @@ export function makeSessionRunner(opts: {
       swarm: () => config().swarm,
       ...(!s.participant && !disabledFeatures().has('outside') ? { outside: () => config().outside.agents } : {}),
       vision: (m) => visionFor(config(), m),
+      visionModels: () => visionModels(config()),
       ...(opts.applyConfig ? { admin: makeAdminPort({
               session: s,
               config,

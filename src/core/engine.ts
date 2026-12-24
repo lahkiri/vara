@@ -223,6 +223,8 @@ export interface EngineOptions {
   modePolicy?: () => ModePolicy | undefined
   /** Whether a model can view images; without it attached images are described as not viewable. */
   vision?: (model: string) => boolean
+  /** Models with a key here that see pictures, to name to a person whose model does not. */
+  visionModels?: () => string[]
   /** Swarm limits from the user's config (read live; can only lower the built-in ceilings). */
   swarm?: () => Partial<SwarmLimits> | undefined
   /** The agent may change its own setup through this port, after the user approves each change. */
@@ -927,7 +929,7 @@ export class Engine {
       const m = msgs[i]!
       // Folded into the summary: the model no longer carries it (the history still does).
       if (m.summarized) continue
-      const sees = m.role === 'user' ? resolveImages(this.session.id, m.content, this.vision?.(model) ?? false) : null
+      const sees = m.role === 'user' ? resolveImages(this.session.id, m.content, this.vision?.(model) ?? false, { model, others: this.options.visionModels?.() ?? [] }) : null
       const msg: ModelMessage = {
         role: m.role === 'system' ? 'user' : m.role,
         content: sees ? sees.content : m.content,
