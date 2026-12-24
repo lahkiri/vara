@@ -49,9 +49,9 @@ const call = async (method: string, path: string, body?: unknown, lang = 'en') =
   (await fetch(`http://127.0.0.1:${server.port}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'x-vara-client': `pc-web; v=1; lang=${lang}`, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })).json() as Promise<any>
 const lastTool = (): string => String(model.sent.at(-1)!.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '')
 
-/** The agent uses one tool of the shelf; the person answers its card. Gives back the card (null: none came) and what the agent was told. */
+/** The agent uses one of the two tools; the person answers its card. Gives back the card (null: none came) and what the agent was told. */
 async function agent(name: string, args: unknown, yes: boolean, lang = 'en'): Promise<{ card: any; told: string }> {
-  model.steps = [{ name: 'find_tool', args: { query: name.replace('_', ' ') } }, { name: 'use_tool', args: { name, arguments: args } }, 'Done.']
+  model.steps = [{ name, args }, 'Done.']
   const { id } = await call('POST', '/api/sessions', { message: 'change it', kind: 'task', mode: 'build' }, lang)
   let card: any = null
   await vi.waitFor(async () => {
@@ -146,6 +146,29 @@ describe('a card is only for what can be done', () => {
     expect(await agent('setting_change', { key: 'limits.amount', value: 'a lot' }, true)).toMatchObject({ card: null, told: expect.stringContaining('expected a number') })
     expect(await agent('setting_change', { key: 'agent.magic', value: 'true' }, true)).toMatchObject({ card: null, told: expect.stringContaining('is not a setting') })
     expect(await agent('setting_change', { key: 'agent.browser', value: 'true' }, true)).toMatchObject({ card: null, told: expect.stringContaining('already') })
+  })
+  it('several settings of one wish are one card, one yes and one undo', async () => {
+    const before = structuredClone(cfg)
+    const also = [{ key: 'limits.amount', value: '5' }, { key: 'limits.window.kind', value: 'day' }]
+    const bad = await agent('setting_change', { key: 'limits.unit', value: 'usd', also: [{ key: 'limits.amount', value: 'much' }] }, true)
+    expect(bad.card).toBeNull()
+    expect(cfg).toEqual(before)
+    const r = await agent('setting_change', { key: 'limits.unit', value: 'usd', also }, true)
+    expect(r.card.title).toBe('Change 3 settings')
+    expect(r.card.detail).toContain('The spending limit\nNow: 0\nAfter your yes: 5')
+    expect(cfg.limits).toMatchObject({ unit: 'usd', amount: 5, window: { kind: 'day' } })
+    await agent('undo_change', { id: listChanges().at(-1)!.id }, true)
+    expect(cfg.limits).toEqual(before.limits)
+  })
+  it('can be asked for in a question and in plan mode, without looking for the tool', async () => {
+    for (const extra of [{}, { kind: 'task', mode: 'plan' }]) {
+      model.sent = []
+      model.steps = ['Said.']
+      await call('POST', '/api/sessions', { message: 'which settings do you have?', ...extra })
+      await vi.waitFor(() => expect(model.steps).toEqual([]), { timeout: 10_000 })
+      const names = (model.sent[0]!.tools ?? []).map((t: any) => t.function.name)
+      expect(names).toEqual(expect.arrayContaining(['vara_system', 'setting_change', 'undo_change']))
+    }
   })
   it('is in the words of an Arabic screen, and finds a setting by the end of its name', async () => {
     const r = await agent('setting_change', { key: 'browser', value: 'false' }, false, 'ar')

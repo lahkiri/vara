@@ -265,7 +265,9 @@ describe('the tools: owner only, approval for every change', () => {
     expect(names(true, 'question')).toContain('vara_system')
     expect(names(true, 'question')).not.toContain('skill_delete')
     expect(names(true, 'task', 'plan')).toContain('vara_system')
-    expect(names(true, 'task', 'plan')).not.toContain('setting_change') // writes are build-only
+    expect(names(true, 'task', 'plan')).toContain('setting_change') // its card is the permission
+    expect(names(true, 'task', 'plan')).not.toContain('mode_manage') // the other writes are build-only
+    expect(names(false, 'question')).not.toContain('setting_change')
     expect(names(true, 'task')).toEqual(expect.arrayContaining(['vara_system', 'skill_delete', 'mode_manage', 'setting_change', 'connector_manage']))
     expect(varaSystemTool.readonly).toBe(true)
     for (const t of [skillDeleteTool, modeManageTool, settingChangeTool, connectorManageTool]) expect(t.readonly).toBe(false)
@@ -359,7 +361,8 @@ describe('through the engine: the card shows the exact change, and the agent is 
     expect(overview.content).toContain('"vara": "t"')
     const names = (requests[0]!.tools as Array<{ function: { name: string } }>).map((t) => t.function.name)
     expect(names).toEqual(expect.arrayContaining(['vara_system', 'find_tool', 'use_tool']))
-    expect(names).not.toContain('setting_change') // on the shelf (tools/shelf.ts), and still callable by name, as above
+    expect(names).toContain('setting_change')
+    expect(names).not.toContain('mode_manage') // on the shelf (tools/shelf.ts)
     expect(requests[0]!.system).toContain('Your own environment')
     expect(requests[0]!.system).toContain('can never read API keys')
   })

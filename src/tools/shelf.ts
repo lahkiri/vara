@@ -11,8 +11,8 @@ import { rawToolDefinition, zodToJsonSchema, type Tool, type ToolResult } from '
  * provider's prompt cache stays warm.
  */
 
-/** Changing VARA itself comes up once in many sessions; `switch_mode` is part of ordinary work and stays. */
-const MANAGEMENT: ReadonlySet<string> = new Set([...SELF_TOOL_NAMES, ...SYSTEM_WRITE_TOOL_NAMES].filter((n) => n !== 'switch_mode'))
+/** Changing VARA itself comes up once in many sessions. `switch_mode` is part of ordinary work and stays; so does `setting_change`, which is short and which models did not find on the shelf. */
+const MANAGEMENT: ReadonlySet<string> = new Set([...SELF_TOOL_NAMES, ...SYSTEM_WRITE_TOOL_NAMES].filter((n) => n !== 'switch_mode' && n !== 'setting_change' && n !== 'undo_change'))
 /** Tools of MCP servers stay in the request while they are small; past this many characters of definitions they move. */
 const MCP_ROOM = 10_000
 export const USE_TOOL = 'use_tool'

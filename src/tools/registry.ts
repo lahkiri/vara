@@ -70,6 +70,9 @@ const SHELF_TOOLS = [findToolTool, useToolTool] as unknown as Tool<never>[]
  * the repository without shell access.
  */
 const PLAN_ALLOWED = new Set([
+  // They touch no file of the project, and each has its own card.
+  'setting_change',
+  'undo_change',
   'read_file',
   'list_dir',
   'glob',
@@ -137,6 +140,8 @@ export function toolsFor(intent: ToolIntent, mode: 'plan' | 'build', set: ToolSe
   // Self-management only in real work turns of a session that can ask the user.
   const writes: readonly string[] = [...SELF_TOOL_NAMES, ...SYSTEM_WRITE_TOOL_NAMES]
   if (!opts.canManage || intent === 'chat' || intent === 'question') list = list.filter((t) => !writes.includes(t.name))
+  // Changing a setting needs no work around it: its card is the permission, in a question too.
+  if (opts.canManage && intent === 'question') list = [...list, ...ALL_TOOLS.filter((t) => t.name === 'setting_change' || t.name === 'undo_change')]
   // Reading its own environment: only where an owner's admin port exists, and never in plain chat.
   if (!opts.canManage || intent === 'chat') list = list.filter((t) => t.name !== SYSTEM_READ_TOOL_NAME)
   if (!opts.canManage) list = list.filter((t) => t.name !== 'github_connect')

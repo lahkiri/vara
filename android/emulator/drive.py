@@ -146,14 +146,11 @@ def by_title(title):
     return (re.search(r'\b[0-9a-f]{8}\b', row) or re.search(r'\b[0-9a-f]{8}\b', heard[-1]))[0]
 
 
-def shelf(name, args): return {'name': 'use_tool', 'arguments': {'name': name, 'arguments': args}}
-
-
 SCRIPTS.update({
     # The light agent of the app has these two at hand; the full one takes the second from its shelf.
     'light setup': [{'name': 'vara_system', 'arguments': {}}, {'name': 'setting_change', 'arguments': {'key': 'app.theme', 'value': 'dark'}}, {'name': 'setting_change', 'arguments': {'key': 'app.terminalText', 'value': '20'}}],
-    'whole setup': [{'name': 'vara_system', 'arguments': {'topic': 'self'}}, {'name': 'find_tool', 'arguments': {'query': 'change a setting'}},
-                    shelf('setting_change', {'key': 'app.theme', 'value': 'light'}), shelf('setting_change', {'key': 'agent.defaultMode', 'value': 'plan'}), shelf('setting_change', {'key': 'limits.amount', 'value': '7'})],
+    'whole setup': [{'name': 'vara_system', 'arguments': {'topic': 'self'}}, {'name': 'setting_change', 'arguments': {'key': 'app.theme', 'value': 'light'}}, {'name': 'setting_change', 'arguments': {'key': 'agent.defaultMode', 'value': 'plan'}},
+                    {'name': 'setting_change', 'arguments': {'key': 'limits.unit', 'value': 'usd', 'also': [{'key': 'limits.amount', 'value': '7'}, {'key': 'limits.window.kind', 'value': 'day'}]}}],
     'my other chat': [{'name': 'chat_read', 'arguments': {'action': 'list'}}, lambda: {'name': 'chat_read', 'arguments': {'action': 'files', 'id': by_title('make a proof file')}},
                       lambda: {'name': 'chat_read', 'arguments': {'action': 'file', 'id': OTHER['id'], 'path': 'proof.txt'}}],
     'in my picture': [],
@@ -326,7 +323,9 @@ def drive_browser(where):
 
 def answer(button, what):
     """The card says what changes; then the person presses."""
-    wait('^Approve$', 60); texts = '\n'.join(n.get('text', '') for n in screen()); shot('card')
+    # The app calls it "Allow once", the host "Approve".
+    if button == 'Approve': button = '(Approve|Allow once)'
+    wait('^(Approve|Allow once)$', 60); texts = '\n'.join(n.get('text', '') for n in screen()); shot('card')
     for w in what: assert w in texts, f'the card does not say "{w}": {texts[:900]}'
     tap(f'^{button}$'); time.sleep(1)
 
@@ -359,13 +358,13 @@ def itself():
     heard.clear(); home(); tap('^Start something$'); write('tell me your whole setup'); tap('^Send$')
     answer('Approve', ['Change a setting: Look', 'After your yes: Light'])
     answer('Decline', ['How new chats start', 'Now: may change files', 'After your yes: reading only'])
-    answer('Approve', ['The spending limit', 'After your yes: 7'])
+    answer('Approve', ['Change 3 settings', 'After your yes: 7', 'After your yes: a day'])
     wait('All steps are done', 60); shot('knows-itself')
     me = next(h for h in heard if '"phoneApp"' in h)
     for w in ('"app.theme"', '"version"', '"browser"', '"byHand"', '"workspaces"', 'android'): assert w in me, f'its report has no {w}: {me[:1200]}'
     assert '<string name="theme">light</string>' in prefs(), 'the app did not follow'
     c = json.loads(inside(f'cat {ROOT}/root/.vara/config.json'))
-    assert c['limits']['amount'] == 7 and c.get('agent', {}).get('defaultMode', 'build') == 'build', f"limits {c['limits']}, mode {c.get('agent')}"
+    assert c['limits']['amount'] == 7 and c['limits']['window']['kind'] == 'day' and c.get('agent', {}).get('defaultMode', 'build') == 'build', f"limits {c['limits']}, mode {c.get('agent')}"
     say('ok: in the phone Linux it knows itself and the app, changes both after a yes, and nothing after a no'); home()
 
 
@@ -560,6 +559,8 @@ for part in (light, install, terminal, session, github, itself, browsing, other_
     except Exception as e:
         say(f'FAILED {part.__name__}: {e}'); failed.append(part.__name__)
         if part is install: break
-        shot(f'{part.__name__}-end'); launch(); home()
+        shot(f'{part.__name__}-end')
+        if part is light: adb('shell', 'pm', 'clear', PKG); continue
+        launch(); home()
 open(f'{OUT}/logcat.txt', 'w').write(adb('logcat', '-d')[-3_000_000:])
 sys.exit(f'failed: {", ".join(failed)}' if failed else 0)

@@ -113,6 +113,8 @@ export interface SystemPort {
   /** What a change would do, before anybody is asked. Throws the reason when it cannot be done. */
   settingPlan(key: string, value: unknown): { key: string; now: unknown; next: unknown; lang: 'ar' | 'en' | undefined }
   setSetting(key: string, value: unknown): Promise<string>
+  /** Several that belong to one wish: all of them or none, and one change to take back. */
+  setSettings(list: Array<{ key: string; value: unknown }>): Promise<string>
   connector(action: 'add' | 'remove', id: string, opts?: { write?: boolean }): Promise<string>
   /** Before anything is asked: is it known, connected already, and which key is missing. Throws what the agent is told. */
   connectorNeeds(id: string, opts?: { write?: boolean }): Promise<{ secret?: { name: string; label: string; help: string } }>
@@ -225,24 +227,24 @@ export function describeMcpServer(name: string, cfg: McpServerConfig, extra: { s
 
 /* ---------- the settings the agent may change (everything else is the owner's, by hand) ---------- */
 
-type Parse = (v: unknown) => unknown
-const bool: Parse = (v) => {
+/** Reads a value as text; `takes` says what it accepts, for the agent and for the error. */
+type Parse = ((v: unknown) => unknown) & { takes: string }
+const takes = (what: string, read: (v: unknown) => unknown): Parse => Object.assign(read, { takes: what })
+const bool: Parse = takes('true, false', (v) => {
   if (typeof v === 'boolean') return v
   if (v === 'true' || v === 'on') return true
   if (v === 'false' || v === 'off') return false
   throw new Error('a true/false value')
-}
-const whole = (min: number, max: number): Parse => (v) => {
+})
+const whole = (min: number, max: number): Parse => takes(`a whole number from ${min} to ${max}`, (v) => {
   const n = typeof v === 'string' && v.trim() ? Number(v) : v
   if (typeof n !== 'number' || !Number.isInteger(n) || n < min || n > max) throw new Error(`a whole number from ${min} to ${max}`)
   return n
-}
-const oneOf =
-  (...options: string[]): Parse =>
-  (v) => {
-    if (typeof v !== 'string' || !options.includes(v)) throw new Error(`one of: ${options.join(', ')}`)
-    return v
-  }
+})
+const oneOf = (...options: string[]): Parse => takes(options.join(', '), (v) => {
+  if (typeof v !== 'string' || !options.includes(v)) throw new Error(`one of: ${options.join(', ')}`)
+  return v
+})
 
 interface SettingDef {
   help: string
@@ -263,13 +265,13 @@ const at = (path: string, help: string, parse: Parse): [string, SettingDef] => {
   }
   return [path, { help, parse, get: (c) => keys.reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], c), set: (c, v) => put(c as unknown as Record<string, unknown>, 0, v) as unknown as VaraConfig }]
 }
-const between = (min: number, max: number): Parse => (v) => {
+const between = (min: number, max: number): Parse => takes(`a number from ${min} to ${max}`, (v) => {
   const n = typeof v === 'string' && v.trim() ? Number(v) : v
   if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max) throw new Error(`a number from ${min} to ${max}`)
   return n
-}
+})
 /** A number, or nothing: VARA finds it out by itself. */
-const orAutomatic = (parse: Parse): Parse => (v) => (v === null || v === undefined || v === '' || v === 'null' || v === 'none' || v === 'automatic' ? undefined : parse(v))
+const orAutomatic = (parse: Parse): Parse => takes(`${parse.takes}, or automatic`, (v) => (v === null || v === undefined || v === '' || v === 'null' || v === 'none' || v === 'automatic' ? undefined : parse(v)))
 const minutesKey = (kind: 'task' | 'goal'): [string, SettingDef] => [
   `budgets.${kind}.maxMinutes`,
   { help: `minutes a ${kind} may take (0 = no limit)`, parse: whole(0, 100_000), get: (c) => Math.round(c.budgets[kind].maxDurationMs / 60_000), set: (c, v: number) => ({ ...c, budgets: { ...c.budgets, [kind]: { ...c.budgets[kind], maxDurationMs: v * 60_000 } } }) },
@@ -287,10 +289,10 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
     'agent.cheapModel',
     {
       help: 'cheaper model id for chat, questions and sub-agents ("" = none)',
-      parse: (v: unknown) => {
+      parse: takes('a model id, or empty for none', (v) => {
         if (typeof v !== 'string' || v.length > 200 || /[\r\n]/.test(v)) throw new Error('a model id (or empty)')
         return v.trim()
-      },
+      }),
       get: (c: VaraConfig) => c.agent.cheapModel,
       set: (c: VaraConfig, v: string) => ({ ...c, agent: { ...c.agent, cheapModel: v } }),
     },
@@ -316,12 +318,12 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
     'swarm.maxCostUsd',
     {
       help: 'stop starting sub-agents once the known cost reaches this many USD (null = no cap)',
-      parse: (v: unknown) => {
+      parse: takes('a positive amount in USD, or null', (v) => {
         if (v === null || v === 'null' || v === '') return null
         const n = typeof v === 'string' ? Number(v) : v
         if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) throw new Error('a positive amount in USD, or null')
         return n
-      },
+      }),
       get: (c: VaraConfig) => c.swarm.maxCostUsd,
       set: (c: VaraConfig, v: number | null) => ({ ...c, swarm: { ...c.swarm, maxCostUsd: v } }),
     },
@@ -346,7 +348,7 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
   at('routing.enabled', 'choose a model by how hard a step is', bool),
   at('routing.floor', 'weakest tier for work', oneOf('cheap', 'standard', 'strong')),
   at('routing.escalateOnFailure', 'a stronger model after failures', bool),
-  at('limits.unit', 'what the spending limit counts', oneOf('none', 'tokens', 'usd', 'percent')),
+  at('limits.unit', 'what the spending limit counts; a limit of 5 dollars a day is limits.unit usd, limits.amount 5 and limits.window.kind day, together', oneOf('none', 'tokens', 'usd', 'percent')),
   at('limits.amount', 'the spending limit, in limits.unit (0 = none)', between(0, 1_000_000_000_000)),
   at('limits.window.kind', 'period of the spending limit', oneOf('rolling', 'day', 'week', 'month')),
   at('limits.window.hours', 'hours of a rolling period', whole(1, 720)),
@@ -368,7 +370,7 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
 
 /** Settings the agent can NEVER change, with the reason it is told. Anything not in AGENT_SETTINGS is refused too. */
 export const OWNER_ONLY_SETTINGS: Record<string, string> = {
-  allowPublish: 'it lets the agent push to remote repositories',
+  allowPublish: 'it lets the agent push to remote repositories (each push still shows its own card: there is no publishing without one)',
   'agent.webSearch.providers': 'it decides which sites the agent sends your searches to',
   'agent.desktop': 'it gives the agent your screen, mouse and keyboard',
   'agent.shellApproval': 'it decides which commands need your yes before they run',
@@ -569,8 +571,10 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
         })
       }
       case 'settings':
-        return json({
-          changeableByYou: Object.fromEntries(Object.entries(AGENT_SETTINGS).map(([k, d]) => [k, { value: d.get(cfg), meaning: d.help }])),
+        return parts({
+          note: 'changeableByYou: setting_change takes these keys. Several that belong to one wish go in one call.',
+          changeableByYou: Object.entries(AGENT_SETTINGS).map(([key, d]) => ({ key, value: d.get(cfg) ?? 'automatic', takes: d.parse.takes, means: d.help })),
+          onlyByHand: OWNER_ONLY_SETTINGS,
           ownerOnly: { allowPublish: cfg.allowPublish, 'agent.desktop': cfg.agent.desktop, defaultVerifyCommand: scrubSystem(cfg.defaultVerifyCommand) || null, note: 'only the owner changes these' },
           context: { windowTokens: cfg.context.windowTokens ?? 'automatic', maxOutputTokens: cfg.context.maxOutputTokens },
           budgets: { task: { ...cfg.budgets.task, maxMinutes: Math.round(cfg.budgets.task.maxDurationMs / 60_000) }, goal: { ...cfg.budgets.goal, maxMinutes: Math.round(cfg.budgets.goal.maxDurationMs / 60_000) } },
@@ -855,12 +859,17 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       if (!whole.success) throw new Error(`${key}: ${whole.error.issues[0]?.message ?? 'not a value VARA can work with'}.`)
       return { key, now: def.get(c), next, lang: session.config.client?.lang }
     },
-    async setSetting(asked, value) {
-      const { key, next: parsed } = this.settingPlan(asked, value)
-      const def = AGENT_SETTINGS[key]!
-      const c = deps.config()
-      await deps.apply(def.set(c, parsed as never))
-      return `${key} is now ${JSON.stringify(parsed)}.`
+    setSetting(asked, value) {
+      return this.setSettings([{ key: asked, value }])
+    },
+    async setSettings(list) {
+      // Read each one again now: something may have changed while the card waited.
+      const plans = list.map((x) => this.settingPlan(x.key, x.value))
+      const next = plans.reduce((c, p) => AGENT_SETTINGS[p.key]!.set(c, p.next as never), deps.config())
+      const whole = ConfigSchema.safeParse(next)
+      if (!whole.success) throw new Error(whole.error.issues[0]?.message ?? 'these values do not fit together')
+      await deps.apply(next)
+      return plans.map((p) => `${p.key} is now ${JSON.stringify(p.next) ?? 'automatic'}.`).join(' ')
     },
 
     async connectorNeeds(id, opts) {

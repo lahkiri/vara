@@ -113,3 +113,14 @@ export function settingCard(key: string, now: unknown, next: unknown, lang?: str
     ? { title: `تغيير إعداد: ${name}`, detail: `الآن: ${a}\nبعد موافقتك: ${b}\nالإعداد: ${key}` }
     : { title: `Change a setting: ${name}`, detail: `Now: ${a}\nAfter your yes: ${b}\nSetting: ${key}` }
 }
+
+/** Several settings of one wish on one card. */
+export function settingsCard(list: Array<{ key: string; now: unknown; next: unknown }>, lang?: string): { title: string; detail: string } {
+  const cards = list.map((x) => settingCard(x.key, x.now, x.next, lang))
+  if (cards.length === 1) return cards[0]!
+  const ar = lang === 'ar'
+  return {
+    title: ar ? (cards.length === 2 ? 'تغيير إعدادين' : `تغيير ${cards.length} إعدادات`) : `Change ${cards.length} settings`,
+    detail: list.map((x, i) => `${SETTING_NAMES[x.key]?.[ar ? 1 : 0] ?? x.key}\n${cards[i]!.detail}`).join('\n\n'),
+  }
+}

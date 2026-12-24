@@ -7,7 +7,7 @@ import type { Tool, ToolContext, ToolResult } from './types.js'
 import { AGENT_SETTINGS, describeModeDef, SYSTEM_TOPICS, type SystemPort, type SystemTopic } from '../core/systeminfo.js'
 import { findConnector } from '../mcp/connectors.js'
 import { phonePlan, phoneSet } from '../core/phone-app.js'
-import { settingCard } from '../core/setting-cards.js'
+import { settingsCard } from '../core/setting-cards.js'
 
 /**
  * The agent's view of, and hands on, its own environment. `vara_system` only reads (and never returns a
@@ -148,6 +148,7 @@ export const undoChangeTool: Tool<{ id: string }> = {
     'Put back one change you made to VARA itself (a setting, a mode, an agent, a connector, skills switched on or off). ' +
     'vara_system topic "changes" lists them with their ids. It works only while nothing changed that key again since, and a change to a chat\'s own agents only in that chat. The user must approve.',
   readonly: false,
+  anytime: true,
   schema: z.object({ id: z.string().min(1).max(40).describe('the change id from vara_system topic "changes"') }).describe('Undo a change you made to yourself (needs approval)'),
   async execute(args, ctx) {
     const p = port(ctx)
@@ -158,29 +159,32 @@ export const undoChangeTool: Tool<{ id: string }> = {
   },
 }
 
-export const settingChangeTool: Tool<{ key: string; value: string }> = {
+type Change = { key: string; value: string }
+export const settingChangeTool: Tool<Change & { also?: Change[] }> = {
   name: 'setting_change',
   description:
-    'Change one setting of VARA, when the person asks for it. The person sees a card with the value now and after, and nothing changes without their yes. Keys: ' +
-    Object.entries(AGENT_SETTINGS)
-      .map(([k, d]) => `${k} (${d.help})`)
-      .join('; ') +
-    '. In the Android app also its own (app.language, app.theme, app.notifications…: vara_system topic "self" lists them under phoneApp)' +
-    '. Permissions, publishing, desktop control, the verify command, providers and keys are changed by the owner by hand: this tool says where.',
+    'Change settings of VARA when the person asks for it ("turn web search off", "spend at most 5 dollars a day", "keep notes between chats"). Do it at once: never look for files or commands for it. ' +
+    'One card shows each value now and after, and nothing changes without their yes. The keys, what each means and takes: `vara_system` topic "settings"; in the Android app also app.* (topic "self", phoneApp). ' +
+    'Permissions, publishing, the verify command, providers and keys are changed by the owner by hand; asked for one, this tool says why and where.',
   readonly: false,
+  // Its card is the permission: it may be asked for in a question and in plan mode too.
+  anytime: true,
   schema: z
     .object({
       key: z.string().min(1).describe('e.g. agent.defaultMode'),
-      value: z.string().describe('the new value as text: true / false, a number, a name, or null for none'),
+      value: z.string().describe('the new value as text: true / false, a number, a name'),
+      also: z.array(z.object({ key: z.string().min(1), value: z.string() })).max(9).optional().describe('more settings of the same wish, on the same card'),
     })
-    .describe('Change a setting (needs approval)'),
+    .describe('Change settings (needs approval)'),
   async execute(args, ctx) {
     const p = port(ctx)
     if (!p) return NOT_HERE
+    const list = [{ key: args.key, value: args.value }, ...(args.also ?? [])].map((x) => ({ key: x.key.trim(), value: x.value }))
     // The settings of the Android app around this VARA: its own words for the card, this chat's yes.
-    if (args.key.trim().startsWith('app.')) {
+    if (list.some((x) => x.key.startsWith('app.'))) {
       return attempt(async () => {
-        const plan = await phonePlan(args.key.trim(), args.value)
+        if (list.length > 1) throw new Error('Settings of the app (app.*) are changed one at a time: call this once for each.')
+        const plan = await phonePlan(list[0]!.key, list[0]!.value)
         if (plan.now === plan.next) return `${plan.key} is "${plan.now}" already. Nothing was changed.`
         const no = await ask(ctx, 'setting_change', plan.title, plan.detail)
         if (no) throw new Error(no.output)
@@ -190,16 +194,17 @@ export const settingChangeTool: Tool<{ key: string; value: string }> = {
       })
     }
     // Nobody is asked about what cannot be done, or is so already.
-    let plan: ReturnType<SystemPort['settingPlan']>
+    let plans: Array<ReturnType<SystemPort['settingPlan']>>
     try {
-      plan = p.settingPlan(args.key.trim(), args.value)
+      plans = list.map((x) => p.settingPlan(x.key, x.value))
     } catch (err) {
-      return { ok: false, output: (err as Error).message }
+      return { ok: false, output: `${(err as Error).message} Nothing was changed.` }
     }
-    if (JSON.stringify(plan.now) === JSON.stringify(plan.next)) return { ok: true, output: `${plan.key} is ${JSON.stringify(plan.next) ?? 'automatic'} already. Nothing was changed.` }
-    const card = settingCard(plan.key, plan.now, plan.next, plan.lang)
+    const real = plans.filter((x) => JSON.stringify(x.now) !== JSON.stringify(x.next))
+    if (!real.length) return { ok: true, output: `${plans.map((x) => `${x.key} is ${JSON.stringify(x.next) ?? 'automatic'}`).join(', ')} already. Nothing was changed.` }
+    const card = settingsCard(real, real[0]!.lang)
     const no = await ask(ctx, 'setting_change', card.title, card.detail)
-    return no ?? attempt(() => p.setSetting(plan.key, args.value))
+    return no ?? attempt(() => p.setSettings(real.map((x) => ({ key: x.key, value: list[plans.indexOf(x)]!.value }))))
   },
 }
 

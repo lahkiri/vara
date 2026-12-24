@@ -161,7 +161,7 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       what: 'Runs that start by themselves at set times (headless, nobody approves, so risky steps are refused).',
       state: cfg.schedule.enabled ? `on (up to ${cfg.schedule.maxJobs} jobs)` : 'off',
       agentTools: [],
-      change: `${at('schedule')} (the owner only; jobs run while that VARA host runs)`,
+      change: `on or off and its limits: ask the agent (a card confirms it). Adding, changing or removing a job: ${at('schedule')} (the owner by hand; jobs run while that VARA host runs)`,
     },
     {
       feature: 'gateways',
