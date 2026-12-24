@@ -119,6 +119,7 @@ describe('each setting, for real: refused, changed, taken back', () => {
     const no = await agent('setting_change', { key, value }, false)
     expect(no.card.title).toBe(`Change a setting: ${SETTING_NAMES[key]![0]}`)
     expect(no.card.detail).toMatch(/^Now: .+\nAfter your yes: .+\nSetting: /)
+    expect(no.card.alwaysAsk, 'a remembered yes never changes a setting').toBe(true)
     expect(no.told).toMatch(/declined/)
     expect(cfg).toEqual(before)
 

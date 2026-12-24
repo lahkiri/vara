@@ -327,6 +327,7 @@ def answer(button, what):
     if button == 'Approve': button = '(Approve|Allow once)'
     wait('^(Approve|Allow once)$', 60); texts = '\n'.join(n.get('text', '') for n in screen()); shot('card')
     for w in what: assert w in texts, f'the card does not say "{w}": {texts[:900]}'
+    assert find('^Always in this project$') is None, 'a change of a setting can be remembered'
     tap(f'^{button}$'); time.sleep(1)
 
 

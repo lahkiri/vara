@@ -405,6 +405,8 @@ export class Engine {
     // in the other modes). The step is still in the transcript as the tool call it is.
     // A card that has to be filled in (a key, a sign-in, a turn in the browser) is no question: a yes without what it asks for connects nothing.
     const kind = kindOf(req)
+    // A setting is changed by a yes to that card, never by one that was remembered.
+    const everyTime = !!opts.human || req.action === 'setting_change' || req.action === 'undo_change'
     // Two different texts must have two different numbers, so it is made from the whole text, before anything is hidden or cut.
     const digest = actionDigest(req.action, req.detail, req.to, this.session.config.cwd)
     const note = (what: 'asked' | 'allowed' | 'declined', by?: string, text = req.title): void =>
@@ -420,7 +422,7 @@ export class Engine {
     // A remembered choice (scope/duration/rule from an earlier card) decides without asking again. Never for
     // human-only approvals, never for a guest's turn, never inside a sub-agent.
     // A card that asks for a key is a form: no earlier choice can fill it in.
-    if (!opts.human && !req.secret && !req.github && !req.browser && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
+    if (!everyTime && !req.secret && !req.github && !req.browser && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
       const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue, Date.now(), whole, req.to)
       if (rule) {
         const approved = rule.effect === 'allow'
@@ -468,7 +470,7 @@ export class Engine {
       at: at.toISOString(),
       ...(timeoutMs ? { expiresAt: new Date(at.getTime() + timeoutMs).toISOString() } : {}),
       folder: this.session.config.cwd,
-      ...(opts.human ? { alwaysAsk: true } : {}),
+      ...(everyTime ? { alwaysAsk: true } : {}),
       ...(req.editable ? { editable: true, ...(req.editLabel ? { editLabel: req.editLabel } : {}), ...(req.editValue !== undefined ? { editValue: scrubAll(req.editValue).slice(0, 20_000) } : {}) } : {}),
       kind,
       digest,
