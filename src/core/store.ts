@@ -1,11 +1,12 @@
 import { proofOf, wholeObjective } from './proof.js'
 import { reasoningForDisk, scrubDeep } from '../security/redact.js'
-import { mkdir, readFile, writeFile, readdir, rename, unlink } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile, readdir, rename, stat, unlink } from 'node:fs/promises'
+import { existsSync, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { sessionDir, sessionEventsFile, sessionStateFile, sessionsDir } from '../config/paths.js'
 import { aggregateModelCalls } from '../llm/cost.js'
+import { runsElsewhere } from './run-mark.js'
 import type { EngineEvent, Session } from './types.js'
 
 /**
@@ -30,7 +31,32 @@ export async function saveSession(session: Session): Promise<void> {
   // Secrets never reach the disk: the model's own text, tool arguments and the user's words are scrubbed in
   // the stored copy (the live session keeps them for the run in progress). Audit 2026-12-19, spec §3.3.
   const state: Session = scrubDeep({ ...session, updatedAt: new Date().toISOString() }, reasoningForDisk)
-  await writeAtomic(sessionStateFile(session.id), JSON.stringify(state, null, 2))
+  const at = await writeAtomic(sessionStateFile(session.id), JSON.stringify(state, null, 2))
+  if (at) known.set(session.id, at)
+}
+
+/** The state file of each session as this process last wrote or took it: another file there now is another process's. */
+const known = new Map<string, string>()
+const markOf = (s: { mtimeMs: number; size: number; ino: number }): string => `${s.mtimeMs}:${s.size}:${s.ino}`
+
+/** Another VARA process saved this session since this one wrote it or took it (`seenSession`). */
+export function changedElsewhere(id: string): boolean {
+  const had = known.get(id)
+  if (!had) return false
+  try {
+    return markOf(statSync(sessionStateFile(id))) !== had
+  } catch {
+    return false
+  }
+}
+
+/** Remember the state file as it is now. Called before the file is read, so a change during the read still shows. */
+export function seenSession(id: string): void {
+  try {
+    known.set(id, markOf(statSync(sessionStateFile(id))))
+  } catch {
+    known.delete(id)
+  }
 }
 
 let tmpCounter = 0
@@ -40,13 +66,14 @@ let tmpCounter = 0
  * shared host) sees the old file or the new one, never half of one. Windows can
  * briefly refuse the rename while a reader holds the file, so retry a few times.
  */
-async function writeAtomic(file: string, text: string): Promise<void> {
+async function writeAtomic(file: string, text: string): Promise<string | null> {
   const tmp = `${file}.${process.pid}.${tmpCounter++}.tmp`
   await writeFile(tmp, text, 'utf8')
+  const mark = await stat(tmp).then(markOf).catch(() => null)
   for (let attempt = 0; ; attempt++) {
     try {
       await rename(tmp, file)
-      return
+      return mark
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code
       if (attempt < 8 && (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES')) {
@@ -127,7 +154,8 @@ export async function loadSession(id: string): Promise<Session | null> {
   const session = checked.data as unknown as Session
 
   // A session persisted as `running` was killed mid-turn. Recover, do not assume success.
-  if (session.state === 'running') {
+  // Unless another VARA process is running it at this moment: then it is what it says.
+  if (session.state === 'running' && !runsElsewhere(id)) {
     session.state = 'interrupted'
     session.stateReason =
       'Process ended while the session was running. The in-flight turn did NOT complete; resume to redo it.'

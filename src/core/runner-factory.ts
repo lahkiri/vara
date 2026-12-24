@@ -48,6 +48,8 @@ export function makeSessionRunner(opts: {
   github?: import('../github/account.js').GithubAccount
   githubDoor?: import('../github/broker.js').GithubBroker
   applyConfig?: (next: VaraConfig) => Promise<VaraConfig | void>
+  /** A person can be asked, but this session does not change VARA's own setup (another program drives it: src/embed). */
+  interactive?: true
   /** A newer release, when the quiet check found one. */
   update?: () => { current: string; latest: string; url: string } | undefined
   /** What the running web host reports about itself (absent in the terminal). */
@@ -105,9 +107,9 @@ export function makeSessionRunner(opts: {
                 ...(opts.host ? { host: opts.host } : {}),
                 ...(opts.onShared ? { onShared: opts.onShared } : {}),
               },
-            }) as AdminPort, interactive: true } : {}),
+            }) as AdminPort, interactive: true } : opts.interactive ? { interactive: true } : {}),
       extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
-      ...(opts.applyConfig && !s.participant && !disabledFeatures().has('connectors') ? { github: opts.github ?? github, githubDoor: opts.githubDoor ?? githubDoor } : {}),
+      ...((opts.applyConfig || opts.interactive) && !s.participant && !disabledFeatures().has('connectors') ? { github: opts.github ?? github, githubDoor: opts.githubDoor ?? githubDoor } : {}),
       internalSecretNames: () => internalSecretNames(config()),
       // Only the owner's private sessions get the owner's notes (prompt and tool): never a guest's own session, and
       // never a shared one, where guests write and watch. Checked every turn, so sharing a chat takes effect at once.

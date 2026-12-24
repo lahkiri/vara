@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { resolve, isAbsolute } from 'node:path'
 import type { Tool, ToolResult } from './types.js'
 import { maliciousPackages } from './package-check.js'
@@ -11,11 +11,42 @@ import { scrubAll } from '../security/redact.js'
 const DEFAULT_TIMEOUT_MS = 120_000
 const MAX_OUTPUT = 40_000
 
+/** The commands running in the foreground of each session right now. */
+const running = new Map<string, Set<ChildProcess>>()
+
+/** A process and everything it started: bash alone would leave the program it runs behind. */
+function family(pid: number): number[] {
+  const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' }).split('\n').map((l) => l.trim().split(/\s+/).map(Number))
+  const out = [pid]
+  for (const p of out) for (const [child, parent] of rows) if (parent === p && child !== undefined) out.push(child)
+  return out
+}
+
+/** Stop the commands a session is waiting for. For a client whose cancel means now (src/embed). */
+export function stopCommands(sessionId: string): void {
+  for (const child of running.get(sessionId) ?? []) {
+    if (!child.pid) continue
+    try {
+      if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
+      else
+        for (const pid of family(child.pid))
+          try {
+            process.kill(pid, 'SIGTERM')
+          } catch {
+            /* it ended by itself in the meantime */
+          }
+    } catch {
+      child.kill('SIGKILL') // no `ps` here
+    }
+  }
+}
+
 function runCommand(
   command: string,
   cwd: string,
   env: Record<string, string>,
   timeoutMs: number,
+  sessionId?: string,
 ): Promise<{ exitCode: number | null; output: string; timedOut: boolean }> {
   return new Promise((resolvePromise) => {
     const isWin = process.platform === 'win32'
@@ -29,6 +60,12 @@ function runCommand(
           windowsVerbatimArguments: true,
         })
       : spawn('bash', ['-lc', command], { cwd, env })
+    if (sessionId) {
+      const mine = running.get(sessionId) ?? new Set()
+      running.set(sessionId, mine.add(child))
+      child.once('close', () => mine.delete(child) && !mine.size && running.get(sessionId) === mine && running.delete(sessionId))
+      child.once('error', () => mine.delete(child))
+    }
 
     let out = ''
     let timedOut = false
@@ -116,6 +153,7 @@ export const shellTool: Tool<{ command: string; cwd?: string; timeoutMs?: number
       runDir,
       env,
       args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      ctx.sessionId,
     )
     let scrubbed = scrubAll(output.trim() || '(no output)')
     if (process.platform === 'win32' && exitCode !== 0) {

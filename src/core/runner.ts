@@ -4,6 +4,7 @@ import type { ApprovalDecision, EngineEvent, FollowUp, Session } from './types.j
 import { Engine, type EngineOptions } from './engine.js'
 import type { Provider } from '../llm/provider.js'
 import { loadSession, saveSession } from './store.js'
+import { markRunning } from './run-mark.js'
 import type { ContextSettings } from './context.js'
 import { killDesktop } from '../tools/desktop-tool.js'
 import { undo as undoChanges, undoFile, type UndoResult } from '../tools/file-guard.js'
@@ -116,6 +117,7 @@ export class SessionRunner {
   async start(): Promise<Session> {
     if (this.running) return this.session
     this.running = true
+    const unmark = markRunning(this.session.id, this.session.config.client?.program)
     let lateRetried = false
     try {
       do {
@@ -151,6 +153,7 @@ export class SessionRunner {
         // A message sent while the run was stopping starts the session again (it used to be dropped).
       } while (this.restart)
     } finally {
+      unmark()
       this.running = false
       this.stopping = false
     }

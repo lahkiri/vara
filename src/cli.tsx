@@ -121,6 +121,22 @@ async function main(): Promise<void> {
     await guestsCommand(args.slice(1))
     return
   }
+  if (cmd === 'acp') {
+    // The same words with `--setup` (the protocol's way to sign in at a terminal) set VARA up and end.
+    if (args.includes('--setup')) {
+      // The program reads the end of this as "signed in" or not, so leaving without a working model is a failure.
+      await buildProvider(await runSetup(await loadConfig()))
+      return
+    }
+    const { acpCommand } = await import('./acp/command.js')
+    await acpCommand()
+    return
+  }
+  if (cmd === 'mcp-serve') {
+    const { mcpServeCommand } = await import('./mcp/serve-command.js')
+    await mcpServeCommand()
+    return
+  }
   if (cmd === 'github') {
     const { githubCommand } = await import('./github/cli.js')
     await githubCommand(args.slice(1))

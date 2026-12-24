@@ -8,6 +8,7 @@ import { hostDir, VARA_HOME } from '../config/paths.js'
 import { VERSION } from '../version.js'
 import { isLoopback, makeLogger, makeShutdown, parseServeSettings, resolveOwnerAuth, type Env } from './daemon.js'
 import { ensureStore } from '../core/store.js'
+import { OwnerDesk } from '../core/owner-desk.js'
 import { buildProvider, keySource, resolveApiKey } from '../runtime.js'
 import { checkModel, discoverModels, mapLimit } from '../llm/discovery.js'
 import { deleteSecret, listSecrets, setSecret } from '../security/vault.js'
@@ -68,7 +69,7 @@ interface HostInfo {
 
 const hostInfoFile = (): string => join(hostDir, 'running.json')
 
-function readHostInfo(): HostInfo | null {
+export function readHostInfo(): HostInfo | null {
   try {
     const info = JSON.parse(readFileSync(hostInfoFile(), 'utf8')) as HostInfo
     // A stale file from a host that died must not hand out dead links.
@@ -182,7 +183,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     setTimeout(pollUpdates, Math.max(5, config.updates.intervalMinutes) * 60_000).unref()
   }
   pollUpdates()
-  const host = new VaraHost({ config: () => config, provider: () => provider, hub, access, cwd, update: () => updateNotice ?? undefined, providerVersion: () => providerVersion, applyConfig, hostStatus: () => hostStatus() })
+  const host = new VaraHost({ config: () => config, provider: () => provider, hub, access, cwd, update: () => updateNotice ?? undefined, providerVersion: () => providerVersion, applyConfig, hostStatus: () => hostStatus(), desk: new OwnerDesk() })
   // What the owner's agent may learn about this host: how exposed it is and how many guests — never a token or a link.
   const hostStatus = (): HostStatus => {
     const s = sharing?.current()

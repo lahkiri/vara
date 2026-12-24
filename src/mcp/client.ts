@@ -326,6 +326,11 @@ export class McpClient {
     private readonly secrets: Record<string, string> = {},
     /** For `oauth` servers. */
     private readonly tokens?: TokenProvider,
+    /**
+     * Set for a server another program brought along (src/embed): the environment it starts with. Its settings are used
+     * as they are written: `${NAME}` in them would otherwise reach into the owner's vault.
+     */
+    private readonly foreignEnv?: Record<string, string>,
   ) {}
 
   async connect(): Promise<void> {
@@ -360,6 +365,11 @@ export class McpClient {
   }
 
   private makeTransport(): Transport {
+    if (this.foreignEnv) {
+      if (this.cfg.url) return new HttpTransport(this.cfg.url, { ...(this.cfg.headers ?? {}) })
+      if (!this.cfg.command) throw new Error('the server needs a "command" or a "url"')
+      return new StdioTransport(this.cfg.command, this.cfg.args ?? [], { ...this.foreignEnv, ...(this.cfg.env ?? {}) }, this.cfg.cwd)
+    }
     if (this.cfg.url) {
       const headers: Record<string, string> = { ...(this.cfg.headers ?? {}) }
       for (const [k, v] of Object.entries(headers)) headers[k] = expand(v, this.secrets)

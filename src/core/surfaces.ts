@@ -12,7 +12,8 @@
  * hint about presentation, never a permission: the tools enforce the same rules whatever it says.
  */
 
-export type Surface = 'android-app' | 'pc-web' | 'tui' | 'headless' | 'gateway'
+export type Surface = 'android-app' | 'pc-web' | 'tui' | 'headless' | 'gateway' | 'program'
+/** Those a client may name in its header. `program` is not among them: VARA sets it itself (src/embed). */
 export const SURFACES: readonly Surface[] = ['android-app', 'pc-web', 'tui', 'headless', 'gateway']
 
 export interface ClientInfo {
@@ -20,6 +21,10 @@ export interface ClientInfo {
   /** The client's own version (the app's versionName), when it says. */
   appVersion?: string
   lang?: 'ar' | 'en'
+  /** The program that drives this session (`vara acp`, `vara mcp-serve`), by the name it gave itself. */
+  program?: string
+  /** Which of the two it came through: an `mcp` task belongs to the program that started it. */
+  door?: 'acp' | 'mcp'
 }
 
 /** Where this engine itself runs: on a computer, or inside the Linux of the Android app (`VARA_RUNTIME=android-linux`). */
@@ -139,7 +144,7 @@ export function whereIs(place: Place, client: ClientInfo | undefined, rt: Runtim
     if (here) return here[l]
     return l === 'ar' ? `ليست في التطبيق بعد. البديل: من متصفح الجهاز الذي يشغّل VARA: ${WEB[place].ar}` : `not in the app yet. Instead: in the browser of the machine that runs VARA: ${WEB[place].en}`
   }
-  // Headless runs and chat gateways have no screens of their own: the owner changes things where VARA runs.
+  // Headless runs, chat gateways and other programs have no screens of VARA's own: the owner changes things where VARA runs.
   return l === 'ar' ? `على الجهاز الذي يشغّل VARA: ${WEB[place].ar} في المتصفح، أو ${TUI[place].ar} في الطرفية` : `on the machine that runs VARA: ${WEB[place].en} in the browser, or ${TUI[place].en} in the terminal`
 }
 
@@ -149,6 +154,7 @@ const SURFACE_NAME: Record<Surface, Words> = {
   tui: { en: 'the VARA terminal interface', ar: 'واجهة VARA في الطرفية' },
   headless: { en: 'a headless run (nobody is watching a screen)', ar: 'تشغيل بلا واجهة (لا أحد يراقب شاشة)' },
   gateway: { en: 'a chat app (Telegram, Discord, Slack…) through a gateway', ar: 'تطبيق محادثة (تلغرام، ديسكورد، سلاك…) عبر بوابة' },
+  program: { en: 'another program (an editor or an agent) that runs VARA inside it', ar: 'برنامج آخر (محرر أو وكيل) يشغّل VARA داخله' },
 }
 
 /** The facts, for vara_system (topic "surface") and the prompt. */
