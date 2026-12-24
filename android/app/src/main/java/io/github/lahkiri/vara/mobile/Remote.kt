@@ -134,7 +134,6 @@ fun proofLinesEn(receipt: JSONObject): List<String> {
     }
     val decisions = receipt.optJSONArray("decisions")
     if (decisions != null) for (i in decisions.length() - 1 downTo 0) lines += proofDecisionEn(decisions.getJSONObject(i))
-    if (receipt.optInt("waiting") > 0) lines += "${receipt.optInt("waiting")} approval(s) waiting now"
     return lines
 }
 

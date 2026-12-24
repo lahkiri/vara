@@ -185,6 +185,30 @@ function WaitLine({ w, provider, onStop }: { w: Waiting; provider?: string; onSt
   )
 }
 
+/**
+ * The model has begun, and nothing new is on the page: it thinks, or writes a long step that shows when it is whole. How
+ * long that has lasted is counted from the last thing that changed (`mark`), so it never looks as if everything stopped.
+ */
+function QuietLine({ mark, onStop }: { mark: string; onStop?: () => void }) {
+  const t = useT()
+  const [from, setFrom] = useState({ mark, at: Date.now() })
+  if (from.mark !== mark) setFrom({ mark, at: Date.now() })
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  const s = Math.max(0, Math.floor((now - from.at) / 1000))
+  if (s < 5) return <span className="t3 working">{t('working')}</span>
+  return (
+    <div className="waitline" role="status">
+      <span className="working">{t('wt_writing')}</span>
+      <bdi className="t3 num" dir="ltr">{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}</bdi>
+      {onStop && s >= 15 ? <button className="link" onClick={onStop}>{t('wt_stop')}</button> : null}
+    </div>
+  )
+}
+
 export function Thread({ view, stream, thinking, waiting, provider, activeTool, swarm, actions, isOwner, beside, tail }: {
   view: SessionView
   stream: string
@@ -283,7 +307,7 @@ export function Thread({ view, stream, thinking, waiting, provider, activeTool, 
       {stream ? (
         <Node className="say" end><Markdown text={stream} /></Node>
       ) : running && !activeTool && !pendingRuns.length ? (
-        <Node tone="run" end>{waiting ? <WaitLine w={waiting} {...(provider ? { provider } : {})} {...(view.can.pause && actions.onPause ? { onStop: actions.onPause } : {})} /> : <span className="t3 working">{t('working')}</span>}</Node>
+        <Node tone="run" end>{waiting ? <WaitLine w={waiting} {...(provider ? { provider } : {})} {...(view.can.pause && actions.onPause ? { onStop: actions.onPause } : {})} /> : <QuietLine mark={`${view.id} ${items.length} ${thinking.length}`} {...(view.can.pause && actions.onPause ? { onStop: actions.onPause } : {})} />}</Node>
       ) : null}
       {problem && !tail ? (
         <Node icon="alert" tone={view.state === 'paused' ? 'wait' : 'bad'} end>

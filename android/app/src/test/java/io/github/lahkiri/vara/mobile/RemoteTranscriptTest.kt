@@ -298,7 +298,8 @@ class RemoteTranscriptTest {
         val proof = s.items.filterIsInstance<ChatItem.Proof>().single()
         assertTrue(proof.lines.any { it.contains("2/2 evidence") })
         assertTrue(proof.lines.any { it.contains("waited 0:42") && it.contains("session") })
-        assertTrue(proof.lines.any { it.contains("waiting now") })
+        // What waits is the card itself. A line about it in the conversation stayed there after the answer.
+        assertTrue(proof.lines.none { it.contains("waiting") })
         // A live decision becomes a proof line, not a bare notice.
         r.event(ev(
             "type" to "approval_resolved", "id" to "a1", "approved" to true, "by" to "this phone", "waitedMs" to 5000,
