@@ -172,7 +172,7 @@ describe('adding one', () => {
   it('says when it wants a sign-in, by which ways, and signs in when the owner asks', async () => {
     const a = api()
     const account = join(dir, 'account')
-    const command = `${process.execPath} ${fake} login /dev/null ${account}`
+    const command = `${process.execPath} ${fake} login ${join(tmpdir(), 'vara-fake-login')} ${account}`
     await a.route('POST', [], { name: 'shy', command, confirm: command })
     const r = await settled(a)
     expect(r.checked).toMatchObject({ state: 'sign_in', methods: [{ id: 'web', type: 'agent' }, { id: 'term', type: 'terminal' }] })

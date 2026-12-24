@@ -423,7 +423,7 @@ describe('vara acp, the real command', () => {
     a.notify('session/cancel', { sessionId: id })
     expect((await turn)['result']['stopReason']).toBe('cancelled')
 
-    scripts.set('cancel', [{ tools: [{ name: 'shell', args: { command: 'sleep 60; echo late > late.txt' } }] }])
+    scripts.set('cancel', [{ tools: [{ name: 'shell', args: { command: `node -e "setTimeout(() => require('fs').writeFileSync('late.txt', ''), 60000)"` } }] }])
     turn = a.prompt(id, 'Run it #cancel')
     await expect.poll(() => a.of(id, 'tool_call').length, { timeout: 20_000 }).toBe(1)
     await new Promise((r) => setTimeout(r, 500))
