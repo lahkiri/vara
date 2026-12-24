@@ -20,7 +20,7 @@ Both are read-only (they work in plan mode and for questions), on by default, an
 | `duckduckgo` | nothing | The HTML endpoint, fetched from your machine. Honours recency and region. |
 | `mojeek` | nothing | Mojeek's own index, plain HTML. Recency filter not supported. |
 | `searxng` | your own SearXNG server in `searxngInstances` | Needs JSON output enabled. Public instances mostly refuse bots, so none is bundled; skipped when the list is empty. |
-| `browser` | `agent.browser` on + Chrome/Edge/Chromium | Loads the DuckDuckGo results page in the agent's own isolated browser and reads the links. Use when plain fetch is blocked. |
+| `browser` | `agent.browser` on + Chrome/Edge/Chromium | Loads the DuckDuckGo results page in a browser that is signed in nowhere, reads the links and closes it. Use when plain fetch is blocked. |
 | `brave`, `tavily`, `serper` | **a key you stored in the vault** | Optional. Never used unless listed in `providers` *and* the key exists (`vara secret set BRAVE_API_KEY`, `TAVILY_API_KEY`, `SERPER_API_KEY`; names editable in `keyNames`). Never in the default order. |
 
 When every provider fails you get one message listing why each failed (offline, bot check, HTTP status), not a silent empty answer.

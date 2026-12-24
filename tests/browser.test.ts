@@ -217,6 +217,22 @@ describe('browser tool', () => {
     await f.all.closeAll()
   })
 
+  it('closes after a while of nobody using it, and opens where it was', async () => {
+    const f = fakeBrowsers({ [local]: { text: 'here', elements: [] } })
+    const tool = makeBrowserTool(f.all)
+    await tool.execute({ action: 'open', url: local }, ctxFor('b6'))
+    const b = f.all.chat('b6')
+    const sweep = (): Promise<void> => (f.all as unknown as { sweep(): Promise<void> }).sweep()
+    await sweep()
+    expect(b.status).toBe('open')
+    b.used = Date.now() - 11 * 60_000
+    await sweep()
+    expect(b.status).toBe('none')
+    expect(f.did).toContain('closed')
+    expect((await tool.execute({ action: 'open' }, ctxFor('b6'))).output).toContain(local)
+    await f.all.closeAll()
+  })
+
   it('a screenshot is saved in the session folder and returned as an image marker', async () => {
     const f = fakeBrowsers({})
     const tool = makeBrowserTool(f.all)
