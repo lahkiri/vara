@@ -91,7 +91,7 @@ export function makeBrowserTool(all: Browsers = shared): Tool<Args> {
   return {
     name: 'browser',
     description:
-      'A real web browser with its own lasting sign-ins, which the person can watch and take over. Use it for tasks on websites; for just reading a public page `web_fetch` is cheaper. ' +
+      'A real web browser with its own lasting sign-ins, which the person can watch and take over. When the person says browser, this is it: never look for one with the shell. Use it for tasks on websites; for just reading a public page `web_fetch` is cheaper. ' +
       '`open` (url; without one, an empty browser) shows the page as text with every control as [number kind "label"]; the other actions take that number as `id`: ' +
       '`click`, `type` (text; submit: true presses Enter), `pick` (options of a menu), `press` (key), `scroll` (text "up"/"down", or an id to bring its list along), `hover`, `drag` (id to `to`), `upload` (id, path of a file in the project), `download` (id). ' +
       '`read` (part) shows the page again, `wait` lets it change first, `screenshot` lets you see it: use it to check how something looks or when the text is not enough, and `click` takes x, y from it. ' +

@@ -191,6 +191,18 @@ describe.skipIf(!exe)('a real browser', () => {
     expect(posts).toEqual([])
   })
 
+  it('opens at once when asked for in words, without asking a model', async () => {
+    const d = await desk()
+    const id = await d.chat('شغلي متصفح', { kind: 'auto' })
+    await vi.waitFor(async () => expect((await d.call<{ state: string }>('GET', `/api/sessions/${id}`)).body.state).toBe('ready'), { timeout: 30_000, interval: 100 })
+    expect(d.model.prompts).toEqual([])
+    expect((await d.call<BrowserState>('GET', `/api/sessions/${id}/browser`)).body).toMatchObject({ status: 'open', holder: 'agent' })
+    const log = JSON.stringify((await d.call('GET', `/api/sessions/${id}/log`)).body)
+    expect(log).toContain('المتصفح مفتوح بجانب المحادثة')
+    // Live news only: where the browser is does not belong in the record of the chat.
+    expect(log).not.toContain('"type":"browser"')
+  })
+
   it('hands over for a sign-in: the person types, the agent waits, and the password is nowhere', async () => {
     const d = await desk()
     d.model.steps = [

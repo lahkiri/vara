@@ -7,6 +7,8 @@ import { limitOf } from './budget.js'
 import { contextSettingsFor, thinkingFor, visionFor } from '../config/providers.js'
 import { previewTool } from '../tools/preview-tool.js'
 import { makeBrowserTool } from '../tools/browser-tool.js'
+import { browsers } from '../browser/chats.js'
+import { browserInWindow, browserUnseen } from '../browser/engine.js'
 import { desktopTool } from '../tools/desktop-tool.js'
 import { browserOn, disabledFeatures } from '../server/features.js'
 import type { Tool } from '../tools/types.js'
@@ -109,6 +111,16 @@ export function makeSessionRunner(opts: {
               },
             }) as AdminPort, interactive: true } : {}),
       extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(browserOn(config().agent) && (opts.applyConfig || config().agent.browser) ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
+      ...(opts.applyConfig && !s.participant && browserOn(config().agent)
+        ? {
+            openBrowser: async () => {
+              const all = opts.browsers ?? browsers
+              if (!all.available() || browserUnseen()) return false
+              await all.chat(s.id).ensure()
+              return { window: browserInWindow() }
+            },
+          }
+        : {}),
       ...(opts.applyConfig && !s.participant && !disabledFeatures().has('connectors') ? { github: opts.github ?? github, githubDoor: opts.githubDoor ?? githubDoor } : {}),
       internalSecretNames: () => internalSecretNames(config()),
       // Only the owner's private sessions get the owner's notes (prompt and tool): never a guest's own session, and

@@ -6,6 +6,7 @@ import type { GithubAccount } from '../github/account.js'
 import { pushedHere, type GithubBroker } from '../github/broker.js'
 import { connectGithub, forModel, forPerson, type GithubDone } from '../github/connect.js'
 import { githubWish } from '../github/intent.js'
+import { browserOpen, browserWish } from '../browser/intent.js'
 import type {
   Budget,
   EngineEvent,
@@ -236,6 +237,8 @@ export interface EngineOptions {
   extraTools?: () => Tool<never>[]
   /** The owner's GitHub (github/account.ts). Absent: guests, headless runs, hosts without connectors. */
   github?: GithubAccount
+  /** Open the chat's browser; false = it cannot be opened just now (the tool says why). Absent: no browser here. */
+  openBrowser?: () => Promise<{ window: boolean } | false>
   /** The way git gets there without the key (github/broker.ts). */
   githubDoor?: GithubBroker
   /** Secret and variable names VARA uses for its own connections, kept out of the shell's environment (R17). */
@@ -1048,6 +1051,12 @@ export class Engine {
       await this.save()
       return this.session
     }
+    const browser = github ? null : await this.offerBrowser()
+    if (browser?.answer !== undefined) {
+      this.answerWithoutModel(browser.answer)
+      await this.save()
+      return this.session
+    }
     await this.checkProjectTrust()
     try {
       this.skills = (await this.loadSkills?.()) ?? []
@@ -1057,7 +1066,8 @@ export class Engine {
     // The folder's own skills are the repository's words too: only once the folder is trusted.
     if (this.session.projectOff) this.skills = this.skills.filter((k) => k.source !== 'project')
     this.routeIntent()
-    if (github) this.addMessage({ role: 'user', content: `[SYSTEM] ${github.note}` })
+    const note = github?.note ?? browser?.note
+    if (note) this.addMessage({ role: 'user', content: `[SYSTEM] ${note}` })
     await this.sessionStarted()
 
     for (;;) {
@@ -1121,6 +1131,24 @@ export class Engine {
       result: ok ? 'done' : tool.mcp && /timed? ?out|no answer|closed/i.test(output) ? 'unsure' : 'failed',
       session: this.session.id,
     })
+  }
+
+  /** "Open a browser" opens it at once, decided in the person's words like the GitHub card below (browser/intent.ts). */
+  private async offerBrowser(): Promise<{ answer?: string; note: string } | null> {
+    const s = this.session
+    if (!this.options.openBrowser || !this.options.interactive || this.depth > 0 || s.participant || s.config.mode === 'plan' || this.followUpsToInject.some((f) => f.guest)) return null
+    const text = this.followUpsToInject.length ? this.followUpsToInject.map((f) => f.text).join('\n') : s.transcript.length === 0 ? s.config.objective : ''
+    const wish = text ? browserWish(text) : null
+    if (!wish) return null
+    const id = randomUUID().slice(0, 8)
+    this.emit({ type: 'tool_start', id, name: 'browser', args: JSON.stringify({ action: 'open' }) })
+    const open = await this.options.openBrowser().catch(() => false as const)
+    this.emit({ type: 'tool_end', id, name: 'browser', ok: !!open, output: open ? 'the browser is open' : 'the browser did not open yet' })
+    if (!open) return { note: 'The person asked for a browser. Use the `browser` tool (open); it says what is missing. Do not look for browsers with the shell.' }
+    return {
+      note: 'The person asked for a browser and it is open now, on an empty page or where it was; they see it live. Do the rest of what they asked with the `browser` tool.',
+      ...(wish.only ? { answer: browserOpen(/[\u0600-\u06ff]/.test(text), open.window) } : {}),
+    }
   }
 
   /**

@@ -217,6 +217,21 @@ describe('browser tool', () => {
     await f.all.closeAll()
   })
 
+  it('closed while it is still opening, it does not stay behind', async () => {
+    const f = fakeBrowsers({})
+    let go = (): void => {}
+    const slow = new Browsers(async () => {
+      await new Promise<void>((r) => (go = r))
+      return (f.all as unknown as { start(o: object): Promise<Engine> }).start({ account: 'main' })
+    })
+    const opening = slow.chat('b7').ensure()
+    await new Promise((r) => setTimeout(r, 20))
+    const closing = slow.closeAll()
+    go()
+    await Promise.all([opening, closing])
+    expect(f.did).toContain('closed')
+  })
+
   it('closes after a while of nobody using it, and opens where it was', async () => {
     const f = fakeBrowsers({ [local]: { text: 'here', elements: [] } })
     const tool = makeBrowserTool(f.all)

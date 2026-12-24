@@ -157,7 +157,7 @@ export class ChatBrowser {
     return this.opening
   }
   private async start(account: string): Promise<Tab> {
-    if (account !== this.account) await this.shut()
+    if (account !== this.account) await this.letGo()
     this.account = account
     this.status = 'opening'
     delete this.error
@@ -174,7 +174,7 @@ export class ChatBrowser {
     } catch (err) {
       this.status = 'none'
       if (!(err instanceof NoBrowser)) this.error = (err as Error).message
-      await this.shut()
+      await this.letGo()
       this.changed()
       throw err
     }
@@ -245,6 +245,11 @@ export class ChatBrowser {
 
   /** Everything of this chat closes; the browser itself too when no other chat uses it. */
   async shut(remember = false): Promise<void> {
+    // Closed while it opens: let it arrive first, or it would be left running with nobody to close it.
+    if (this.opening) await this.opening.catch(() => {})
+    await this.letGo(remember)
+  }
+  private async letGo(remember = false): Promise<void> {
     this.stopCast()
     if (remember && this.tab?.url.startsWith('http')) this.keptUrls = [this.tab.url]
     const tabs = [...this.tabs.values()]
