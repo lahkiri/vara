@@ -14,7 +14,7 @@ import java.nio.file.Files
  * decides what may run (plan mode, approvals) and enforces it here, where the act happens — not in the UI.
  * Not here, on purpose: running code, a shell, git/npm, the local network, anything outside the session folder.
  */
-enum class Kind { READ, WRITE, NETWORK, MEMORY, ASK, /** Asks by itself, for what is new or cannot be undone (web/BrowserTool.kt). */ BROWSER }
+enum class Kind { READ, WRITE, NETWORK, MEMORY, ASK, /** A setting of the app: its own card, every time. */ SELF, /** Asks by itself, for what is new or cannot be undone (web/BrowserTool.kt). */ BROWSER }
 
 class ToolError(message: String) : Exception(message)
 
@@ -146,7 +146,9 @@ interface AgentBrowser {
 }
 
 /** What a tool needs from the session it runs in. */
-class ToolContext(val ws: Workspace, val memory: File, val fetcher: Fetcher, val browser: AgentBrowser? = null) {
+class ToolContext(val ws: Workspace, val memory: File, val fetcher: Fetcher, val browser: AgentBrowser? = null, val self: AgentSelf? = null) {
+    /** This session as the agent may tell of it: its mode, model, tools and limits right now. */
+    var about: () -> JSONObject = { JSONObject() }
     var cancelled: () -> Boolean = { false }
     /** Ask the person; false when they did not say yes. Waits. */
     var ask: (Ask) -> Boolean = { false }
@@ -332,12 +334,12 @@ object Tools {
         override fun run(ctx: ToolContext, input: JSONObject): String = (ctx.browser ?: throw ToolError("there is no browser on this phone")).run(ctx, input)
     }
 
-    val all: List<Tool> = listOf(listFiles, readFile, searchFiles, writeFile, editFile, deleteFile, webFetch, browser, remember, askUser)
+    val all: List<Tool> = listOf(listFiles, readFile, searchFiles, writeFile, editFile, deleteFile, webFetch, browser, remember, askUser, SelfTools.system, SelfTools.change)
 
     fun byName(n: String) = all.firstOrNull { it.name == n }
 
     /** Plan mode offers no tool that changes anything; build mode offers the whole closed list. */
-    fun forMode(mode: String, browser: Boolean = false) = all.filter { (mode != "plan" || it.kind != Kind.WRITE && it.kind != Kind.BROWSER) && (browser || it.kind != Kind.BROWSER) }
+    fun forMode(mode: String, browser: Boolean = false, self: Boolean = false) = all.filter { (self || it !== SelfTools.system && it !== SelfTools.change) && (mode != "plan" || it.kind != Kind.WRITE && it.kind != Kind.BROWSER) && (browser || it.kind != Kind.BROWSER) }
 
     fun occurrences(text: String, needle: String): Int {
         var n = 0

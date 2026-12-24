@@ -96,7 +96,7 @@ class App : Application() {
         if (local.browser.lacks() != null) return null
         val (port, secret) = try { prefs.browserDoor?.let { SecretBox.open(it, SecretBox.LINUX) }?.split(' ')?.let { it[0].toInt() to it[1] } } catch (_: Exception) { null } ?: (0 to BrowserDoor.newSecret())
         // Another app may have taken the port meanwhile: then a VARA that still knows the old one has no browser until it starts again.
-        val d = try { BrowserDoor(local.browser, secret, port) } catch (_: java.io.IOException) { runCatching { BrowserDoor(local.browser, BrowserDoor.newSecret(), 0) }.getOrNull() ?: return null }
+        val d = try { BrowserDoor(local.browser, secret, port, self) } catch (_: java.io.IOException) { runCatching { BrowserDoor(local.browser, BrowserDoor.newSecret(), 0, self) }.getOrNull() ?: return null }
         prefs.browserDoor = SecretBox.seal("${d.port} ${d.address.substringAfterLast('/')}", SecretBox.LINUX)
         local.tick { d.sweep() }
         door = d
@@ -110,6 +110,11 @@ class App : Application() {
 
     /** Told when the phone's Linux was given a model, so lists of models read before that are read again. */
     @Volatile var onModels: (() -> Unit)? = null
+
+    /** The app as its agent sees it, and the settings it may change on a card. */
+    val self by lazy { AppSelf(this) }
+    /** Told on the main thread when the agent changed a setting: the open screen follows. */
+    @Volatile var onSetting: ((String) -> Unit)? = null
 
     /** The session the person is looking at now, or null. */
     @Volatile var watching: String? = null

@@ -1,10 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Browsers } from '../src/browser/chats.js'
 import { ConfigSchema, DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
 import { hostDir } from '../src/config/paths.js'
+import { phoneApp } from '../src/core/phone-app.js'
 import { SETTING_NAMES, settingCard } from '../src/core/setting-cards.js'
 import { listChanges } from '../src/core/self-changes.js'
 import { AGENT_SETTINGS, onlyByHand } from '../src/core/systeminfo.js'
@@ -183,5 +186,37 @@ describe('how things stand is counted, not described', () => {
       removeJob(job.id)
       rmSync(join(hostDir, 'paired.json'), { force: true })
     }
+  })
+})
+
+describe('in the Android app, the app’s own settings too', () => {
+  it('are listed by "self", planned by the app, asked here, and set only after a yes', async () => {
+    const asked: string[] = []
+    let theme = 'system'
+    const app = createServer((q, r) => {
+      const u = new URL(q.url!, 'http://x')
+      asked.push(u.pathname)
+      const send = (code: number, v: unknown): void => void r.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v))
+      if (u.pathname === '/k/app') return send(200, { app: { version: '9.9' }, settings: { 'app.theme': { now: theme, means: 'colours: system, dark' } }, byHand: {} })
+      if (u.searchParams.get('value') !== 'dark') return send(400, { error: 'it takes system, dark' })
+      if (u.pathname === '/k/plan') return send(200, { key: 'app.theme', now: theme, next: 'dark', title: 'Change a setting: Look', detail: 'Now: system\nAfter your yes: Dark' })
+      theme = 'dark'
+      send(200, { key: 'app.theme', now: theme })
+    })
+    await new Promise<void>((r) => app.listen(0, '127.0.0.1', r))
+    process.env['VARA_BROWSER_DOOR'] = `http://127.0.0.1:${(app.address() as AddressInfo).port}/k`
+    try {
+      expect(await agent('setting_change', { key: 'app.theme', value: 'pink' }, true)).toMatchObject({ card: null, told: expect.stringContaining('it takes system, dark') })
+      const no = await agent('setting_change', { key: 'app.theme', value: 'dark' }, false)
+      expect(no.card).toMatchObject({ title: 'Change a setting: Look', detail: 'Now: system\nAfter your yes: Dark' })
+      expect(asked).not.toContain('/k/set')
+      expect((await agent('setting_change', { key: 'app.theme', value: 'dark' }, true)).told).toContain('is now "dark" in the app')
+      expect(theme).toBe('dark')
+      expect(JSON.stringify(await phoneApp())).toContain('"version":"9.9"')
+    } finally {
+      delete process.env['VARA_BROWSER_DOOR']
+      await new Promise((r) => (app.closeAllConnections(), app.close(r)))
+    }
+    expect((await agent('setting_change', { key: 'app.theme', value: 'dark' }, true)).told).toContain('does not run inside the Android app')
   })
 })

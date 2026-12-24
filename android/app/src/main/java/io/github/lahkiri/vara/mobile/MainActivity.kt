@@ -210,6 +210,7 @@ class MainActivity : ComponentActivity(), Nav {
         super.onCreate(savedInstanceState)
         model = AppModel(this)
         app.onModels = ::modelsChanged
+        app.onSetting = ::settingChanged
         val prefs = app.prefs
         stack += Screen.Tabs(Tab.SESSIONS)
         if (!prefs.onboarded && !prefs.paired && app.local.store.list().isEmpty()) stack += Screen.Welcome
@@ -1234,6 +1235,18 @@ class MainActivity : ComponentActivity(), Nav {
             if (i < values.size) set(values[i])
             else dialog = DialogSpec.Amount(getString(title), current.takeIf { it > 0 }) { set(it) }
         }, getString(R.string.budget_explain))
+    }
+
+    /** The agent changed a setting after a yes: the screen follows, as if it had been done by hand. */
+    private fun settingChanged(key: String) {
+        if (isFinishing || isDestroyed) return
+        when (key) {
+            "app.language" -> return recreate()
+            "app.theme" -> applySystemBars()
+            "app.updateMinutes" -> scheduleUpdateTicker()
+            "app.updateChannel" -> { offer = null; apkFile = null; autoSuppressedTag = null; updates = updates.copy(offer = null, ready = false, error = null) }
+        }
+        model.touch()
     }
 
     private fun pickLanguage() {

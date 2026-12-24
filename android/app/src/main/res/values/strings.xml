@@ -1530,4 +1530,16 @@
     <string name="bw_view_phone">Phone page</string>
     <string name="bw_view_computer">Computer page</string>
     <string name="attach_blind">%1$s cannot see pictures. The file is kept for the agent, but it will not know what it shows. Choose a model that sees below.</string>
+    <!-- The agent changes a setting of the app, on a card -->
+    <string name="se_card">Change a setting: %1$s</string>
+    <string name="se_card_detail">Now: %1$s\nAfter your yes: %2$s\nSetting: %3$s</string>
+    <string name="se_on">on</string>
+    <string name="se_off">off</string>
+    <string name="se_none">none</string>
+    <string name="se_notifications">Notifications</string>
+    <string name="se_browser_view">Pages in the phone\'s browser</string>
+    <string name="se_minutes">every %1$s minutes</string>
+    <string name="se_download">Fetch new versions by itself</string>
+    <string name="se_core">Keep the VARA in the phone\'s Linux up to date</string>
+    <string name="se_terminal">Size of the letters in the terminal</string>
 </resources>

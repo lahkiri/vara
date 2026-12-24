@@ -352,7 +352,8 @@ describe('through the engine: the card shows the exact change, and the agent is 
     await engine.run()
     const card = events.find((e) => e.type === 'approval_request')
     expect(card?.request?.action).toBe('setting_change')
-    expect(card?.request?.title).toMatch(/swarm\.maxParallel/)
+    expect(card?.request?.title).toBe("Change a setting: Helpers at the same time")
+    expect(card?.request?.detail).toMatch(/After your yes: 2\nSetting: swarm\.maxParallel/)
     expect(applied.at(-1)?.swarm.maxParallel).toBe(2)
     const overview = s.transcript.find((m) => m.toolName === 'vara_system')!
     expect(overview.content).toContain('"vara": "t"')

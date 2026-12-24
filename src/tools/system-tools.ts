@@ -6,6 +6,7 @@ import type { ApprovalAsk } from '../core/types.js'
 import type { Tool, ToolContext, ToolResult } from './types.js'
 import { AGENT_SETTINGS, describeModeDef, SYSTEM_TOPICS, type SystemPort, type SystemTopic } from '../core/systeminfo.js'
 import { findConnector } from '../mcp/connectors.js'
+import { phonePlan, phoneSet } from '../core/phone-app.js'
 import { settingCard } from '../core/setting-cards.js'
 
 /**
@@ -164,6 +165,7 @@ export const settingChangeTool: Tool<{ key: string; value: string }> = {
     Object.entries(AGENT_SETTINGS)
       .map(([k, d]) => `${k} (${d.help})`)
       .join('; ') +
+    '. In the Android app also its own (app.language, app.theme, app.notifications…: vara_system topic "self" lists them under phoneApp)' +
     '. Permissions, publishing, desktop control, the verify command, providers and keys are changed by the owner by hand: this tool says where.',
   readonly: false,
   schema: z
@@ -175,6 +177,18 @@ export const settingChangeTool: Tool<{ key: string; value: string }> = {
   async execute(args, ctx) {
     const p = port(ctx)
     if (!p) return NOT_HERE
+    // The settings of the Android app around this VARA: its own words for the card, this chat's yes.
+    if (args.key.trim().startsWith('app.')) {
+      return attempt(async () => {
+        const plan = await phonePlan(args.key.trim(), args.value)
+        if (plan.now === plan.next) return `${plan.key} is "${plan.now}" already. Nothing was changed.`
+        const no = await ask(ctx, 'setting_change', plan.title, plan.detail)
+        if (no) throw new Error(no.output)
+        const done = await phoneSet(plan.key, plan.next)
+        if (done.now !== plan.next) throw new Error(`${plan.key} could not be changed; it is "${done.now}".`)
+        return `${plan.key} is now "${done.now}" in the app (it was "${plan.now}"). To take it back, set it to that again.`
+      })
+    }
     // Nobody is asked about what cannot be done, or is so already.
     let plan: ReturnType<SystemPort['settingPlan']>
     try {

@@ -8,6 +8,7 @@ import { browserOn } from '../server/features.js'
 import { keptFiles, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from './attachments.js'
 import { featureMap } from './feature-map.js'
 import { surfaceFacts, whereIs } from './surfaces.js'
+import { phoneApp } from './phone-app.js'
 import type { Session } from './types.js'
 
 /** A tool as this very turn has it: read from the engine, never from a description of it. */
@@ -64,6 +65,7 @@ export async function selfReport(o: { session: Session; cfg: VaraConfig; version
     },
     connected: { github: guest ? 'not for guests' : o.github ? 'offered here (github_connect says whether it is signed in)' : 'not here', servers: o.servers },
     otherChats: { messages: cfg.agent.otherChats, files: cfg.agent.otherChats !== 'off' && cfg.agent.otherFiles, change: whereIs('otherChats', s.config.client) },
+    ...(guest ? {} : await phoneApp().then((p) => (p ? { phoneApp: typeof p === 'string' ? p : { ...p, change: 'setting_change with these keys; a card asks the person' } } : {}))),
     features: featureMap(cfg, s.config.client, { guest, live: o.live }).map((f) => ({ feature: f.feature, state: f.state, tools: f.agentTools, change: f.change })),
     change: {
       byYou: 'setting_change with one of these keys (shown with their value now; topic "settings" says what each means), when the person asks; a card shows the value now and after, and nothing happens without their yes. undo_change takes one back',
