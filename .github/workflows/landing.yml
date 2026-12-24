@@ -1,0 +1,31 @@
+name: Landing page
+
+on:
+  pull_request:
+    paths: ['landing/**', '.github/workflows/landing.yml']
+  push:
+    branches: [main, dev]
+    paths: ['landing/**', '.github/workflows/landing.yml']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: landing/package-lock.json
+      - name: Install landing dependencies
+        working-directory: landing
+        run: npm ci
+      - name: Typecheck and build the static page
+        working-directory: landing
+        run: npm run build
+      - name: Upload static bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: landing-dist
+          path: landing/dist
+          retention-days: 7

@@ -1,0 +1,111 @@
+/* Motion system: Precise product. Short, exact moves. The interface answers at once and gets out of the way.
+ *
+ * Everything moves with these tokens and nothing else, so the page speaks one
+ * language. Content is visible without JavaScript, in print and with reduced
+ * motion: hiding only starts once the runtime says it is there to reveal. */
+:root {
+  --motion-fast: 140ms;
+  --motion-base: 320ms;
+  --motion-slow: 520ms;
+  --motion-stagger: 45ms;
+  --motion-distance: 10px;
+  --motion-blur: 0px;
+  --motion-scale: 0.985;
+  --motion-depth: 60px;
+  --motion-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --motion-spring: linear(0, 0.4 12%, 0.86 28%, 1.03 44%, 1.01 62%, 1);
+  --motion-dir: 1;
+}
+[dir="rtl"] { --motion-dir: -1; }
+
+/* ── Entrances: data-motion="rise | fade | blur | zoom | clip | pop | slide | lines | words | draw" ── */
+.motion-ready [data-motion]:not([data-motion="lines"], [data-motion="words"], [data-motion="draw"], [data-motion="count"], .is-in) {
+  opacity: 0;
+}
+.motion-ready [data-motion] {
+  transition-property: opacity, transform, filter, clip-path;
+  transition-duration: var(--motion-base);
+  transition-timing-function: var(--motion-out);
+  transition-delay: calc(var(--i, 0) * var(--motion-stagger) + var(--motion-delay, 0ms));
+}
+.motion-ready [data-motion="rise"]:not(.is-in) { transform: translate3d(0, var(--motion-distance), 0); }
+.motion-ready [data-motion="slide"]:not(.is-in) { transform: translate3d(calc(var(--motion-distance) * -1 * var(--motion-dir)), 0, 0); }
+.motion-ready [data-motion="blur"]:not(.is-in) { filter: blur(var(--motion-blur)); transform: translate3d(0, calc(var(--motion-distance) / 2), 0); }
+.motion-ready [data-motion="zoom"]:not(.is-in) { transform: scale(var(--motion-scale)); }
+.motion-ready [data-motion="pop"]:not(.is-in) { transform: scale(var(--motion-scale)); }
+.motion-ready [data-motion="pop"] { transition-timing-function: var(--motion-out), var(--motion-spring); }
+/* The box keeps its size and only its window opens, so nothing below jumps. */
+.motion-ready [data-motion="clip"] { transition-property: clip-path; transition-duration: var(--motion-slow); transition-timing-function: var(--motion-in-out); clip-path: inset(0 0 0 0); }
+/* Not 100%: a fully clipped box never counts as seen. The strip left over is hidden by opacity. */
+.motion-ready [data-motion="clip"]:not(.is-in) { clip-path: inset(0 0 96% 0); }
+.motion-ready [data-motion="clip"] > :is(img, video, picture) { transition: transform calc(var(--motion-slow) * 1.2) var(--motion-out); }
+.motion-ready [data-motion="clip"]:not(.is-in) > :is(img, video, picture) { transform: scale(1.12); }
+
+/* Text is split by the runtime into words (never letters: Arabic stays joined). */
+.motion-word { display: inline-block; }
+.motion-ready [data-motion="words"] .motion-word {
+  transition: opacity var(--motion-base) var(--motion-out), transform var(--motion-base) var(--motion-out);
+  transition-delay: calc(var(--i, 0) * var(--motion-stagger));
+}
+.motion-ready [data-motion="words"]:not(.is-in) .motion-word { opacity: 0; transform: translate3d(0, 0.35em, 0); }
+/* Room for descenders and Arabic marks inside the edge the line hides behind. */
+.motion-ready [data-motion="lines"] .motion-word { overflow: clip; overflow-clip-margin: 0.05em; padding-block: 0.18em; margin-block: -0.18em; }
+.motion-ready [data-motion="lines"] .motion-word > span { display: inline-block; transition: transform var(--motion-slow) var(--motion-out); transition-delay: calc(var(--line, 0) * var(--motion-stagger) * 1.5); }
+.motion-ready [data-motion="lines"]:not(.is-in) .motion-word > span { transform: translate3d(0, 125%, 0); }
+
+.motion-ready [data-motion="draw"] :is(path, line, polyline, circle, rect, ellipse)[pathLength] {
+  stroke-dasharray: 1; stroke-dashoffset: var(--motion-undrawn, 0);
+  transition: stroke-dashoffset calc(var(--motion-slow) * 1.6) var(--motion-in-out);
+  transition-delay: calc(var(--i, 0) * var(--motion-stagger) * 2);
+}
+/* Handed down as a variable: Chromium does not restyle children matched by [pathLength] when the class on their parent changes. */
+.motion-ready [data-motion="draw"]:not(.is-in) { --motion-undrawn: 1; }
+[data-motion="count"] { font-variant-numeric: tabular-nums; }
+
+/* ── Scroll: the runtime writes --p (0 → 1) on data-scroll and data-scene ── */
+[data-scroll], [data-scene] { --p: 0; }
+[data-scroll="parallax"] > * { transform: translate3d(0, calc((var(--p) - 0.5) * var(--motion-depth, 60px)), 0); }
+[data-scene] { position: relative; width: 100%; height: calc(var(--scene-length, 3) * 100svh); }
+[data-scene] > [data-stage] { position: sticky; top: 0; height: 100svh; overflow: clip; }
+
+/* ── Hands: data-hover="lift | tint | press | underline" ── */
+[data-hover] { transition: transform var(--motion-fast) var(--motion-out), background-color var(--motion-fast) linear, color var(--motion-fast) linear, box-shadow var(--motion-fast) linear; }
+@media (hover: hover) and (pointer: fine) {
+  [data-hover="lift"]:hover { transform: translate3d(0, -3px, 0); }
+  [data-hover="tint"]:hover { background-color: color-mix(in oklab, currentColor 6%, transparent); }
+  [data-hover="press"]:hover { transform: scale(1.03); transition: transform var(--motion-base) var(--motion-spring); }
+}
+[data-hover="underline"] { background: linear-gradient(currentColor, currentColor) no-repeat 0 100% / 0 1px; transition: background-size var(--motion-base) var(--motion-out); }
+[dir="rtl"] [data-hover="underline"] { background-position: 100% 100%; }
+[data-hover="underline"]:is(:hover, :focus-visible) { background-size: 100% 1px; }
+[data-hover]:is(a, button, [role="button"]):active { transform: scale(0.97); }
+
+/* ── Opening and closing: put data-motion-panel on dialogs, menus, popovers ── */
+[data-motion-panel] {
+  transition: opacity var(--motion-fast) linear, transform calc(var(--motion-fast) * 1.4) var(--motion-out), overlay var(--motion-base) allow-discrete, display var(--motion-base) allow-discrete;
+}
+[data-motion-panel]:is([hidden], [data-state="closed"], :not([open], [data-state], :popover-open)) { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.98); }
+@starting-style {
+  [data-motion-panel]:is([open], [data-state="open"], :popover-open) { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.98); }
+}
+
+::view-transition-old(root) { animation: motion-leave var(--motion-fast) linear both; }
+::view-transition-new(root) { animation: motion-arrive var(--motion-base) var(--motion-out) both; }
+@keyframes motion-leave { to { opacity: 0; } }
+@keyframes motion-arrive { from { opacity: 0; transform: translate3d(0, 8px, 0); } }
+
+/* Loops rest while nobody can see them. */
+[data-ambient].is-away, [data-ambient].is-away * { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 1ms; --motion-base: 1ms; --motion-slow: 1ms; --motion-stagger: 0ms; --motion-distance: 0px; --motion-depth: 0px; }
+  .motion-ready [data-motion], .motion-ready [data-motion] * { opacity: 1 !important; transform: none !important; filter: none !important; clip-path: none !important; transition: none !important; }
+  [data-scene] { height: auto; }
+  [data-scene] > [data-stage] { position: static; height: auto; min-height: 0; overflow: visible; }
+  [data-ambient], [data-ambient] * { animation: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+@media print {
+  .motion-ready [data-motion], .motion-ready [data-motion] * { opacity: 1 !important; transform: none !important; clip-path: none !important; }
+}
