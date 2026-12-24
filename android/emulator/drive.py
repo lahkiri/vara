@@ -118,7 +118,7 @@ def until(what, test, seconds):
         if test(): return say(f'ok: {what} ({seconds - int(end - time.time())} s)')
         time.sleep(1)
     shot('failed')
-    raise AssertionError(f'{what}: not within {seconds} s')
+    raise AssertionError(f'{what}: not within {seconds} s' + (f'; the note says {ongoing()}' if 'note' in what else ''))
 
 
 def alive():
@@ -455,6 +455,9 @@ def computer():
             time.sleep(1)
         time.sleep(4); shot('paired'); home()
         until('the note says connected', lambda: any(t.startswith('Connected') for t in ongoing()), 30)
+        # Android holds a service's note back for ten seconds and then shows the first one it was given: look again after that.
+        time.sleep(14); assert any(t.startswith('Connected') for t in ongoing()) and not any(t.startswith('Connecting') for t in ongoing()), f'left alone, the note went back to {ongoing()}'
+        say('ok: left alone it still says so')
         # The app opened again and again: the note must not go back to "Connecting".
         for _ in range(3): key('KEYCODE_HOME'); launch()
         time.sleep(3); assert not any(t.startswith('Connecting') for t in ongoing()), f'the note says {ongoing()}'

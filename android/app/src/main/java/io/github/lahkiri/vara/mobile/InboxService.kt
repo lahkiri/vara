@@ -22,6 +22,7 @@ class InboxService : Service() {
     private var stream: EventStream? = null
     /** What the line last said of itself. The app starts this service again each time it is opened: the note must not go back to "Connecting". */
     @Volatile private var connected = false
+    @Volatile private var over = false
     private val notes by lazy { InboxNotes(this, "h:") { stopSelf() } }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -31,13 +32,11 @@ class InboxService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val n = Notify.ongoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", connected)
-        if (Build.VERSION.SDK_INT >= 34) startForeground(Notify.ONGOING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
-        else startForeground(Notify.ONGOING_ID, n)
+        standing()
         if (stream == null) {
             stream = EventStream(app.client, "/api/inbox/events", null, { event, _, data -> notes.handle(event, data) }, { ok, _ ->
                 connected = ok
-                Notify.updateOngoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", ok)
+                App.main.post { if (!over) standing() }
                 // Back online: what was written offline goes now, in order.
                 if (ok && app.outbox.items().isNotEmpty()) for (why in app.flushOutbox()) Notify.message(this, "outbox:$why", getString(R.string.outbox_refused), why, null)
             }).start()
@@ -45,7 +44,24 @@ class InboxService : Service() {
         return START_STICKY
     }
 
+    /**
+     * The standing note, as things are now. Always through startForeground: since Android 12 the system holds a service's
+     * note back for ten seconds, drops every other update of it meanwhile, and then shows the one it was first given. A
+     * line that was up within a second stayed "Connecting" for that reason.
+     */
+    private fun standing() {
+        val n = Notify.ongoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", connected)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(Notify.ONGOING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
+            else startForeground(Notify.ONGOING_ID, n)
+        } catch (_: IllegalStateException) {
+            // Android does not let it go on in the background: the app starts it again when it is opened.
+            stopSelf()
+        }
+    }
+
     override fun onDestroy() {
+        over = true
         stream?.stop()
         stream = null
         super.onDestroy()
@@ -154,10 +170,6 @@ object Notify {
             .setOngoing(true)
             .setContentIntent(openApp(c, null, 0))
             .build()
-
-    fun updateOngoing(c: Context, host: String, connected: Boolean) {
-        c.getSystemService(NotificationManager::class.java).notify(ONGOING_ID, ongoing(c, host, connected))
-    }
 
     fun message(c: Context, key: String, title: String, body: String, sessionId: String?) {
         val id = key.hashCode()

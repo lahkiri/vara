@@ -100,7 +100,15 @@ class LinuxService : Service() {
         super.onDestroy()
     }
 
-    private fun refreshNotification() = getSystemService(NotificationManager::class.java).notify(ID, notification())
+    /** Through startForeground, or Android keeps showing the first one (InboxService.standing). */
+    private fun refreshNotification() {
+        val n = notification()
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(ID, n)
+        } catch (_: IllegalStateException) {
+            // Not allowed from the background just now: the note stays as it was until the app is opened.
+        }
+    }
 
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
