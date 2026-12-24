@@ -70,7 +70,7 @@ class AppSelf(private val app: App) : AgentSelf {
         s(R.string.se_card, s.name()) to s(R.string.se_card_detail, s.say(now), s.say(next), s.key)
 
     override fun app(): JSONObject {
-        val linux = app.linux.status()
+        val linux = app.linux.status
         val lacks = app.local.browser.lacks()
         return Json.obj(
             "version" to BuildConfig.VERSION_NAME,
