@@ -31,19 +31,20 @@ interface Link : Closeable {
 class Cdp private constructor(private val link: Link, private val input: InputStream) : Closeable {
     private val next = AtomicInteger(1)
     private val pending = ConcurrentHashMap<Int, CompletableFuture<JSONObject>>()
-    private val handlers = CopyOnWriteArrayList<(String, JSONObject) -> Unit>()
+    private val handlers = CopyOnWriteArrayList<(String, JSONObject, String) -> Unit>()
     private val random = SecureRandom()
     @Volatile var closed = false
         private set
 
-    fun on(handler: (method: String, params: JSONObject) -> Unit): () -> Unit {
+    /** Events of the page and of what the engine runs apart from it ([session], empty for the page itself), in their order. */
+    fun on(handler: (method: String, params: JSONObject, session: String) -> Unit): () -> Unit {
         handlers += handler
         return { handlers -= handler }
     }
 
     /** One call and its answer. Never from a handler: the answer arrives on the thread that runs them ([tell] does not wait). */
-    fun send(method: String, params: JSONObject = JSONObject(), timeoutMs: Long = 30_000): JSONObject {
-        val (id, f) = post(method, params)
+    fun send(method: String, params: JSONObject = JSONObject(), session: String = "", timeoutMs: Long = 30_000): JSONObject {
+        val (id, f) = post(method, params, session)
         try {
             return f.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
@@ -55,17 +56,26 @@ class Cdp private constructor(private val link: Link, private val input: InputSt
         }
     }
 
-    fun tell(method: String, params: JSONObject = JSONObject()) {
-        val (id, f) = try { post(method, params) } catch (_: IOException) { return }
+    fun tell(method: String, params: JSONObject = JSONObject(), session: String = "") {
+        val (id, f) = try { post(method, params, session) } catch (_: IOException) { return }
         f.whenComplete { _, _ -> pending.remove(id) }
     }
 
-    private fun post(method: String, params: JSONObject): Pair<Int, CompletableFuture<JSONObject>> {
+    private fun post(method: String, params: JSONObject, session: String): Pair<Int, CompletableFuture<JSONObject>> {
         if (closed) throw IOException("the browser closed")
         val id = next.getAndIncrement()
         val f = CompletableFuture<JSONObject>()
         pending[id] = f
-        frame(TEXT, JSONObject().put("id", id).put("method", method).put("params", params).toString().toByteArray())
+        val m = JSONObject().put("id", id).put("method", method).put("params", params)
+        if (session.isNotEmpty()) m.put("sessionId", session)
+        try {
+            frame(TEXT, m.toString().toByteArray())
+        } catch (e: IOException) {
+            pending.remove(id)
+            throw IOException("the browser closed", e)
+        }
+        // It closed while this was on its way: nobody is left to answer.
+        if (closed) f.completeExceptionally(IOException("the browser closed"))
         return id to f
     }
 
@@ -114,6 +124,7 @@ class Cdp private constructor(private val link: Link, private val input: InputSt
             for (f in pending.values) f.completeExceptionally(IOException("the browser closed"))
             pending.clear()
             runCatching { link.close() }
+            for (h in handlers) runCatching { h(GONE, JSONObject(), "") }
         }
     }
 
@@ -128,7 +139,8 @@ class Cdp private constructor(private val link: Link, private val input: InputSt
             else f.complete(m.optJSONObject("result") ?: JSONObject())
         } else m.optString("method").takeIf { it.isNotEmpty() }?.let { name ->
             val p = m.optJSONObject("params") ?: JSONObject()
-            for (h in handlers) runCatching { h(name, p) }
+            val from = m.optString("sessionId")
+            for (h in handlers) runCatching { h(name, p, from) }
         }
     }
 
@@ -138,6 +150,8 @@ class Cdp private constructor(private val link: Link, private val input: InputSt
     }
 
     companion object {
+        /** Told to the handlers once, when the door has shut. */
+        const val GONE = "vara.gone"
         private const val TEXT = 1
         private const val CLOSE = 8
         private const val PING = 9

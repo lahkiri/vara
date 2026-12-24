@@ -1,7 +1,7 @@
 name: Browser probe
 on:
   push:
-    branches: [feat/browser-and-protocols]
+    branches: [wip/phone]
     paths: ['android/app/src/*/java/**/web/**', '.github/workflows/browser-probe.yml']
 permissions:
   contents: read
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 34]
+        api: [29, 31, 34, 35]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -29,6 +29,7 @@ jobs:
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin"; IMG='system-images;android-${{ matrix.api }};google_apis;x86_64'
           yes | "$SDK/sdkmanager" --install emulator platform-tools "$IMG" > /dev/null
           echo no | "$SDK/avdmanager" create avd -n phone -k "$IMG" -d pixel_6 --force
+          sed -i '/heapSize/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"; echo 'vm.heapSize=512M' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 -partition-size 6000 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 180 "$ANDROID_HOME/platform-tools/adb" wait-for-device
@@ -39,7 +40,7 @@ jobs:
           P=io.github.lahkiri.vara.mobile; mkdir -p out
           adb install -r android/app/build/outputs/apk/debug/app-debug.apk
           adb shell am start -n $P/.web.BrowserProbe
-          for i in $(seq 1 60); do adb shell run-as $P cat files/probe.txt > out/probe.txt 2>/dev/null || true; grep -q '^done' out/probe.txt && break; sleep 3; done
+          for i in $(seq 1 100); do adb shell run-as $P cat files/probe.txt > out/probe.txt 2>/dev/null || true; grep -q '^done' out/probe.txt && break; sleep 3; done
           cat out/probe.txt
           for f in probe.png probe-closed.png; do adb exec-out run-as $P cat files/$f > out/$f; done
           adb logcat -d | grep -iE "VARAPROBE|AndroidRuntime|cr_|chromium|BrowserService" | tail -200 > out/log.txt
