@@ -370,7 +370,7 @@ export const AGENT_SETTINGS: Record<string, SettingDef> = Object.fromEntries([
 
 /** Settings the agent can NEVER change, with the reason it is told. Anything not in AGENT_SETTINGS is refused too. */
 export const OWNER_ONLY_SETTINGS: Record<string, string> = {
-  allowPublish: 'it lets the agent push to remote repositories (each push still shows its own card: there is no publishing without one)',
+  allowPublish: 'it lets the agent push to remote repositories',
   'agent.webSearch.providers': 'it decides which sites the agent sends your searches to',
   'agent.desktop': 'it gives the agent your screen, mouse and keyboard',
   'agent.shellApproval': 'it decides which commands need your yes before they run',
