@@ -3,7 +3,8 @@ import { changedWords, highlight } from '../ui/src/highlight'
 import { DEFAULT_PREFS, parsePrefs } from '../ui/src/prefs'
 import { readSpec, specWords, writeSpec } from '../ui/src/spec-words'
 import { buildThread, testResult } from '../ui/src/steps'
-import { translate } from '../ui/src/i18n'
+import { translate, type Key } from '../ui/src/i18n'
+import { stepOf } from '../src/tui/steps.js'
 import type { ChatItem } from '../ui/src/transcript'
 
 let n = 0
@@ -23,6 +24,14 @@ describe('the thread, from tool calls to steps', () => {
     const items = [user('fix'), tool('shell', { command: 'npm test' }, false), ...work, tool('shell', { command: 'npm test' }, true, 'Tests  4 passed (4)'), say('Done.')]
     expect(buildThread(items, false).map((x) => x.kind)).toEqual(['user', 'folded', 'step', 'say'])
     expect(buildThread(items, true).some((x) => x.kind === 'folded')).toBe(false)
+  })
+  it('says searching, reading a page and driving the browser apart, in the terminal too', () => {
+    const calls = [['web_search', { query: 'usd egp' }], ['web_fetch', { url: 'https://a.dev/x' }], ['browser', { action: 'open', url: 'https://a.dev/x' }], ['browser', { action: 'take_over' }]] as const
+    const steps = buildThread([user('look'), ...calls.map(([name, a]) => tool(name, a))], true).flatMap((x) => (x.kind === 'step' ? [x.step] : []))
+    const page = steps.map((x) => `${translate('en', `step_${x.kind}` as Key)} ${x.subject}`)
+    const terminal = calls.map(([name, a]) => stepOf({ kind: 'tool', name, args: JSON.stringify(a), ok: true } as unknown as Parameters<typeof stepOf>[0])).map((x) => x.kind === 'step' ? `${x.words} ${x.subject}` : '')
+    expect(page).toEqual(['Searched the web for usd egp', 'Read the page https://a.dev/x', 'In the browser: open https://a.dev/x', 'In the browser: take over'])
+    expect(terminal).toEqual(page)
   })
   it('never shows the engine’s own placeholder for an empty answer', () => {
     expect(buildThread([user('hi'), say('(no output)')], false).map((x) => x.kind)).toEqual(['user'])

@@ -261,6 +261,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         // The host refuses anyone but the owner; the banner shows only to the owner (the view says so only to them).
         trustFolder = { post("/trust-folder", reload = true) { act.toast(act.getString(R.string.chat_trusted)) } },
         pickFolder = if (rc.folder != null) ::pickFolder else null,
+        otherChats = if (rc.canSetPermissions) ::pickOtherChats else null,
         undoAll = { act.confirmUndoAll { undo(JSONObject().put("all", true)) } },
         undoLast = { undo(JSONObject().put("count", 1)) },
         shorten = ::shorten,
@@ -292,6 +293,16 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
             post("/permissions", JSONObject().put("permissions", m)) { rc.permissions = m; publish() }
         }
     }
+
+    /** May the agent look into the other chats, and their files? One choice for every chat of this host. */
+    private fun pickOtherChats() = act.work({ api.agentSettings() }, { now ->
+        val at = when { now.otherChats == "off" -> 0; now.otherChats == "workspace" -> 1; now.otherFiles -> 3; else -> 2 }
+        val labels = listOf(R.string.ag_chats_off, R.string.ag_chats_workspace, R.string.ag_chats_all, R.string.ag_chats_all_files).map(act::getString)
+        act.showDialog(DialogSpec.Choice(act.getString(R.string.ag_chats), labels, at, { i ->
+            val body = JSONObject().put("agent", JSONObject().put("otherChats", listOf("off", "workspace", "all", "all")[i]).put("otherFiles", i == 3))
+            act.work({ api.patchAgentSettings(body) }, { act.toast(act.getString(R.string.ag_chats_saved, labels[i])) })
+        }, act.getString(R.string.ag_chats_body)))
+    })
 
     private fun pickMode() = pick(R.string.ns_mode, rc.modes, rc.modes.map { modeWord(act, it) }, rc.mode) { m ->
         post("/mode", JSONObject().put("mode", m)) { rc.mode = m; publish() }
@@ -414,7 +425,8 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         val clientMsgId = unsent?.takeIf { it.first == msg }?.second ?: Protocol.clientMsgId()
         unsent = msg to clientMsgId
         rc.problem = null
-        rc.addOwn(msg, clientMsgId, queued = true)
+        val shown = Attachments.withNames(msg, picks.map { it.name })
+        rc.addOwn(shown, clientMsgId, queued = true)
         if (work.tab != WorkTab.TALK) show(WorkTab.TALK)
         publish()
         App.io.execute {
@@ -445,7 +457,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
             }
             App.main.post {
                 when (outcome) {
-                    null -> { unsent = null; rc.addOwn(msg, clientMsgId, queued = false) }
+                    null -> { unsent = null; rc.addOwn(shown, clientMsgId, queued = false) }
                     QUEUED -> unsent = null
                     // Nothing was sent. The vault may keep it, and the message then holds only its name.
                     SECRET -> { rc.dropOwn(clientMsgId); unsent = null; act.askAboutSecret { send(msg, picks, keepSecrets = true) } }

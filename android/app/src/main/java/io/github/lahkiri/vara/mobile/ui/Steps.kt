@@ -8,7 +8,7 @@ import org.json.JSONObject
  * many passed, and a long finished run folds into one line. Pure, tested in StepsTest.
  */
 object Steps {
-    enum class Kind { READ, FIND, CHANGE, ADD, DELETE, RUN, WEB, AGENTS, ASK, TOOL }
+    enum class Kind { READ, FIND, CHANGE, ADD, DELETE, RUN, WEB, PAGE, BROWSER, AGENTS, ASK, TOOL }
 
     data class Step(val key: String, val kind: Kind, val items: List<ChatItem.Tool>) {
         /** "running", "ok", "failed" or "denied". */
@@ -40,7 +40,7 @@ object Steps {
         "grep" to Kind.FIND, "search_files" to Kind.FIND, "glob" to Kind.FIND, "session_search" to Kind.FIND,
         "edit_file" to Kind.CHANGE, "apply_patch" to Kind.CHANGE, "write_file" to Kind.ADD, "delete_file" to Kind.DELETE,
         "shell" to Kind.RUN, "process" to Kind.RUN, "preview" to Kind.RUN,
-        "web_search" to Kind.WEB, "web_fetch" to Kind.WEB, "browser" to Kind.WEB,
+        "web_search" to Kind.WEB, "web_fetch" to Kind.PAGE, "browser" to Kind.BROWSER,
         "delegate" to Kind.AGENTS, "ask_user" to Kind.ASK,
     )
 

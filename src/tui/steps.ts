@@ -37,7 +37,6 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '')
 const base = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 const READ = new Set(['read_file', 'read_symbol', 'list_dir', 'git_status', 'git_diff', 'git_log', 'repo_map'])
 const FIND = new Set(['grep', 'glob', 'session_search'])
-const WEB = new Set(['web_search', 'web_fetch', 'browser'])
 /** Calls that keep the books: the thread says the same thing another way. */
 const SILENT = new Set(['todo', 'escalate', 'tool_output', 'switch_mode', 'complete'])
 
@@ -84,8 +83,9 @@ export function stepOf(e: ToolEntry): StepEntry {
   const say = (words: string, subject: string): StepEntry => ({ kind: 'step', words, subject, ...rest })
   if (READ.has(e.name)) return say('Read', base(text(a['path'])) || e.name.replace(/_/g, ' '))
   if (FIND.has(e.name)) return say('Searched for', text(a['pattern']) || text(a['query']))
-  if (e.name === 'browser' && !a['url']) return say('In the browser:', text(a['action']).replace('_', ' '))
-  if (WEB.has(e.name)) return say('Opened', text(a['query']) || text(a['url']) || text(a['action']))
+  if (e.name === 'browser') return say('In the browser:', `${text(a['action']).replace(/_/g, ' ')} ${text(a['url'])}`.trim())
+  if (e.name === 'web_search') return say('Searched the web for', text(a['query']))
+  if (e.name === 'web_fetch') return say('Read the page', text(a['url']))
   if (e.name === 'shell') {
     const result = e.output ? testResult(e.output) : null
     const step = { ...say('Ran', text(a['command'])), ...(result ? { result } : {}) }

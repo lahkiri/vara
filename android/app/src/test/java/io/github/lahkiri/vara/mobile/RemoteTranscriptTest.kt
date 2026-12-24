@@ -172,6 +172,13 @@ class RemoteTranscriptTest {
         assertEquals("Sara", (r.state(emptyList()).items.last() as ChatItem.User).author)
     }
 
+    @Test fun aPictureSentFromElsewhereShowsItsName() {
+        val r = t()
+        r.load(view)
+        r.event(ev("type" to "message", "text" to "", "files" to JSONArray(listOf("cat.png")), "author" to ev("id" to "owner", "name" to "Owner", "owner" to true)))
+        assertEquals("\u2022 cat.png", (r.state(emptyList()).items.last() as ChatItem.User).text)
+    }
+
     @Test fun outboxMessagesShowAsWaiting() {
         val r = t()
         r.load(view)

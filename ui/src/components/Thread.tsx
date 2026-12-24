@@ -14,7 +14,7 @@ import { QUIET_TOOLS, simpleFlag, toolWord } from './Simple'
 import { useToast } from './toast'
 import { Button, CopyButton, Icon } from './ui'
 
-const ICON: Record<StepKind, string> = { read: 'eye', find: 'search', change: 'edit', add: 'edit', delete: 'trash', run: 'terminal', web: 'globe', agents: 'branch', plan: 'list', ask: 'help', done: 'check', tool: 'link', outside: 'branch' }
+const ICON: Record<StepKind, string> = { read: 'eye', find: 'search', change: 'edit', add: 'edit', delete: 'trash', run: 'terminal', web: 'globe', page: 'globe', browser: 'globe', agents: 'branch', plan: 'list', ask: 'help', done: 'check', tool: 'link', outside: 'branch' }
 
 /** `+5 −2`, always left to right. */
 export function Count({ adds, dels }: { adds: number; dels: number }) {
@@ -96,7 +96,7 @@ function StepRow({ step, onOpen, selected }: { step: Step; onOpen?: () => void; 
 /** What a folded run did, in words: "Read, changed 5 files, ran commands". */
 function foldedWords(b: Extract<Block, { kind: 'folded' }>, t: (k: Key, v?: Record<string, string | number>) => string): string {
   const has = (k: StepKind): boolean => b.kinds.includes(k)
-  const parts = [has('read') || has('find') ? t('fold_read') : '', b.files ? t('fold_files', { n: b.files }) : '', has('run') ? t('fold_run') : '', has('web') ? t('fold_web') : '', has('agents') ? t('fold_agents') : ''].filter(Boolean)
+  const parts = [has('read') || has('find') ? t('fold_read') : '', b.files ? t('fold_files', { n: b.files }) : '', has('run') ? t('fold_run') : '', has('web') || has('page') ? t('fold_web') : '', has('browser') ? t('fold_browser') : '', has('agents') ? t('fold_agents') : ''].filter(Boolean)
   return parts.join(t('comma'))
 }
 

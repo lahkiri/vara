@@ -32,6 +32,10 @@ class StepsTest {
         assertTrue("the run in progress stays open", Steps.build(many).all { it is Steps.Shown.Row })
     }
 
+    @Test fun `searching, reading a page and driving the browser are three different things`() {
+        assertEquals(listOf(Steps.Kind.WEB, Steps.Kind.PAGE, Steps.Kind.BROWSER), listOf("web_search", "web_fetch", "browser").map(Steps::kindOf))
+    }
+
     @Test fun `a test run says how many passed or failed`() {
         assertEquals(Steps.Tests(45, null), Steps.testsIn("Test Files  3 passed (3)\n     Tests  45 passed (45)"))
         assertEquals(Steps.Tests(null, 3), Steps.testsIn("# pass 1\n# fail 3"))

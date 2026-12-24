@@ -616,6 +616,8 @@ fun HostAgentScreen(s: HostAgentState, a: HostAgentActions) {
                         d.approvalTimeoutMin.toString(), en) { a.patch(agentPatch("approvalTimeoutMin", it.toInt())) }
                     ChoiceRow(stringResource(R.string.ag_chats), stringResource(R.string.ag_chats_help),
                         listOf("off" to stringResource(R.string.ag_chats_off), "workspace" to stringResource(R.string.ag_chats_workspace), "all" to stringResource(R.string.ag_chats_all)), d.otherChats, en) { a.patch(agentPatch("otherChats", it)) }
+                    if (d.otherChats != "off") SwitchRow(stringResource(R.string.ag_chat_files), stringResource(R.string.ag_chat_files_help), d.otherFiles, en) { a.patch(agentPatch("otherFiles", it)) }
+                    if (d.ownFolder != null) SwitchRow(stringResource(R.string.ag_own_folder), stringResource(R.string.ag_own_folder_help), d.ownFolder, en) { a.patch(agentPatch("ownFolder", it)) }
                     CommitRow(stringResource(R.string.ag_verify), stringResource(R.string.ag_verify_help), d.verifyCommand, "npm test", false, en) {
                         a.patch(org.json.JSONObject().put("defaultVerifyCommand", it))
                     }

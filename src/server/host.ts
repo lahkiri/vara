@@ -58,7 +58,7 @@ import { readProjectInstructions } from '../core/project.js'
 /** What clients receive: engine events plus what only the host knows. */
 export type HostEvent =
   | EngineEvent
-  | { type: 'message'; author: { id: string; name: string; owner: boolean }; text: string; clientMsgId?: string }
+  | { type: 'message'; author: { id: string; name: string; owner: boolean }; text: string; /** Names of what was attached. */ files?: string[]; clientMsgId?: string }
   | { type: 'revoked' }
   /** The client missed events it can no longer get (host restarted, or it was away longer than the buffer): reload the session. */
   | { type: 'resync' }
@@ -302,6 +302,12 @@ function approvalView(r: ApprovalRequest): ApprovalRequest {
  */
 /** A folder that VARA made for this chat takes its uploads too; somebody's project does not get files put into it unasked. */
 const uploadsFolder = (s: Session): string | undefined => (s.config.startedIn ? s.config.cwd : undefined)
+
+/** The names in the blocks a message carries, for whoever shows it before reading the session again. */
+const filesOf = (blocks: string[]): { files?: string[] } => {
+  const names = blocks.map((b) => /^<(?:image|attachment|file)\b[^>]*? name="([^"<>]{1,200})"/.exec(b)?.[1] ?? 'file')
+  return names.length ? { files: names } : {}
+}
 
 export class VaraHost {
   private live = new Map<string, Live>()
@@ -1065,7 +1071,7 @@ export class VaraHost {
     const said = await this.withoutSecrets(p, input.message, input.keepSecrets)
     if (!said.ok) return said
     const typed = neutralize(said.value.trim())
-    if (!typed) return fail(400, 'write a message first')
+    if (!typed && !input.attachments?.length) return fail(400, 'write a message first')
     if (input.permissions !== undefined) {
       if (p.kind !== 'owner') return fail(403, 'only the owner can choose what a session may do without asking')
       if (!(PERMISSION_MODES as readonly string[]).includes(input.permissions)) return fail(400, `permissions must be one of: ${PERMISSION_MODES.join(', ')}`)
@@ -1078,7 +1084,7 @@ export class VaraHost {
     const mentioned = p.kind === 'owner' ? (await expandMentions(typed, folder, { dropped: false })).text : typed
     const claimed = this.claimUploads(p, input.attachments)
     if (!Array.isArray(claimed)) return claimed
-    const text = withBlocks(mentioned, claimed)
+    const text = withBlocks(mentioned || '(see the attached files)', claimed)
     const cfg = this.opts.config()
     // A guest limited to a model list starts on the first allowed model, not the owner's pick.
     const model = input.model ?? (p.kind === 'guest' && p.grant.modelPolicy === 'list' ? p.grant.allowedModels[0] : undefined) ?? cfg.provider.model
@@ -1113,7 +1119,7 @@ export class VaraHost {
     await saveSession(session)
     const live = this.adopt(session)
     if (p.kind === 'guest') this.enforceGrant(live, p, usage.usage)
-    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(input.clientMsgId ? { clientMsgId: input.clientMsgId } : {}) })
+    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...filesOf(claimed), ...(input.clientMsgId ? { clientMsgId: input.clientMsgId } : {}) })
     void this.run(live)
     return { ok: true, value: this.view(session, p) }
   }
@@ -1298,7 +1304,7 @@ export class VaraHost {
     const guestTurn = g && p.kind === 'guest' ? { id: p.id, name: p.name, mode: g.mode === 'plan' ? ('plan' as const) : ('build' as const) } : undefined
     // Others in a shared session must be able to tell who said what — the model too.
     const delivered = inOwnersShared ? `[from ${p.name}] ${message}` : message
-    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...(clientMsgId ? { clientMsgId } : {}) })
+    this.publish(live, { type: 'message', author: authorOf(p), text: typed, ...filesOf(claimed), ...(clientMsgId ? { clientMsgId } : {}) })
     const wasRunning = live.runner.isRunning
     live.runner.send(delivered, guestTurn)
     if (!wasRunning) void this.run(live)

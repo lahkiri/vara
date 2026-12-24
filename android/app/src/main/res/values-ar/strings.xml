@@ -123,8 +123,7 @@
     <string name="ap_edited">عدّلته أنت</string>
     <string name="ap_by_rule">بقاعدتك المحفوظة</string>
     <string name="pf_evidence">نجح %1$d من %2$d من الفحوص</string>
-    <string name="pf_decision">%1$s، انتظر %2$s، %3$s، %4$s، %5$s</string>
-    <string name="pf_waiting_now">%1$d موافقة بانتظارك الآن</string>
+    <string name="pf_waited">انتظر %1$s</string>
     <string name="edit_command">الأمر</string>
     <string name="edit_content">المحتوى</string>
     <string name="edit_new_text">النص الجديد</string>
@@ -504,12 +503,19 @@
     <string name="ag_chats_off">مطفأ</string>
     <string name="ag_chats_workspace">نفس مساحة العمل</string>
     <string name="ag_chats_all">كل المحادثات</string>
+    <string name="ag_chats_all_files">كل المحادثات وملفاتها</string>
+    <string name="ag_chats_body">هل يجوز للوكيل أن يقرأ محادثاتك الأخرى هنا وملفاتها؟ يسري هذا على كل محادثات هذا المضيف. الملفات للقراءة فقط، ولا تُقرأ الملفات الخاصة (المفاتيح و.env) أبدًا.</string>
+    <string name="ag_chats_saved">المحادثات الأخرى: %1$s</string>
+    <string name="ag_chat_files">وملفات تلك المحادثات أيضًا</string>
+    <string name="ag_chat_files_help">للقراءة فقط. ولا تُقرأ الملفات الخاصة (المفاتيح و.env) أبدًا.</string>
+    <string name="ag_own_folder">مجلد لكل محادثة جديدة</string>
+    <string name="ag_own_folder_help">تبقى ملفاتها منفصلة عن ملفات المحادثات الأخرى. عند إيقافه تعمل المحادثات الجديدة في المجلد المفتوح.</string>
     <string name="ag_verify">أمر التحقق</string>
     <string name="ag_verify_help">يُشغَّل قبل أن تنتهي المهمة، مثل npm test. فارغ = بلا أمر.</string>
     <string name="ag_cheap">نموذج أرخص</string>
     <string name="ag_cheap_help">يُستخدم للمحادثة والأسئلة والوكلاء الفرعيين. فارغ = دائماً نموذج الجلسة.</string>
     <string name="ag_browser">أداة المتصفح</string>
-    <string name="ag_browser_help">تتيح للوكيل قيادة متصفح معزول على ذلك الجهاز. كل موقع يحتاج موافقتك، ولا تُكتب كلمات المرور أبداً.</string>
+    <string name="ag_browser_help">متصفح خاص بـVARA، تشاهده وتتولاه متى شئت. توافق على كل موقع، ولا يكتب VARA كلمات المرور أبدًا.</string>
     <string name="ag_web">البحث في الويب</string>
     <string name="ag_web_help">يتيح للوكيل البحث في الإنترنت الحيّ. تُعامَل النتائج كنص غير موثوق.</string>
     <string name="ag_web_fetch">قراءة صفحات الويب</string>
@@ -1026,7 +1032,9 @@
     <string name="sp_add">أضاف</string>
     <string name="sp_delete">حذف</string>
     <string name="sp_run">شغّل</string>
-    <string name="sp_web">فتح</string>
+    <string name="sp_web">بحث في الويب عن</string>
+    <string name="sp_page">قرأ الصفحة</string>
+    <string name="sp_browser">في المتصفح:</string>
     <string name="sp_agents">عمل مع وكلاء</string>
     <string name="sp_ask">سألك</string>
     <string name="sp_running">يعمل</string>

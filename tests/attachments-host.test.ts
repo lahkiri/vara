@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { Provider, ProviderRequest, ProviderEvent } from '../src/llm/provider.js'
 import { DEFAULT_CONFIG } from '../src/config/config.js'
+import { sessionLog } from '../src/core/event-log.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
@@ -75,6 +76,17 @@ async function setup(model: string, agent: Partial<typeof DEFAULT_CONFIG.agent> 
 }
 
 describe('web attachments', () => {
+  it('a picture alone starts a chat, and whoever watches is told its name', async () => {
+    const t = await setup('gpt-4o')
+    const up = await t.call('/api/uploads', t.ownerToken, { raw: PNG, name: 'shot.png' })
+    const created = await t.call('/api/sessions', t.ownerToken, { json: { message: '', attachments: [up.body.id] } })
+    expect(created.status).toBe(200)
+    await t.waitIdle(created.body.id)
+    expect(t.provider.requests[0]!.messages.some((m) => m.images?.length)).toBe(true)
+    const said = sessionLog(created.body.id).recent().find((r) => r.event.type === 'message')
+    expect(said?.event).toMatchObject({ text: '', files: ['shot.png'] })
+    expect((await t.call('/api/sessions', t.ownerToken, { json: { message: '' } })).status).toBe(400)
+  })
   it('upload → create: a vision model receives the image block, and the transcript only holds a marker', async () => {
     const t = await setup('gpt-4o')
     const up = await t.call('/api/uploads', t.ownerToken, { raw: PNG, name: 'shot.png' })
