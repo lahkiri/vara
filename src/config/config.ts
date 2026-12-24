@@ -203,6 +203,8 @@ export const AgentSchema = z.object({
   /** Offer the `browser` tool: VARA's own browser, which the person can watch and take over. Every new site asks.
    *  Unset: on, except where an operator holds the settings (features.ts, browserOn). */
   browser: z.boolean().optional(),
+  /** The owner turned that switch. Until 0.9.2-beta.61 every saved file held `false`, though nobody had chosen it. */
+  browserSet: z.boolean().optional(),
   /** Offer the `desktop` tool (screen, mouse and keyboard). Off until the owner turns it on; still asks once per session. */
   desktop: z.boolean().default(false),
   /**

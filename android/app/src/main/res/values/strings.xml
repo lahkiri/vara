@@ -1510,4 +1510,13 @@
         <item quantity="one">%1$d open tab</item>
         <item quantity="other">%1$d open tabs</item>
     </plurals>
+    <string name="fx_outside_box">A copy of this project, in a container that cannot see your other files</string>
+    <string name="fx_outside_copy">A copy of this project. The program itself runs with the rights of your account</string>
+    <string name="fx_outside_net">Whatever this program connects to</string>
+    <string name="fx_outside_leaves">What it reads of the copy goes to the service it uses, under its own terms</string>
+    <string name="fx_outside_undo">Its changes: yes (Changes). What it used up or sent: no</string>
+    <string name="fx_touches_browser">VARA\'s own browser, with the sign-ins it keeps for that site</string>
+    <string name="fx_touches_clean_browser">A browser that is signed in nowhere</string>
+    <string name="fx_leaves_browser">What the agent types or presses there; sending, buying and deleting ask again</string>
+    <string name="fx_undo_browser">Close the browser at any time</string>
 </resources>

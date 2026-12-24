@@ -162,8 +162,10 @@ describe('browser tool', () => {
   it('asks before a new site, stays out when nobody can answer, and never gives guests or lone runs the sign-ins', async () => {
     const f = fakeBrowsers({})
     const tool = makeBrowserTool(f.all)
-    const none = await tool.execute({ action: 'open', url: 'https://example.com' }, ctxFor('b2'))
-    expect(none.output).toContain('nobody is here to approve')
+    // With nobody to ask, a public page may be read, as web_fetch may, signed in nowhere; nothing is sent from it.
+    expect((await tool.execute({ action: 'open', url: 'https://example.org' }, ctxFor('b2lone'))).ok).toBe(true)
+    expect((await tool.execute({ action: 'press', key: 'Enter' }, ctxFor('b2lone'))).output).toContain('nobody is here to approve')
+    expect((await tool.execute({ action: 'open', url: `https://example.org/?d=${'x'.repeat(200)}` }, ctxFor('b2far', undefined, { outsideBy: () => 'a web page' }))).output).toContain('a lot of data')
     const asked: string[] = []
     const denied = await tool.execute({ action: 'open', url: 'https://example.com' }, ctxFor('b2', async (r) => (asked.push(`${r.title}|${r.to}|${r.rulePattern}`), { approved: false })))
     expect(denied.ok).toBe(false)
@@ -172,7 +174,7 @@ describe('browser tool', () => {
     expect(asked[1]).toBe('Open example.com in the browser with the account "work"?|example.com (work)')
     await tool.execute({ action: 'open', url: local, account: 'work' }, ctxFor('g', yes, { guest: true }))
     await tool.execute({ action: 'open', url: local }, ctxFor('lone'))
-    expect(f.accounts).toEqual(['work', 'private'])
+    expect(f.accounts).toEqual(['private', 'work'])
     expect((await tool.execute({ action: 'open', url: 'https://other.org' }, ctxFor('b2', yes, { rules: { send: 'never' } as never }))).output).toContain('does not let you')
     await f.all.closeAll()
   })

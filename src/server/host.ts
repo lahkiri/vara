@@ -827,7 +827,7 @@ export class VaraHost {
     // A workspace shows its chats from every folder; only the owner has workspaces.
     const inWorkspace = p.kind === 'owner' && workspaceId ? workspaceId : undefined
     const known = p.kind === 'owner' ? new Set((await listWorkspaces()).map((w) => w.id)) : new Set<string>()
-    const all = (await this.summaries()).filter((r) => (inWorkspace ? r.workspaceId === inWorkspace : every || this.sameFolder(r.cwd, this.folder)))
+    const all = (await this.summaries()).filter((r) => (inWorkspace ? r.workspaceId === inWorkspace : every || this.sameFolder(r.cwd, this.folder) || (!!r.startedIn && this.sameFolder(r.startedIn, this.folder))))
     const rows = all.filter((r) => authorize(p, 'session.read', { id: r.id, ...(r.participant ? { participantId: r.participant.id } : {}), shared: r.shared }).ok)
     return {
       ok: true,

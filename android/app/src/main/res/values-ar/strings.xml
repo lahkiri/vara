@@ -1531,4 +1531,13 @@
         <item quantity="many">%1$d تبويبًا مفتوحًا</item>
         <item quantity="other">%1$d تبويب مفتوح</item>
     </plurals>
+    <string name="fx_outside_box">نسخة من هذا المشروع، داخل حاوية لا ترى بقية ملفاتك</string>
+    <string name="fx_outside_copy">نسخة من هذا المشروع. والبرنامج نفسه يعمل بصلاحيات حسابك</string>
+    <string name="fx_outside_net">كل ما يتصل به هذا البرنامج</string>
+    <string name="fx_outside_leaves">ما يقرؤه من النسخة يذهب إلى الخدمة التي يستعملها، وفق شروطها</string>
+    <string name="fx_outside_undo">تغييراته: نعم (التغييرات). وما استهلكه أو أرسله: لا</string>
+    <string name="fx_touches_browser">متصفح VARA نفسه، بتسجيل الدخول المحفوظ فيه لهذا الموقع</string>
+    <string name="fx_touches_clean_browser">متصفح غير مسجَّل في أي مكان</string>
+    <string name="fx_leaves_browser">ما يكتبه الوكيل أو يضغطه هناك؛ والإرسال والشراء والحذف تسأل من جديد</string>
+    <string name="fx_undo_browser">أغلق المتصفح في أي وقت</string>
 </resources>

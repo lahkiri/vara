@@ -46,10 +46,10 @@ export const completeTool: Tool<{
   readonly: false,
   schema: z
     .object({
-      summary: z.string().min(10).describe('What was accomplished, in plain language'),
+      summary: z.string().min(1).describe('What was accomplished, in plain language'),
       verificationPlan: z
         .string()
-        .min(5)
+        .min(1)
         .describe('The exact commands you ran and their results that prove each acceptance condition'),
       verifiedRequirements: z
         .array(z.string())

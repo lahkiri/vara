@@ -203,6 +203,8 @@ export async function loadSession(id: string): Promise<Session | null> {
 
 export interface SessionSummary {
   id: string
+  /** The folder it was started in, when it works in one of its own (security/wide-folders.ts). */
+  startedIn?: string
   updatedAt: string
   objective: string
   state: string
@@ -257,6 +259,7 @@ export async function listSessions(): Promise<SessionSummary[]> {
       state: session.state,
       kind: session.config.kind,
       cwd: session.config.cwd,
+      ...(session.config.startedIn ? { startedIn: session.config.startedIn } : {}),
       costUsd: session.usage.costUsd ?? null,
       unpricedCalls: session.usage.unpricedCalls ?? 0,
       modelCalls: session.usage.modelCalls ?? 0,

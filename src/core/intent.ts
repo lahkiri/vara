@@ -45,6 +45,8 @@ const ABOUT_AGENT = new RegExp(
   String.raw`^(?:who are you|what are you|what can you do|what do you do|are you (?:there|real|an? \w+)|how are you|how r u|what'?s up|whats up|من انت|من أنت|مين انت|شو تسوي|ماذا تستطيع|وش تقدر|كيف حالك|شلونك|كيفك)` + END,
   'i',
 )
+const WEB_WORDS = /\bbrowser\b|متصفح|براوزر|براوسر|https?:\/\/|(?:^|\s)(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|me|gov|edu|info|tn|eg|sa|ae)(?=[\s/?#:]|$)/i
+const ABOUT_ABILITIES = /\bwhat can you do\b|\b(?:your|vara'?s?) (?:features?|tools?|abilities|capabilities|settings?|version|limits?|skills?|permissions?)\b|\b(?:do|can) you (?:have|use|see|open|access)\b|(?:وش|ايش|إيش|شو|ماذا|ما)\s+(?:تقدر|تستطيع|عندك|مميزاتك|أدواتك|ادواتك|قدراتك)|مميزاتك|ادواتك|أدواتك|اعداداتك|إعداداتك|نسختك|صلاحياتك|هل (?:عندك|لديك|تقدر|تستطيع)/i
 /** A bare ping / test message. */
 const PING = /^(?:test(?:ing)?|ping|اختبار|\.+|؟+|\?+)$/i
 
@@ -107,6 +109,8 @@ export function classifyIntent(raw: string): IntentGuess {
   const n = wordCount(lower)
   const body = stripPolite(lower)
   const hasTaskVerb = TASK_VERBS.test(body)
+  // Something to look at on the web, or about VARA itself: never small talk, which has no tools to look with.
+  const looks = WEB_WORDS.test(lower) || ABOUT_ABILITIES.test(lower)
 
   if (PING.test(lower)) return { intent: 'chat', confidence: 'high', reason: 'ping / test message' }
 
@@ -117,7 +121,7 @@ export function classifyIntent(raw: string): IntentGuess {
 
   // Pure social messages — only when short, so "hello, please fix the bug"
   // still becomes a task below.
-  if (n <= 6 && (GREETING.test(lower) || THANKS.test(lower) || ABOUT_AGENT.test(lower)) && !hasTaskVerb) {
+  if (n <= 6 && (GREETING.test(lower) || THANKS.test(lower) || ABOUT_AGENT.test(lower)) && !hasTaskVerb && !looks) {
     return { intent: 'chat', confidence: 'high', reason: 'greeting / thanks / small talk' }
   }
 
@@ -147,6 +151,7 @@ export function classifyIntent(raw: string): IntentGuess {
   }
 
   // Short and no verb: a greeting, a typo, a test ping ("hellp", "ok").
+  if (looks) return { intent: 'question', confidence: 'low', reason: 'about the web or about VARA itself' }
   if (n <= 3 || text.length <= 14) return { intent: 'chat', confidence: 'low', reason: 'short message with no request' }
 
   // Long but unclear: answer and let the model ask — never start changing things.

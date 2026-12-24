@@ -18,7 +18,7 @@ import { readSymbolTool, repoMapTool, toolOutputTool } from './repo-tools.js'
 import { scrubAll } from '../security/redact.js'
 import { filterByPolicy, type ModePolicy } from '../core/modes.js'
 
-const ALL_TOOLS: Tool<never>[] = [
+export const ALL_TOOLS: Tool<never>[] = [
   readFileTool,
   listDirTool,
   globTool,
@@ -142,7 +142,7 @@ export function toolsFor(intent: ToolIntent, mode: 'plan' | 'build', set: ToolSe
   if (!opts.canManage) list = list.filter((t) => t.name !== 'github_connect')
   if (intent !== 'chat' && opts.extra?.length) {
     const readOnlyOnly = intent === 'question' || mode === 'plan'
-    list = [...list, ...opts.extra.filter((t) => !readOnlyOnly || t.readonly)]
+    list = [...list, ...opts.extra.filter((t) => !readOnlyOnly || t.readonly || t.anytime)]
   }
   return filterByPolicy(list, opts.policy)
 }

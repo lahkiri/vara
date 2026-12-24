@@ -449,7 +449,7 @@ export class Manager {
         if (agent) {
           n = { ...n, agent: { ...n.agent } }
           if (typeof agent['autoIntent'] === 'boolean') n.agent.autoIntent = agent['autoIntent']
-          if (typeof agent['browser'] === 'boolean') n.agent.browser = agent['browser']
+          if (typeof agent['browser'] === 'boolean') Object.assign(n.agent, { browser: agent['browser'], browserSet: true })
           if (typeof agent['desktop'] === 'boolean') n.agent.desktop = agent['desktop']
           const ws = agent['webSearch'] as Record<string, unknown> | undefined
           if (ws) {

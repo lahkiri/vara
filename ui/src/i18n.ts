@@ -1044,6 +1044,15 @@ const en = {
   ap_over: 'This request is over and nothing was run. Ask it to go on, and it will ask again.',
   fact_leaves: 'Leaves',
   fact_undo: 'Undo',
+  fx_touchesBrowser: 'VARA\'s own browser, with the sign-ins it keeps for that site',
+  fx_touchesCleanBrowser: 'A browser that is signed in nowhere',
+  fx_leavesBrowser: 'What the agent types or presses there; sending, buying and deleting ask again',
+  fx_undoBrowser: 'Close the browser at any time',
+  bk_title: 'This part of the page broke',
+  bk_help: 'Your work is safe: VARA goes on without the page. Try it again, or go back to the start.',
+  bk_again: 'Try again',
+  bk_home: 'Back to the start',
+  bk_copy: 'Copy what went wrong',
   fx_whyAsked: 'You asked: {q}',
   fx_leavesNothing: 'Nothing leaves this machine',
   fx_leavesText: 'What is written on this card',
@@ -2997,6 +3006,15 @@ const ar: Record<Key, string> = {
   ap_over: 'انتهى هذا الطلب ولم يُشغَّل شيء. اطلب منه أن يكمل ليسأل من جديد.',
   fact_leaves: 'يخرج',
   fact_undo: 'التراجع',
+  fx_touchesBrowser: 'متصفح VARA نفسه، بتسجيل الدخول المحفوظ فيه لهذا الموقع',
+  fx_touchesCleanBrowser: 'متصفح غير مسجَّل في أي مكان',
+  fx_leavesBrowser: 'ما يكتبه الوكيل أو يضغطه هناك؛ والإرسال والشراء والحذف تسأل من جديد',
+  fx_undoBrowser: 'أغلق المتصفح في أي وقت',
+  bk_title: 'تعطّل هذا الجزء من الصفحة',
+  bk_help: 'عملك محفوظ: VARA تكمل من دون الصفحة. جرّب من جديد، أو عد إلى البداية.',
+  bk_again: 'جرّب من جديد',
+  bk_home: 'العودة إلى البداية',
+  bk_copy: 'انسخ سبب العطل',
   fx_whyAsked: 'طلبت أنت: {q}',
   fx_leavesNothing: 'لا يخرج شيء من هذا الجهاز',
   fx_leavesText: 'ما هو مكتوب في هذه البطاقة',
@@ -3914,7 +3932,8 @@ const ar: Record<Key, string> = {
 const dictionaries: Record<Lang, Record<Key, string>> = { en, ar }
 
 export function translate(lang: Lang, key: Key, vars?: Record<string, string | number>): string {
-  let s = dictionaries[lang][key] ?? en[key]
+  // A word nobody wrote must not take the page down with it (a newer host can name things this page does not know).
+  let s = dictionaries[lang][key] ?? en[key] ?? String(key ?? '')
   // `[n? one; many]` picks a form by number: two in English; in Arabic one, two, three to ten, eleven and up.
   s = s.replace(/\[(\w+)\? ([^\]]*)\]/g, (_, v: string, forms: string) => {
     const f = forms.split('; ')

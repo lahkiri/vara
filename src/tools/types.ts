@@ -82,6 +82,8 @@ export interface Tool<A = unknown> {
   schema: z.ZodType
   /** True when the tool cannot change anything (allowed in plan mode). */
   readonly: boolean
+  /** Touches no file of the project and asks for itself before it sends anything: also offered while planning and answering. */
+  anytime?: boolean
   /** Raw JSON Schema for the arguments (MCP tools bring their own; zod is skipped). */
   jsonSchema?: Record<string, unknown>
   /** True for tools served by an MCP server. */

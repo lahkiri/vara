@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { GithubAccount } from '../github/account.js'
 import { pushedHere, type GithubBroker } from '../github/broker.js'
 import { connectGithub, forModel, forPerson, type GithubDone } from '../github/connect.js'
+import { fitArgs } from '../tools/fit-args.js'
 import { githubWish } from '../github/intent.js'
 import { browserOpen, browserWish } from '../browser/intent.js'
 import type {
@@ -1515,6 +1516,7 @@ export class Engine {
       mcp: this.mcpSummary?.() || undefined,
       ...(memoryText ? { memory: memoryText } : {}),
       ...(extra.some((t) => t.name === 'web_search' || t.name === 'web_fetch') && this.intent !== 'chat' ? { web: true } : {}),
+      ...(allowed.has('browser') ? { browser: { seen: !!this.options.openBrowser } } : {}),
       subagent: this.depth > 0,
       ...(disabledFeatures().has('subagents') ? { noDelegate: true } : { team: clampLimits(this.options.swarm?.()) }),
       ...(ctx.rules?.publish === 'ask' && ctx.approveCommand ? { publishAsks: true } : {}),
@@ -1739,6 +1741,19 @@ export class Engine {
         }
         parsed = repaired
       }
+
+      // What the model sent is checked against what the tool takes, once, for every tool: a field left out used to
+      // crash the run or show up as "undefined".
+      const fits = fitArgs(tool, parsed)
+      if (!fits.ok) {
+        const msg = `${call.name} was not run: ${fits.why}. Call it again with that put right.`
+        this.appendToolResult(call.id, call.name, false, msg)
+        this.emit({ type: 'tool_end', id: call.id, name: call.name, ok: false, output: msg })
+        turnTools.push(call.name)
+        turnAllOk = false
+        continue
+      }
+      parsed = fits.args
 
       const decision = authorize(tool, parsed, ctx)
       if (!decision.allowed) {
@@ -2222,6 +2237,9 @@ export class Engine {
       } catch {
         continue
       }
+      const fits = fitArgs(tool, args)
+      if (!fits.ok) continue
+      args = fits.args
       if (!authorize(tool, args, ctx).allowed) continue
       if (await this.tryDedupeRead(c.name, args, c.id)) continue
       todo.push({ id: c.id, tool, args })

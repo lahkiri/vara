@@ -3,8 +3,10 @@
  * the machine first. A miss is harmless (the model has the browser as a tool); only plain requests count.
  */
 const WISH = [
-  /(?:^|[^\p{L}])(?:open|start|launch|run|use|bring up|fire up|give me|get me|show me|i (?:want|need))\s+(?:(?:up|me|a|an|the|your|vara'?s|real|web|new|agent'?s)\s+){0,4}browser(?![\p{L}-])/iu,
+  /(?:^|[^\p{L}])(?:open|start|launch|run|use|bring up|fire up|give me|get me|show me|try(?: to)?(?: use)?|i (?:want|need))\s+(?:(?:up|me|a|an|the|your|vara'?s|real|web|new|agent'?s|using|use|open)\s+){0,4}browser(?![\p{L}-])/iu,
   /(?:^|[^\p{L}])(?:شغ?ّ?ل(?:ي|لي|وا|ولي)?|[اأإ]?فتح(?:ي|لي|يلي)?|تشغّ?ل(?:ي|لي)?|تفتح(?:ي|لي)?|[اأ]?بدأ|[اأ]?ستعمل(?:ي)?|[اأ]?ستخدم(?:ي)?|هات(?:ي)?|[اأ]بغ[ىي]|[اأ]بي|[اأ]ريد|بدي|عايز|حاب)\s+(?:(?:لي|لنا|الـ|تشغل|تفتح)\s+){0,2}(?:ال|بال)?(?:متصفح|براوزر|براوسر|browser)(?:ًا|ا|ك)?(?![\p{L}])/iu,
+  // The bare word, with or without what to open in it: "browser google".
+  /^(?:the |your |ال)?(?:browser|متصفح|براوزر)(?:ك)?(?=$|\s+(?:[\p{L}\d-]+\.)*[\p{L}\d-]+$)/iu,
 ]
 /** Something called browser in the work itself, or a no. */
 const NOT = /browser(?:'s)?[ -](?:console|dev ?tools|tests?|support|extension|plugin|cache|history|storage|bug|game|compat\w*|window size|api|agent|tab bar|error)|\bin (?:the|a|my|your) browser\b|\b(?:don'?t|do not|without|never)\b|لا ت|بدون|في المتصفح|بالمتصفح|كود المتصفح|إضافة متصفح/iu

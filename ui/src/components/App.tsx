@@ -13,6 +13,7 @@ import { FolderDialog, type FolderInfo } from './Folder'
 import { Help } from './Help'
 import { Join, SignIn } from './Misc'
 import { Palette } from './Palette'
+import { Broken } from './Broken'
 import { SessionPage } from './SessionPage'
 import { Settings, settingsTab } from './Settings'
 import { Sidebar, type Route } from './Sidebar'
@@ -437,7 +438,7 @@ function Shell({
         navOpen={navOpen}
         sessionsLoaded={sessionsLoaded}
         nav={({ onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} loaded={sessionsLoaded} route={route} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, recent: folder.recent, onPick: pickHere, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
-        renderSession={(id, role) => <SessionPage key={id} id={id} role={role} me={me} models={models} onChanged={reloadSessions} onToggleSidebar={toggle} go={setRoute} />}
+        renderSession={(id, role) => <Broken of={id}><SessionPage key={id} id={id} role={role} me={me} models={models} onChanged={reloadSessions} onToggleSidebar={toggle} go={setRoute} /></Broken>}
         page={
           <>
             {route.page === 'home' ? <Home me={me} models={models} sessions={sessions} loaded={sessionsLoaded} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} {...(owner && folder && me.features?.folder !== false ? { place: { ...folder, pick: pickHere, more: () => setPickFolder(true) } } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}

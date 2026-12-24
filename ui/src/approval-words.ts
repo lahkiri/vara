@@ -80,7 +80,6 @@ export function factText(f: NonNullable<PendingApproval['facts']>[number], t: T)
   if (f.key === 'whyAsked') return t('fx_whyAsked', { q: `\u2068${f.text.replace(/^You asked: /, '')}\u2069` })
   if (f.key && hasText(`fx_${f.key}`) && !['model', 'install', 'git'].includes(f.key)) return t(`fx_${f.key}` as Key)
   if (f.key === 'model') return t('fx_model', { m: `⁨${/now it is (.+)$/.exec(f.text)?.[1] ?? ''}⁩` })
-  if (f.label === 'touches' && f.key) return t(`fx_${f.key}` as Key)
   if (f.label === 'network' && f.key === 'install') return t('fx_network', { h: `⁨${f.text.split(', and whatever')[0]}⁩` })
   if (f.label === 'network' && f.key === 'git') return t('fx_git')
   return f.text
