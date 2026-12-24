@@ -7,7 +7,7 @@ import { sessionEngineLines } from '../core/cost-report.js'
 import { isWorkIntent } from '../core/intent.js'
 import { listSessions, type SessionSummary } from '../core/store.js'
 import type { ApprovalRequest, EngineEvent } from '../core/types.js'
-import { activeProviderName, contextSettingsFor, modelNow, visionFor } from '../config/providers.js'
+import { activeProviderName, chatConfig, chatModel, contextSettingsFor, visionFor } from '../config/providers.js'
 import { isChatModel } from '../llm/prove.js'
 import type { McpServerConfig } from '../mcp/client.js'
 import { scrubAll } from '../security/redact.js'
@@ -271,8 +271,8 @@ export class AcpAgent {
 
   private options(s: DrivenSession): unknown[] {
     const cfg = this.owner.config
-    const now = modelNow(cfg, s.session.config.model)
-    const models = [...new Set([now, ...Object.keys(cfg.providers[activeProviderName(cfg)]?.models ?? {}).filter(isChatModel)])]
+    const { provider, model: now } = chatModel(cfg, s.session.config)
+    const models = [...new Set([now, ...Object.keys(cfg.providers[provider]?.models ?? {}).filter(isChatModel)])]
     return [
       { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: s.session.config.mode, options: MODES.map((m) => ({ value: m.id, name: m.name, description: m.description })) },
       { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: now, options: models.map((m) => ({ value: m, name: m })) },
@@ -351,7 +351,7 @@ export class AcpAgent {
       x.titled = true
       this.update(s.id, { sessionUpdate: 'session_info_update', title: x.s.title })
     }
-    const c = contextStatus(s, contextSettingsFor(this.owner.config, s.config.model ?? this.owner.config.provider.model))
+    const c = contextStatus(s, contextSettingsFor(chatConfig(this.owner.config, s.config), s.config.model ?? this.owner.config.provider.model))
     this.update(s.id, { sessionUpdate: 'usage_update', used: Math.min(estimateSessionTokens(s), c.windowTokens), size: c.windowTokens, ...(s.usage.costUsd !== null && !s.usage.costPartial ? { cost: { amount: s.usage.costUsd, currency: 'USD' } } : {}) })
   }
 

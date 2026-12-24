@@ -34,7 +34,7 @@ export const COMMANDS: CommandDef[] = [
   { name: '/providers', group: 'models', description: 'Add providers, fetch models, test them (green = works)' },
   { name: '/provider', group: 'models', args: '<name> [model]', description: 'Switch provider', needsArgs: true },
   { name: '/model', group: 'models', args: '[model-id]', description: 'Switch model (no argument: pick from a list)', needsArgs: false },
-  { name: '/models', group: 'models', description: 'Models of the current provider with status and context' },
+  { name: '/models', group: 'models', description: 'Models of every provider, with status and context' },
   { name: '/context', group: 'models', description: 'Context window, usage estimate and source' },
   { name: '/settings', group: 'interface', description: 'Theme, side panel, budgets, context, skills…', hint: 'Ctrl+O' },
   { name: '/theme', group: 'interface', args: '<name>', description: 'Switch the color theme', needsArgs: true },

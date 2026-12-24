@@ -19,6 +19,21 @@ class ManageApiTest {
         {"name":"local","label":"local","type":"openai","baseUrl":"http://192.168.1.5:11434/v1","keyless":true,"key":"none","active":false,"models":[{"id":"qwen3:8b","status":"failed","statusDetail":"connection refused","active":false,"contextTokens":64000,"contextOrigin":"assumed","maxOutputTokens":8192,"thinking":{"levels":["off","low","high"],"level":"low","note":""}}]}],
         "presets":[{"name":"openai","label":"OpenAI","type":"openai","baseUrl":"https://api.openai.com/v1","keyless":false,"note":"platform.openai.com/api-keys","added":true},{"name":"anthropic","label":"Anthropic","type":"anthropic","baseUrl":"https://api.anthropic.com","keyless":false,"note":"console.anthropic.com/settings/keys","added":false}]}"""
 
+    /** Every provider that can answer is offered; only a model of another one than the default names its provider. */
+    @Test fun offersEveryProvidersModelsForANewSession() {
+        val list = hostModels(JSONObject("""{"provider":"one","current":"a","allowed":["a","b"],"providers":[{"name":"one","label":"One","models":["a","b"]},{"name":"two","label":"Two","models":["a","x/y"]}]}"""))
+        assertEquals(listOf("One", "One", "Two", "Two"), list.map { it.hint })
+        assertEquals(listOf("a", "b"), list.take(2).map { it.id })
+        assertEquals("""{"model":"a"}""", JSONObject().putModel(list[0].id).toString())
+        val other = JSONObject().putModel(list[3].id)
+        assertEquals("two", other.getString("provider"))
+        assertEquals("x/y", other.getString("model"))
+        assertEquals(4, list.map { it.id }.distinct().size)
+        // An older VARA names only the default one's.
+        assertEquals(listOf("a", "b"), hostModels(JSONObject("""{"provider":"one","allowed":["a","b"]}""")).map { it.id })
+        assertTrue(hostModels(JSONObject("""{"provider":"one","allowed":"any"}""")).isEmpty())
+    }
+
     @Test fun readsTheHostsProviderList() {
         val p = ManageParse.providers(JSONObject(real))
         assertEquals("openai", p.activeName)

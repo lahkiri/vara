@@ -134,6 +134,55 @@ describe('a dropped connection is not the end of the work', () => {
   })
 })
 
+describe('a chat that grew too long for the model goes on', () => {
+  /** A provider with a real window that counts two characters a token (Arabic, Chinese), and says it in its own words. */
+  class Small extends Script {
+    refused = 0
+    constructor(steps: Step[], private window: number, private usage = false) { super(steps) }
+    async *chat(req: ProviderRequest): AsyncIterable<ProviderEvent> {
+      const weight = Math.ceil((JSON.stringify(req.messages).length + req.system.length + JSON.stringify(req.tools).length) / 2)
+      if (weight > this.window) {
+        this.refused++
+        yield { type: 'error', message: 'Model error 400 (upstream_error): Prompt exceeds max length' }
+        return
+      }
+      for await (const e of super.chat(req)) yield e.type === 'done' && this.usage ? { ...e, usage: { inputTokens: weight, outputTokens: 5, cachedInputTokens: null, cacheWriteTokens: null, reasoningTokens: null, source: 'provider' } as never } : e
+    }
+  }
+  /** What building a site leaves behind: whole files inside the calls that wrote them. */
+  const written = (files: number): Session => {
+    const s = session()
+    for (let i = 0; i < files; i++) {
+      s.transcript.push({ role: 'assistant', content: '', toolCalls: [{ id: `w${i}`, name: 'write_file', arguments: JSON.stringify({ path: `page${i}.html`, content: 'سطر '.repeat(2_000) }) }], at: 't' })
+      s.transcript.push({ role: 'tool', content: '[OK] written', toolCallId: `w${i}`, toolName: 'write_file', at: 't' })
+    }
+    return s
+  }
+  it('after "Prompt exceeds max length", also when the weight is in files it wrote', async () => {
+    const s = written(40)
+    const p = new Small([call('a', 'list_dir', { path: '.' })], 100_000)
+    await new Engine({ session: s, provider: p, reconnectMs: 1 }).run()
+    expect(p.refused).toBeGreaterThan(0)
+    expect(s.state).toBe('waiting_user')
+    // Nothing was lost from the chat itself, and every call still is an object with its path.
+    const calls = p.requests.at(-1)!.messages.flatMap((m) => m.toolCalls ?? [])
+    expect(calls.length).toBeGreaterThan(30)
+    for (const c of calls) expect(typeof JSON.parse(c.arguments)).toBe('object')
+    expect(s.transcript.filter((m) => m.toolCalls?.[0]?.arguments.length! > 5_000).length).toBe(40)
+  })
+  it('and once it knows what a request really weighs, it is not refused at all', async () => {
+    const s = written(3)
+    const steps = Array.from({ length: 40 }, (_, i) => call(`n${i}`, 'write_file', { path: `n${i}.md`, content: 'كلمة '.repeat(1_500) }))
+    const p = new Small(steps, 126_000, true)
+    s.config.budget = { maxTurns: 0, maxDurationMs: 0, maxModelCalls: 0 }
+    s.config.permissions = 'bypass'
+    await new Engine({ session: s, provider: p, reconnectMs: 1 }).run()
+    expect(p.requests.length).toBeGreaterThan(40)
+    expect(s.tokenScale).toBeGreaterThan(1.5)
+    expect(p.refused).toBe(0)
+  })
+})
+
 describe('better defaults reach people who have VARA already', () => {
   it('moves values that are exactly the old defaults, and nothing a person chose', () => {
     const old: VaraConfig = { ...DEFAULT_CONFIG, context: { ...DEFAULT_CONFIG.context, toolOutputChars: 6000 }, budgets: { ...DEFAULT_CONFIG.budgets, task: { maxTurns: 60, maxDurationMs: 3_600_000, maxModelCalls: 300 } } }

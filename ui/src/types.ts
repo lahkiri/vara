@@ -61,7 +61,10 @@ export interface ModelsInfo {
   sees?: string[]
   provider: string
   current: string
+  /** The default provider's models. */
   allowed: string[] | 'any'
+  /** Owner only: every provider that can answer, the default one first. */
+  providers?: Array<{ name: string; label: string; models: string[] }>
 }
 
 export interface SessionSummary {
@@ -298,6 +301,8 @@ export interface SessionView {
   /** Every mode this person may switch the session to. */
   modeChoices: string[]
   model?: string
+  /** Owner only: the provider that model is asked from. */
+  provider?: string
   intent?: string
   shared: boolean
   participant?: { id: string; name: string }

@@ -1,4 +1,4 @@
-import { useContext, type ReactNode } from 'react'
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { LangContext, useT, type Key } from '../i18n'
 import { useResource, type LiveEvent } from '../hooks'
 import type { WorkTab } from '../layout'
@@ -50,7 +50,7 @@ function CostTab({ view, insights }: { view: SessionView; insights: Insights | n
   return (
     <div className="proof">
       <h1 className="num">{cost ?? t('co_unknown')}</h1>
-      <p className="t2">{cost === null && u.modelCalls > 0 ? t('costUnknownHelp') : t('co_sub', { n: u.modelCalls })}</p>
+      <p className="t2">{cost === null && u.modelCalls > 0 ? t(u.inputTokens !== null || c?.inputTokens ? 'co_noPrice' : 'costUnknownHelp') : t('co_sub', { n: u.modelCalls })}</p>
       <Part title={t('co_tokens')}>
         {kv([[t('tokensIn'), formatTokens(u.inputTokens)], ...(c?.cachedTokens ? [[t('tokensCached'), formatTokens(c.cachedTokens)] as [string, ReactNode]] : []), [t('tokensOut'), formatTokens(u.outputTokens)], [t('co_toolCalls'), u.toolCalls]])}
       </Part>
@@ -127,6 +127,16 @@ export interface WorkProps {
 const LABEL: Record<WorkTab, Key> = { proof: 'tab_proof', changes: 'tab_changes', terminal: 'tab_terminal', preview: 'tab_preview', browser: 'tab_browser', files: 'tab_files', agents: 'tab_agents', cost: 'tab_cost', tools: 'tab_tools', log: 'tab_log' }
 
 /** The tabs over the work, and in one column over the conversation too. The rarely needed ones live under More. */
+/** How many tabs from the start fit in `room`, when the chosen one (if it is further back) needs its place too. */
+export function fitting(widths: number[], room: number, chosen: number, chosenWidth: number): number {
+  if (room <= 0) return widths.length
+  for (let n = widths.length; n > 1; n--) {
+    const used = widths.slice(0, n).reduce((a, b) => a + b, 0) + (chosen < 0 || chosen >= n ? chosenWidth : 0)
+    if (used <= room) return n
+  }
+  return 1
+}
+
 export function WorkTabs(p: WorkProps) {
   const t = useT()
   const { lang } = useContext(LangContext)
@@ -137,8 +147,27 @@ export function WorkTabs(p: WorkProps) {
   const usage = lang === 'ar' ? 'الاستهلاك' : 'Usage'
   const main: WorkTab[] = ['proof', 'changes', ...(agents && !simple ? (['agents'] as WorkTab[]) : []), 'terminal', ...(mine ? (['preview', ...(p.browser ? ['browser'] : []), 'files'] as WorkTab[]) : [])]
   const rest: WorkTab[] = [...(simple || agents ? [] : (['agents'] as WorkTab[])), 'cost', ...(p.tools && !simple ? (['tools'] as WorkTab[]) : []), ...(simple ? [] : (['log'] as WorkTab[]))]
-  // In one column there is room for three; the chosen one always shows.
-  const cut = p.talk ? 2 : main.length
+  // In one column there is room for three; elsewhere as many as fit the panel (their widths are measured, languages and
+  // panel sizes differ). The chosen one always shows; the rest are under More.
+  const bar = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState<{ room: number; tabs: Partial<Record<WorkTab, number>> }>({ room: 0, tabs: {} })
+  useLayoutEffect(() => {
+    const el = bar.current
+    if (!el || p.talk) return
+    const measure = (): void =>
+      setSize((was) => {
+        const tabs = { ...was.tabs }
+        for (const b of el.querySelectorAll<HTMLElement>('[id^="wtab-"]')) tabs[b.id.slice(5) as WorkTab] = b.offsetWidth
+        // Kept free: the More button, the button that hides the panel, the bar's own padding.
+        const now = { room: el.clientWidth - 130, tabs }
+        return JSON.stringify(now) === JSON.stringify(was) ? was : now
+      })
+    measure()
+    const seen = new ResizeObserver(measure)
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [!!p.talk, agents, lang, p.tab, p.view.proof?.total, p.changes?.files.length])
+  const cut = p.talk ? 2 : fitting(main.map((x) => size.tabs[x] ?? 0), size.room, main.indexOf(p.tab), size.tabs[p.tab] ?? 0)
   let shown = main.slice(0, cut)
   let more = [...main.slice(cut), ...rest]
   if (!shown.includes(p.tab) && (!p.talk || !p.talk.on)) ((shown = [...shown, p.tab]), (more = more.filter((x) => x !== p.tab)))
@@ -165,7 +194,7 @@ export function WorkTabs(p: WorkProps) {
     setTimeout(() => document.getElementById(`wtab-${next}`)?.focus(), 0)
   }
   return (
-    <div className="tabs">
+    <div className="tabs" ref={bar}>
       <div className="tablist" role="tablist" aria-label={t('wb_work')} onKeyDown={onKey}>
         {p.talk ? <button role="tab" aria-selected={p.talk.on} className={`tab${p.talk.on ? ' on' : ''}`} onClick={p.talk.show}>{t('tab_session')}</button> : null}
         {shown.map((x) => (

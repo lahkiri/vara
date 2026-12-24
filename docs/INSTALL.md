@@ -27,7 +27,7 @@ The packages bring all they need: no Node.js, no administrator rights. Two progr
 | Go on with the last session in this folder | `vara -c` |
 | Run one task without an interface | `vara run "fix the failing test" --verify "npm test"` |
 | Use it from your phone | `vara ui --lan`, then Settings → Devices |
-| Update, or go back one version | `vara update`, `vara update --rollback` |
+| Update, or go back one version | Settings → About and updates, or `vara update`, `vara update --rollback` |
 | See every command | `vara help`, or the [reference](REFERENCE.md) |
 
 Your settings, sessions and encrypted keys are in the `.vara` folder of your home folder. To remove VARA, see [the front page](../README.md#get-it).

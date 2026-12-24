@@ -1,3 +1,4 @@
+import { argumentsForHistory, jsonBody } from './arguments.js'
 import type { Provider, ProviderConfig, ProviderEvent, ProviderRequest, AssistantTurn } from './provider.js'
 import { readSSE } from './sse.js'
 import { anthropicThinkingPlan } from './capabilities.js'
@@ -77,13 +78,7 @@ export function anthropicProvider(config: ProviderConfig): Provider {
           if (plan.replayReasoning && m.reasoning?.length) blocks.push(...(m.reasoning as Array<Record<string, unknown>>).filter((b) => b['type'] !== 'open_thinking'))
           if (m.content) blocks.push({ type: 'text', text: m.content })
           for (const call of m.toolCalls) {
-            let input: unknown = {}
-            try {
-              input = JSON.parse(call.arguments || '{}')
-            } catch {
-              input = {}
-            }
-            blocks.push({ type: 'tool_use', id: call.id, name: call.name, input })
+            blocks.push({ type: 'tool_use', id: call.id, name: call.name, input: JSON.parse(argumentsForHistory(call.arguments)) as unknown })
           }
           const prev = anthropicMessages[anthropicMessages.length - 1]
           if (prev && prev.role === 'assistant') {
@@ -180,7 +175,7 @@ export function anthropicProvider(config: ProviderConfig): Provider {
               'anthropic-version': '2023-06-01',
               ...(plan.betas.length ? { 'anthropic-beta': plan.betas.join(',') } : {}),
             },
-            body: JSON.stringify(body),
+            body: jsonBody(body),
             signal: patience.signal,
           })
         } catch (err) {

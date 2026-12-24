@@ -1,4 +1,5 @@
 import type { VaraConfig } from '../config/config.js'
+import { activeProviderName } from '../config/providers.js'
 import { createProvider, type Provider } from '../llm/provider.js'
 import { resolveApiKey } from '../runtime.js'
 import { normaliseTarget, type RouterSettings } from './router.js'
@@ -52,10 +53,15 @@ export function providerByName(config: VaraConfig, name: string): Provider | und
 }
 
 /** Everything the cost engine needs from the engine options, in one spread. */
-export function costExtras(config: () => VaraConfig): Pick<EngineOptions, 'router' | 'providerFor' | 'meter' | 'limits' | 'costSettings'> {
+export function costExtras(config: () => VaraConfig): Pick<EngineOptions, 'router' | 'providerFor' | 'priceOf' | 'meter' | 'limits' | 'costSettings'> {
   return {
     router: () => routerFromConfig(config()),
     providerFor: (name) => providerByName(config(), name),
+    priceOf: (model) => {
+      const c = config()
+      const price = c.providers[activeProviderName(c)]?.models[model]?.price
+      return price ? { id: model, providerId: 'openai-compatible', pricing: { inputPer1M: price.input, outputPer1M: price.output, ...(price.cached !== undefined ? { cachedInputPer1M: price.cached } : {}) } } : undefined
+    },
     meter: sharedMeter(),
     limits: () => limitsFromConfig(config()),
     costSettings: () => {

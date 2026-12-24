@@ -35,10 +35,10 @@ object Thinking {
         if (type == "anthropic") return when (claudeStyle(id)) { null -> emptyList(); "always-on" -> ON; else -> FULL }
         if (openRouter(baseUrl)) return when {
             reasons == false -> emptyList()
-            reasons == true || Regex("""(o[134](-|$)|gpt-5|claude-(3[-.]7|(sonnet|opus|haiku)-[4-9])|gemini-2\.5|deepseek-r1|qwen3|grok-[34]|reasoner|thinking)""").containsMatchIn(id) -> FULL
+            reasons == true || Regex("""(o[134](-|$)|gpt-[5-9]|claude-(3[-.]7|(sonnet|opus|haiku)-[4-9])|gemini-2\.5|deepseek-r1|qwen3|grok-[34]|reasoner|thinking)""").containsMatchIn(id) -> FULL
             else -> emptyList()
         }
-        if (Regex("""(^|/)(o[134](-|$)|gpt-5)""").containsMatchIn(id)) return ON
+        if (Regex("""(^|/)(o[134](-|$)|gpt-[5-9])""").containsMatchIn(id)) return ON
         if (gemini(baseUrl) && id.contains("gemini-2.5")) return FULL
         return emptyList()
     }

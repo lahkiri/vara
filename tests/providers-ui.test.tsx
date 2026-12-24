@@ -2,7 +2,7 @@ import React from 'react'
 import { render, cleanup } from 'ink-testing-library'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
-import { ensureProviders } from '../src/config/providers.js'
+import { addCustomProvider, addModel, ensureProviders } from '../src/config/providers.js'
 import { ProviderManager, type ManagerDeps } from '../src/tui/providers.js'
 
 afterEach(() => cleanup())
@@ -89,6 +89,23 @@ describe('ProviderManager', () => {
     await vi.waitFor(() => expect(onChange).toHaveBeenCalled())
     expect(onChange.mock.calls.at(-1)![0].providers.openai.models['gpt-4o']).toMatchObject({ contextWindow: 64_000, contextSource: 'manual' })
     await vi.waitFor(() => expect(lastFrame()).toContain('64k, set by you'))
+    unmount()
+  })
+
+  it('/model lists every provider with a key, the one in use first, and uses the one the row belongs to', async () => {
+    let two = addModel(addCustomProvider(cfg, { name: 'second', type: 'openai', baseUrl: 'https://second.test/v1' }), 'second', 'alpha-first')
+    two = addModel(addCustomProvider(two, { name: 'locked', type: 'openai', baseUrl: 'https://locked.test/v1' }), 'locked', 'never-shown')
+    const { lastFrame, stdin, onUse, unmount } = await mount({ initial: 'models', config: two, deps: deps({ keyState: async (e) => (e.baseUrl.includes('locked') ? 'none' : 'vault') }) })
+    await vi.waitFor(() => expect(lastFrame()).toContain('alpha-first'))
+    const f = lastFrame()!
+    expect(f).toContain('Models, all providers')
+    expect(f.indexOf('gpt-4o')).toBeLessThan(f.indexOf('alpha-first'))
+    expect(f).not.toContain('never-shown')
+    stdin.write('\u001B[B')
+    await settle()
+    stdin.write('\r')
+    await vi.waitFor(() => expect(onUse).toHaveBeenCalled())
+    expect(onUse.mock.calls[0]![0].provider).toMatchObject({ name: 'second', model: 'alpha-first' })
     unmount()
   })
 

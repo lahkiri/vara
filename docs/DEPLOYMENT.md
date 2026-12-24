@@ -200,7 +200,7 @@ It checks: settings parse, the data folder is writable, the work folder exists, 
 ## 11. Upgrades, backups, stopping
 
 - **Backup:** copy `VARA_HOME` while the host is stopped. On Linux the vault's key is a `0600` file *inside* it, so one copy restores everything; on Windows/macOS the key is bound to the user account and does not move to another machine (re-enter the secrets there).
-- **Upgrade:** packaged install: `vara update` then restart the service. A service from §6: its step 1 again, then restart it. Docker: `git pull && docker compose up -d --build` in `deploy/`; the data volume is kept.
+- **Upgrade:** packaged install: Settings → About and updates (it restarts itself, under the same process id), or `vara update` then restart the service. The page can only do it when the service may write to VARA's folder. A service from §6: its step 1 again, then restart it. Docker: `git pull && docker compose up -d --build` in `deploy/`; the data volume is kept.
 - **Stop:** `SIGTERM`/`SIGINT` (systemd, `docker stop`, `Ctrl+C`): running agents are paused and saved, the public link is closed, connections are dropped. A second signal exits at once. A step that hangs is abandoned after 8 s and the exit code is 1.
 
 ## 12. What was verified, and what was not

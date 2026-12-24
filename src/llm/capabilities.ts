@@ -55,14 +55,14 @@ export function thinkingSupport(ref: ModelRef): ThinkSupport | null {
 
   if (base.includes('openrouter.ai')) {
     if (ref.reasoningHint === false) return null
-    if (ref.reasoningHint || /(o[134](-|$)|gpt-5|claude-(3[-.]7|(sonnet|opus|haiku)-[4-9])|gemini-2\.5|deepseek-r1|qwen3|grok-[34]|reasoner|thinking)/.test(id)) {
+    if (ref.reasoningHint || /(o[134](-|$)|gpt-[5-9]|claude-(3[-.]7|(sonnet|opus|haiku)-[4-9])|gemini-2\.5|deepseek-r1|qwen3|grok-[34]|reasoner|thinking)/.test(id)) {
       return { levels: ['off', 'low', 'medium', 'high'], default: 'off', mechanism: 'openrouter', note: 'reasoning effort via OpenRouter' }
     }
     return null
   }
 
   // OpenAI reasoning families.
-  if (/(^|\/)(o[134](-|$)|gpt-5)/.test(id)) {
+  if (/(^|\/)(o[134](-|$)|gpt-[5-9])/.test(id)) {
     return { levels: ['low', 'medium', 'high'], default: 'medium', mechanism: 'effort', note: 'reasoning effort' }
   }
   // Gemini through its OpenAI-compatible endpoint.
@@ -125,7 +125,7 @@ export function visionSupport(ref: ModelRef): boolean {
   const id = ref.model.toLowerCase()
   if (ref.type === 'anthropic') return /claude-(3|[a-z]+-[3-9]|[4-9])/.test(id)
   if (/(^|[/:-])(vision|vl|llava|pixtral|minicpm-v|moondream|bakllava)([/:.\d-]|$)|llama-?3\.2-(11|90)b|qwen\d*(\.\d+)?-?vl|gemma-?3(?!n)|internvl/.test(id)) return true
-  if (/(^|\/)(gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-5|chatgpt-4o|o1(?!-mini|-preview)|o3(?!-mini)|o4)/.test(id)) return true
+  if (/(^|\/)(gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-4-vision|gpt-[5-9]|chatgpt-4o|o1(?!-mini|-preview)|o3(?!-mini)|o4)/.test(id)) return true
   if (/(^|\/)gemini/.test(id)) return true
   if (/claude-(3|[a-z]+-[3-9]|[4-9])/.test(id)) return true
   if (/(^|\/)(grok-(2-vision|4|vision)|mistral-(medium|small)-(3|2506)|llama-4|pixtral)/.test(id)) return true

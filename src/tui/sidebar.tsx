@@ -6,7 +6,7 @@ import type { ContextStatus } from '../core/context.js'
 import { formatTokens } from '../core/context.js'
 import { modeLabel } from '../core/modes.js'
 import { formatUsd } from '../llm/cost.js'
-import { activeProviderName } from '../config/providers.js'
+import { chatModel } from '../config/providers.js'
 import { percentBar } from './format.js'
 import { truncate } from './entries.js'
 import { glyph, theme } from './theme.js'
@@ -97,7 +97,7 @@ export function Sidebar({
       {sections.session ? (
         <Section title="Session">
           <Text wrap="truncate-end">{modeLabel(session.config).replace(/^./, (x) => x.toUpperCase())}, {session.usage.turns} turn{session.usage.turns === 1 ? '' : 's'}</Text>
-          <Text color={theme.soft} wrap="truncate-end">{session.config.model ?? config.provider.model}, {activeProviderName(config)}</Text>
+          <Text color={theme.soft} wrap="truncate-end">{session.config.model ?? config.provider.model}, {chatModel(config, session.config).provider}</Text>
           {think || mcpReady ? (
             <Text color={theme.muted} wrap="truncate-end">{[think ? (think === 'off' ? 'thinking off' : `thinks ${think}`) : '', mcpReady ? `${mcpReady} outside tools` : ''].filter(Boolean).join(', ')}</Text>
           ) : null}

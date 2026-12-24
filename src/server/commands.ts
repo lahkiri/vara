@@ -5,17 +5,18 @@ import { join } from 'node:path'
 import { loadConfig, persistConfig, type VaraConfig } from '../config/config.js'
 import { ensureProviders } from '../config/providers.js'
 import { hostDir, VARA_HOME } from '../config/paths.js'
-import { VERSION } from '../version.js'
+import { REPO_URL, VERSION } from '../version.js'
 import { isLoopback, makeLogger, makeShutdown, parseServeSettings, resolveOwnerAuth, type Env } from './daemon.js'
 import { ensureStore } from '../core/store.js'
 import { OwnerDesk } from '../core/owner-desk.js'
 import { buildProvider, keySource, resolveApiKey } from '../runtime.js'
+import { SelfUpdate, startAgain, takeRestarted, type Restarted } from '../update/self-update.js'
 import { checkModel, discoverModels, mapLimit } from '../llm/discovery.js'
 import { deleteSecret, listSecrets, setSecret } from '../security/vault.js'
 import { registerSecret } from '../security/redact.js'
 import type { Provider } from '../llm/provider.js'
 import { sweepStaging } from '../core/attachments.js'
-import { checkForUpdate, type UpdateNotice } from '../update/updater.js'
+import { checkForUpdate, runUpdate, type UpdateNotice } from '../update/updater.js'
 import { Manager } from './manage.js'
 import type { HostStatus } from '../core/systeminfo.js'
 import { McpHub } from '../mcp/hub.js'
@@ -108,8 +109,10 @@ export interface ServeHooks {
  */
 export async function serveCommand(args: string[], open: boolean, hooks: ServeHooks = {}): Promise<void> {
   const env = hooks.env ?? process.env
+  // This process may be the new version of a host that restarted itself (Settings → Updates): pages are open already.
+  const again = hooks.env ? null : takeRestarted()
   // At a terminal with nothing said about exposure: ask, instead of silently listening where a VPS cannot be reached.
-  if (!hooks.env && process.stdin.isTTY && process.stdout.isTTY && !exposureDecided(args, env)) args = [...args, ...exposureArgs(await askExposure())]
+  if (!again && !hooks.env && process.stdin.isTTY && process.stdout.isTTY && !exposureDecided(args, env)) args = [...args, ...exposureArgs(await askExposure())]
   const settings = parseServeSettings(args, env, { daemon: !open })
   const { port, publicHost, cwd, daemon } = settings
   const lan = !isLoopback(settings.bind)
@@ -136,7 +139,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     } else {
       throw new Error(
         `${(err as Error).message}\n` +
-          `Give the host a model key before it starts: export ${key || 'the provider key variable'} (or run \`vara secret set ${config.provider.apiKeySecret || 'NAME'}\` / \`vara setup\` once with the same VARA_HOME).`,
+          `Give the host a model key before it starts${key ? '' : ' (OPENAI_API_KEY, ANTHROPIC_API_KEY or the like is enough)'}: export ${key || 'the provider key variable'} (or run \`vara secret set ${config.provider.apiKeySecret || 'NAME'}\` / \`vara setup\` once with the same VARA_HOME).`,
       )
     }
   }
@@ -177,7 +180,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
       deps: { channel: config.updates.channel },
     }).then((n) => {
       if (n && n.latest !== updateNotice?.latest)
-        say(daemon ? `a new VARA is available: ${n.latest} (this is ${n.current}); update with: vara update` : `\nA new VARA is available: ${n.latest} (you have ${n.current}). Update with: vara update`)
+        say(daemon ? `a new VARA is available: ${n.latest} (this is ${n.current}); update in Settings → About and updates, or with: vara update` : `\nA new VARA is available: ${n.latest} (you have ${n.current}). Update in Settings → About and updates, or with: vara update`)
       updateNotice = n
     })
     // Re-read the interval each round, so a change in Settings applies without a restart.
@@ -204,7 +207,21 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     }
   }
   const gateway = hostGateway(host, () => config, (l) => say(l))
+  let leave: ((r: Restarted) => void) | null = null
+  const selfUpdate = new SelfUpdate({
+    channel: () => config.updates.channel,
+    managed: () => disabledFeatures(env).has('expert'),
+    busy: () => ({ chats: host.working(), publicLink: !!sharing?.current() }),
+    newer: () => updateNotice,
+    look: async () => {
+      const r = await runUpdate({ apply: false }, { channel: config.updates.channel })
+      updateNotice = r.status === 'available' ? { current: r.current, latest: r.latest, url: `${REPO_URL}/releases/tag/v${r.latest}` } : null
+    },
+    restart: () => leave?.({ port: server.port, ...(reach?.status().lan.state === 'on' && !lan ? { lan: true } : {}) }),
+    log: say,
+  })
   const manager = new Manager({
+    selfUpdate,
     gateway,
     // The app's Scheduling screen runs a job with the config and provider this host has right now.
     scheduleRun: (job) => runJob(job, config, provider),
@@ -256,7 +273,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   // `vara ui` is a local convenience: if 7777 is taken (a second window, another checkout), move to the
   // next free port instead of refusing to start. An explicit --port / VARA_PORT is obeyed exactly.
   const portPinned = args.includes('--port') || Boolean(env['VARA_PORT']?.trim())
-  let listeningPort = port
+  let listeningPort = again?.port ?? port
   for (let attempt = 0; ; attempt++) {
     try {
       server = await startServer({
@@ -378,7 +395,8 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   }
   if (wantShare && !disabled.has('tunnel')) await startShare(sharing, args, access, prepare, missing)
   else if (wantShare) say('Public links are turned off on this host: --share was ignored.')
-  if (open && ownerUrl) openBrowser(ownerUrl)
+  if (open && ownerUrl && !again) openBrowser(ownerUrl)
+  if (again?.lan && !lan) await reach.openLan().catch((e: Error) => say(`could not open the local network again: ${e.message}`))
   hooks.onReady?.({ port: server.port, baseUrl, ...(ownerUrl ? { ownerUrl } : {}), ...(auth?.oneTimeToken ? { oneTimeToken: auth.oneTimeToken } : {}) })
 
   // Telegram: starts now if it is switched on and has a token; the settings screens can change that while running.
@@ -440,8 +458,10 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     void shutdown(reason).then(finish)
   }
   let finish: (r: { clean: boolean }) => void = () => {}
+  let next: Restarted | null = null
   const result = await new Promise<{ clean: boolean }>((done) => {
     finish = done
+    leave = (r) => ((next = r), void shutdown('restarting as the new version').then(done))
     process.once('SIGINT', onInt)
     process.once('SIGTERM', onTerm)
     hooks.abort?.addEventListener('abort', () => void shutdown('requested').then(done), { once: true })
@@ -452,6 +472,11 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
   })
   process.off('SIGINT', onInt)
   process.off('SIGTERM', onTerm)
+  if (next) {
+    // The same words that started this one; a new owner token was already given out, so it is not made again.
+    startAgain([open ? 'ui' : 'serve', ...args.filter((a) => a !== '--rotate-token')], host.workingFolder, next)
+    return process.exit(0)
+  }
   if (daemon) process.exitCode = result.clean ? 0 : 1
 }
 

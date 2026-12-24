@@ -3,7 +3,7 @@ import { browserFromTerminal } from './browser/engine.js'
 import React from 'react'
 import { render } from 'ink'
 import { App } from './tui/App.js'
-import { loadConfig, saveConfig, DEFAULT_CONFIG, persistConfig, type VaraConfig } from './config/config.js'
+import { loadConfig, saveConfig, DEFAULT_CONFIG, NO_PROVIDER, persistConfig, type VaraConfig } from './config/config.js'
 import { activate, activeProviderName, defaultModelFor, setModelContext, thinkingFor } from './config/providers.js'
 import { keySource } from './runtime.js'
 import { SetupApp } from './tui/setup.js'
@@ -491,8 +491,8 @@ async function secretCommand(args: string[]): Promise<void> {
 async function configCommand(args: string[]): Promise<void> {
   const sub = args[0]
   if (sub === 'init') {
-    await saveConfig(DEFAULT_CONFIG)
-    console.log(`Wrote default config. Edit it to point at your provider (OpenAI-compatible or Anthropic).`)
+    await saveConfig({ ...DEFAULT_CONFIG, provider: NO_PROVIDER })
+    console.log(`Wrote default config. Add a provider with: vara setup`)
     return
   }
   if (sub === 'show') {

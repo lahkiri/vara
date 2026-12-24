@@ -196,7 +196,7 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       what: 'New versions of VARA, from the official or the beta channel.',
       state: `check ${onOff(cfg.updates.check)} every ${cfg.updates.intervalMinutes} min, channel ${cfg.updates.channel}`,
       agentTools: [],
-      change: `${host}: \`vara update\``,
+      change: `Settings → About and updates, "Update now"; or ${host}: \`vara update\``,
     },
   ]
   return rows.map((r) => (opts.live?.[r.feature] ? { ...r, state: opts.live[r.feature]! } : r))

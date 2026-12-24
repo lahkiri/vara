@@ -6,7 +6,7 @@ import type { EngineEvent, Mode, Session, SessionIntent, SessionKind, SessionSta
 import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
 import { persistConfig, budgetFor } from '../config/config.js'
-import { activate, activeProviderName, contextSettingsFor, defaultModelFor, ensureProviders } from '../config/providers.js'
+import { activate, activeProviderName, chatConfig, chatModel, contextSettingsFor, defaultModelFor, ensureProviders } from '../config/providers.js'
 import { buildProvider } from '../runtime.js'
 import { ProviderManager } from './providers.js'
 import { SessionRunner } from '../core/runner.js'
@@ -413,7 +413,11 @@ export function App({ session, provider: initialProvider, config: initialConfig,
     const cur = sessionRef.current
     if (!staleRunner.current || !cur || runnerRef.current?.isRunning) return
     staleRunner.current = false
-    cur.config.model = cur.nextModel ?? configRef.current.provider.model
+    // A chat with a provider of its own keeps it, unless another model was chosen from inside it.
+    if (cur.nextModel || !cur.config.provider) {
+      delete cur.config.provider
+      cur.config.model = cur.nextModel ?? configRef.current.provider.model
+    }
     cur.nextModel = undefined
     runnerRef.current = makeRunner(cur)
   }, [makeRunner])
@@ -729,6 +733,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         const wasRunning = runnerRef.current?.isRunning ?? false
         runnerRef.current?.pause()
         cur.config.model = next.provider.model
+        delete cur.config.provider
         void saveSession(cur)
         runnerRef.current = makeRunner(cur)
         if (wasRunning) text += ' — agent paused, send a message to continue'
@@ -1014,7 +1019,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
   const workingLabel =
     state !== 'running' ? null : activeToolRef.current ? `running ${activeToolRef.current}…` : idleSec >= 2 ? `waiting on model ${idleSec}s…` : 'thinking…'
 
-  const ctx = active ? contextStatus(active, contextSettingsFor(config, active.config.model ?? config.provider.model)) : null
+  const ctx = active ? contextStatus(active, contextSettingsFor(chatConfig(config, active.config), active.config.model ?? config.provider.model)) : null
   const usedTokens = active ? estimateSessionTokens(active) : 0
   const ctxPercent = ctx ? Math.min(100, Math.round((usedTokens / ctx.requestBudgetTokens) * 100)) : 0
 
@@ -1023,7 +1028,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
     // Read the CURRENT session from the ref — a stale closure here once made
     // /mode and /status act on the previously active tab after a switch.
     const cur = activeRef.current
-    const c = cur ? contextStatus(cur, contextSettingsFor(config, cur.config.model ?? config.provider.model)) : null
+    const c = cur ? contextStatus(cur, contextSettingsFor(chatConfig(config, cur.config), cur.config.model ?? config.provider.model)) : null
     const ut = cur ? estimateSessionTokens(cur) : 0
     const cp = c ? Math.min(100, Math.round((ut / c.requestBudgetTokens) * 100)) : 0
 
@@ -1066,8 +1071,8 @@ export function App({ session, provider: initialProvider, config: initialConfig,
         return
       }
       case 'think': {
-        const m = configRef.current.provider.model
-        const { support, level } = thinkingFor(configRef.current, m)
+        const { provider: from, model: m } = chatModel(configRef.current, cur?.config ?? {})
+        const { support, level } = thinkingFor(configRef.current, m, from)
         if (!support) {
           push({ kind: 'note', text: `${m} has no thinking control on this endpoint (only reasoning models do).`, color: 'gray' })
           return
@@ -1082,7 +1087,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           push({ kind: 'note', text: `${m} supports: ${support.levels.join(' | ')}`, color: 'red' })
           return
         }
-        onProvidersChange(setModelThinking(configRef.current, activeProviderName(configRef.current), m, next))
+        onProvidersChange(setModelThinking(configRef.current, from, m, next))
         push({ kind: 'note', text: `thinking → ${next} for ${m} (work turns; chat stays fast)`, color: 'yellow', group: 'think' })
         return
       }
@@ -1097,7 +1102,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
           .then((st) => {
             pendingAttachRef.current.push({ block: st.block, name: st.name })
             const model = cur?.config.model ?? configRef.current.provider.model
-            const blind = st.kind === 'image' && !visionFor(configRef.current, model)
+            const blind = st.kind === 'image' && !visionFor(chatConfig(configRef.current, cur?.config ?? {}), model)
             const kb = Math.max(1, Math.round(st.size / 1024))
             const extra = (blind ? ` · ${model} cannot view images, the agent will only be told one was attached` : '') + (st.note ? ` · ${st.note}` : '')
             push({ kind: 'note', text: `attached ${st.name} (${st.kind}, ${kb} KB) — it goes with your next message${extra}`, color: blind ? 'yellow' : 'green' })
@@ -1727,7 +1732,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
             selected={homeSel}
             columns={termColumns}
             version={VERSION}
-            notice={keyMissing ? `No key for ${activeProviderName(config)} yet. Type /providers to choose what VARA thinks with.` : undefined}
+            notice={keyMissing ? `${activeProviderName(config) ? `No key for ${activeProviderName(config)} yet` : 'No model provider yet'}. Type /providers to choose what VARA thinks with.` : undefined}
           />
         )}
         {notes.length > 0 && !overlay ? (

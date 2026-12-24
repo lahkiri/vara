@@ -199,6 +199,8 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
   const [ctx, setCtx] = useState<ModelRow | null>(null)
   const [confirm, setConfirm] = useState(false)
   const [filter, setFilter] = useState('')
+  // Browsers put a saved address into this box, which hid every model. They leave a box alone that takes no typing yet.
+  const [typing, setTyping] = useState(false)
   const shown = p.models.filter((m) => m.id.toLowerCase().includes(filter.trim().toLowerCase()))
   const url = `${BASE}/${encodeURIComponent(p.name)}`
   const send = (label: string, method: string, path: string, body?: unknown, ok?: string): Promise<boolean> =>
@@ -206,7 +208,7 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
   const use = (id?: string): void => void act('activate', () => api<ProvidersState>('POST', `${BASE}/activate`, { name: p.name, ...(id ? { model: id } : {}) }), t('p_nowDefault', { model: id ?? p.label })).then((r) => r && onState(r))
   return (
     <Part title={t('mo_modelsOf', { p: p.label })} about={p.models.length ? undefined : t('p_noModels')}>
-      {p.models.length > 6 ? <label className="find model-find"><Icon name="search" size={14} /><input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} dir="ltr" placeholder={t('p_filter')} aria-label={t('p_filter')} /></label> : null}
+      {p.models.length > 6 ? <label className="find model-find"><Icon name="search" size={14} /><input type="search" name="model-filter" autoComplete="off" readOnly={!typing} onPointerDown={() => setTyping(true)} onFocus={() => setTyping(true)} value={filter} onChange={(e) => setFilter(e.target.value)} dir="ltr" placeholder={t('p_filter')} aria-label={t('p_filter')} /></label> : null}
       {p.models.length ? (
         <div className="table-wrap">
           <table className="tb c">
@@ -242,7 +244,7 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
               ))}
             </tbody>
           </table>
-          {shown.length ? null : <p className="t3 pad">{t('sb_noMatch', { q: filter })}</p>}
+          {shown.length ? null : <p className="t3 pad">{t('p_noMatch', { q: filter })} <button className="link" onClick={() => setFilter('')}>{t('p_showAll')}</button></p>}
         </div>
       ) : null}
       <div className="bar">
@@ -315,8 +317,9 @@ export function ModelsPage() {
   const cost = useResource<CostView>('/api/manage/cost')
   const [sel, setSel] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const toast = useToast()
   const [keying, setKeying] = useState<ProviderRow | null>(null)
-  const inUse = res.data ? `${res.data.active.name}\n${res.data.active.model}\n${res.data.providers.find((p) => p.active)?.models.length ?? 0}` : null
+  const inUse = res.data ? `${res.data.active.name}\n${res.data.active.model}\n${res.data.providers.map((p) => `${p.name}:${p.key}:${p.models.length}`).join()}` : null
   // The other pages keep the list of models they were given: say that it changed, so a new chat starts with this one.
   useEffect(() => {
     if (inUse) window.dispatchEvent(new Event('vara:models-changed'))
@@ -326,6 +329,8 @@ export function ModelsPage() {
   const current = state.providers.find((p) => p.name === (sel ?? state.active.name)) ?? state.providers[0]
   const routing = cost.data?.routing
   const all: PickerOption[] = state.providers.filter((p) => p.key !== 'none').flatMap((p) => p.models.filter((m) => m.chat !== false).map((m) => ({ value: `${p.name}\n${m.id}`, label: m.id, group: p.label, ...(p.keyless ? { hint: t('mo_local') } : {}) })))
+  /** The one new chats start with. The others stay in every chat's list of models. */
+  const makeDefault = (p: ProviderRow): void => void act('activate', () => api<ProvidersState>('POST', `${BASE}/activate`, { name: p.name })).then((r) => r && (res.set(r), toast(t('p_madeDefault', { p: p.label, model: r.active.model }))))
   const patch = (body: unknown): void => void act('save', () => api<CostView>('PATCH', '/api/manage/cost', { routing: body })).then((r) => r && cost.set(r))
   const tier = (k: 'strong' | 'standard' | 'cheap') => {
     const set = routing?.tiers[k]
@@ -333,10 +338,10 @@ export function ModelsPage() {
     return (
       <Picker
         value={value}
-        options={[{ value: '', label: t('mo_same', { m: state.active.model }) }, ...all]}
+        options={[{ value: '', label: t('mo_same', { m: state.active.model || t('p_noneYet') }) }, ...all]}
         onChange={(v) => {
           const [provider, model] = v.split('\n')
-          patch({ tiers: { [k]: v ? { model, ...(provider !== state.active.name ? { provider } : {}) } : null } })
+          patch({ tiers: { [k]: v ? { model, provider } : null } })
         }}
         display={set ? <><bdi dir="ltr" className="m">{set.model}</bdi>{state.providers.find((p) => p.name === (set.provider ?? state.active.name))?.keyless ? <span className="t3"> {t('mo_local')}</span> : null}</> : <span className="t3"><bdi dir="ltr" className="m">{state.active.model}</bdi></span>}
         label={t(`mo_${k}` as Key)}
@@ -346,6 +351,8 @@ export function ModelsPage() {
   }
   return (
     <Page title={t('t_models')} about={t('mo_about')} action={<Button kind="primary" onClick={() => setAdding(true)}>{t('p_add')}</Button>}>
+      {/* Nothing to divide up before there is a model. */}
+      {state.active.model ? (
       <Part title={t('mo_which')} about={routing?.enabled === false ? t('mo_routeOff') : t(`mo_floor_${routing?.floor ?? 'standard'}` as Key)}>
         <Rows>
           <Toggle label={t('mo_route')} help={t('mo_routeHelp')} on={routing?.enabled ?? false} onChange={(v) => patch({ enabled: v })} disabled={!routing} />
@@ -360,19 +367,21 @@ export function ModelsPage() {
           ) : null}
         </Rows>
       </Part>
+      ) : null}
 
       <Part title={t('mo_providers')}>
         <div className="table-wrap">
           <table className="tb choose">
             <thead><tr><th>{t('provider')}</th><th>{t('mo_key')}</th><th>{t('p_models')}</th><th>{t('mo_last')}</th><th /></tr></thead>
             <tbody>
+              {state.providers.length ? null : <tr><td colSpan={5} className="t3">{t('p_noneAdded')}</td></tr>}
               {state.providers.map((p) => (
                 <tr key={p.name} className={p.name === current?.name ? 'on' : ''}>
                   <td><button className="cell-open" onClick={() => setSel(p.name)} aria-current={p.name === current?.name ? 'true' : undefined}><span><b>{p.label}</b>{p.active ? <span className="t3"> {t('p_default')}</span> : null}</span><bdi dir="ltr" className="m t3">{p.baseUrl.replace(/^https?:\/\//, '')}</bdi></button></td>
                   <td>{p.key === 'not needed' ? <span className="t3">{t('mo_notNeeded')}</span> : p.key === 'none' ? <span className="wait">{t('mo_noKey')}</span> : <button className="link" onClick={() => setKeying(p)} title={t('p_replaceKey')}>{t(p.key === 'env' ? 'mo_env' : 'mo_stored')}</button>}</td>
                   <td className="num">{p.models.length || <span className="t3">0</span>}</td>
                   <td><LastTest p={p} /></td>
-                  <td>{p.key === 'none' ? <Button small onClick={() => setKeying(p)}>{t('mo_addKey')}</Button> : <button className="link" disabled={!!busy || !p.models.length} onClick={() => (setSel(p.name), void act('test', () => api<ProvidersState>('POST', `${BASE}/${encodeURIComponent(p.name)}/test`, {})).then((r) => r && res.set(r)))}>{t('mo_test')}</button>}</td>
+                  <td>{p.key === 'none' ? <Button small onClick={() => setKeying(p)}>{t('mo_addKey')}</Button> : <span className="cell-acts">{p.active || !p.models.length ? null : <Button small disabled={!!busy} onClick={() => makeDefault(p)}>{t('p_makeDefault')}</Button>}<button className="link" disabled={!!busy || !p.models.length} onClick={() => (setSel(p.name), void act('test', () => api<ProvidersState>('POST', `${BASE}/${encodeURIComponent(p.name)}/test`, {})).then((r) => r && res.set(r)))}>{t('mo_test')}</button></span>}</td>
                 </tr>
               ))}
             </tbody>

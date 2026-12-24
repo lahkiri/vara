@@ -20,7 +20,7 @@ Type your message, or `/` for a command. The browser has the same commands. `@fi
 | `/providers` | Providers and their keys |
 | `/provider <name> [model]` | Use another provider |
 | `/model [model-id]` | Use another model |
-| `/models` | The models of this provider, and which ones work |
+| `/models` | The models of every provider, and which ones work |
 | `/context` | How full the conversation is |
 | `/settings` | All settings (`Ctrl O`) |
 | `/theme <name>` | Change the colours |

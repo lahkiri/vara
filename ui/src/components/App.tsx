@@ -418,7 +418,8 @@ function Shell({
     <div className="app">
       {me.role === 'owner' && me.host.update && !updateHidden ? (
         <div className="topnote" role="status">
-          {t('upd_available', { v: me.host.update.latest, c: me.host.update.current })} <code>vara update</code>
+          {t('upd_available', { v: me.host.update.latest, c: me.host.update.current })}{' '}
+          <button className="link" onClick={() => setRoute({ page: 'settings', tab: 'about' })}>{t('ab_now')}</button>
           <button className="link" onClick={() => (setUpdateHidden(true), hideUpdate())}>
             {t('close')}
           </button>

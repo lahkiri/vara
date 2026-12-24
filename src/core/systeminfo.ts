@@ -19,7 +19,7 @@ import type { ProviderEntry, VaraConfig } from '../config/config.js'
 import { ConfigSchema, ModeSchema } from '../config/config.js'
 import { THEMES } from '../tui/theme.js'
 import { liveState } from './live-state.js'
-import { activate, activeProviderName } from '../config/providers.js'
+import { activate, activeProviderName, chatModel } from '../config/providers.js'
 import type { CheckResult } from '../llm/discovery.js'
 import { isChatModel } from '../llm/prove.js'
 import { browserOn, disabledFeatures } from '../server/features.js'
@@ -561,7 +561,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
           vara: deps.version,
           folder: session.config.cwd,
           thisSession: { id: session.id, mode: session.config.customMode ?? session.config.mode, kind: session.config.kind, model: session.config.model },
-          provider: { active: activeProviderName(cfg), model: cfg.provider.model },
+          provider: { active: activeProviderName(cfg), model: cfg.provider.model, thisChat: chatModel(cfg, session.config) },
           counts: { skills: skills.length, mcpServers: Object.keys(cfg.mcp.servers).length, customModes: Object.keys(cfg.modes).length, sessionsInThisFolder: here.length, secretsInVault: names.length },
           agent: { autoIntent: cfg.agent.autoIntent, defaultMode: cfg.agent.defaultMode, cheapModel: cfg.agent.cheapModel || null, browser: browserOn(cfg.agent), desktop: cfg.agent.desktop, allowPublish: cfg.allowPublish },
           update: upd ? { available: upd.latest, current: upd.current } : cfg.updates.check ? 'no newer release known' : 'update check is off',
@@ -598,7 +598,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
               .map(([id, m]) => ({ id, status: m.status, ...(name === active && id === cfg.provider.model ? { active: true } : {}) })),
           })),
         )
-        return json({ activeModel: cfg.provider.model, providers: rows, note: 'API keys cannot be read, only whether one exists. The owner adds or changes keys in /providers.' })
+        return json({ activeModel: cfg.provider.model, thisChat: chatModel(cfg, session.config), providers: rows, note: 'API keys cannot be read, only whether one exists. The owner adds or changes keys in /providers.' })
       }
       case 'skills': {
         const all = await discoverAllSkills(session.config.cwd, cfg.skills.disabled)
@@ -652,12 +652,12 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
         return json({
           name: 'VARA', version: deps.version, what: 'an open-source agent that works in a project and proves its work, in the terminal, the browser and on Android', licence: 'MIT', madeBy: 'lahkiri', source: REPO_URL,
           documentation: `${REPO_URL}/tree/main/docs`, whatChanged: `${REPO_URL}/blob/main/CHANGELOG.md`, versions: `${REPO_URL}/releases`, problemsAndIdeas: `${REPO_URL}/issues`, security: `${REPO_URL}/blob/main/SECURITY.md`,
-          engineAndModel: `VARA is the engine: tools, permissions, sessions, proof. The words come from a language model of another company, chosen by the user: ${cfg.provider.model} through ${cfg.provider.name ?? cfg.provider.id}.`,
+          engineAndModel: `VARA is the engine: tools, permissions, sessions, proof. The words come from a language model of another company, chosen by the user: ${chatModel(cfg, session.config).model} through ${chatModel(cfg, session.config).provider}.`,
           here: 'The code that runs here is an installed copy. The project in the working folder is the user\'s own unless its files say it is VARA.',
         })
       case 'update': {
         const upd = deps.update?.()
-        return json({ current: deps.version, checkEnabled: cfg.updates.check, newer: upd ? { latest: upd.latest, url: upd.url } : null, how: 'The user updates with `vara update` (packaged installs only). You cannot update VARA yourself.' })
+        return json({ current: deps.version, checkEnabled: cfg.updates.check, newer: upd ? { latest: upd.latest, url: upd.url } : null, how: 'The user updates in the browser under Settings → About and updates ("Update now"), or with `vara update` in a terminal (packaged installs only). You cannot update VARA yourself.' })
       }
       case 'host': {
         const h = deps.host?.()
@@ -906,7 +906,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       }
       if (near.length > 1) throw new Error(`Several models fit "${model}": ${list(near)}. Ask which one, then pass its full id${new Set(near.map((m) => m.provider)).size > 1 ? ' and provider' : ''}.`)
       const { usable: _u, ...one } = near[0]!
-      return { ...one, now: `${session.config.model ?? cfg.provider.model} (${activeProviderName(cfg)})` }
+      return { ...one, now: `${session.config.model ?? cfg.provider.model} (${chatModel(cfg, session.config).provider})` }
     },
 
     async useModel(provider, model) {
@@ -914,7 +914,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       if (!entry) throw new Error(`No provider "${provider}".`)
       const check = await deps.checkModel?.(entry, model)
       if (check?.status === 'fail') throw new Error(`${model} did not answer (${scrubAll(check.detail)}), so nothing was changed.`)
-      const same = provider === activeProviderName(deps.config())
+      const same = provider === chatModel(deps.config(), session.config).provider
       await deps.apply(activate(deps.config(), provider, model))
       if (same) session.config.model = model
       else session.nextModel = model

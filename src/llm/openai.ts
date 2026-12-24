@@ -1,3 +1,4 @@
+import { argumentsForHistory, jsonBody } from './arguments.js'
 import { openThinking, type Provider, type ProviderConfig, type ProviderEvent, type ProviderRequest, type AssistantTurn, type OpenThinking } from './provider.js'
 import { readSSE } from './sse.js'
 import { openaiThinkingParams } from './capabilities.js'
@@ -77,7 +78,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
               out['tool_calls'] = m.toolCalls.map((c, i) => ({
                 id: c.id || `call_${i}`,
                 type: 'function',
-                function: { name: c.name, arguments: c.arguments },
+                function: { name: c.name, arguments: argumentsForHistory(c.arguments) },
               }))
             }
             if (m.role === 'tool') {
@@ -123,7 +124,7 @@ export function openaiProvider(config: ProviderConfig): Provider {
               'content-type': 'application/json',
               ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
             },
-            body: JSON.stringify(body),
+            body: jsonBody(body),
             signal: patience.signal,
           })
         } catch (err) {

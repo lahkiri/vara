@@ -560,7 +560,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const common = { host: info, features, ...(lang ? { lang } : {}), ...(brand ? { brand } : {}), ...(theme ? { theme } : {}), ...(features.expert ? {} : { caps: taskCaps(), project: { name: 'VARA', version: VERSION, repo: REPO_URL } }) }
       return json(res, 200, p.kind === 'owner' ? { role: 'owner', name: 'owner', ...common, ...(share ? { share } : {}) } : { role: 'guest', id: p.id, name: p.name, grant: host.access.getGuest(p.id)?.grant ?? p.grant, ...common })
     }
-    if (a === 'models' && method === 'GET') return json(res, 200, host.models(p))
+    if (a === 'models' && method === 'GET') return json(res, 200, await host.models(p))
     /* ---- for apps: who this host is, and the owner's inbox across sessions ---- */
     if (a === 'host' && !b && method === 'GET') {
       const base = { app: 'vara', version: VERSION, protocolVersion: PROTOCOL_VERSION, capabilities: CAPABILITIES }
@@ -590,7 +590,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (level !== 'full' && body['permissions'] !== undefined) return json(res, 403, { error: 'this device was not given that; the owner can change it on the computer', code: 'not_allowed' })
         const kind = body['kind'] === 'task' || body['kind'] === 'goal' || body['kind'] === 'auto' ? body['kind'] : undefined
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
-        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}), ...(body['keepSecrets'] === true ? { keepSecrets: true } : {}), ...clientOf(req) }))
+        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['provider'] === 'string' ? { provider: body['provider'] } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}), ...(body['keepSecrets'] === true ? { keepSecrets: true } : {}), ...clientOf(req) }))
       }
       if (b === 'import' && !c && method === 'POST') return reply(await host.importSession(p, await readBody(req)))
       if (b && !c && method === 'GET') return reply(await host.get(p, b))
@@ -615,7 +615,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (typeof mode !== 'string' || !MODE_NAME.test(mode)) return json(res, 400, { error: 'mode must be plan, build or the name of a custom mode' })
         return reply(await host.setMode(p, b, mode))
       }
-      if (b && c === 'model' && method === 'POST') return reply(await host.setModel(p, b, str((await readBody(req))['model'], 200)))
+      if (b && c === 'model' && method === 'POST') {
+        const body = await readBody(req)
+        return reply(await host.setModel(p, b, str(body['model'], 200), str(body['provider'], 40) || undefined))
+      }
       if (b && c === 'permissions' && method === 'POST') return reply(await host.setPermissions(p, b, (await readBody(req))['permissions']))
       if (b && c === 'share' && method === 'POST' && off('team')) return json(res, 403, { error: OFF_MESSAGE })
       if (b && c === 'share' && method === 'POST') return reply(await host.share(p, b, (await readBody(req))['shared'] === true))

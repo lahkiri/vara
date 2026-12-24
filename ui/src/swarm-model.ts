@@ -133,7 +133,8 @@ export function planFromArgs(args: string): AgentRow[] {
 }
 
 function applyReport(run: SwarmRunModel, output: string): SwarmRunModel {
-  const rej = /^Swarm plan rejected: ?([\s\S]*)$/.exec(output)
+  // Refused before it began (a bad plan, a call with a field missing): nobody worked, and it must not look as if they had.
+  const rej = /^(?:\[FAIL\] )?(?:Swarm plan rejected: ?|(?=delegate was not run|Invalid JSON arguments))([\s\S]*)$/.exec(output)
   if (rej) return { ...run, rejected: rej[1]!.trim() || 'rejected', merged: output }
   const parsed = parseSwarmReport(output)
   if (!parsed) return { ...run, merged: output }

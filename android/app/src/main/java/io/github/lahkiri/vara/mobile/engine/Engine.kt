@@ -202,7 +202,7 @@ class Engine(
     /** Models known to accept image input; unknown models are not guessed at. Mirrors Attachments.visionLikely. */
     private fun visionLikely(model: String): Boolean {
         val m = model.lowercase()
-        return listOf("claude", "gpt-4o", "gpt-4.1", "gpt-5", "gemini", "qwen2.5-vl", "qwen2-vl", "llama3.2-vision", "llava", "pixtral", "vision").any { it in m }
+        return listOf("claude", "gpt-4o", "gpt-4.1", "gpt-5", "gpt-6", "gemini", "qwen2.5-vl", "qwen2-vl", "llama3.2-vision", "llava", "pixtral", "vision").any { it in m }
     }
 
     private fun withImageData(m: Meta): List<Msg> {

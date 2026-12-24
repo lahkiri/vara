@@ -4,7 +4,7 @@ import type { Provider } from '../llm/provider.js'
 import type { VaraConfig } from '../config/config.js'
 import { budgetFor } from '../config/config.js'
 import { limitOf } from './budget.js'
-import { contextSettingsFor, thinkingFor, visionFor, visionModels } from '../config/providers.js'
+import { activeProviderName, chatConfig, contextSettingsFor, thinkingFor, visionFor, visionModels } from '../config/providers.js'
 import { previewTool } from '../tools/preview-tool.js'
 import { makeBrowserTool } from '../tools/browser-tool.js'
 import { browsers } from '../browser/chats.js'
@@ -23,7 +23,7 @@ import { keySource, resolveApiKey } from '../runtime.js'
 import { checkModel } from '../llm/discovery.js'
 import { listSecrets } from '../security/vault.js'
 import { VERSION } from '../version.js'
-import { costExtras } from './cost-wiring.js'
+import { costExtras, providerByName } from './cost-wiring.js'
 import { makeWebTools } from '../tools/web-tools.js'
 import { makeMemoryTool } from '../tools/memory-tool.js'
 import { skillProposeTool } from '../tools/proposal-tool.js'
@@ -64,7 +64,10 @@ export function makeSessionRunner(opts: {
   /** The session's total cost may not reach this (what is left of a guest's spending limit). */
   costCeiling?: () => number | undefined
 }): SessionRunner {
-  const { session: s, config, hub } = opts
+  const { session: s, hub } = opts
+  // What this chat reads. What it CHANGES (the admin port below) starts from the settings as they are.
+  const config = (): VaraConfig => chatConfig(opts.config(), s.config)
+  const own = s.config.provider && s.config.provider !== activeProviderName(opts.config()) ? providerByName(opts.config(), s.config.provider) : undefined
   const model = () => s.config.model ?? config().provider.model
   const memoryTool = makeMemoryTool(() => config().memory)
   const ownNotes = (): boolean => !s.participant && s.shared !== true
@@ -72,7 +75,7 @@ export function makeSessionRunner(opts: {
   const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => browserOn(config().agent), ...(opts.browsers ? { browsers: opts.browsers } : {}) })
   const runner = new SessionRunner(
     s,
-    opts.provider(),
+    own ?? opts.provider(),
     model(),
     opts.onEvent,
     () => contextSettingsFor(config(), model()),
@@ -98,7 +101,7 @@ export function makeSessionRunner(opts: {
       visionModels: () => visionModels(config()),
       ...(opts.applyConfig ? { admin: makeAdminPort({
               session: s,
-              config,
+              config: opts.config,
               apply: opts.applyConfig,
               system: {
                 hub,
