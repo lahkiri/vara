@@ -32,11 +32,15 @@ class InboxService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        standing()
+        if (!standing()) {
+            // Android does not let it start from the background: the app starts it again when it is opened.
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (stream == null) {
             stream = EventStream(app.client, "/api/inbox/events", null, { event, _, data -> notes.handle(event, data) }, { ok, _ ->
                 connected = ok
-                App.main.post { if (!over) standing() }
+                App.main.post { if (!over && !standing()) getSystemService(NotificationManager::class.java).notify(Notify.ONGOING_ID, Notify.ongoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", connected)) }
                 // Back online: what was written offline goes now, in order.
                 if (ok && app.outbox.items().isNotEmpty()) for (why in app.flushOutbox()) Notify.message(this, "outbox:$why", getString(R.string.outbox_refused), why, null)
             }).start()
@@ -49,14 +53,14 @@ class InboxService : Service() {
      * note back for ten seconds, drops every other update of it meanwhile, and then shows the one it was first given. A
      * line that was up within a second stayed "Connecting" for that reason.
      */
-    private fun standing() {
+    private fun standing(): Boolean {
         val n = Notify.ongoing(this, app.prefs.hostName ?: app.prefs.localUrl ?: "", connected)
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(Notify.ONGOING_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
             else startForeground(Notify.ONGOING_ID, n)
+            return true
         } catch (_: IllegalStateException) {
-            // Android does not let it go on in the background: the app starts it again when it is opened.
-            stopSelf()
+            return false
         }
     }
 
