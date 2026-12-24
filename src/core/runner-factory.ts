@@ -8,7 +8,7 @@ import { contextSettingsFor, thinkingFor, visionFor } from '../config/providers.
 import { previewTool } from '../tools/preview-tool.js'
 import { makeBrowserTool } from '../tools/browser-tool.js'
 import { desktopTool } from '../tools/desktop-tool.js'
-import { disabledFeatures } from '../server/features.js'
+import { browserOn, disabledFeatures } from '../server/features.js'
 import type { Tool } from '../tools/types.js'
 import { SessionRunner } from './runner.js'
 import { discoverSkills } from './skills.js'
@@ -65,7 +65,7 @@ export function makeSessionRunner(opts: {
   const memoryTool = makeMemoryTool(() => config().memory)
   const ownNotes = (): boolean => !s.participant && s.shared !== true
   const browserTool = makeBrowserTool(opts.browsers)
-  const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => config().agent.browser, ...(opts.browsers ? { browsers: opts.browsers } : {}) })
+  const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => browserOn(config().agent), ...(opts.browsers ? { browsers: opts.browsers } : {}) })
   const runner = new SessionRunner(
     s,
     opts.provider(),
@@ -108,7 +108,7 @@ export function makeSessionRunner(opts: {
                 ...(opts.onShared ? { onShared: opts.onShared } : {}),
               },
             }) as AdminPort, interactive: true } : {}),
-      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(config().agent.browser && !disabledFeatures().has('browser') ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
+      extraTools: () => [...hub.tools(new Set(s.config.disabledMcp ?? [])), previewTool as unknown as Tool<never>, ...(config().agent.webSearch.enabled ? [web.search as unknown as Tool<never>] : []), ...(config().agent.webSearch.fetch ? [web.fetch as unknown as Tool<never>] : []), ...(browserOn(config().agent) && (opts.applyConfig || config().agent.browser) ? [browserTool as unknown as Tool<never>] : []), ...(config().agent.desktop && opts.applyConfig && !disabledFeatures().has('desktop') ? [desktopTool as unknown as Tool<never>] : []), ...(config().memory.enabled && ownNotes() ? [memoryTool as unknown as Tool<never>] : []), ...(config().skills.propose && opts.applyConfig ? [skillProposeTool as unknown as Tool<never>] : []), ...(config().agent.otherChats !== 'off' && opts.applyConfig && !s.participant ? [chatReadTool as unknown as Tool<never>, chatShareTool as unknown as Tool<never>] : [])],
       ...(opts.applyConfig && !s.participant && !disabledFeatures().has('connectors') ? { github: opts.github ?? github, githubDoor: opts.githubDoor ?? githubDoor } : {}),
       internalSecretNames: () => internalSecretNames(config()),
       // Only the owner's private sessions get the owner's notes (prompt and tool): never a guest's own session, and

@@ -8,7 +8,7 @@ import { McpHub } from '../src/mcp/hub.js'
 import { AccessStore } from '../src/server/access.js'
 import { VaraHost } from '../src/server/host.js'
 import { newOwnerToken, parseFrameAncestors, startServer, type RunningServer } from '../src/server/http.js'
-import { brandPage, disabledFeatures, featureMap, hostLang, hostedHints } from '../src/server/features.js'
+import { brandPage, browserOn, disabledFeatures, featureMap, hostLang, hostedHints } from '../src/server/features.js'
 
 class Quiet implements Provider {
   id = 'openai' as const
@@ -245,5 +245,18 @@ describe('hosted page hints', () => {
     const out = brandPage(html, { operator: 'A"<b>' })
     expect(out).toContain('vara-host')
     expect(out).not.toContain('<b>')
+  })
+})
+
+describe('the browser switch', () => {
+  it('is on unless turned off; where an operator holds the settings, only when they turned it on', () => {
+    const was = process.env['VARA_DISABLE']
+    const on = (disable: string, browser?: boolean): boolean => ((process.env['VARA_DISABLE'] = disable), browserOn(browser === undefined ? {} : { browser }))
+    try {
+      expect([on(''), on('', false), on('expert'), on('expert', true), on('browser', true)]).toEqual([true, false, false, true, false])
+    } finally {
+      if (was === undefined) delete process.env['VARA_DISABLE']
+      else process.env['VARA_DISABLE'] = was
+    }
   })
 })

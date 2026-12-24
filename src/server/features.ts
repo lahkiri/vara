@@ -4,6 +4,9 @@
  * sense there. The host enforces it (the routes answer 403, the tool is not offered) and tells the web interface, which
  * hides what is off. Unknown names are ignored.
  */
+/** The browser tool is on unless somebody turned it off; on a host whose operator owns the settings, unless they turned it on. */
+export const browserOn = (agent: { browser?: boolean | undefined }): boolean => !disabledFeatures().has('browser') && (agent.browser ?? !disabledFeatures().has('expert'))
+
 export const FEATURES = ['team', 'gateways', 'tunnel', 'desktop', 'browser', 'providers', 'mcp', 'connectors', 'folder', 'subagents', 'goals', 'expert', 'workspaces', 'schedule'] as const
 export type Feature = (typeof FEATURES)[number]
 

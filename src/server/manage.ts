@@ -1,4 +1,5 @@
 import { MAX_SWARM_PARALLEL, MAX_SWARM_TASKS } from '../core/swarm.js'
+import { browserOn } from './features.js'
 import { providerProblem, toolProblem } from '../core/problem.js'
 import { findModel } from '../llm/registry.js'
 import type { GatewayControl } from '../gateway/controller.js'
@@ -422,7 +423,7 @@ export class Manager {
     const c = this.d.config()
     const b = (k: 'task' | 'goal') => ({ maxTurns: c.budgets[k].maxTurns, maxMinutes: Math.round(c.budgets[k].maxDurationMs / MIN), maxModelCalls: c.budgets[k].maxModelCalls })
     return {
-      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, privacy: c.agent.privacy, approvalTimeoutMin: c.agent.approvalTimeoutMin, otherChats: c.agent.otherChats, cheapModel: c.agent.cheapModel, browser: c.agent.browser, desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
+      agent: { autoIntent: c.agent.autoIntent, defaultMode: c.agent.defaultMode, shellApproval: c.agent.shellApproval, privacy: c.agent.privacy, approvalTimeoutMin: c.agent.approvalTimeoutMin, otherChats: c.agent.otherChats, cheapModel: c.agent.cheapModel, browser: browserOn(c.agent), desktop: c.agent.desktop, webSearch: { enabled: c.agent.webSearch.enabled, fetch: c.agent.webSearch.fetch, providers: c.agent.webSearch.providers } },
       defaultVerifyCommand: c.defaultVerifyCommand,
       allowPublish: c.allowPublish,
       swarm: { maxTasks: c.swarm.maxTasks, maxParallel: c.swarm.maxParallel, maxModelCalls: c.swarm.maxModelCalls, maxCostUsd: c.swarm.maxCostUsd, most: { tasks: MAX_SWARM_TASKS, parallel: MAX_SWARM_PARALLEL } },

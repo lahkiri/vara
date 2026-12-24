@@ -15,7 +15,7 @@ import { ModeSchema } from '../config/config.js'
 import { activate, activeProviderName } from '../config/providers.js'
 import type { CheckResult } from '../llm/discovery.js'
 import { isChatModel } from '../llm/prove.js'
-import { disabledFeatures } from '../server/features.js'
+import { browserOn, disabledFeatures } from '../server/features.js'
 import { skillsDir } from '../config/paths.js'
 import { aggregateModelCalls, formatUsd } from '../llm/cost.js'
 import { scrubAll, scrubSystem } from '../security/redact.js'
@@ -448,7 +448,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
           thisSession: { id: session.id, mode: session.config.customMode ?? session.config.mode, kind: session.config.kind, model: session.config.model },
           provider: { active: activeProviderName(cfg), model: cfg.provider.model },
           counts: { skills: skills.length, mcpServers: Object.keys(cfg.mcp.servers).length, customModes: Object.keys(cfg.modes).length, sessionsInThisFolder: here.length, secretsInVault: names.length },
-          agent: { autoIntent: cfg.agent.autoIntent, defaultMode: cfg.agent.defaultMode, cheapModel: cfg.agent.cheapModel || null, browser: cfg.agent.browser, desktop: cfg.agent.desktop, allowPublish: cfg.allowPublish },
+          agent: { autoIntent: cfg.agent.autoIntent, defaultMode: cfg.agent.defaultMode, cheapModel: cfg.agent.cheapModel || null, browser: browserOn(cfg.agent), desktop: cfg.agent.desktop, allowPublish: cfg.allowPublish },
           update: upd ? { available: upd.latest, current: upd.current } : cfg.updates.check ? 'no newer release known' : 'update check is off',
           host: deps.host?.() ? 'running (topic "host")' : 'none in this process',
           topics: SYSTEM_TOPICS,
@@ -458,7 +458,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       case 'settings':
         return json({
           changeableByYou: Object.fromEntries(Object.entries(AGENT_SETTINGS).map(([k, d]) => [k, { value: d.get(cfg), meaning: d.help }])),
-          ownerOnly: { allowPublish: cfg.allowPublish, 'agent.browser': cfg.agent.browser, 'agent.desktop': cfg.agent.desktop, defaultVerifyCommand: scrubSystem(cfg.defaultVerifyCommand) || null, note: 'only the owner changes these' },
+          ownerOnly: { allowPublish: cfg.allowPublish, 'agent.browser': browserOn(cfg.agent), 'agent.desktop': cfg.agent.desktop, defaultVerifyCommand: scrubSystem(cfg.defaultVerifyCommand) || null, note: 'only the owner changes these' },
           context: { windowTokens: cfg.context.windowTokens ?? 'automatic', maxOutputTokens: cfg.context.maxOutputTokens },
           budgets: { task: { ...cfg.budgets.task, maxMinutes: Math.round(cfg.budgets.task.maxDurationMs / 60_000) }, goal: { ...cfg.budgets.goal, maxMinutes: Math.round(cfg.budgets.goal.maxDurationMs / 60_000) } },
           swarm: { maxTasks: cfg.swarm.maxTasks, maxParallel: cfg.swarm.maxParallel, maxModelCalls: cfg.swarm.maxModelCalls, maxCostUsd: cfg.swarm.maxCostUsd, roles: Object.keys(cfg.swarm.roles) },

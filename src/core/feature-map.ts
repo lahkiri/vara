@@ -1,5 +1,6 @@
 import type { VaraConfig } from '../config/config.js'
 import { whereIs, type ClientInfo, type Place } from './surfaces.js'
+import { browserOn } from '../server/features.js'
 
 /**
  * What VARA can do, as a live map for the agent (`vara_system` topic "features"): each feature with what it is
@@ -73,8 +74,8 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
     {
       feature: 'web',
       what: 'Web search and reading pages; a real browser of its own (the person watches it next to the chat and can take it over), and desktop control when the owner turns it on.',
-      state: `search ${onOff(cfg.agent.webSearch.enabled)}, fetch ${onOff(cfg.agent.webSearch.fetch)}, browser ${onOff(cfg.agent.browser)}, desktop ${onOff(cfg.agent.desktop)}`,
-      agentTools: [...(cfg.agent.webSearch.enabled ? ['web_search'] : []), ...(cfg.agent.webSearch.fetch ? ['web_fetch'] : []), ...(cfg.agent.browser ? ['browser'] : []), ...(cfg.agent.desktop ? ['desktop'] : [])],
+      state: `search ${onOff(cfg.agent.webSearch.enabled)}, fetch ${onOff(cfg.agent.webSearch.fetch)}, browser ${onOff(browserOn(cfg.agent))}, desktop ${onOff(cfg.agent.desktop)}`,
+      agentTools: [...(cfg.agent.webSearch.enabled ? ['web_search'] : []), ...(cfg.agent.webSearch.fetch ? ['web_fetch'] : []), ...(browserOn(cfg.agent) ? ['browser'] : []), ...(cfg.agent.desktop ? ['desktop'] : [])],
       change: `${host}: Settings → How it works (the owner only)`,
     },
     {
