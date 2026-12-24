@@ -298,8 +298,10 @@ class WebTab(
 
     /* ---------- acting ---------- */
 
-    fun go(to: String) {
+    /** [wait]: until it stands still, which the agent wants and a person sees for themselves. */
+    fun go(to: String, wait: Boolean = true) {
         loading = true
+        if (!wait) return cdp.tell("Page.navigate", o("url" to to))
         val said = s("Page.navigate", o("url" to to), timeoutMs = 20 * 60_000L).optString("errorText")
         if (said.isNotEmpty()) {
             loading = false
@@ -309,7 +311,7 @@ class WebTab(
         settle(20_000)
     }
 
-    fun history(step: Int): Boolean {
+    fun history(step: Int, wait: Boolean = true): Boolean {
         val h = s("Page.getNavigationHistory")
         val list = h.getJSONArray("entries")
         val to = h.getInt("currentIndex") + step
@@ -317,11 +319,11 @@ class WebTab(
         if (to !in 0 until list.length() || list.getJSONObject(to).optString("url").startsWith("about:blank")) return false
         loading = true
         s("Page.navigateToHistoryEntry", o("entryId" to list.getJSONObject(to).getInt("id")))
-        settle()
+        if (wait) settle()
         return true
     }
 
-    fun reload() { loading = true; s("Page.reload"); settle() }
+    fun reload() { loading = true; s("Page.reload") }
 
     private fun touch(phase: String, points: List<Pair<Double, Double>>) = s("Input.dispatchTouchEvent", o("type" to "touch$phase", "touchPoints" to JSONArray().apply { for ((x, y) in points) put(o("x" to x, "y" to y)) }), timeoutMs = 5000)
 

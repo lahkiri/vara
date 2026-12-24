@@ -68,7 +68,7 @@ class WayOut(
         // A plain page, not a tunnel: one request, one answer.
         val u = runCatching { URI(target.substringBefore('?').replace(Regex("[^\\x21-\\x7e]|[\\[\\]{}|\\\\^`\"<>]")) { if (it.value == "[" || it.value == "]") it.value else "_" }) }.getOrNull()
         if (u?.scheme != "http" || u.host == null) return refuse(s, 400)
-        val goal = find(u.host) ?: return refuse(s, 502)
+        val goal = find(u.host) ?: return refuse(s, 502, "There is no such site on the internet, or the name leads to this phone's own network, where a page may not go.")
         val via = if (goal.inner) null else upstream(u.host, false)
         val out = try { dial(via ?: InetSocketAddress(goal.at, if (u.port > 0) u.port else 80)) } catch (_: IOException) { return refuse(s, 502) }
         out.use {
@@ -110,7 +110,8 @@ class WayOut(
     }
 
     private fun established(s: Socket) = s.getOutputStream().run { write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray()); flush() }
-    private fun refuse(s: Socket, status: Int) = s.getOutputStream().run { write("HTTP/1.1 $status Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); flush() }
+    /** With words of its own: an empty answer makes the engine draw an error page, and version 113 falls over that. */
+    private fun refuse(s: Socket, status: Int, why: String = "The page did not answer.") = s.getOutputStream().run { write("HTTP/1.1 $status Refused\r\nContent-Type: text/plain\r\nContent-Length: ${why.length}\r\nConnection: close\r\n\r\n$why".toByteArray()); flush() }
     private fun dial(to: InetSocketAddress): Socket = Socket().apply { try { connect(if (to.isUnresolved) InetSocketAddress(to.hostString, to.port) else to, 20_000) } catch (e: IOException) { close(); throw e } }
 
     /** Both ways until one side ends. */

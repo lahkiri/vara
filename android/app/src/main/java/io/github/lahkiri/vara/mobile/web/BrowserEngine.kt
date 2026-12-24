@@ -52,7 +52,7 @@ interface WebEngine {
  * Starts the browser's process and opens doors to its tabs. The process is there while a tab is. Never on the main
  * thread: every call waits.
  */
-class BrowserEngine(private val context: Context) : WebEngine {
+class BrowserEngine(private val context: Context) : WebEngine, DoorTabs {
     private val thread = HandlerThread("vara-browser").apply { start() }
     private val answers = ConcurrentHashMap<Int, CompletableFuture<Bundle>>()
     private val calls = AtomicInteger(1)
@@ -144,7 +144,7 @@ class BrowserEngine(private val context: Context) : WebEngine {
     }
 
     /** The page behind a tab opened as `about:blank#vara-<tab>`, by the engine's own name for it. */
-    fun page(tab: Int): String {
+    override fun page(tab: Int): String {
         var why: Exception? = null
         repeat(50) {
             if (tab !in tabs) throw IOException(CLOSED)
@@ -162,7 +162,7 @@ class BrowserEngine(private val context: Context) : WebEngine {
     override fun door(tab: Int): Cdp = Cdp.open(link(), "/devtools/page/" + page(tab))
 
     /** A raw way to the engine, for the program that speaks the protocol itself (BrowserDoor). */
-    fun raw(): Link = link()
+    override fun raw(): Link = link()
 
     override fun size(tab: Int, size: PageSize) = ask(BrowserService.SIZE, "tab" to tab, "w" to size.pixelsWide, "h" to size.pixelsHigh, "dpi" to size.dpi)
 
@@ -184,7 +184,7 @@ class BrowserEngine(private val context: Context) : WebEngine {
         answers.clear()
     }
 
-    fun wipeOpen() = ask(BrowserService.WIPE)
+    override fun wipe() { if (tabs.isEmpty()) forget() else ask(BrowserService.WIPE) }
 
     /** How much the browser keeps between two uses. */
     fun kept(): Long = data().sumOf { d -> d.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }
@@ -205,6 +205,6 @@ class BrowserEngine(private val context: Context) : WebEngine {
         /** `Fetch` in a WebView, and `WeakRef` in the page reader. */
         const val OLDEST = 84
         /** The oldest engine seen to answer touch events; 91 does not. */
-        const val TOUCH = 113
+        const val TOUCH = 109
     }
 }

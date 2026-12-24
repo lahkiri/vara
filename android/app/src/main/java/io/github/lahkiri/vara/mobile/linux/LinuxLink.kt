@@ -52,6 +52,17 @@ class LinuxLink(private val port: Int = LinuxEnv.PORT, private val token: () -> 
         throw HttpError(status, message, code)
     }
 
+    /** One answer that is not text (a picture). The caller reads and closes it. */
+    fun get(path: String): HttpURLConnection {
+        require(path.startsWith("/api/") && !path.contains("..") && !path.contains("://")) { "bad path" }
+        val c = URL(base + path).openConnection() as HttpURLConnection
+        c.connectTimeout = 4000
+        c.readTimeout = 60_000
+        c.setRequestProperty(ClientIdentity.HEADER, ClientIdentity.value())
+        c.setRequestProperty("authorization", "Bearer ${token()}")
+        return c
+    }
+
     /** Upload one attachment's raw bytes to the Linux VARA; returns the upload id for the message. */
     fun upload(up: Upload): String {
         val c = URL("$base/api/uploads").openConnection() as HttpURLConnection

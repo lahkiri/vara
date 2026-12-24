@@ -23,7 +23,9 @@ import io.github.lahkiri.vara.mobile.ui.Question
 import io.github.lahkiri.vara.mobile.ui.SessionItem
 import io.github.lahkiri.vara.mobile.ui.StartOption
 import io.github.lahkiri.vara.mobile.ui.StartSet
+import io.github.lahkiri.vara.mobile.ui.WorkActions
 import io.github.lahkiri.vara.mobile.ui.WorkState
+import io.github.lahkiri.vara.mobile.ui.WorkTab
 import io.github.lahkiri.vara.mobile.ui.apart
 import io.github.lahkiri.vara.mobile.ui.shortModel
 import io.github.lahkiri.vara.mobile.ui.Workspace
@@ -413,6 +415,7 @@ class AppModel(private val act: MainActivity) {
             "ap_ok" -> act.getString(R.string.au_approved, "$tool — $arg")
             "ap_no" -> act.getString(R.string.au_declined, "$tool — $arg")
             "ap_expired" -> act.getString(R.string.au_expired, "$tool — $arg")
+            "browser_forgot" -> act.getString(R.string.au_browser_forgot)
             "moved" -> act.getString(R.string.au_moved, arg)
             "continued" -> act.getString(R.string.au_continued, arg)
             "model" -> act.getString(R.string.au_model_set, arg)
@@ -474,6 +477,9 @@ interface Nav {
 class LocalChat(private val act: MainActivity, private val model: AppModel, private val id: String) : ChatCtl("p:$id") {
     private val rt = act.app.local
     private var off: (() -> Unit)? = null
+    private val browser = BrowserWatch(rt.desk(id), { Problems.of(act, it) }, act::copyPlain) { b -> work = work.copy(browser = b) }
+
+    init { work = work.copy(tabs = listOf(WorkTab.TALK, WorkTab.BROWSER)) }
     private val live = StringBuilder()
     private var base: ChatState? = null
     /** A message just sent, shown at once until the log has it (0.7.0 showed an empty chat for that moment). */
@@ -484,7 +490,8 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             if (sid != id) return@listen
             val type = e.optString("type")
             App.main.post {
-                if (type == "text" && e.has("delta")) {
+                if (type == "browser") { if (off != null) browser.news(e) }
+                else if (type == "text" && e.has("delta")) {
                     live.append(e.optString("delta"))
                     show()
                 } else {
@@ -494,6 +501,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             }
         }
         reload()
+        browser.peek()
         // The full agent is on this phone: the session goes on in it, with its commands, changes and preview.
         val m = rt.store.meta(id)
         if (rt.fullAgentHere() && !rt.isRunning(id) && m != null && m.movedTo == null && m.state != "waiting_user") upgrade { act.openChat("l:$it") }
@@ -506,7 +514,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
     }
     private var upgrading = false
 
-    override fun close() { off?.invoke(); off = null }
+    override fun close() { off?.invoke(); off = null; browser.end() }
 
     private fun reload() {
         App.io.execute {
@@ -542,7 +550,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
         share = act::shareText,
         decide = { aid, ok, decision -> rt.decide(aid, ok, decision) }, // the engine records the decision in the activity log
         pause = { rt.stop(id) },
-        stop = { rt.stop(id) },
+        stop = { rt.stop(id); rt.closeBrowser(id) },
         moveToComputer = { moveToComputer(nav) },
         installLinux = nav::installLinux,
         files = { nav.openFiles(id) },
@@ -556,6 +564,8 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
         setMode = ::pickMode,
         goOn = { send(act.getString(R.string.er_continue_say), emptyList(), nav) },
         models = nav::openProvider,
+        browser = browser.actions(act::updateWebEngine),
+        work = WorkActions(tab = { t -> work = work.copy(tab = t) }),
     )
 
     /** This session's model, from every provider with a key on this phone. New sessions keep their own default. */
@@ -611,6 +621,7 @@ class LocalChat(private val act: MainActivity, private val model: AppModel, priv
             JSONObject(c.call("POST", "/api/sessions/import", bundle)).getString("id")
         }, { remoteId ->
             rt.engine.markMoved(id, "computer", remoteId)
+            rt.closeBrowser(id)
             act.toast(act.getString(R.string.moved_done))
             nav.openChat("h:$remoteId")
         }, { err ->

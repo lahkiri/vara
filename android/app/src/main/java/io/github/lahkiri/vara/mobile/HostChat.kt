@@ -17,6 +17,7 @@ import io.github.lahkiri.vara.mobile.ui.WorkTab
 import io.github.lahkiri.vara.mobile.linux.LinuxEnv
 import io.github.lahkiri.vara.mobile.ui.apart
 import io.github.lahkiri.vara.mobile.ui.shortModel
+import io.github.lahkiri.vara.mobile.web.HostDesk
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -57,12 +58,15 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
     private var relay: PreviewRelay? = null
     @Volatile protected var closed = false
     private var desk: GithubDesk? = null
+    private val browser by lazy { BrowserWatch(HostDesk(id, ::call, ::bytes), { Problems.of(act, it) }, act::copyPlain) { b -> work = work.copy(browser = b, tabs = WorkTab.entries) } }
     /** Which reading of the session is the newest: an older one that ends later opens no second stream. */
     private var reading = 0
 
     protected abstract val source: StreamSource
     protected abstract fun call(method: String, path: String, body: JSONObject? = null): String
     protected abstract fun upload(up: Upload): String
+    /** An answer that is no text: a picture of the browser. */
+    protected abstract fun bytes(path: String): java.net.HttpURLConnection
     /** The page of a preview the host runs at [url], as an address this phone can open. */
     protected abstract fun relayed(url: String): PreviewRelay?
     /** Messages written while the computer is away; null where nothing is kept. */
@@ -95,6 +99,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         stream = null
         relay?.close()
         desk?.close()
+        browser.end()
         App.main.removeCallbacks(previewPoll)
     }
 
@@ -143,6 +148,8 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
                     rc.conn = Conn.CONNECTING
                     publish()
                     openStream(rc.seq ?: from, known = rc.seq != null)
+                    // An older VARA has no browser to show, and a guest is not shown one: the tab stays away.
+                    browser.peek()
                     if (work.tab != WorkTab.TALK) loadTab(work.tab)
                 }
                 r.onFailure { e ->
@@ -178,6 +185,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
                         return@post
                     }
                     "resync" -> return@post load()
+                    "browser" -> return@post browser.news(e)
                 }
                 val n = eventId?.toLongOrNull()
                 if (n != null && n <= lastSeq) rc.past(e)
@@ -261,6 +269,7 @@ abstract class HostChat(protected val act: MainActivity, protected val model: Ap
         goOn = { send(act.getString(R.string.er_continue_say)) },
         models = { nav.openModels(key) },
         github = GithubActions(look = { githubDesk().look() }, signIn = { githubDesk().signIn() }, cancel = { githubDesk().cancel() }, key = { githubDesk().key(it) }, open = { r, x, done -> githubDesk().open(r, x, done) }),
+        browser = browser.actions(null),
         work = WorkActions(
             tab = ::show,
             reloadChanges = ::loadChanges,
@@ -460,6 +469,7 @@ class RemoteChat(act: MainActivity, model: AppModel, id: String) : HostChat(act,
     override val source: StreamSource get() = app.client
     override fun call(method: String, path: String, body: JSONObject?): String = app.client.call(method, path, body)
     override fun upload(up: Upload): String = app.client.upload(up)
+    override fun bytes(path: String) = app.client.page("GET", path, emptyMap(), ByteArray(0))
     override fun relayed(url: String): PreviewRelay = PreviewRelay { method, path, headers, body -> app.client.page(method, s("/preview/page") + path, headers, body) }.start()
     override val outbox: Outbox get() = app.outbox
     override fun keep(view: JSONObject) { app.mirror.saveSession(id, view) }
@@ -496,6 +506,7 @@ class LinuxChat(act: MainActivity, model: AppModel, id: String) : HostChat(act, 
     /** Linux is started when it is off: the person opened a session, not a machine. */
     override fun call(method: String, path: String, body: JSONObject?): String { app.needLinux(); return app.linuxLink.call(method, path, body) }
     override fun upload(up: Upload): String { app.needLinux(); return app.linuxLink.upload(up) }
+    override fun bytes(path: String) = app.linuxLink.get(path)
     override fun keep(view: JSONObject) { app.linuxMirror.saveSession(id, view) }
     override fun kept(): Pair<JSONObject, String>? = app.linuxMirror.session(id)
     override val starting: Boolean get() = !app.linux.running && app.linux.status.phase != LinuxEnv.Phase.FAILED

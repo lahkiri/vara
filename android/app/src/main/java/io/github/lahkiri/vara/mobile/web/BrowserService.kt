@@ -19,6 +19,7 @@ import android.os.Messenger
 import android.os.Process
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
@@ -163,6 +164,8 @@ class BrowserService : Service() {
         web.webChromeClient = object : WebChromeClient() {
             // Camera, microphone and place are this phone's: a page of the agent's never gets them.
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+            // What a page writes to its console stays out of the phone's log.
+            override fun onConsoleMessage(message: ConsoleMessage) = true
             // A question of the page waits: it is answered through the door, by the person or by the rules (Tab.asked).
             override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult) = true
             override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult) = true

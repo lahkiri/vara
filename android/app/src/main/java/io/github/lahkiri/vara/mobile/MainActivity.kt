@@ -522,8 +522,10 @@ class MainActivity : ComponentActivity(), Nav {
                         DevicesActions({ push(Screen.Pair) }, ::saveRemote, ::signOut, ::confirmUnpair, { model.refresh(); model.loadDevices() }, ::back),
                     )
                 }
-                Tab.SETTINGS -> SettingsScreen(
-                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary(), computerName = if (app.prefs.paired) computerName() else null, computerConn = model.host?.conn ?: io.github.lahkiri.vara.mobile.ui.Conn.CONNECTING, lastCrash = lastCrash),
+                Tab.SETTINGS -> {
+                    LaunchedEffect(Unit) { work({ app.local.browser.kept() }, { signIns = it }, {}) }
+                    SettingsScreen(
+                    SettingsState(app.prefs.language, app.prefs.theme, app.prefs.notifications, model.provider, app.prefs.budgetUsd, model.mirror.bytes(), BuildConfig.VERSION_NAME, Protocol.PROTOCOL_VERSION, linuxSummary(), updatesSummary(), computerName = if (app.prefs.paired) computerName() else null, computerConn = model.host?.conn ?: io.github.lahkiri.vara.mobile.ui.Conn.CONNECTING, lastCrash = lastCrash, signIns = signIns),
                     SettingsActions(
                         ::pickLanguage, ::pickTheme, ::setNotifications, ::openBattery, ::openProvider, ::pickBudget, { model.loadMonth(); push(Screen.Cost) }, { push(Screen.Audit) }, ::clearOffline, ::openLinux, ::openUpdates,
                         computer = if (app.prefs.paired) ({ openHost(HostTarget.COMPUTER) }) else null,
@@ -532,8 +534,10 @@ class MainActivity : ComponentActivity(), Nav {
                         crash = ::showCrash,
                         back = ::back, devices = { open(Tab.DEVICES) }, pair = { push(Screen.Pair) },
                         licences = { push(Screen.Licences) },
+                        forgetSignIns = { showDialog(DialogSpec.Confirm(getString(R.string.set_signins_q), getString(R.string.set_signins_go), true) { work({ app.local.forgetSignIns(); app.local.browser.kept() }, { signIns = it; toast(getString(R.string.set_signins_done)) }) }) },
                     ),
                 )
+                }
             }
         }
     }
@@ -542,6 +546,16 @@ class MainActivity : ComponentActivity(), Nav {
 
     private var phoneRules by mutableStateOf<List<RememberedRule>>(emptyList())
     private var lastCrash by mutableStateOf<String?>(null)
+
+    /** What the agent's browser keeps on this phone, counted when the settings open. */
+    private var signIns by mutableStateOf<Long?>(null)
+
+    /** The phone's web engine is a part of Android the store updates by itself, or now. */
+    fun updateWebEngine() {
+        val id = app.local.browser.enginePackage() ?: "com.google.android.webview"
+        for (at in listOf("market://details?id=$id", "https://play.google.com/store/apps/details?id=$id"))
+            if (runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(at))) }.isSuccess) return
+    }
 
     private fun readPhoneRules(): List<RememberedRule> = app.local.store.activeApprovalRules().map(ManageParse::rule)
 

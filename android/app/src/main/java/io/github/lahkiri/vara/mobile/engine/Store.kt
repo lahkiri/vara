@@ -194,27 +194,30 @@ class LocalStore(val root: File) {
 
     companion object {
         fun msgJson(m: Msg): JSONObject = when (m) {
-            is Msg.User -> Json.obj("role" to "user", "text" to m.text, "images" to Json.arr(m.images.map { Json.obj("path" to it.path, "mime" to it.mime, "name" to it.name) }))
+            is Msg.User -> Json.obj("role" to "user", "text" to m.text, "images" to pictures(m.images))
             is Msg.Assistant -> Json.obj(
                 "role" to "assistant", "text" to m.text,
                 "calls" to Json.arr(m.calls.map { Json.obj("id" to it.id, "name" to it.name, "input" to it.input) }),
                 "raw" to m.raw, "rawProvider" to m.rawProvider,
             )
-            is Msg.Results -> Json.obj("role" to "results", "results" to Json.arr(m.results.map { Json.obj("id" to it.id, "name" to it.name, "content" to it.content, "isError" to it.isError) }))
+            is Msg.Results -> Json.obj("role" to "results", "results" to Json.arr(m.results.map { Json.obj("id" to it.id, "name" to it.name, "content" to it.content, "isError" to it.isError).apply { if (it.images.isNotEmpty()) put("images", pictures(it.images)) } }))
         }
+
+        private fun pictures(l: List<ImageRef>) = Json.arr(l.map { Json.obj("path" to it.path, "mime" to it.mime, "name" to it.name) })
+        private fun pictures(a: JSONArray?) = a.objects().map { o -> ImageRef(o.optString("path"), o.optString("mime"), o.optString("name")) }
 
         private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
         /** A tool call or result without an id (or a call without a name) cannot be matched to anything: it is dropped, the rest stays. */
         fun msgFrom(j: JSONObject): Msg? = when (j.optString("role")) {
-            "user" -> Msg.User(j.optString("text"), j.optJSONArray("images").objects().map { o -> ImageRef(o.optString("path"), o.optString("mime"), o.optString("name")) })
+            "user" -> Msg.User(j.optString("text"), pictures(j.optJSONArray("images")))
             "assistant" -> Msg.Assistant(
                 j.optString("text"),
                 j.optJSONArray("calls").objects().filter { it.optString("id").isNotEmpty() && it.optString("name").isNotEmpty() }
                     .map { c -> ToolCall(c.getString("id"), c.getString("name"), c.optJSONObject("input") ?: JSONObject()) },
                 j.optJSONArray("raw"), j.optStr("rawProvider"),
             )
-            "results" -> Msg.Results(j.optJSONArray("results").objects().filter { it.optString("id").isNotEmpty() }.map { r -> ToolOutcome(r.getString("id"), r.optString("name"), r.optString("content"), r.optBoolean("isError")) })
+            "results" -> Msg.Results(j.optJSONArray("results").objects().filter { it.optString("id").isNotEmpty() }.map { r -> ToolOutcome(r.getString("id"), r.optString("name"), r.optString("content"), r.optBoolean("isError"), pictures(r.optJSONArray("images"))) })
             else -> null
         }
     }

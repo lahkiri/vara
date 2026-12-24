@@ -46,7 +46,7 @@ class OpenAiClient(
                 if (imgs.isEmpty()) messages.put(Json.obj("role" to "user", "content" to m.text))
                 else messages.put(Json.obj("role" to "user", "content" to Json.arr(
                     listOf(Json.obj("type" to "text", "text" to m.text)) +
-                        imgs.map { Json.obj("type" to "image_url", "image_url" to Json.obj("url" to "data:${it.mime};base64,${it.data}")) },
+                        imgs.map(::picture),
                 )))
             }
             is Msg.Assistant -> messages.put(Json.obj("role" to "assistant", "content" to m.text.ifEmpty { null }).apply {
@@ -55,7 +55,12 @@ class OpenAiClient(
                 }))
                 thinkingOf(m)?.let { (field, value) -> put(field, value) }
             })
-            is Msg.Results -> for (r in m.results) messages.put(Json.obj("role" to "tool", "tool_call_id" to r.id, "content" to (if (r.isError) "ERROR: " else "") + r.content))
+            is Msg.Results -> {
+                for (r in m.results) messages.put(Json.obj("role" to "tool", "tool_call_id" to r.id, "content" to (if (r.isError) "ERROR: " else "") + r.content))
+                // A tool's answer is text only here: its pictures follow in a message of their own.
+                val seen = m.results.flatMap { it.images }.filter { it.data != null }
+                if (seen.isNotEmpty()) messages.put(Json.obj("role" to "user", "content" to Json.arr(listOf(Json.obj("type" to "text", "text" to "The picture the tool just took:")) + seen.map(::picture))))
+            }
         }
         return Json.obj("model" to model, "stream" to true, "messages" to messages, "stream_options" to Json.obj("include_usage" to true)).apply {
             Thinking.apply(this, "openai", baseUrl, model, thinking, reasons)
@@ -66,6 +71,8 @@ class OpenAiClient(
             }))
         }
     }
+
+    private fun picture(i: ImageRef) = Json.obj("type" to "image_url", "image_url" to Json.obj("url" to "data:${i.mime};base64,${i.data}"))
 
     override fun turn(system: String, history: List<Msg>, tools: List<ToolSpec>, onText: (String) -> Unit, cancelled: () -> Boolean): ModelTurn {
         val acc = StreamAccumulator(model, onText)

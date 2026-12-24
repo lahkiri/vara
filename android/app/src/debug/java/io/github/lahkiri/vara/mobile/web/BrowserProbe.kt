@@ -166,6 +166,8 @@ class BrowserProbe : Activity() {
             "title='$t' ws=${js("window.w1")} fetch=${js("window.f1")} name=${js("window.f2")} reached=${asked.filter { "away" in it || "worker" in it || "fetch-" in it }}"
         }
         step("name inside") { val r = c.send("Page.navigate", o("url" to "http://127.0.0.1.nip.io:$port/inside")); Thread.sleep(2000); "error=${r.optString("errorText")} status text='${js("document.body.innerText.slice(0,80)")}' reached=${asked.any { "inside" in it }}" }
+        step("no such https") { val r = c.send("Page.navigate", o("url" to "https://no-such-name-for-vara.example/")); Thread.sleep(2500); "error=${r.optString("errorText")} '${js("document.body.innerText.slice(0,60)")}'" }
+        step("nobody there") { val r = c.send("Page.navigate", o("url" to "http://127.0.0.1:1/")); Thread.sleep(2500); "error=${r.optString("errorText")} '${js("document.body.innerText.slice(0,60)")}'" }
         step("https") { c.send("Page.navigate", o("url" to "https://example.com/")); Thread.sleep(3000); "${js("document.title+' '+location.protocol")}" }
         step("back home") { c.send("Page.navigate", o("url" to "http://127.0.0.1:$port/")); Thread.sleep(2000); "${js("document.title")}" }
         step("ua") { "${js("navigator.userAgent")} webdriver=${js("navigator.webdriver")}" }
