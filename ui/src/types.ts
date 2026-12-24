@@ -48,6 +48,7 @@ export interface HostFeatures {
   connectors?: boolean
   folder?: boolean
   subagents?: boolean
+  outside?: boolean
   goals?: boolean
   workspaces?: boolean
   schedule?: boolean
@@ -165,6 +166,29 @@ export interface PendingApproval {
   secret?: { name: string; label: string; help: string }
 }
 
+/** An outside agent the owner added (server/outside-api.ts). */
+export interface OutsideRow {
+  name: string
+  title: string
+  command: string
+  how: 'npx' | 'uvx' | 'binary' | 'custom'
+  isolation: 'copy' | 'container'
+  image?: string
+  by: string
+  license: string
+  url: string
+  version: string
+  newer?: string
+  missing?: string
+  busy?: 'checking' | 'signing_in'
+  said?: string
+  checked?: { state: 'ready' | 'sign_in' | 'error'; message?: string; says?: string; methods: Array<{ id: string; name: string; description: string; type: 'agent' | 'terminal' }>; at: string }
+}
+export interface OutsideState { agents: OutsideRow[]; containers: boolean; list: { at: string; count: number } | null; fetching: Array<{ id: string; done: number; total: number }> }
+export interface OutsideListed { id: string; name: string; version: string; description: string; by: string; license: string; licenseUrl: string; url: string; how: string[]; added: boolean }
+export interface OutsideList { at: string | null; skipped: number; agents: OutsideListed[] }
+export interface OutsidePreview { name: string; title: string; command: string; how: string; isolation: string; image?: string; download?: { from: string; checksum: boolean }; missing?: string; by: string; license: string; licenseUrl: string; url: string; version: string; stale?: boolean }
+
 export interface ApprovalRuleView {
   id: string
   action: string
@@ -280,7 +304,7 @@ export interface SessionView {
   agents?: AgentChip[]
   /** What outside text this chat has read: changes to VARA and sending out now ask (security/untrusted.ts). */
   outside?: string
-  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest'
+  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest' | 'agent'
   outsideDetail?: string
   /** This chat runs without the folder's own files (not trusted as they are now). */
   projectOff?: string[]

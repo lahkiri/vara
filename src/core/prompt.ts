@@ -34,6 +34,8 @@ export interface PromptOptions {
   selfManage?: boolean
   /** The user's own agents and how @Name calls them (core/agents.ts: agentsBlock). */
   agents?: string | undefined
+  /** The outside agents the user added (outside/agents.ts: outsideBlock), when they can be given work this turn. */
+  outside?: string
   /** `web_search` / `web_fetch` are offered this turn. */
   web?: boolean
 }
@@ -265,6 +267,7 @@ function capabilityBlock(opts: PromptOptions): string {
   if (!opts.subagent) {
     if (!opts.noDelegate) parts.push(delegationNote(opts.team))
     if (!opts.noDelegate && opts.agents) parts.push(opts.agents)
+    if (opts.outside) parts.push(opts.outside)
     if (opts.selfManage) parts.push(SELF_MANAGE_NOTE)
   } else parts.push(SUBAGENT_NOTE.trim())
   return parts.join('\n\n')
@@ -279,7 +282,7 @@ export function buildStateNote(session: Session): string {
   const { config } = session
   const evidence = session.evidence
     .slice(-8)
-    .map((e) => `- [${e.ok ? 'OK' : 'FAIL'}] ${e.kind}${e.command ? ` \`${e.command}\` exit ${e.exitCode}` : ''}${e.output ? `: ${e.output.slice(0, 160).replace(/\s+/g, ' ')}` : ''}`)
+    .map((e) => `- [${e.reportedBy ? 'REPORTED' : e.ok ? 'OK' : 'FAIL'}] ${e.kind}${e.command ? ` \`${e.command}\` exit ${e.exitCode}` : ''}${e.output ? `: ${e.output.slice(0, 160).replace(/\s+/g, ' ')}` : ''}`)
     .join('\n')
   const followUps = (session.activeRequirements ?? [])
     .map((r, i) => (isFollowUp(r) ? `${i + 1}. ${r.replace(FOLLOW_UP, '').slice(0, 300)}` : ''))

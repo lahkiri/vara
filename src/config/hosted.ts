@@ -3,7 +3,7 @@ import { disabledFeatures, type Feature } from '../server/features.js'
 
 /**
  * The hosted lock. On a host whose operator turned the expert controls off (`VARA_DISABLE=expert`), the operator owns
- * every setting that changes what the host costs or reaches: the model and providers, MCP servers, routing, swarm and
+ * every setting that changes what the host costs or reaches: the model and providers, MCP servers, outside agents, routing, swarm and
  * goal limits, schedules, publishing, the browser and desktop tools, updates. A change to any of them, from the web
  * interface, the API or the agent changing itself, is quietly put back to what the host already had. What stays with
  * the customer: the language and look, memory, skills, web search, the default mode, and the limits of one task, which
@@ -25,6 +25,7 @@ export function hostedLock(prev: VaraConfig, next: VaraConfig, disabled: Readonl
     routing: prev.routing,
     limits: prev.limits,
     mcp: prev.mcp,
+    outside: prev.outside,
     swarm: prev.swarm,
     modes: prev.modes,
     updates: prev.updates,

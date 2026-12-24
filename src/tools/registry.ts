@@ -11,6 +11,7 @@ import { agentManageTool, githubConnectTool, undoChangeTool, connectorManageTool
 import { checkCommandAllowed } from './permissions.js'
 import { findToolTool, shelve, useToolTool } from './shelf.js'
 import { todoTool } from './todo-tool.js'
+import { outsideAgentTool, OUTSIDE_TOOL } from './outside-tool.js'
 import { sessionSearchTool } from './session-search.js'
 import { processTool } from './process-tool.js'
 import { readSymbolTool, repoMapTool, toolOutputTool } from './repo-tools.js'
@@ -39,6 +40,7 @@ const ALL_TOOLS: Tool<never>[] = [
   skillTool,
   escalateTool,
   delegateTool,
+  outsideAgentTool,
   todoTool,
   sessionSearchTool,
   processTool,
@@ -106,6 +108,8 @@ export interface ToolSet {
   hasSkills?: boolean
   /** Sub-agents may not delegate. */
   canDelegate?: boolean
+  /** The owner added outside agents, and this is the owner's own chat (src/outside/). */
+  canOutside?: boolean
   /** The agent may manage its own setup here (an approver and an admin port exist). */
   canManage?: boolean
   /** A custom mode's restrictions: refused tools are hidden from the model. */
@@ -129,6 +133,7 @@ export function toolsFor(intent: ToolIntent, mode: 'plan' | 'build', set: ToolSe
         : toolsForMode(mode)
   if (!opts.hasSkills) list = list.filter((t) => t.name !== 'skill')
   if (opts.canDelegate === false) list = list.filter((t) => t.name !== 'delegate')
+  if (!opts.canOutside) list = list.filter((t) => t.name !== OUTSIDE_TOOL)
   // Self-management only in real work turns of a session that can ask the user.
   const writes: readonly string[] = [...SELF_TOOL_NAMES, ...SYSTEM_WRITE_TOOL_NAMES]
   if (!opts.canManage || intent === 'chat' || intent === 'question') list = list.filter((t) => !writes.includes(t.name))

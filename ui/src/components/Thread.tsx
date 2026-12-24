@@ -14,7 +14,7 @@ import { QUIET_TOOLS, simpleFlag, toolWord } from './Simple'
 import { useToast } from './toast'
 import { Button, CopyButton, Icon } from './ui'
 
-const ICON: Record<StepKind, string> = { read: 'eye', find: 'search', change: 'edit', add: 'edit', delete: 'trash', run: 'terminal', web: 'globe', agents: 'branch', plan: 'list', ask: 'help', done: 'check', tool: 'link' }
+const ICON: Record<StepKind, string> = { read: 'eye', find: 'search', change: 'edit', add: 'edit', delete: 'trash', run: 'terminal', web: 'globe', agents: 'branch', plan: 'list', ask: 'help', done: 'check', tool: 'link', outside: 'branch' }
 
 /** `+5 −2`, always left to right. */
 export function Count({ adds, dels }: { adds: number; dels: number }) {

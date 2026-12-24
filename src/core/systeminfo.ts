@@ -641,6 +641,7 @@ export function makeSystemPort(deps: SystemDeps): SystemPort {
       const problem = agentProblem(name, def, scrubSystem)
       if (problem) throw new Error(problem)
       const c = deps.config()
+      if (Object.keys(c.outside.agents).some((n) => n.toLowerCase() === name.toLowerCase())) throw new Error(`An outside agent is named ${name}. Pick another name.`)
       const kept = Object.keys(c.swarm.roles).find((n) => n.toLowerCase() === name.toLowerCase())
       if (scope === 'chat') {
         if (kept) throw new Error(`"${kept}" is already a kept agent. Pick another name for this chat's agent.`)

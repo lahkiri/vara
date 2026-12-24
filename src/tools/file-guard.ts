@@ -67,15 +67,15 @@ async function writeIndex(sessionId: string, list: Checkpoint[]): Promise<void> 
   await writeFile(join(dirOf(sessionId), 'index.json'), JSON.stringify(list), 'utf8')
 }
 
-/** Save the file's current state before the agent changes it. `previous` is null when the file does not exist yet. */
-export async function checkpoint(sessionId: string, abs: string, relPath: string, previous: string | null, action: Checkpoint['action']): Promise<void> {
+/** Save the file's current state before the agent changes it. `previous` is null when the file does not exist yet; bytes are kept as bytes. */
+export async function checkpoint(sessionId: string, abs: string, relPath: string, previous: string | Buffer | null, action: Checkpoint['action']): Promise<void> {
   try {
     const list = await readIndex(sessionId)
     const id = (list.at(-1)?.id ?? 0) + 1
     const entry: Checkpoint = { id, at: new Date().toISOString(), path: relPath, abs, created: previous === null, action }
     if (previous !== null) {
-      if (Buffer.byteLength(previous, 'utf8') > MAX_BYTES) entry.skipped = 'file too large to save'
-      else await writeFile(join(dirOf(sessionId), `${id}.bak`), previous, 'utf8').catch(async () => (await mkdir(dirOf(sessionId), { recursive: true }), writeFile(join(dirOf(sessionId), `${id}.bak`), previous, 'utf8')))
+      if (Buffer.byteLength(previous) > MAX_BYTES) entry.skipped = 'file too large to save'
+      else await writeFile(join(dirOf(sessionId), `${id}.bak`), previous).catch(async () => (await mkdir(dirOf(sessionId), { recursive: true }), writeFile(join(dirOf(sessionId), `${id}.bak`), previous)))
     }
     list.push(entry)
     await writeIndex(sessionId, list.slice(-200))
@@ -114,9 +114,9 @@ export async function undoFile(sessionId: string, path: string): Promise<UndoRes
     if (first.created) await rm(first.abs, { force: true })
     else if (first.skipped) return { restored: [], failed: [{ path, why: first.skipped }] }
     else {
-      const previous = await readFile(join(dirOf(sessionId), `${first.id}.bak`), 'utf8')
+      const previous = await readFile(join(dirOf(sessionId), `${first.id}.bak`))
       await mkdir(dirname(first.abs), { recursive: true })
-      await writeFile(first.abs, previous, 'utf8')
+      await writeFile(first.abs, previous)
       what = 'restored to how it was before this session'
     }
     known.get(sessionId)?.delete(first.abs)
@@ -146,9 +146,9 @@ export async function undo(sessionId: string, count = 1): Promise<UndoResult> {
       } else if (entry.skipped) {
         result.failed.push({ path: entry.path, why: entry.skipped })
       } else {
-        const previous = await readFile(join(dirOf(sessionId), `${entry.id}.bak`), 'utf8')
+        const previous = await readFile(join(dirOf(sessionId), `${entry.id}.bak`))
         await mkdir(dirname(entry.abs), { recursive: true })
-        await writeFile(entry.abs, previous, 'utf8')
+        await writeFile(entry.abs, previous)
         result.restored.push({ path: entry.path, what: entry.action === 'delete' ? 'brought back' : 'restored to the previous version' })
         known.get(sessionId)?.delete(entry.abs)
       }

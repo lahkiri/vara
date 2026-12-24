@@ -317,6 +317,7 @@ button.top-item { flex: none; } button.top-item:hover { color: var(--text); }
   .lt button, .lt-recent button { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding-block: 9px; } .lt > li > button > :nth-child(2) { grid-row: 2; grid-column: 1; } .lt > li > button > :nth-child(3) { grid-row: 1; grid-column: 2; } .lt > li > button > :nth-child(4) { grid-row: 2; grid-column: 2; } .lt-try > li > button > :nth-child(2) { justify-self: start; }
   .cmp-more:not(.on) { display: none; } .cmp-more.on { display: flex; flex-wrap: wrap; gap: 2px 14px; flex-basis: 100%; }
   .lt-recent > li > button > .count, .lt-recent > li > button > .lt-count { display: none; }
+  .oa tr > :nth-child(2) { display: none; }
   .gate-bar .btn { flex: 1 1 40%; } .gate-bar .btn-primary { flex-basis: 100%; } .overlay { padding: 0; place-items: end stretch; } .dialog, .dialog-wide { inline-size: 100%; max-block-size: 92dvh; border-radius: 14px 14px 0 0; } .palette-overlay { place-items: start stretch; padding: 8px; } .palette-desc { display: none; } .palette-foot { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

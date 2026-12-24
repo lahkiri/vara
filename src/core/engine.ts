@@ -1,5 +1,8 @@
 import { mentionHint } from './capability-mentions.js'
 import { agentsBlock, allAgents, mentioned } from './agents.js'
+import { findOutside, outsideBlock, type OutsideAgent } from '../outside/agents.js'
+import { OUTSIDE_TOOL } from '../tools/outside-tool.js'
+import { bringLater, giveWork, type OutsideHooks } from '../outside/run.js'
 import { disabledFeatures } from '../server/features.js'
 import { randomUUID } from 'node:crypto'
 import type { GithubAccount } from '../github/account.js'
@@ -91,7 +94,7 @@ function fileCard(name: string, args: unknown): string {
 }
 
 /** Their own code writes the record, with more than their arguments say. */
-const SELF_REPORTING = new Set(['github_connect'])
+const SELF_REPORTING = new Set(['github_connect', 'outside_agent'])
 const NON_MUTATING = new Set(['complete', 'ask_user', 'escalate', 'skill', 'todo', 'session_search'])
 /** Read-only tools whose calls in one turn may run side by side (R4). */
 const PARALLEL_SAFE = new Set(['read_file', 'list_dir', 'glob', 'grep', 'git_status', 'git_diff', 'git_log', 'repo_map', 'read_symbol', 'tool_output'])
@@ -230,6 +233,8 @@ export interface EngineOptions {
   privacy?: () => 'ask' | 'block' | 'open'
   /** How long an approval waits before it is declined on its own (config agent.approvalTimeoutMin; 0 = as long as the run lives). Absent = 15 min. */
   approvalTimeoutMs?: () => number
+  /** Agents of other makers the owner added (read live). Absent = the tool for them is not offered. */
+  outside?: () => Record<string, OutsideAgent>
   /** A person is watching and can answer approval requests (false for headless runs). */
   interactive?: boolean
   /** Tools from connected MCP servers (read live each turn). */
@@ -289,7 +294,7 @@ export class Engine {
   /** `delegate` calls so far in this session (numbers a swarm for the UI). */
   private swarmCount = 0
   /** Running sub-agents by task id, so the user can cancel one. */
-  private childByTask = new Map<string, Engine>()
+  private childByTask = new Map<string, { stop(): void }>()
   private cancelledTasks = new Set<string>()
   private swarmCancelled = false
   /** Approvals waiting for the user: id → how to answer. */
@@ -790,7 +795,60 @@ export class Engine {
       skills: this.skills,
       outputs: this.outputStore,
       smartRead: this.options.costSettings?.().smartRead ?? false,
+      ...(this.outsideAgents() ? { outside: this.outsidePort() } : {}),
       ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { spawn: (tasks) => this.spawnSubagents(tasks) } : {}),
+    }
+  }
+
+  /** The outside agents this turn may give work to: the owner's own, at the top level, never on a guest's word. */
+  private outsideAgents(): Record<string, OutsideAgent> | null {
+    if (this.depth > 0 || this.session.participant || this.session.guestTurn) return null
+    const all = this.options.outside?.() ?? {}
+    return Object.keys(all).length ? all : null
+  }
+
+  /** What src/outside/run.ts needs from a chat: its cards, its record, its stop. The rules for file changes are the ones of `fileRule`. */
+  private outsidePort(): NonNullable<ToolContext['outside']> {
+    const hooks = (title: string, name: string): { h: OutsideHooks; over: () => void } => {
+      const stop = new AbortController()
+      const id = `${name}-${++this.swarmCount}`
+      const swarm = this.swarmCount
+      const onAbort = (): void => stop.abort()
+      this.abort?.signal.addEventListener('abort', onAbort)
+      if (this.stopped) stop.abort()
+      this.childByTask.set(id, { stop: onAbort })
+      return {
+        h: {
+          ctx: this.toolContext(),
+          signal: stop.signal,
+          lang: this.session.config.client?.lang ?? 'en',
+          ask: (r, who) => (who ? this.requestApproval(r, { human: who === 'person' }) : this.guardedApproval(r)),
+          view: (status, more = {}) => this.emit({ type: 'subagent', id, title: scrubAll(title).slice(0, 120), status, swarm, kind: 'work', role: name, ...more, ...(more.report !== undefined ? { report: scrubAll(more.report).slice(0, 2_000), costUsd: null } : {}) }),
+          evidence: (r) => this.recordEvidence({ at: new Date().toISOString(), ...r }),
+          changed: () => {
+            this.mutationEpoch += 1
+            invalidateRepoMap(this.session.config.cwd)
+          },
+          outsideText: (n) => this.markOutside('agent', n),
+        },
+        over: () => {
+          this.abort?.signal.removeEventListener('abort', onAbort)
+          this.childByTask.delete(id)
+        },
+      }
+    }
+    return {
+      list: () => outsideBlock(this.outsideAgents() ?? {}) || 'No outside agents were added.',
+      run: async (wanted, work) => {
+        const found = findOutside(this.outsideAgents() ?? {}, wanted)
+        if (!found) return { ok: false, output: `There is no outside agent named ${wanted}. ${Object.keys(this.outsideAgents() ?? {}).join(', ')}` }
+        const { h, over } = hooks(work.task.split('\n')[0]!, found.name)
+        return giveWork(h, found.name, found.agent, work).finally(over)
+      },
+      bringBack: async (run) => {
+        const { h, over } = hooks(`Bring back run ${run}`, 'outside')
+        return bringLater(h, run).finally(over)
+      },
     }
   }
 
@@ -1224,6 +1282,12 @@ export class Engine {
         next = 'question'
         reason = `addressed @${called.join(', @')}`
       }
+      // An outside agent is only ever given work: "@Codex why does this fail?" is a piece of it too.
+      const outside = isWorkIntent(next) || s.config.mode === 'plan' ? [] : mentioned(text, Object.keys(this.outsideAgents() ?? {}))
+      if (outside.length) {
+        next = 'task'
+        reason = `addressed @${outside.join(', @')}`
+      }
     }
 
     const startsNewWork = isWorkIntent(next) && (!prev || !isWorkIntent(prev) || s.state === 'completed' || s.state === 'ready')
@@ -1382,7 +1446,7 @@ export class Engine {
     const hasSkills = this.skills.length > 0
     const extra = this.extraTools?.() ?? []
     const policy = this.options.modePolicy?.()
-    const toolSet = { hasSkills, extra, canDelegate: this.depth === 0 && !disabledFeatures().has('subagents'), canManage: !!this.options.admin && this.depth === 0, ...(policy ? { policy } : {}) }
+    const toolSet = { hasSkills, extra, canDelegate: this.depth === 0 && !disabledFeatures().has('subagents'), canManage: !!this.options.admin && this.depth === 0, canOutside: !!this.outsideAgents(), ...(policy ? { policy } : {}) }
     const allowed = new Set(toolsFor(this.intent, this.session.config.mode, toolSet).map((t) => t.name))
     const { definitions: toolDefs, shelf } = offerTools(this.session.config.mode, this.intent, toolSet)
     if (shelf.length) {
@@ -1425,6 +1489,7 @@ export class Engine {
       ...(ctx.rules?.publish === 'ask' && ctx.approveCommand ? { publishAsks: true } : {}),
       ...(this.options.admin?.system && this.depth === 0 ? { selfManage: true } : {}),
       ...(this.depth === 0 && !disabledFeatures().has('subagents') ? { agents: agentsBlock(this.agents()) || undefined } : {}),
+      ...(allowed.has(OUTSIDE_TOOL) ? { outside: outsideBlock(this.outsideAgents() ?? {}) } : {}),
       ...(policy ? { modeNote: describePolicy(policy) } : {}),
     })
     this.lastOverheadChars = systemPrompt.length + JSON.stringify(toolDefs).length
@@ -2236,7 +2301,7 @@ The user asked to keep special attention on: ${this.compactFocus.slice(0, 300)}`
   private askForProof(claim: CompletionClaim): string[] {
     if (this.proofAsked || this.depth > 0 || !claim.proof?.length) return []
     const s = this.session
-    if (!s.transcript.some((m) => m.toolCalls?.some((c) => FILE_TOOLS.has(c.name)))) return []
+    if (!s.transcript.some((m) => m.toolCalls?.some((c) => FILE_TOOLS.has(c.name))) && !s.evidence.some((e) => e.kind === 'files_changed')) return []
     const weak = weakPoints(proofOf({ ...s, completionClaim: { ...claim, at: '', checkedBy: s.completionClaim?.checkedBy ?? null }, state: 'completed' }))
     if (weak.length) this.proofAsked = true
     return weak

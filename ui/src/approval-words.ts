@@ -46,6 +46,13 @@ const RUN = /^Run a command that (?:it )?(.+)$/
 export function approvalTitle(r: Pick<PendingApproval, 'title' | 'kind' | 'packages' | 'action'>, t: T, lang: Lang): string {
   const [head, after] = r.title.split(' — ', 2) as [string, string?]
   const tail = after && /this chat read|asked after/.test(after) ? ` ${t('gate_after')}` : ''
+  // The three questions of an outside agent (src/outside/run.ts).
+  const give = /^Give work to (\S+)$/.exec(head)
+  if (give) return t('gate_outsideRun', { p: `\u2068${give[1]}\u2069` }) + tail
+  const bring = /^Bring back (\d+) files? from (\S+)$/.exec(head)
+  if (bring) return t(bring[1] === '1' ? 'gate_outsideBringOne' : 'gate_outsideBring', { n: bring[1]!, p: `\u2068${bring[2]}\u2069` }) + tail
+  const asks = /^([A-Za-z][\w-]*) asks: (.+)$/.exec(head)
+  if (asks) return t('gate_outsideAsks', { p: `\u2068${asks[1]}\u2069`, q: approvalTitle({ ...r, title: asks[2]!, action: '' }, t, lang) }) + tail
   if (r.kind === 'install' && r.packages?.length) return (r.packages.length === 1 ? t('gate_install', { p: `⁨${r.packages[0]}⁩` }) : t('gate_installs', { n: r.packages.length })) + tail
   const push = r.action === 'github_push' ? /^(Push to|Delete (.+) on) (\S+)$/.exec(head) : null
   if (push) return t(push[2] ? 'gate_unbranch' : 'gate_push', { p: `\u2068${push[3]}\u2069`, b: `\u2068${push[2] ?? ''}\u2069` }) + tail

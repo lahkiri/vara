@@ -18,14 +18,15 @@ import { ActivityPage } from './ActivityPage'
 import { TeamPage } from './Admin'
 import { ConnectionsPage } from './ConnectionsPage'
 import { ToolsPage } from './ToolsPage'
+import { OutsidePage } from './OutsidePage'
 import { Icon, Menu, MenuItem } from './ui'
 
-export type SettingsTab = 'models' | 'perm' | 'agent' | 'memory' | 'skills' | 'connections' | 'tools' | 'messaging' | 'devices' | 'team' | 'cost' | 'schedule' | 'activity' | 'look' | 'about'
+export type SettingsTab = 'models' | 'perm' | 'agent' | 'memory' | 'skills' | 'connections' | 'tools' | 'outside' | 'messaging' | 'devices' | 'team' | 'cost' | 'schedule' | 'activity' | 'look' | 'about'
 
 /** The same four groups and thirteen names in the browser, the terminal and the app. */
 export const GROUPS: Array<{ title: Key; tabs: SettingsTab[] }> = [
   { title: 'sg_agent', tabs: ['models', 'perm', 'agent', 'memory', 'skills'] },
-  { title: 'sg_connections', tabs: ['connections', 'tools', 'messaging', 'devices', 'team'] },
+  { title: 'sg_connections', tabs: ['connections', 'tools', 'outside', 'messaging', 'devices', 'team'] },
   { title: 'sg_usage', tabs: ['cost', 'schedule', 'activity'] },
   { title: 'sg_computer', tabs: ['look', 'about'] },
 ]
@@ -46,6 +47,7 @@ const INDEX: Array<[SettingsTab, Key[]]> = [
   ['connections', ['cx_list', 'cx_matters', 'cx_people', 'cx_keys', 'cx_github']],
   ['activity', ['t_activity']],
   ['tools', ['to_connected', 'to_add']],
+  ['outside', ['t_outside', 'oa_list', 'oa_custom']],
   ['messaging', ['t_messaging']],
   ['devices', ['dv_pairTitle', 'dv_listTitle']],
   ['team', ['te_guests', 'te_invites', 'createInvite']],
@@ -75,7 +77,7 @@ export function Settings({ me, models, onOpenSession, tab, onTab, theme, onTheme
   // A page whose feature the host turned off (VARA_DISABLE) is not shown.
   const f = me.features
   const off = (x: SettingsTab): boolean =>
-    (x === 'messaging' && f?.gateways === false) || (x === 'models' && f?.providers === false) || (x === 'connections' && f?.connectors === false) || (x === 'tools' && f?.mcp === false && f?.connectors === false) || (x === 'team' && f?.team === false)
+    (x === 'messaging' && f?.gateways === false) || (x === 'models' && f?.providers === false) || (x === 'connections' && f?.connectors === false) || (x === 'tools' && f?.mcp === false && f?.connectors === false) || (x === 'outside' && f?.outside === false) || (x === 'team' && f?.team === false)
   const tabs = (owner ? OWNER_TABS : GUEST_TABS).filter((x) => !off(x))
   const active = tabs.includes(tab) ? tab : tabs[0]!
   const words = q.trim().toLowerCase()
@@ -90,6 +92,7 @@ export function Settings({ me, models, onOpenSession, tab, onTab, theme, onTheme
       case 'connections': return <ConnectionsPage onAdd={() => onTab('tools')} />
       case 'activity': return <ActivityPage onOpenSession={onOpenSession} />
       case 'tools': return <ToolsPage me={me} />
+      case 'outside': return <OutsidePage />
       case 'messaging': return <MessagingPage />
       case 'devices': return <DevicesPage />
       case 'team': return <TeamPage models={models} onOpenSession={onOpenSession} />
