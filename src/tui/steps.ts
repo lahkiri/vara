@@ -84,6 +84,7 @@ export function stepOf(e: ToolEntry): StepEntry {
   const say = (words: string, subject: string): StepEntry => ({ kind: 'step', words, subject, ...rest })
   if (READ.has(e.name)) return say('Read', base(text(a['path'])) || e.name.replace(/_/g, ' '))
   if (FIND.has(e.name)) return say('Searched for', text(a['pattern']) || text(a['query']))
+  if (e.name === 'browser' && !a['url']) return say('In the browser:', text(a['action']).replace('_', ' '))
   if (WEB.has(e.name)) return say('Opened', text(a['query']) || text(a['url']) || text(a['action']))
   if (e.name === 'shell') {
     const result = e.output ? testResult(e.output) : null

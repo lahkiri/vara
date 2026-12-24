@@ -10,7 +10,7 @@ import { deflateRawSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Json, Transport } from '../src/browser/cdp.js'
 import { Browsers } from '../src/browser/chats.js'
-import { findBrowser } from '../src/browser/chrome.js'
+import { findBrowser, isSnap, sharedRoom } from '../src/browser/chrome.js'
 import { doorEngine, type Engine } from '../src/browser/engine.js'
 import { fetchChrome, unzip } from '../src/browser/fetch-chrome.js'
 import { hostOf, isPrivateHost, isRiskyControl, isSecretField, OriginPolicy, refusedLoad, wrapUntrusted } from '../src/browser/policy.js'
@@ -67,6 +67,16 @@ describe('browser policy', () => {
     expect(hostOf('HTTPS://Example.COM:8080/a')).toBe('example.com')
     expect(isPrivateHost('172.20.1.1')).toBe(true)
     expect(isPrivateHost('172.32.1.1')).toBe(false)
+  })
+
+  it.runIf(process.platform === 'linux')("knows Ubuntu's shut-in Chromium by its script, and only that", async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'vara-snap-'))
+    await writeFile(join(dir, 'a'), '#!/bin/sh\nexec /snap/bin/chromium "$@"\n')
+    await writeFile(join(dir, 'b'), '#!/bin/sh\nexec /opt/google/chrome/chrome "$@"\n')
+    expect([isSnap('/snap/bin/chromium'), isSnap(join(dir, 'a')), isSnap(join(dir, 'b')), isSnap(join(dir, 'none'))]).toEqual([true, true, false, false])
+    expect(sharedRoom(join(dir, 'a'))).toMatch(/snap\/chromium\/common\/vara-[0-9a-f]{8}$/)
+    expect(sharedRoom(join(dir, 'b'))).toBeNull()
+    await rm(dir, { recursive: true, force: true })
   })
 
   it('finds a browser only from known places', () => {

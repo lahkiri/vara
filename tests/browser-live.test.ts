@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { findBrowser } from '../src/browser/chrome.js'
+import { findBrowser, sharedRoom } from '../src/browser/chrome.js'
 import { Browsers, type BrowserState, type InputEvent } from '../src/browser/chats.js'
 import { engineStarter } from '../src/browser/engine.js'
 import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
@@ -64,7 +64,11 @@ beforeAll(async () => {
   await new Promise<void>((r) => web.listen(0, '127.0.0.1', r))
   port = (web.address() as AddressInfo).port
 })
-afterAll(() => new Promise<void>((r) => (web.closeAllConnections(), web.close(() => r()))))
+afterAll(async () => {
+  await new Promise<void>((r) => (web.closeAllConnections(), web.close(() => r())))
+  const room = exe ? sharedRoom(exe) : null
+  if (room) rmSync(room, { recursive: true, force: true })
+})
 
 type Step = (last: string) => { say: string } | Record<string, unknown>
 class Script implements Provider {

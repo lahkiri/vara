@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, rename } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, mkdir, rename, rm } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { audit } from '../security/audit.js'
-import { accountName, accounts, findBrowser, MAIN, wipeAccount } from './chrome.js'
+import { accountName, accounts, findBrowser, MAIN, sharedRoom, wipeAccount } from './chrome.js'
 import { browserInWindow, NoBrowser, startEngine, type Engine, type Page, type StartEngine } from './engine.js'
 import { CHROME_MB, chromePlatform, fetchChrome } from './fetch-chrome.js'
 import { hostOf, isDenied, isLoopback, OriginPolicy } from './policy.js'
@@ -260,6 +260,7 @@ export class ChatBrowser {
     this.engine = null
     for (const t of tabs) await t.close().catch(() => {})
     if (e) await this.hub.leave(this.account, this)
+    for (const at of this.lent.splice(0)) await rm(at, { recursive: true, force: true }).catch(() => {})
     if (this.status !== 'opening') this.status = 'none'
     this.hold('agent')
     this.changed()
@@ -337,10 +338,14 @@ export class ChatBrowser {
     if (!this.engine) return
     if (!dir) return this.engine.downloads(null).catch(() => {})
     await mkdir(dir, { recursive: true })
+    // A browser that is shut in cannot write there: it hands the file over in the room both can use.
+    const room = sharedRoom()
+    const from = room ? join(room, 'files') : dir
+    if (room) await mkdir(from, { recursive: true, mode: 0o700 })
     const names = new Map<string, string>()
     this.pending = 0
     await this.engine
-      .downloads(dir, (d) => {
+      .downloads(from, (d) => {
         if (d.name !== undefined) {
           names.set(d.guid, d.name)
           this.pending++
@@ -348,7 +353,7 @@ export class ChatBrowser {
           const name = names.get(d.guid)!
           names.delete(d.guid)
           if (d.state === 'canceled') return void (this.pending--, this.changed())
-          void place(dir, d.guid, name).then(
+          void place(join(from, d.guid), dir, name).then(
             (n) => (this.saved.push(n), this.pending--, this.changed()),
             () => (this.pending--, this.changed()),
           )
@@ -356,6 +361,19 @@ export class ChatBrowser {
       })
       .catch(() => {})
   }
+  /** Give a file of the project to the page. */
+  async upload(id: number, file: string): Promise<void> {
+    const room = sharedRoom()
+    if (!room) return this.tab!.upload(id, [file])
+    const at = join(room, 'files', randomBytes(6).toString('hex'))
+    await mkdir(at, { recursive: true, mode: 0o700 })
+    await copyFile(file, join(at, basename(file)))
+    await this.tab!.upload(id, [join(at, basename(file))])
+    this.lent.push(at)
+  }
+  /** Copies made for a browser that is shut in; the page may still read them, so they go when it closes. */
+  private lent: string[] = []
+
   /** Do `act` and wait for the file it brings. */
   async download(dir: string, act: () => Promise<void>, ms = 5 * 60_000): Promise<string[]> {
     const before = this.saved.length
@@ -486,14 +504,18 @@ const clamp = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(
 const num = (v: number): number => (Number.isFinite(v) ? Math.min(10_000, Math.max(-10_000, v)) : 0)
 
 /** Give a finished download its name: no folders, no hidden or reserved names, never over a file that is there. */
-async function place(dir: string, guid: string, suggested: string): Promise<string> {
+async function place(from: string, dir: string, suggested: string): Promise<string> {
   const clean = suggested.replace(/[/\\]/g, '_').replace(/[\p{Cc}\p{Cf}<>:"|?*]/gu, '').replace(/^[.\s]+/, '').slice(-120).trim() || 'file'
   const dot = clean.lastIndexOf('.')
   const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, '']
   for (let i = 1; ; i++) {
     const name = i === 1 ? clean : `${stem} (${i})${ext}`
     if (existsSync(join(dir, name))) continue
-    await rename(join(dir, guid), join(dir, name))
+    // Another disk: a copy instead.
+    await rename(from, join(dir, name)).catch(async () => {
+      await copyFile(from, join(dir, name))
+      await rm(from, { force: true })
+    })
     return name
   }
 }

@@ -117,6 +117,7 @@ Your model key goes in the vault (`vara setup`) or in the variable your provider
 | `VARA_HOME` | `~/.vara` | Where VARA keeps settings, sessions and the vault |
 | `VARA_CHATS` | `~/vara-chats` | Folders for sessions started where VARA may not work (a home or system folder) |
 | `VARA_BROWSER` | found by itself | The browser the agent and the pictures use, by its path |
+| `VARA_BROWSER_DOOR` | off | Set by the phone app for the VARA in its Linux: the address of the phone's own web engine, used in place of Chrome |
 | `VARA_BROWSER_HEADED` | off | `1`: the agent's browser has a window of its own on this machine's screen |
 | `VARA_NO_UPDATE_CHECK` | off | `1`: never ask whether a newer version exists |
 | `VARA_NO_PACKAGE_CHECK` | off | `1`: do not check packages against the list of known malicious ones before installing |

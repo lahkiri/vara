@@ -333,7 +333,7 @@ async function run(args: Args, ctx: ToolContext, all: Browsers, b: ChatBrowser):
       if (!info?.isFile()) return no(`there is no file ${args.path}`)
       const denied = await ask(ctx, { action: 'browser.upload', title: `Give ${basename(real)} to ${host}?`, detail: `${from} (${info.size} bytes)\n${tab.url}`, to: host, facts: [{ label: 'leaves', text: `The file ${from}, to ${host}` }, { label: 'touches', text: tab.url }] })
       if (denied) return no(`Not uploaded: ${denied}`)
-      await tab.upload(id, [real])
+      await b.upload(id, real)
       return look()
     }
     case 'download': {

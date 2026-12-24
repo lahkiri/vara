@@ -57,27 +57,27 @@ The table above is the shape; this is the weight. Counts are a snapshot of v0.9.
 
 | Directory | Files | Lines | Content |
 | --- | --- | --- | --- |
-| `src/core/` | 46 | 10,611 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
-| `src/tools/` | 27 | 3,977 | 36 built-in tools, `authorize()`, the file guard and checkpoints |
-| `src/tui/` | 30 | 6,632 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
-| `src/server/` | 22 | 8,112 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
+| `src/core/` | 46 | 10,660 | engine, intent, router, repomap, compaction, summarize, swarm, skills, memory, prompt, store, session |
+| `src/tools/` | 27 | 4,172 | 36 built-in tools, `authorize()`, the file guard and checkpoints |
+| `src/tui/` | 30 | 6,634 | the full-screen Ink app (45 commands, keymap, themes, side panel) |
+| `src/server/` | 23 | 8,329 | host, HTTP + SSE, grants, manage, tunnels, uploads, service mode |
 | `src/llm/` | 14 | 2,118 | OpenAI + Anthropic on raw HTTP/SSE, retry, cache, pricing, discovery, capabilities |
 | `src/mcp/` | 6 | 1,546 | MCP client (stdio + HTTP), hub, connectors, OAuth |
 | `src/gateway/` | 8 | 1,134 | Telegram, Discord and Slack bridges with approvals |
 | `src/eval/` | 6 | 1,054 | the measuring harness: 19 tasks, scripted and real providers, report |
 | `src/web/` | 4 | 593 | web search chain, page extraction, provider keys |
-| `src/browser/` | 4 | 486 | DevTools-protocol driver, launch, policy per site |
+| `src/browser/` | 10 | 2,386 | DevTools-protocol driver, launch, policy per site |
 | `src/schedule/` | 4 | 510 | cron/interval spec, job store, headless runs |
-| `src/config/` | 5 | 893 | config shape, paths, provider presets, secret refs |
+| `src/config/` | 5 | 894 | config shape, paths, provider presets, secret refs |
 | `src/update/` | 2 | 412 | release fetch, SHA-256, atomic swap, rollback |
 | `src/preview/` | 1 | 365 | the reverse proxy that fronts your dev server |
 | `src/security/` | 11 | 1,123 | the vault (AES-256-GCM) and the scrubber |
 | `src/desktop/` | 2 | 302 | screen capture and input, with a kill switch |
 | `src/*.ts(x)` | 7 | 1,130 | entry points and wiring (`cli`, `doctor`, `runtime`, `version`) |
 | **`src/` total** | **191** | **39,176** | |
-| `ui/src/` | 87 | 16,986 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
-| `android/app/` | 89 Kotlin files | 20,957 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
-| `tests/` | 177 test files | 25,263 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
+| `ui/src/` | 91 | 18,594 | the React workbench: 55 components plus pure logic modules (`layout`, `tabs`, `parity`, `swarm-model`, `md`) |
+| `android/app/` | 92 Kotlin files | 21,428 | VARA Mobile (Jetpack Compose); its own unit and screenshot tests are 34 files / 4,410 lines |
+| `tests/` | 181 test files | 26,369 | Vitest, run on Linux, Windows and macOS × Node 20/22 |
 
 There are exactly **four** runtime dependencies (`ink`, `react`, `zod`, and `qrcode-generator` for the pairing QR code; `tests/docs-size.test.ts` keeps this sentence equal to `package.json`). The HTTP/SSE clients, the MCP client, the DevTools protocol browser driver, the static file server and the cron spec parser are written against the Node standard library — that is why the install is small and the transitive supply-chain surface is nearly empty.
 
@@ -392,6 +392,7 @@ Four tools let the agent change its own setup: `skill_write`, `skill_toggle`, `m
 - **A page may load what it needs from the internet, but not from this machine or its network.** `tab.ts` judges every request, and all traffic leaves through a small proxy in VARA (`way-out.ts`) that also catches WebSockets and names that lead to a private address. Earlier versions blocked every other host as well, which broke sites that keep their scripts elsewhere; a site's own server could always pass on what it was given, so that protected little.
 - **Taking over (`chats.ts`, `server/browser-api.ts`).** One holds the browser at a time. While a person does, the agent's calls wait, it reads nothing, and what is typed goes to the page and nowhere else: not into the chat, the log or the model. For a sign-in, a code, a payment or an "are you human" check the agent asks with `hand_over`, a card that bypass does not answer. VARA does not disguise the browser to get past such checks, and some sites refuse it.
 - The picture is Chrome's own screencast over `GET /api/sessions/:id/browser/frame`: a client asks for the next one, so a slow line gets fewer pictures and not older ones, and none are made when nobody looks. Owner only, and only from devices with full rights. In the terminal the browser opens in a window of its own; over ssh it cannot be taken over.
+- **Ubuntu's own Chromium is a snap** and cannot see hidden folders or `/tmp`. For it the accounts, and files on their way in or out, live in `~/snap/chromium/common/vara-…`, the one place both can use.
 - **Limits.** Page text comes back as untrusted data, which lowers the risk that a page steers the agent and does not end it; with lasting sign-ins that matters more, and it is why sending always asks. When VARA runs as root, Chrome runs without its sandbox and the browser says so. Chrome takes a few hundred MB while it is open; it closes after ten idle minutes. Settings, Agent: `agent.browser` (on; off by default where an operator holds the settings).
 
 **Desktop (`src/desktop/`, `src/tools/desktop-tool.ts`).** The `desktop` tool takes screenshots and moves the mouse/types like a person: PowerShell + user32 on Windows (verified on Windows 10), `screencapture` + AppleScript on macOS and `xdotool` + `scrot`/ImageMagick on Linux (written to the same interface but **not verified** in this build). Off by default (`agent.desktop`), offered only in sessions that can ask the owner, approved once per session, and never for guests, headless runs or public links. It refuses to act while a password-manager, bank, sign-in or security-prompt window is in front, never sends keys that leave the app (Win+R, Ctrl+Alt+Del, Alt+F4…), pastes non-ASCII or long text instead of typing it, keeps an action budget (40 a minute, 300 a session), returns a screenshot after every action as evidence, and has a **kill switch**: pausing or stopping the session cancels the next action at once (`killDesktop`, called from `SessionRunner.pause`). Coordinates are in the pixels of the last screenshot (downscaled to 1280 wide); `policy.ts` maps them back.

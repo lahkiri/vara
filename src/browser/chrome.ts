@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { createHash } from 'node:crypto'
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { VARA_HOME } from '../config/paths.js'
@@ -24,8 +26,28 @@ export function findBrowser(env: NodeJS.ProcessEnv = process.env, platform: Node
   return c.find((p) => exists(p)) ?? ownChrome(platform, exists)
 }
 
+/** Is this the Chromium of a snap (Ubuntu's own)? It is shut in: hidden folders and /tmp are out of its sight. */
+export function isSnap(executable: string): boolean {
+  if (executable.startsWith('/snap/')) return true
+  try {
+    if (realpathSync(executable) === '/usr/bin/snap') return true
+    // Ubuntu's /usr/bin/chromium-browser is a small script that starts the snap.
+    const fd = openSync(executable, 'r')
+    const head = Buffer.alloc(4096)
+    const n = readSync(fd, head, 0, head.length, 0)
+    closeSync(fd)
+    return head.toString('latin1', 0, 2) === '#!' && head.toString('latin1', 0, n).includes('/snap/bin/')
+  } catch {
+    return false
+  }
+}
+/** The one place that such a browser and VARA can both use (a VARA with another home has its own), or null where there is no wall between them. */
+export function sharedRoom(executable: string | null = process.env['VARA_BROWSER_DOOR'] ? null : findBrowser()): string | null {
+  return process.platform === 'linux' && executable && isSnap(executable) ? join(homedir(), 'snap', 'chromium', 'common', `vara-${createHash('sha256').update(VARA_HOME).digest('hex').slice(0, 8)}`) : null
+}
+
 /** Where the browser's accounts live: one folder each, with its own cookies and sign-ins. */
-export const profilesDir = (): string => join(VARA_HOME, 'browser', 'accounts')
+export const profilesDir = (): string => join(sharedRoom() ?? join(VARA_HOME, 'browser'), 'accounts')
 export const MAIN = 'main'
 /** A name people give an account; it is a folder's name too. */
 export const accountName = (s: string): string | null => {

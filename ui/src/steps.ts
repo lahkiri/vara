@@ -88,7 +88,8 @@ export function stepOf(item: ToolItem, running: boolean): Step {
     return { ...step, subject: text(a['command']) || text(a['action']) || item.name, ...(result ? { result } : {}) }
   }
   if (kind === 'find') return { ...step, subject: text(a['pattern']) || text(a['query']) }
-  if (kind === 'web') return { ...step, subject: text(a['query']) || text(a['url']) || text(a['action']) }
+  if (item.name === 'browser' && !text(a['url'])) return { ...step, kind: 'tool', subject: `browser, ${text(a['action']).replace('_', ' ')}` }
+  if (kind === 'web') return { ...step, subject: text(a['query']) || text(a['url']) || (text(a['action']) === 'open' ? '' : text(a['action']).replace('_', ' ')) }
   if (kind === 'read') return { ...step, subject: base(path) }
   if (kind === 'tool') return { ...step, subject: item.name.replace(/^mcp__([^_]+(?:[-_][^_]+)*)__/, '$1: ').replace(/_/g, ' ') }
   return step
