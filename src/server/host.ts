@@ -23,7 +23,8 @@ import { contextStatus, estimateSessionTokens } from '../core/context.js'
 import { limitOf, runUsage } from '../core/budget.js'
 import { contextSettingsFor, modelNow } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
-import { closeAllBrowsers } from '../tools/browser-tool.js'
+import { BrowserApi } from './browser-api.js'
+import type { Browsers } from '../browser/chats.js'
 import { findModel } from '../llm/registry.js'
 import { cleanTitle, expandMentions, withBlocks } from '../tui/mentions.js'
 import { adoptStaged, neutralize, readAttachment } from '../core/attachments.js'
@@ -156,6 +157,8 @@ export interface HostOptions {
   /** The owner's GitHub and the door git goes through (tests bring their own). */
   github?: GithubAccount
   githubDoor?: GithubBroker
+  /** The agent's browsers (tests bring their own). */
+  browsers?: Browsers
   /** What this host reports about itself to the owner's agent (never a token, an invite or a link). */
   hostStatus?: () => import('../core/systeminfo.js').HostStatus | undefined
 }
@@ -281,6 +284,7 @@ function approvalView(r: ApprovalRequest): ApprovalRequest {
     ...(r.facts?.length ? { facts: r.facts.map((f) => ({ label: f.label, text: scrubAll(f.text), ...(f.key ? { key: f.key } : {}) })) } : {}),
     ...(r.secret ? { secret: r.secret } : {}),
     ...(r.github ? { github: r.github } : {}),
+    ...(r.browser ? { browser: { reason: scrubAll(r.browser.reason) } } : {}),
     ...(r.editable ? { editable: true, ...(r.editLabel ? { editLabel: r.editLabel } : {}), ...(r.editValue !== undefined ? { editValue: scrubAll(r.editValue) } : {}) } : {}),
     rule: r.rule ? { kind: r.rule.kind, pattern: scrubAll(r.rule.pattern), ...(r.rule.partial ? { partial: true } : {}) } : { kind: 'exact', pattern: scrubAll(r.detail).slice(0, 500) },
   }
@@ -300,6 +304,11 @@ export class VaraHost {
   private folder: string
 
   constructor(private readonly opts: HostOptions) {
+    this.browser = new BrowserApi(opts.browsers)
+    this.offBrowser = this.browser.all.onNews((id, n) => {
+      const live = this.live.get(id)
+      if (live) this.publish(live, { type: 'browser', ...n, url: scrubAll(n.url), title: scrubAll(n.title) })
+    })
     this.folder = resolve(opts.cwd)
   }
 
@@ -574,6 +583,7 @@ export class VaraHost {
       hub: this.opts.hub,
       ...(this.opts.github ? { github: this.opts.github } : {}),
       ...(this.opts.githubDoor ? { githubDoor: this.opts.githubDoor } : {}),
+      ...(this.opts.browsers ? { browsers: this.opts.browsers } : {}),
       // The engine writes every event to the session log; listeners get them from there (adopt).
       onEvent: () => {},
       // A guest's call cap bounds each run, not only the next message (the engine resets the budget at run start).
@@ -690,7 +700,7 @@ export class VaraHost {
     for (const l of live.listeners) {
       // The model's private reasoning stream is for the owner only.
       // So is the reason a request did not get through: it may name the owner's account.
-      if ((event.type === 'thinking' || event.type === 'model_wait') && l.principal.kind !== 'owner') continue
+      if ((event.type === 'thinking' || event.type === 'model_wait' || event.type === 'browser') && l.principal.kind !== 'owner') continue
       try {
         l.send(stamped)
       } catch {
@@ -1090,6 +1100,23 @@ export class VaraHost {
     }
   }
 
+  /* ---------- the agent's browser, seen and held by the owner ---------- */
+
+  readonly browser: BrowserApi
+  private readonly offBrowser: () => void
+
+  async browserCall(p: Principal, id: string, method: string, what: string | undefined, query: URLSearchParams, body: Record<string, unknown>, actor: string): Promise<Result<unknown>> {
+    const s = await this.previewGate(p, id)
+    if (!s) return fail(404, 'no such session')
+    return this.browser.call(id, method, what, query, body, {
+      folder: s.config.cwd,
+      actor,
+      answerHandover: async () => {
+        for (const r of s.pendingApprovals ?? []) if (r.browser) await this.resolveApproval(p, id, r.id, true, actor)
+      },
+    })
+  }
+
   /* ---------- live preview (owner only: it runs a command and exposes a loopback port) ---------- */
 
   private async previewGate(p: Principal, id: string): Promise<Session | null> {
@@ -1251,6 +1278,7 @@ export class VaraHost {
     const d = authorize(p, 'session.pause', ref)
     if (!d.ok) return fail(403, d.reason)
     live.runner.pause()
+    this.browser.all.has(live.session.id)?.interrupt()
     return { ok: true, value: true }
   }
 
@@ -1671,6 +1699,7 @@ export class VaraHost {
     if (!d.ok) return fail(403, d.reason)
     live.runner.pause()
     await previews.stop(live.session.id)
+    await this.browser.all.close(live.session.id)
     live.session.state = 'stopped'
     live.session.stateReason = 'Stopped by the user.'
     await saveSession(live.session)
@@ -1733,7 +1762,8 @@ export class VaraHost {
   }
 
   async closeAll(): Promise<void> {
-    await closeAllBrowsers()
+    this.offBrowser()
+    await this.browser.all.closeAll()
     await previews.stopAll()
     for (const live of this.live.values()) {
       live.runner.pause()

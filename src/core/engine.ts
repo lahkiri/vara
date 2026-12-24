@@ -389,13 +389,13 @@ export class Engine {
     // approval — not commands, not publishing, not private files, not changes to VARA itself or memory, and not
     // the guarded steps after outside text (`human` only locks a card to this action and bars remembered rules
     // in the other modes). The step is still in the transcript as the tool call it is.
-    // A card that has to be filled in (a key, a sign-in) is no question: a yes without what it asks for connects nothing.
+    // A card that has to be filled in (a key, a sign-in, a turn in the browser) is no question: a yes without what it asks for connects nothing.
     const kind = kindOf(req)
     // Two different texts must have two different numbers, so it is made from the whole text, before anything is hidden or cut.
     const digest = actionDigest(req.action, req.detail, req.to, this.session.config.cwd)
     const note = (what: 'asked' | 'allowed' | 'declined', by?: string, text = req.title): void =>
       void audit({ who: what === 'asked' ? 'agent' : (by ?? 'owner'), what, kind, text: what === 'asked' || !req.detail ? text : `${text}: ${req.detail}`, ...(req.to ? { to: req.to } : {}), session: this.session.id, digest, ...(by ? { by } : {}) })
-    if (this.ownerBypass() && !req.secret && !req.github) {
+    if (this.ownerBypass() && !req.secret && !req.github && !req.browser) {
       note('allowed', 'bypass')
       return Promise.resolve({ approved: true, note: 'bypass mode' })
     }
@@ -406,7 +406,7 @@ export class Engine {
     // A remembered choice (scope/duration/rule from an earlier card) decides without asking again. Never for
     // human-only approvals, never for a guest's turn, never inside a sub-agent.
     // A card that asks for a key is a form: no earlier choice can fill it in.
-    if (!opts.human && !req.secret && !req.github && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
+    if (!opts.human && !req.secret && !req.github && !req.browser && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
       const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue, Date.now(), whole, req.to)
       if (rule) {
         const approved = rule.effect === 'allow'
@@ -463,6 +463,7 @@ export class Engine {
       ...this.factsFor(req),
       ...(req.secret ? { secret: req.secret, alwaysAsk: true } : {}),
       ...(req.github ? { github: req.github, alwaysAsk: true } : {}),
+      ...(req.browser ? { browser: req.browser, alwaysAsk: true } : {}),
       rule: { kind: 'exact', pattern: matchValue, ...(whole ? {} : { partial: true }) },
     }
     this.session.pendingApprovals = [...(this.session.pendingApprovals ?? []), request]

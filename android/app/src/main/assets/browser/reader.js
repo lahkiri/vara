@@ -38,6 +38,7 @@
     if (!s && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && !e.isContentEditable) s = flat(e.innerText) || flat(seen(e));
     if (!s) s = flat(e.getAttribute('placeholder')) || flat(e.getAttribute('title')) || flat(e.getAttribute('alt'));
     if (!s) { const i = e.querySelector && e.querySelector('img[alt],svg title,[aria-label],[title]'); if (i) s = flat(i.getAttribute('alt') || i.getAttribute('aria-label') || i.getAttribute('title') || i.textContent); }
+    if (!s && e.tagName === 'A') { try { const u = new URL(e.href); s = u.pathname.length > 1 ? decodeURIComponent(u.pathname) : u.host; } catch (_) {} }
     if (!s) s = flat(e.getAttribute('name')) || flat(e.id);
     return cut(s, 160);
   };
@@ -99,9 +100,9 @@
       dim = was;
     };
     if (document.body) walk(document.body);
-    const text = out.join('').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{2,}(?!#)/g, '\n').trim();
+    const text = out.join('').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').split('\n').filter((l) => /[^\s|#-]/.test(l)).join('\n');
     const d = document.scrollingElement || document.documentElement;
-    return { url: location.href, title: document.title, text, elements: list, next: box.next, scroll: { y: Math.round(d.scrollTop), page: d.scrollHeight, view: innerHeight }, signIn: list.some((f) => f.kind === 'password field'), robot: /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|datadome/i.test(Array.from(document.querySelectorAll('iframe[src]')).filter((f) => { const r = f.getBoundingClientRect(); return r.width > 40 && r.height > 40; }).map((f) => f.src).join(' ')) };
+    return { url: location.href, title: document.title, text, elements: list, next: box.next, scroll: { y: Math.round(d.scrollTop), page: d.scrollHeight, view: innerHeight }, signIn: list.some((f) => f.kind === 'password field'), robot: /^just a moment|^attention required/i.test(document.title) || !!document.querySelector('#challenge-form,#challenge-running,[name=cf-turnstile-response]') || /recaptcha|hcaptcha|turnstile|challenges\.cloudflare|arkoselabs|datadome/i.test(Array.from(document.querySelectorAll('iframe[src]')).filter((f) => { const r = f.getBoundingClientRect(); return r.width > 40 && r.height > 40; }).map((f) => f.src).join(' ')) };
   };
 
   const get = (id) => { const w = els.get(id), e = w && w.deref(); return e && e.isConnected ? e : null; };
@@ -140,8 +141,13 @@
       e.dispatchEvent(new Event('input', { bubbles: true, composed: true })); e.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
       return { ok: true };
     },
+    choose: (id, n) => { const e = get(id); if (!e || !e.options || !e.options[n]) return false; e.selectedIndex = n; e.dispatchEvent(new Event('input', { bubbles: true, composed: true })); e.dispatchEvent(new Event('change', { bubbles: true, composed: true })); return true; },
     /** A menu under a point, numbered so that it can be shown and answered outside the page. */
     menuAt: (x, y, next) => { const e = under(x, y); if (!e || e.tagName !== 'SELECT' || e.disabled || e.size > 1 || e.multiple) return null; const box = { next }; return { id: number(e, box), next: box.next }; },
+    /** The control at a point of a picture of the page. */
+    hit: (x, y, next) => { let e = under(x, y); for (; e; e = parent(e)) { const k = e.tagName === 'BODY' ? '' : kind(e, getComputedStyle(e)); if (k) { const box = { next }; number(e, box); return { next: box.next, control: facts(e, k) }; } } return null; },
+    /** What of the page is in the picture: a phone page without a width of its own is laid out wide and shown small. */
+    view: () => { const v = globalThis.visualViewport; return v ? { w: v.width, h: v.height, x: v.offsetLeft, y: v.offsetTop } : { w: innerWidth, h: innerHeight, x: 0, y: 0 }; },
     scroll: (id, dx, dy) => { let e = id ? get(id) : null; if (id && !e) return false; for (; e; e = parent(e)) { const s = getComputedStyle(e); if (/(auto|scroll)/.test(s.overflowY + s.overflowX) && (e.scrollHeight > e.clientHeight + 4 || e.scrollWidth > e.clientWidth + 4)) break; } (e || document.scrollingElement || document.documentElement).scrollBy({ left: dx * innerWidth, top: dy * innerHeight, behavior: 'instant' }); return true; },
     selected: () => { const a = document.activeElement; if (a && 'selectionStart' in a && a.type !== 'password') try { return a.value.slice(a.selectionStart, a.selectionEnd); } catch (_) {} return String(getSelection() || ''); },
     /** Resolves when the page stops changing for `still` ms, or after `most`. */

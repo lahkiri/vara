@@ -394,6 +394,8 @@ export interface ApprovalAsk {
    * vault: never into the conversation, the log or the model.
    */
   secret?: { name: string; label: string; help: string }
+  /** The agent asks the person to take the browser (browser/chats.ts): the card has "Take control" on it. */
+  browser?: { reason: string }
   /** The GitHub card: signing in and picking a repository happen on it (GET /api/github); the answer's edited text is owner/name. */
   github?: { repo?: string; /** The work needs to push. */ write?: boolean; /** The folder is a git project already: nothing can be copied into it. */ here?: boolean }
 }
@@ -450,6 +452,7 @@ export interface ApprovalRequest {
    */
   secret?: { name: string; label: string; help: string }
   /** The GitHub card: signing in and picking a repository happen on it (GET /api/github); the answer's edited text is owner/name. */
+  browser?: ApprovalAsk['browser']
   github?: { repo?: string; /** The work needs to push. */ write?: boolean; /** The folder is a git project already: nothing can be copied into it. */ here?: boolean }
   /** The rule the card starts with; the person may widen or narrow it before answering. */
   rule: { kind: ApprovalRuleKind; pattern: string; partial?: true }
@@ -502,6 +505,8 @@ export type EngineEvent =
    * `thinking`: the session view carries the current one (`waiting`), the log does not keep them.
    */
   | { type: 'model_wait'; phase: 'asking' | 'again'; model: string; code?: string; reason?: string; attempt?: number; of?: number; inMs?: number }
+  /** The agent's browser opened, moved or changed hands. Live only; the owner's alone. */
+  | { type: 'browser'; open: boolean; holder: 'agent' | 'person'; url: string; title: string; ask?: string }
   | { type: 'tool_start'; name: string; args: string; id: string }
   | { type: 'tool_end'; id: string; name: string; ok: boolean; output: string; truncated?: boolean }
   | { type: 'turn'; turn: number }

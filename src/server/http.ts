@@ -53,7 +53,7 @@ const MAX_PREVIEW_BODY = 20 * 1024 * 1024
 /** Bumped when a change would break an app built for the previous one (VARA Mobile checks it after pairing). */
 export const PROTOCOL_VERSION = 1
 /** What this host offers apps, so an older app can hide what a host lacks and the reverse. */
-export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes', 'approval-grammar', 'proof-receipt'] as const
+export const CAPABILITIES = ['pairing', 'seq-log', 'sse-resume', 'client-msg-id', 'inbox', 'approval-timeout', 'questions', 'session-import', 'permission-modes', 'approval-grammar', 'proof-receipt', 'browser'] as const
 /** A client's own request id, when it sent a valid-looking one (the host checks it). */
 const clientIdOf = (body: Record<string, unknown>): { clientMsgId?: string } => (typeof body['clientMsgId'] === 'string' ? { clientMsgId: body['clientMsgId'].slice(0, 80) } : {})
 
@@ -140,6 +140,8 @@ function safeEqual(a: string, b: string): boolean {
 
 /** What a device with less than everything may ask for. `watch`: only look. `answer`: also write in chats, stop them, and answer cards. */
 export function deviceMay(level: 'answer' | 'watch', method: string, a?: string, b?: string, c?: string): boolean {
+  // The agent's browser shows whatever the owner is signed in to: a device with less than full rights does not see it.
+  if (c === 'browser' || a === 'browser') return false
   const own = a === 'device' || a === 'inbox' || a === 'me' || a === 'health' || a === 'approvals' || a === 'models'
   if (method === 'GET') return own || a === 'sessions' || a === 'workspaces' || a === 'uploads'
   if (level === 'watch') return false
@@ -568,6 +570,17 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (a === 'approvals' && !b && method === 'GET') return reply(host.pending(p))
     if (a === 'inbox' && b === 'events' && method === 'GET') return inboxSse(req, res, who.token, p, who.paired?.id, who.device === true)
 
+    /* ---- the sign-ins the agent's browser keeps ---- */
+    if (a === 'browser' && b === 'accounts') {
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      if (!c && method === 'GET') return json(res, 200, { accounts: await host.browser.all.accountList() })
+      if (c && method === 'DELETE') {
+        const r = await host.browser.all.forget(decodeURIComponent(c), actor)
+        if (r === 'open') return json(res, 409, { error: 'this account is open in a browser; close it first' })
+        return r === 'done' ? json(res, 200, { ok: true }) : json(res, 404, { error: 'no such account' })
+      }
+    }
+
     /* ---- sessions ---- */
     if (a === 'sessions') {
       if (!b && method === 'GET') return reply(await host.list(p, url.searchParams.get('all') === '1', url.searchParams.get('workspace') || undefined))
@@ -611,6 +624,20 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const limit = Number(url.searchParams.get('limit') ?? 500)
         if (!Number.isInteger(since) || since < 0 || !Number.isInteger(limit) || limit < 1) return json(res, 400, { error: 'since must be a whole number ≥ 0 and limit ≥ 1' })
         return reply(await host.logPage(p, b, since, Math.min(limit, 1000)))
+      }
+      if (b && c === 'browser') {
+        if (off('browser')) return json(res, 403, { error: OFF_MESSAGE })
+        const what = parts[4]
+        if (what === 'frame' && method === 'GET') {
+          if (!(await host.previewReadable(p, b))) return json(res, 404, { error: 'no such session' })
+          const chat = host.browser.all.chat(b)
+          if (!chat.tab) return json(res, 409, { error: 'no page is open' })
+          const f = await chat.frameAfter(Number(url.searchParams.get('after') ?? 0) || 0)
+          if (!f) return void res.writeHead(204, { 'cache-control': 'no-store' }).end()
+          res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': f.jpeg.length, 'cache-control': 'no-store', 'x-frame': f.n, 'x-width': f.width, 'x-height': f.height })
+          return void res.end(f.jpeg)
+        }
+        return reply(await host.browserCall(p, b, method, what, url.searchParams, method === 'POST' ? await readBody(req) : {}, actor))
       }
       // The running page itself, for the owner's phone: any method, any path, one request at a time (preview/manager.ts).
       if (b && c === 'preview' && parts[4] === 'page') {

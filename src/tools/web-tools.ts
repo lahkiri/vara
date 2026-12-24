@@ -5,7 +5,7 @@ import { urlCarriesData } from '../security/untrusted.js'
 import type { WebSearchSettings } from '../config/config.js'
 import { getSecretsForScope } from '../security/vault.js'
 import { scrubAll } from '../security/redact.js'
-import { ensure, type BrowserLauncher } from './browser-tool.js'
+import { browsers as shared, PRIVATE, type Browsers } from '../browser/chats.js'
 import { fetchPage, RateLimiter, searchChain, TtlCache, type ChainResult } from '../web/chain.js'
 import { WebError, type HttpOptions } from '../web/http.js'
 import { brave, duckduckgo, mojeek, realHttp, searxng, serper, tavily, unwrapDdg, type Http, type Recency, type SearchProvider, type WebResult } from '../web/providers.js'
@@ -21,27 +21,36 @@ export interface WebDeps {
   http?: Http
   bases?: { duckduckgo?: string; mojeek?: string; brave?: string; tavily?: string; serper?: string }
   httpExtra?: HttpOptions
-  launch?: BrowserLauncher
+  browsers?: Browsers
   secrets?: (scope: string) => Promise<Record<string, string>>
 }
 
-/** The optional real-browser engine: loads a results page in the agent's own isolated browser and reads the links. */
+/** The optional real-browser engine: loads a results page in a clean browser and reads the links. */
 function browserProvider(ctx: ToolContext, deps: WebDeps): SearchProvider {
   return {
     id: 'browser',
     recency: true,
     async search(q) {
-      const { session, policy } = await ensure(ctx, deps.launch)
+      // A browser of its own that is signed in nowhere: a search is not tied to the person, and never moves their page.
+      const all = deps.browsers ?? shared
+      const id = `${ctx.sessionId}:search`
+      const chat = all.chat(id)
       const base = deps.bases?.duckduckgo ?? 'https://html.duckduckgo.com'
-      policy.allow(base)
+      chat.policy.allow(base)
       const p = new URLSearchParams({ q: q.query })
       if (q.recency) p.set('df', { day: 'd', week: 'w', month: 'm', year: 'y' }[q.recency])
-      await session.navigate(`${base}/html/?${p}`)
-      const snap = await session.snapshot()
+      let elements
+      try {
+        const tab = await chat.ensure(PRIVATE)
+        await tab.go(`${base}/html/?${p}`)
+        elements = (await tab.read()).elements
+      } finally {
+        await all.close(id)
+      }
       const seen = new Set<string>()
       const out: WebResult[] = []
-      for (const e of snap.elements) {
-        if (e.tag !== 'a' || !e.href || !e.label) continue
+      for (const e of elements) {
+        if (!e.href || !e.label) continue
         const url = unwrapDdg(e.href)
         let host = ''
         try {

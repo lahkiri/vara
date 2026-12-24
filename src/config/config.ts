@@ -200,8 +200,8 @@ export const AgentSchema = z.object({
     .default({}),
   /** Minutes an approval waits for an answer before it is declined on its own (0 = wait as long as the run lives). */
   approvalTimeoutMin: z.number().int().min(0).max(24 * 60).default(15),
-  /** Offer the `browser` tool (an isolated browser the agent can drive). Off until the owner turns it on. */
-  browser: z.boolean().default(false),
+  /** Offer the `browser` tool: VARA's own browser, which the person can watch and take over. Every new site asks. */
+  browser: z.boolean().default(true),
   /** Offer the `desktop` tool (screen, mouse and keyboard). Off until the owner turns it on; still asks once per session. */
   desktop: z.boolean().default(false),
   /**

@@ -72,7 +72,7 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
     },
     {
       feature: 'web',
-      what: 'Web search and reading pages; a real browser and desktop control when the owner turns them on.',
+      what: 'Web search and reading pages; a real browser of its own (the person watches it next to the chat and can take it over), and desktop control when the owner turns it on.',
       state: `search ${onOff(cfg.agent.webSearch.enabled)}, fetch ${onOff(cfg.agent.webSearch.fetch)}, browser ${onOff(cfg.agent.browser)}, desktop ${onOff(cfg.agent.desktop)}`,
       agentTools: [...(cfg.agent.webSearch.enabled ? ['web_search'] : []), ...(cfg.agent.webSearch.fetch ? ['web_fetch'] : []), ...(cfg.agent.browser ? ['browser'] : []), ...(cfg.agent.desktop ? ['desktop'] : [])],
       change: `${host}: Settings → How it works (the owner only)`,

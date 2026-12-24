@@ -6,7 +6,7 @@ import { budgetFor } from '../config/config.js'
 import { limitOf } from './budget.js'
 import { contextSettingsFor, thinkingFor, visionFor } from '../config/providers.js'
 import { previewTool } from '../tools/preview-tool.js'
-import { browserTool } from '../tools/browser-tool.js'
+import { makeBrowserTool } from '../tools/browser-tool.js'
 import { desktopTool } from '../tools/desktop-tool.js'
 import { disabledFeatures } from '../server/features.js'
 import type { Tool } from '../tools/types.js'
@@ -46,6 +46,7 @@ export function makeSessionRunner(opts: {
   onEvent: (event: EngineEvent) => void
   /** Applies and saves a changed config (and makes it live). Without it the agent cannot manage itself. */
   github?: import('../github/account.js').GithubAccount
+  browsers?: import('../browser/chats.js').Browsers
   githubDoor?: import('../github/broker.js').GithubBroker
   applyConfig?: (next: VaraConfig) => Promise<VaraConfig | void>
   /** A newer release, when the quiet check found one. */
@@ -63,7 +64,8 @@ export function makeSessionRunner(opts: {
   const model = () => s.config.model ?? config().provider.model
   const memoryTool = makeMemoryTool(() => config().memory)
   const ownNotes = (): boolean => !s.participant && s.shared !== true
-  const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => config().agent.browser })
+  const browserTool = makeBrowserTool(opts.browsers)
+  const web = makeWebTools({ settings: () => config().agent.webSearch, browserEnabled: () => config().agent.browser, ...(opts.browsers ? { browsers: opts.browsers } : {}) })
   const runner = new SessionRunner(
     s,
     opts.provider(),

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { browserFromTerminal } from './browser/engine.js'
 import React from 'react'
 import { render } from 'ink'
 import { App } from './tui/App.js'
@@ -229,6 +230,7 @@ Opening setup…
   applyTheme(config.ui.theme)
   const restoreScreen = enterFullscreen(config.ui.fullscreen, config.ui.mouse)
   try {
+    browserFromTerminal()
     const app = render(
       <App session={session} provider={provider} config={config} autoStart={session?.state === 'idle'} openSettings={opts.openSettings} />,
       { exitOnCtrlC: false },
