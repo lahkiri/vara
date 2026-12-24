@@ -93,6 +93,7 @@ export function stepOf(e: ToolEntry): StepEntry {
     return step
   }
   if (e.name === 'delegate') return say('Worked with agents', '')
+  if (e.name === 'outside_agent') return say('Gave work to', text(a['agent']) ? `@${text(a['agent']).replace(/^@/, '')}` : text(a['run']))
   if (e.name === 'ask_user') return say('Asked you', '')
   return say('Used', e.name.replace(/^mcp__([^_]+(?:[-_][^_]+)*)__/, '$1: ').replace(/_/g, ' '))
 }

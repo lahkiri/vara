@@ -48,6 +48,12 @@ export interface ToolContext {
   skills?: Array<{ name: string; description: string; body: string }>
   /** Tools this turn may use that were not sent with the request (tools/shelf.ts). */
   shelf?: Tool<never>[]
+  /** Agents of other makers the owner added (src/outside/). Absent for guests, sub-agents and scheduled runs, and when there are none. */
+  outside?: {
+    list(): string
+    run(name: string, work: { task: string; files: string[] }): Promise<ToolResult>
+    bringBack(run: string): Promise<ToolResult>
+  }
   /** Run sub-agents in parallel (absent inside a sub-agent: no recursion). */
   spawn?: (tasks: Array<{ id?: string; title: string; prompt: string; kind?: 'explore' | 'work'; role?: string; dependsOn?: string[] }>) => Promise<string>
 }

@@ -5,7 +5,7 @@ import type { ChatItem } from './transcript'
  * words. Pure and tested. Reads that follow each other become one step; a finished run folds into one line.
  */
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>
-export type StepKind = 'read' | 'find' | 'change' | 'add' | 'delete' | 'run' | 'web' | 'agents' | 'plan' | 'ask' | 'done' | 'tool'
+export type StepKind = 'read' | 'find' | 'change' | 'add' | 'delete' | 'run' | 'web' | 'agents' | 'plan' | 'ask' | 'done' | 'tool' | 'outside'
 
 export interface Step {
   kind: StepKind
@@ -34,7 +34,7 @@ const KIND: Record<string, StepKind> = {
   edit_file: 'change', apply_patch: 'change', write_file: 'add', delete_file: 'delete',
   shell: 'run', process: 'run', preview: 'run',
   web_search: 'web', web_fetch: 'web', browser: 'web',
-  delegate: 'agents', todo: 'plan', plan: 'plan', ask_user: 'ask', complete: 'done',
+  delegate: 'agents', outside_agent: 'outside', todo: 'plan', plan: 'plan', ask_user: 'ask', complete: 'done',
 }
 
 const base = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
@@ -91,6 +91,7 @@ export function stepOf(item: ToolItem, running: boolean): Step {
   if (item.name === 'browser' && !text(a['url'])) return { ...step, kind: 'tool', subject: `browser, ${text(a['action']).replace('_', ' ')}` }
   if (kind === 'web') return { ...step, subject: text(a['query']) || text(a['url']) || (text(a['action']) === 'open' ? '' : text(a['action']).replace('_', ' ')) }
   if (kind === 'read') return { ...step, subject: base(path) }
+  if (kind === 'outside') return { ...step, subject: text(a['agent']) ? `@${text(a['agent']).replace(/^@/, '')}` : text(a['run']) }
   if (kind === 'tool') return { ...step, subject: item.name.replace(/^mcp__([^_]+(?:[-_][^_]+)*)__/, '$1: ').replace(/_/g, ' ') }
   return step
 }

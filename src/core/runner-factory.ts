@@ -91,6 +91,7 @@ export function makeSessionRunner(opts: {
       approvalTimeoutMs: () => config().agent.approvalTimeoutMin * 60_000,
       modePolicy: () => policyFor(config().modes, s.config.customMode),
       swarm: () => config().swarm,
+      ...(!s.participant && !disabledFeatures().has('outside') ? { outside: () => config().outside.agents } : {}),
       vision: (m) => visionFor(config(), m),
       ...(opts.applyConfig ? { admin: makeAdminPort({
               session: s,

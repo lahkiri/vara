@@ -42,6 +42,7 @@ import { discoverAllSkills, scaffoldSkill, validSkillName } from '../core/skills
 import { validModeName, type ModeDef } from '../core/modes.js'
 import { THINK_ORDER, type ThinkLevel } from '../llm/capabilities.js'
 import { scrubAll, scrubSystem } from '../security/redact.js'
+import { OutsideAgents } from './outside-api.js'
 import { agentProblem, asAgent, type AgentDef } from '../core/agents.js'
 import { listChanges, markUndone, reverted, undoProblem } from '../core/self-changes.js'
 import { applyCostPatch, costBoard } from './cost-api.js'
@@ -78,6 +79,8 @@ export interface ManagerDeps {
   secretNames(): Promise<string[]>
   keyState(entry: ProviderEntry): Promise<'vault' | 'env' | 'none' | 'not needed'>
   mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]>
+  /** For the list of outside agents and their downloads (tests put their own here). */
+  fetchImpl?: typeof fetch
   /** Messaging gateways (Telegram). Absent where they are not offered. */
   gateway?: GatewayControl
   /**
@@ -143,7 +146,12 @@ export class Manager {
   /** OAuth sign-ins in progress (one per connector). Holds an address, never a token. */
   private logins = new Map<string, { handle: LoginHandle; state: 'pending' | 'done' | 'error'; error: string; authUrl: string; redirectUri: string }>()
 
-  constructor(private readonly d: ManagerDeps) {}
+  /** Coding agents of other makers (server/outside-api.ts). */
+  private readonly outside: OutsideAgents
+
+  constructor(private readonly d: ManagerDeps) {
+    this.outside = new OutsideAgents(() => d.config(), (fn) => this.update(fn), d.fetchImpl ? { fetchImpl: d.fetchImpl } : {})
+  }
 
   /** Apply `fn` to the latest config, one change at a time. */
   private update(fn: (c: VaraConfig) => VaraConfig): Promise<VaraConfig> {
@@ -766,7 +774,7 @@ export class Manager {
       color: (typeof body['color'] === 'string' ? body['color'] : 'purple') as AgentDef['color'],
       description: typeof body['description'] === 'string' ? body['description'].trim() : '',
     }
-    const problem = agentProblem(name, def, scrubSystem)
+    const problem = agentProblem(name, def, scrubSystem) ?? (Object.keys(this.d.config().outside.agents).some((n) => n.toLowerCase() === name.toLowerCase()) ? `An outside agent is named ${name}. Choose another name.` : null)
     if (problem) return bad(problem)
     const r = await this.guard(() =>
       this.update((c) => {
@@ -1416,6 +1424,7 @@ export class Manager {
       if (b && !c && method === 'PUT') return this.putMode(dec(b), body)
       if (b && !c && method === 'DELETE') return this.deleteMode(dec(b))
     }
+    if (a === 'outside') return this.outside.route(method, parts.slice(1).map(dec), body)
     if (a === 'agents') {
       if (!b && method === 'GET') return good(this.agents())
       if (b && !c && method === 'PUT') return this.putAgent(dec(b), body)

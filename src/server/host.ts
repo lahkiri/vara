@@ -226,7 +226,7 @@ export interface SessionView {
   /** What outside text this chat has read (a web page, an MCP reply, a guest): guarded steps now ask a person. */
   outside?: string
   /** Where it came from, for clients to name in the person's language, and its host, server or guest name. */
-  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest'
+  outsideKind?: 'web' | 'search' | 'chat' | 'mcp' | 'guest' | 'agent'
   outsideDetail?: string
   /** This chat runs without the folder's own files (not trusted as they are now): which ones (owner only). */
   projectOff?: string[]
@@ -828,7 +828,11 @@ export class VaraHost {
       disabledSkills: s.config.disabledSkills ?? [],
       disabledMcp: s.config.disabledMcp ?? [],
       // The same rule as the engine's: a guest's own session gets no kept agents.
-      agents: agentChips(allAgents(s.participant ? {} : this.opts.config().swarm.roles, s.config.agents)),
+      agents: [
+        ...agentChips(allAgents(s.participant ? {} : this.opts.config().swarm.roles, s.config.agents)),
+        // The owner's outside agents, for @ completion: only the owner can give them work, so only the owner sees them.
+        ...(p.kind === 'owner' && !s.participant && !disabledFeatures().has('outside') ? Object.entries(this.opts.config().outside.agents).map(([name, a]) => ({ name, color: 'gray' as const, description: a.title || a.command, kind: 'work' as const, scope: 'kept' as const, outside: true as const })) : []),
+      ],
       pendingApprovals: p.kind === 'owner' ? this.asked(s).map(approvalView) : [],
       ...(p.kind === 'owner'
         ? {

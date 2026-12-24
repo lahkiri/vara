@@ -136,6 +136,11 @@ async function main(): Promise<void> {
     await connectorsCommand(args.slice(1))
     return
   }
+  if (cmd === 'outside') {
+    const { outsideCommand } = await import('./outside/cli.js')
+    await outsideCommand(args.slice(1)).catch((e: Error) => fail(e.message))
+    return
+  }
   if (cmd === 'memory') {
     await memoryCommand(args.slice(1))
     return

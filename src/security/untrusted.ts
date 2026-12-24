@@ -22,7 +22,7 @@ export function cleanHidden(text: string): { text: string; removed: number } {
 }
 
 /** Where outside text came from; clients name it in the person's language. */
-export type OutsideKind = 'web' | 'search' | 'chat' | 'mcp' | 'guest'
+export type OutsideKind = 'web' | 'search' | 'chat' | 'mcp' | 'guest' | 'agent'
 
 /** Tools whose result is outside text (the MCP tools are marked `mcp: true`). */
 export const OUTSIDE_TOOLS: Record<string, OutsideKind> = {
@@ -34,7 +34,7 @@ export const OUTSIDE_TOOLS: Record<string, OutsideKind> = {
 
 /** The English words for a source, as the model and the approval titles read it. */
 export function outsideWords(kind: OutsideKind, detail?: string): string {
-  const what = { web: 'a web page', search: 'web search results', chat: 'another chat', mcp: "an MCP server's reply", guest: 'a message from a guest' }[kind]
+  const what = { web: 'a web page', search: 'web search results', chat: 'another chat', mcp: "an MCP server's reply", guest: 'a message from a guest', agent: "an outside agent's words" }[kind]
   if (kind === 'guest' && detail) return `a message from ${detail} (a guest)`
   return detail ? `${what} (${detail})` : what
 }

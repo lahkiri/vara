@@ -157,6 +157,10 @@ export interface EvidenceRecord {
   output?: string
   files?: string[]
   ok: boolean
+  /** `note` only: the words of an outside agent, kept as its report. They prove nothing (core/proof.ts). */
+  reportedBy?: string
+  /** `files_changed` only: what these changes do to the tests. */
+  doubts?: import('./proof.js').ProofDoubt[]
 }
 
 /** How much a session may do without asking (owner's choice per session). */
@@ -274,7 +278,7 @@ export interface Session {
    * From then on changes to VARA itself, publishing and sending data out need a person's yes — except in the
    * owner's bypass mode, where nothing waits (security/untrusted.ts).
    */
-  taint?: { by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string; at: string }
+  taint?: { by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest' | 'agent'; detail?: string; at: string }
   /**
    * A guest wrote the latest message in the owner's shared chat: the run works at that guest's level (their mode,
    * no private files, no vault secrets, no publishing) until the owner writes again.
@@ -561,7 +565,7 @@ export type EngineEvent =
   | { type: 'usage_limit'; percent: number; level: 'warn' | 'high' | 'critical'; message: string; eco: boolean }
   | { type: 'approval_request'; request: ApprovalRequest }
   /** The chat read outside text: from now on changes to VARA and sending out ask a person (security/untrusted.ts). */
-  | { type: 'outside_read'; by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest'; detail?: string }
+  | { type: 'outside_read'; by: string; kind: 'web' | 'search' | 'chat' | 'mcp' | 'guest' | 'agent'; detail?: string }
   /** This run goes on without the folder's own instructions, skills and memory (not trusted as it is now). */
   | { type: 'project_untrusted'; files: string[]; reason: 'guest' | 'declined' | 'nobody' }
   /**

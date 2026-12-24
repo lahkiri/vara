@@ -22,7 +22,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
   it('reads a comma list, ignores unknown names and case', () => {
     expect([...disabledFeatures({ VARA_DISABLE: ' Team, gateways ,nonsense,' })].sort()).toEqual(['gateways', 'team'])
     expect(disabledFeatures({}).size).toBe(0)
-    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true, workspaces: true, schedule: true })
+    expect(featureMap(new Set(['team']))).toEqual({ team: false, gateways: true, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, outside: true, goals: true, expert: true, workspaces: true, schedule: true })
   })
 
   describe('on a running host', () => {
@@ -56,7 +56,7 @@ describe('turning features off for a whole host (VARA_DISABLE)', () => {
     it('tells the web interface which features are off', async () => {
       const me = await call('/api/me')
       expect(me.status).toBe(200)
-      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, goals: true, expert: true, workspaces: true, schedule: true })
+      expect(me.body['features']).toEqual({ team: false, gateways: false, tunnel: true, desktop: true, browser: true, providers: true, mcp: true, connectors: true, folder: true, subagents: true, outside: true, goals: true, expert: true, workspaces: true, schedule: true })
     })
 
     it('names the project only to hosted (simple) interfaces', async () => {

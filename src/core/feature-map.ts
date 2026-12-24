@@ -58,6 +58,13 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       change: at('limits'),
     },
     {
+      feature: 'outside agents',
+      what: 'Coding agents of other makers that speak the Agent Client Protocol (from a public list, or any command). Each gets one piece of work on a copy of the project; VARA brings the change back through its own permissions and checks it itself. Without a container such a program runs with the rights of the person\'s account and can read what they can. Only the owner can add one.',
+      state: opts.guest ? 'not available in a guest session' : `${Object.keys(cfg.outside.agents).length} added${Object.keys(cfg.outside.agents).length ? `: ${Object.keys(cfg.outside.agents).join(', ')}` : ''}`,
+      agentTools: opts.guest || !Object.keys(cfg.outside.agents).length ? [] : ['outside_agent'],
+      change: `${host}: Settings → Outside agents in the browser, or \`vara outside\` in a terminal (the owner only)`,
+    },
+    {
       feature: 'other chats',
       what: "Reading other chats' summaries, messages and evidence, and leaving a note for another chat (each note approved).",
       state: cfg.agent.otherChats,

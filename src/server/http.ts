@@ -775,6 +775,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (parts[2] === 'gateways' && off('gateways')) return json(res, 403, { error: OFF_MESSAGE })
       if (parts[2] === 'schedule' && off('schedule')) return json(res, 403, { error: OFF_MESSAGE })
       if ((parts[2] === 'mcp' && off('mcp')) || (parts[2] === 'connectors' && off('connectors'))) return json(res, 403, { error: OFF_MESSAGE })
+      if (parts[2] === 'outside' && off('outside')) return json(res, 403, { error: OFF_MESSAGE })
       if (parts[2] === 'providers' && method !== 'GET' && off('providers')) return json(res, 403, { error: OFF_MESSAGE })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       if (!opts.manager) return json(res, 404, { error: 'not found' })

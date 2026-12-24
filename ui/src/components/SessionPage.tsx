@@ -568,6 +568,7 @@ function outsideName(view: SessionView, t: ReturnType<typeof useT>): string {
     case 'search': return t('outside_search')
     case 'chat': return t('outside_chat')
     case 'mcp': return d ? t('outside_mcpNamed', { name: d }) : t('outside_mcp')
+    case 'agent': return t('outside_agentNamed', { name: d ?? '' })
     case 'guest': return t('outside_guest', { name: d ?? '' })
     case 'web': return d ? t('outside_webNamed', { host: d }) : t('outside_web')
     default: return view.outside ?? ''
