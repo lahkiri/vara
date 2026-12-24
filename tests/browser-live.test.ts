@@ -408,12 +408,14 @@ describe.skipIf(!exe)('a real browser', () => {
     const path = `/api/sessions/${id}/browser`
     await d.call('POST', `${path}/open`, { url: `http://shop.test:${port}/form` })
     await d.all.chat(id).tab!.s('Runtime.evaluate', { expression: "document.querySelector('button').focus()" })
-    void d.call('POST', `${path}/input`, { events: [{ t: 'key', key: 'Enter', code: 'Enter', vk: 13, mods: 0 }] })
+    const key = d.call('POST', `${path}/input`, { events: [{ t: 'key', key: 'Enter', code: 'Enter', vk: 13, mods: 0 }] })
     await new Promise((r) => setTimeout(r, 400))
     expect((await d.call<BrowserState>('GET', path)).body.dialog?.message).toBe('Really?')
     const t0 = Date.now()
     expect((await d.call<BrowserState>('POST', `${path}/control`, { hold: false })).body.holder).toBe('agent')
     expect(Date.now() - t0).toBeLessThan(3000)
+    // The key that opened the question is answered too, and does not hang.
+    expect((await key).status).toBeLessThan(500)
   })
 
   it('the picture moves, and stops being made when nobody looks', async () => {

@@ -39,7 +39,7 @@ Every release is signed with the same key, so a newer APK installs over the old 
 
 **Attachments:** every composer (home box, new session, and chat — phone-light, phone-Linux and computer sessions alike) has a clip button opening Android's document picker for any file, image, video or zip. Limits, said in the composer: 20 files per message, 500 MB per file (50 MB as a guest). A file is sent piece by piece from the disk, so a large one does not fill the memory. Images up to 5 MB reach models that can see them, larger ones arrive as files; text is inlined; other files are stored in the session's attachments folder and the agent gets the exact path for its tools — they are not sent to the model as media. The light engine stores them in its session folder too but has no shell, so it cannot unzip or play video and says so. Computer/Linux attachments need a connection and are not queued offline.
 
-**Each session on the phone has its own folder** in `/root/work`, and its attached files lie in `uploads` inside it. Sessions that shared one folder were separated on the first start after the update; the shared folder and everything in it stayed. **Other chats** in a session's menu says whether the agent may read your other sessions there, and their files.
+**Each session on the phone has its own folder** in `/root/work`, and its attached files lie in `uploads` inside it. Sessions that shared one folder are separated on the first start after the update: each takes the files it worked on, and what none of them touched stays where it was. **Other chats** in a session's menu says whether the agent may read your other sessions there, and their files.
 
 The whole interface is in Arabic and English, and lays out right to left in Arabic.
 
