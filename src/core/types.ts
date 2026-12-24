@@ -390,6 +390,8 @@ export interface ApprovalAsk {
    * vault: never into the conversation, the log or the model.
    */
   secret?: { name: string; label: string; help: string }
+  /** The GitHub card: signing in and picking a repository happen on it (GET /api/github); the answer's edited text is owner/name. */
+  github?: { repo?: string }
 }
 /** One line under the question: why, what it touches, where it connects to. `key` lets a client say it in its own language. */
 export interface ApprovalFact {
@@ -439,6 +441,8 @@ export interface ApprovalRequest {
    * vault: never into the conversation, the log or the model.
    */
   secret?: { name: string; label: string; help: string }
+  /** The GitHub card: signing in and picking a repository happen on it (GET /api/github); the answer's edited text is owner/name. */
+  github?: { repo?: string }
   /** The rule the card starts with; the person may widen or narrow it before answering. */
   rule: { kind: ApprovalRuleKind; pattern: string; partial?: true }
 }

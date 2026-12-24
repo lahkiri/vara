@@ -16,6 +16,7 @@ import { problemCode } from '../core/problem.js'
 import type { DeviceStore } from './devices.js'
 import { pairingLink, type PairedDevices, type PairedDevice } from './paired.js'
 import type { StampedEvent, VaraHost } from './host.js'
+import { github, GithubProblem, type GithubAccount } from '../github/account.js'
 import type { Manager } from './manage.js'
 import { REPO_URL, VERSION } from '../version.js'
 import { uiAssets } from './ui-assets.js'
@@ -83,6 +84,8 @@ export interface ServerOptions {
    * limits count the real client (the tunnel's forwarded address), not the tunnel process on 127.0.0.1.
    */
   publicHosts?: string[]
+  /** The owner's GitHub (tests bring their own). */
+  github?: GithubAccount
   /** Features this host has turned off (see features.ts). The routes answer 403 and /api/me tells the web interface. */
   disabled?: ReadonlySet<string>
   /**
@@ -681,6 +684,31 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const r = await opts.manager.route(method, parts.slice(2), body)
       const value = r.ok && parts[2] === 'skills' && Array.isArray(r.value) ? describedIn(clientOf(req).client?.lang, r.value as Array<{ name: string; description: string; source: string }>) : r.ok ? r.value : undefined
       return r.ok ? json(res, 200, value) : json(res, r.status, { error: r.error, ...(r.code ? { code: r.code } : {}), ...(r.provider ? { provider: r.provider } : {}) })
+    }
+
+    /* ---- the owner's GitHub: the card in a chat, and signing out ---- */
+    if (a === 'github') {
+      if (off('connectors')) return json(res, 403, { error: OFF_MESSAGE })
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      const account = opts.github ?? github
+      const said = async (run: () => Promise<unknown>): Promise<void> => {
+        try {
+          json(res, 200, await run())
+        } catch (e) {
+          if (!(e instanceof GithubProblem)) throw e
+          json(res, { key_refused: 400, invalid: 400, signed_out: 409, not_allowed: 403, gone: 404, provider_down: 502 }[e.code], { error: e.message, code: e.code })
+        }
+      }
+      if (!b && method === 'GET') return said(() => account.status())
+      if (!b && method === 'DELETE') return said(async () => (await account.signOut(), account.status()))
+      if (b === 'start' && method === 'POST') return said(() => account.start())
+      if (b === 'cancel' && method === 'POST') return said(async () => (account.cancel(), account.status()))
+      if (b === 'key' && method === 'POST') {
+        const key = str((await readBody(req))['key'], 500)
+        return said(() => account.useKey(key))
+      }
+      if (b === 'repos' && method === 'GET') return said(async () => ({ repos: await account.repos() }))
+      return json(res, 404, { error: 'not found' })
     }
 
     /* ---- owner administration ---- */

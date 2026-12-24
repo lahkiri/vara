@@ -28,6 +28,8 @@ export interface ToolContext {
   admin?: AdminPort
   /** Ask the user to approve a change. Absent or refusing = denied: nothing is ever silent. */
   approve?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
+  /** Put up the GitHub card and connect (github/connect.ts). Absent: nobody here can sign in. */
+  github?: (repo?: string) => Promise<import('../github/connect.js').GithubDone>
   /** What this run may do, kind by kind (security/kinds.ts). Absent = the older settings alone. */
   rules?: import('../security/kinds.js').SessionRules
   /** When a shell command needs the owner's yes (agent.shellApproval). Absent = risky. */

@@ -2,6 +2,9 @@ import { mentionHint } from './capability-mentions.js'
 import { agentsBlock, allAgents, mentioned } from './agents.js'
 import { disabledFeatures } from '../server/features.js'
 import { randomUUID } from 'node:crypto'
+import type { GithubAccount } from '../github/account.js'
+import { connectGithub, forModel, forPerson, type GithubDone } from '../github/connect.js'
+import { githubWish } from '../github/intent.js'
 import type {
   Budget,
   EngineEvent,
@@ -226,6 +229,8 @@ export interface EngineOptions {
   interactive?: boolean
   /** Tools from connected MCP servers (read live each turn). */
   extraTools?: () => Tool<never>[]
+  /** The owner's GitHub (github/account.ts). Absent: guests, headless runs, hosts without connectors. */
+  github?: GithubAccount
   /** Secret and variable names VARA uses for its own connections, kept out of the shell's environment (R17). */
   internalSecretNames?: () => string[]
   /** The memory block for the system prompt (core/memory.ts); empty when memory is off or has no notes. Owner sessions only: sub-agents do not get it. */
@@ -377,7 +382,8 @@ export class Engine {
     // approval — not commands, not publishing, not private files, not changes to VARA itself or memory, and not
     // the guarded steps after outside text (`human` only locks a card to this action and bars remembered rules
     // in the other modes). The step is still in the transcript as the tool call it is.
-    if (this.ownerBypass()) return Promise.resolve({ approved: true, note: 'bypass mode' })
+    // A card that has to be filled in (a key, a sign-in) is no question: a yes without what it asks for connects nothing.
+    if (this.ownerBypass() && !req.secret && !req.github) return Promise.resolve({ approved: true, note: 'bypass mode' })
     const detail = scrubAll(req.detail).slice(0, 20_000)
     const matchValue = scrubAll(req.rulePattern ?? (req.detail.length <= RULE_VALUE_MAX ? req.detail : req.title)).slice(0, RULE_VALUE_MAX)
     // Cut or scrubbed text can stand for more than one action: no exact or prefix rule answers for it.
@@ -385,7 +391,7 @@ export class Engine {
     // A remembered choice (scope/duration/rule from an earlier card) decides without asking again. Never for
     // human-only approvals, never for a guest's turn, never inside a sub-agent.
     // A card that asks for a key is a form: no earlier choice can fill it in.
-    if (!opts.human && !req.secret && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
+    if (!opts.human && !req.secret && !req.github && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
       const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue, Date.now(), whole)
       if (rule) {
         const approved = rule.effect === 'allow'
@@ -435,6 +441,7 @@ export class Engine {
       ...(req.packages?.length ? { packages: req.packages.slice(0, 10) } : {}),
       ...this.factsFor(req),
       ...(req.secret ? { secret: req.secret, alwaysAsk: true } : {}),
+      ...(req.github ? { github: req.github, alwaysAsk: true } : {}),
       rule: { kind: 'exact', pattern: matchValue, ...(whole ? {} : { partial: true }) },
     }
     this.session.pendingApprovals = [...(this.session.pendingApprovals ?? []), request]
@@ -588,7 +595,9 @@ export class Engine {
     const internal = this.options.internalSecretNames?.() ?? VARA_OWN_NAMES
     const built = buildShellEnv(process.env, secrets, { internal, guest: !!this.session.participant })
     for (const { name, value } of built.values) registerSecret(value, name)
+    // The owner's GitHub, for git and gh. A token the project brought itself goes first.
     this.env = built.env
+    if (this.options.github && !this.session.participant && !built.env['GH_TOKEN'] && !built.env['GITHUB_TOKEN']) Object.assign(this.env, await this.options.github.env(built.env))
     // A guest may write into the owner's shared chat while a run is going: their turns get no vault secrets.
     this.guestEnv = buildShellEnv(process.env, {}, { internal, guest: true }).env
   }
@@ -719,6 +728,7 @@ export class Engine {
       // are refused — except in the owner's bypass, where no command asks. A guest never inherits `off`.
       shellApproval: shell === 'off' && (guestTurn || (this.session.participant && this.session.config.permissions === 'bypass')) ? 'risky' : shell,
       ...(this.session.projectOff ? { projectOff: true } : {}),
+      ...(this.options.github && this.options.interactive && this.depth === 0 && !guest ? { github: (repo?: string) => this.connectGithub(repo) } : {}),
       outsideBy: () => (guestTurn ? `a message from ${guestTurn.name} (a guest)` : this.session.taint?.by ?? null),
       ...((this.options.interactive && this.depth === 0) || bypass
         ? { approveCommand: (r: ApprovalAsk) => this.requestApproval(r) }
@@ -986,6 +996,12 @@ export class Engine {
     }
     await this.prepareEnv()
     this.session.pendingApprovals = undefined // a request from a run that died can no longer be answered
+    const github = await this.offerGithub()
+    if (github?.answer !== undefined) {
+      this.answerWithoutModel(github.answer)
+      await this.save()
+      return this.session
+    }
     await this.checkProjectTrust()
     try {
       this.skills = (await this.loadSkills?.()) ?? []
@@ -995,6 +1011,7 @@ export class Engine {
     // The folder's own skills are the repository's words too: only once the folder is trusted.
     if (this.session.projectOff) this.skills = this.skills.filter((k) => k.source !== 'project')
     this.routeIntent()
+    if (github) this.addMessage({ role: 'user', content: `[SYSTEM] ${github.note}` })
     await this.sessionStarted()
 
     for (;;) {
@@ -1038,6 +1055,65 @@ export class Engine {
     }
 
     return this.session
+  }
+
+  /**
+   * "Connect my GitHub" puts the card up at once: decided in the person's words (github/intent.ts), not by the model,
+   * which could explain tokens instead. `answer`: that was all they asked, and VARA says the result itself. `note`:
+   * there is more to do, and the model is told what is true now.
+   */
+  private async offerGithub(): Promise<{ answer?: string; note: string } | null> {
+    const account = this.options.github
+    const s = this.session
+    if (!account || !this.options.interactive || this.depth > 0 || s.participant || this.followUpsToInject.some((f) => f.guest)) return null
+    const text = this.followUpsToInject.length ? this.followUpsToInject.map((f) => f.text).join('\n') : s.transcript.length === 0 ? s.config.objective : ''
+    const wish = text ? githubWish(text) : null
+    if (!wish) return null
+    const done = await this.connectGithub(wish.repo)
+    // The copy is what this chat works in from here on, as if it had been opened there.
+    if (done.state === 'connected' && done.folder && done.folder !== s.config.cwd) {
+      s.config.cwd = done.folder
+      delete s.config.startedIn
+      delete s.config.instructions
+      delete s.projectOff
+      delete s.projectDeclined
+    }
+    if (done.state === 'connected') await this.prepareEnv()
+    return { note: forModel(done), ...(wish.only && !this.stopped ? { answer: forPerson(done, /[\u0600-\u06ff]/.test(text)) } : {}) }
+  }
+
+  private async connectGithub(repo?: string): Promise<GithubDone> {
+    let step = ''
+    const done = await connectGithub({
+      cwd: this.session.config.cwd,
+      ...(repo ? { repo } : {}),
+      account: this.options.github!,
+      env: this.env,
+      ask: (r) => this.requestApproval(r),
+      ...(this.abort ? { signal: this.abort.signal } : {}),
+      onCopy: (name) => this.emit({ type: 'tool_start', id: (step = randomUUID().slice(0, 8)), name: 'github_connect', args: JSON.stringify({ repo: name }) }),
+    })
+    if (step) this.emit({ type: 'tool_end', id: step, name: 'github_connect', ok: done.state === 'connected', output: scrubAll(done.error ?? done.folder ?? '') })
+    return done
+  }
+
+  /** A turn VARA can finish by itself: the person's words and the answer go into the conversation like any other. */
+  private answerWithoutModel(answer: string): void {
+    const s = this.session
+    const turn = s.usage.turns + 1
+    if (!s.transcript.length) this.addMessage({ role: 'user', content: s.config.objective })
+    for (const f of this.followUpsToInject) {
+      f.appliedAtTurn = turn
+      delete f.queued
+      this.addMessage({ role: 'user', content: f.text })
+      this.emit({ type: 'followup_applied', id: f.id, turn })
+    }
+    this.followUpsToInject = []
+    this.setIntent('question', 'VARA did it itself')
+    this.emit({ type: 'turn', turn })
+    this.emit({ type: 'text', delta: answer })
+    this.addMessage({ role: 'assistant', content: answer })
+    this.setState('ready')
   }
 
   /**
