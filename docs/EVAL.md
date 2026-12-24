@@ -38,7 +38,7 @@ vara eval --offline
 Against a real provider (spends your credit — start small, `--yes` is required):
 
 ```bash
-vara eval --provider openai --model gpt-4o --tasks sum-off-by-one,noisy-test-output --yes
+vara eval --provider openai --model gpt-6.2-sol --tasks sum-off-by-one,noisy-test-output --yes
 vara eval --provider anthropic --model claude-sonnet-5-5,claude-haiku-5-5 --repeat 3 --yes
 ```
 

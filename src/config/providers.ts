@@ -22,7 +22,9 @@ export function secretNameFor(providerName: string): string {
   return `${providerName.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_API_KEY`
 }
 
+/** The provider in use, or '' while none is chosen. */
 export function activeProviderName(config: VaraConfig): string {
+  if (!config.provider.model) return ''
   return config.provider.name ?? config.provider.id
 }
 
@@ -36,6 +38,7 @@ export function getProvider(config: VaraConfig, name: string): ProviderEntry | u
  */
 export function ensureProviders(config: VaraConfig): VaraConfig {
   const name = activeProviderName(config)
+  if (!name) return config
   const existing = config.providers[name]
   const p = config.provider
   if (existing) {

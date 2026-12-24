@@ -338,7 +338,7 @@ export function ModelsPage() {
     return (
       <Picker
         value={value}
-        options={[{ value: '', label: t('mo_same', { m: state.active.model }) }, ...all]}
+        options={[{ value: '', label: t('mo_same', { m: state.active.model || t('p_noneYet') }) }, ...all]}
         onChange={(v) => {
           const [provider, model] = v.split('\n')
           patch({ tiers: { [k]: v ? { model, provider } : null } })
@@ -351,6 +351,8 @@ export function ModelsPage() {
   }
   return (
     <Page title={t('t_models')} about={t('mo_about')} action={<Button kind="primary" onClick={() => setAdding(true)}>{t('p_add')}</Button>}>
+      {/* Nothing to divide up before there is a model. */}
+      {state.active.model ? (
       <Part title={t('mo_which')} about={routing?.enabled === false ? t('mo_routeOff') : t(`mo_floor_${routing?.floor ?? 'standard'}` as Key)}>
         <Rows>
           <Toggle label={t('mo_route')} help={t('mo_routeHelp')} on={routing?.enabled ?? false} onChange={(v) => patch({ enabled: v })} disabled={!routing} />
@@ -365,12 +367,14 @@ export function ModelsPage() {
           ) : null}
         </Rows>
       </Part>
+      ) : null}
 
       <Part title={t('mo_providers')}>
         <div className="table-wrap">
           <table className="tb choose">
             <thead><tr><th>{t('provider')}</th><th>{t('mo_key')}</th><th>{t('p_models')}</th><th>{t('mo_last')}</th><th /></tr></thead>
             <tbody>
+              {state.providers.length ? null : <tr><td colSpan={5} className="t3">{t('p_noneAdded')}</td></tr>}
               {state.providers.map((p) => (
                 <tr key={p.name} className={p.name === current?.name ? 'on' : ''}>
                   <td><button className="cell-open" onClick={() => setSel(p.name)} aria-current={p.name === current?.name ? 'true' : undefined}><span><b>{p.label}</b>{p.active ? <span className="t3"> {t('p_default')}</span> : null}</span><bdi dir="ltr" className="m t3">{p.baseUrl.replace(/^https?:\/\//, '')}</bdi></button></td>

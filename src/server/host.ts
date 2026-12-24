@@ -690,8 +690,9 @@ export class VaraHost {
     if (live.session.nextModel) delete live.session.config.provider
     const model = live.session.nextModel ?? chatModel(cfg, live.session.config).model
     live.session.nextModel = undefined
-    if (live.session.config.model && model !== live.session.config.model) {
-      this.publish(live, { type: 'model_changed', from: live.session.config.model, model, provider: activeProviderName(cfg) })
+    if (model !== live.session.config.model) {
+      // A chat that began before there was any provider has no model to come from.
+      if (live.session.config.model) this.publish(live, { type: 'model_changed', from: live.session.config.model, model, provider: activeProviderName(cfg) })
       live.session.config.model = model
     }
     live.runner = this.newRunner(live)

@@ -1732,7 +1732,7 @@ export function App({ session, provider: initialProvider, config: initialConfig,
             selected={homeSel}
             columns={termColumns}
             version={VERSION}
-            notice={keyMissing ? `No key for ${activeProviderName(config)} yet. Type /providers to choose what VARA thinks with.` : undefined}
+            notice={keyMissing ? `${activeProviderName(config) ? `No key for ${activeProviderName(config)} yet` : 'No model provider yet'}. Type /providers to choose what VARA thinks with.` : undefined}
           />
         )}
         {notes.length > 0 && !overlay ? (

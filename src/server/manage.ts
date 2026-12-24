@@ -243,7 +243,7 @@ export class Manager {
         next = addModel(next, name, p.model)
         if (p.check) next = setModelStatus(next, name, p.model, p.check.status, scrubAll(p.check.detail))
       }
-      return body['use'] === true && p.model ? activate(next, name, p.model) : next
+      return (body['use'] === true || !c.provider.model) && p.model ? activate(next, name, p.model) : next
     })
   }
 
@@ -291,7 +291,7 @@ export class Manager {
     if (proof?.ok) {
       const kept = await this.guard(() => this.keep(name, proof as Proof & { ok: true }, body))
       if (!kept.ok) return kept
-    } else if (body['use'] === true && (apiKey || own?.['keyless'] === true)) {
+    } else if ((body['use'] === true || !this.d.config().provider.model) && (apiKey || own?.['keyless'] === true)) {
       // Kept without a check, as the person asked: still the one they want to use.
       const id = text(body['model'], 200) || defaultModelFor(this.d.config().providers[name]!)
       if (id) await this.guard(() => this.update((c) => activate(c, name, id)))

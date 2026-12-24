@@ -66,6 +66,7 @@ export async function keySource(fields: KeyFields, scope = 'global'): Promise<'v
 }
 
 export async function buildProvider(config: VaraConfig, scope = 'global'): Promise<{ provider: Provider; config: ProviderConfig }> {
+  if (!config.provider.model) throw new Error('No model provider is set up yet. Add one with: vara setup (or in the browser: Settings → Models).')
   const apiKey = await resolveApiKey(config.provider, scope)
 
   const providerConfig: ProviderConfig = {

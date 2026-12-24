@@ -70,11 +70,11 @@ export async function doctorCommand(args: string[] = []): Promise<void> {
   try {
     const config = ensureProviders(await loadConfig())
     const name = activeProviderName(config)
-    const key = await keySource(config.provider)
+    const key = name ? await keySource(config.provider) : 'none'
     const label = `${name} · ${config.provider.model} (key: ${key})`
     if (key === 'none') {
       // A missing key is the normal state of a fresh install, not a broken one.
-      checks.push({ name: 'Provider', ok: false, optional: true, detail: `${name}: no API key — run: vara setup` })
+      checks.push({ name: 'Provider', ok: false, optional: true, detail: name ? `${name}: no API key — run: vara setup` : 'none yet — run: vara setup' })
     } else if (args.includes('--offline')) {
       checks.push({ name: 'Provider', ok: true, detail: `${label}, not contacted (--offline)` })
     } else {
@@ -100,6 +100,7 @@ export async function doctorCommand(args: string[] = []): Promise<void> {
       providerKey: async () => {
         try {
           const config = ensureProviders(await loadConfig())
+          if (!activeProviderName(config)) return { ok: false, detail: 'no model provider yet. Run: vara setup' }
           const key = await keySource(config.provider)
           return key === 'none' ? { ok: false, detail: `${activeProviderName(config)}: no API key. Set ${config.provider.apiKeyEnv || 'the provider key variable'} or run: vara secret set ${config.provider.apiKeySecret || 'NAME'}` } : { ok: true, detail: `${activeProviderName(config)} · ${config.provider.model} (key: ${key})` }
         } catch (err) {

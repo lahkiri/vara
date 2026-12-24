@@ -6,7 +6,8 @@ import { z } from 'zod'
 import { configFile } from './paths.js'
 import { configRef, CONFIG_REF_EXPECTATION } from './refs.js'
 import type { Budget } from '../core/types.js'
-import { activeProviderName, ensureProviders } from './providers.js'
+import { activate, activeProviderName, addProviderFromPreset, defaultModelFor, ensureProviders } from './providers.js'
+import { PRESETS } from '../llm/presets.js'
 import { setOwnPrices, type ModelPricing } from '../llm/registry.js'
 
 /** The colours a custom agent's tag can have (named, so every screen draws them from its own palette). */
@@ -371,6 +372,7 @@ export const ConfigSchema = z.object({
 
 export type VaraConfig = z.infer<typeof ConfigSchema>
 
+/** Every setting's default. Its provider is only what the schema needs: a new install starts with NO_PROVIDER. */
 export const DEFAULT_CONFIG: VaraConfig = ConfigSchema.parse({
   provider: {
     id: 'openai',
@@ -381,17 +383,60 @@ export const DEFAULT_CONFIG: VaraConfig = ConfigSchema.parse({
   },
 })
 
+/**
+ * Before a provider is chosen there is none. VARA used to put OpenAI with one old model there, which nobody had asked
+ * for and nobody could use without a key.
+ */
+export const NO_PROVIDER: VaraConfig['provider'] = { id: 'openai', keyless: false, baseUrl: '', apiKeySecret: '', apiKeyEnv: '', model: '' }
+
+/** With no provider chosen, a key in the variable a known provider uses is a choice: that provider, with its usual model. */
+function fromEnvironment(config: VaraConfig, env: NodeJS.ProcessEnv): VaraConfig {
+  if (config.provider.model || Object.keys(config.providers).length) return config
+  const p = PRESETS.find((x) => x.apiKeyEnv && env[x.apiKeyEnv]?.trim() && x.suggestedModels[0])
+  return p ? activate(addProviderFromPreset(config, p), p.name, p.suggestedModels[0]!) : config
+}
+
+/** The entry VARA itself made in older versions: OpenAI, no label, only the old default model, nothing set on it. */
+function madeByVara(e: ProviderEntry | undefined): boolean {
+  const [only, ...more] = Object.entries(e?.models ?? {})
+  return !!e && !e.label && e.type === 'openai' && e.baseUrl.replace(/\/+$/, '') === DEFAULT_CONFIG.provider.baseUrl && !more.length && only?.[0] === DEFAULT_CONFIG.provider.model && !only[1].price && !only[1].thinking && only[1].contextSource !== 'manual'
+}
+
+/** Takes that entry out again where it has no key: then it never worked and was never used. `hasKey` answers for the vault. */
+export async function withoutMadeUp(config: VaraConfig, hasKey: (e: ProviderEntry) => Promise<boolean>): Promise<VaraConfig> {
+  const entry = config.providers['openai']
+  if (!madeByVara(entry) || (await hasKey(entry!))) return config
+  const { openai: _gone, ...providers } = config.providers
+  if (activeProviderName(config) !== 'openai') return { ...config, providers }
+  // It was in use only because nothing else was chosen: another provider that can answer takes its place.
+  const bare = { ...config, provider: NO_PROVIDER, providers }
+  for (const [name, e] of Object.entries(providers)) {
+    const model = defaultModelFor(e)
+    if (model && (await hasKey(e))) return activate(bare, name, model)
+  }
+  return bare
+}
+
+async function canAnswer(e: ProviderEntry): Promise<boolean> {
+  if (e.keyless || (e.apiKeyEnv && process.env[e.apiKeyEnv])) return true
+  if (!e.apiKeySecret) return false
+  const { getSecretsForScope } = await import('../security/vault.js')
+  // A vault that cannot be read says nothing about what is in it: leave everything as it is.
+  return getSecretsForScope('global').then((s) => !!s[e.apiKeySecret], () => true)
+}
+
 export async function loadConfig(): Promise<VaraConfig> {
   if (!existsSync(configFile)) {
-    await saveConfig(DEFAULT_CONFIG)
-    return DEFAULT_CONFIG
+    const first = fromEnvironment({ ...DEFAULT_CONFIG, provider: NO_PROVIDER }, process.env)
+    await saveConfig(first)
+    return first
   }
   const raw = JSON.parse(await readFile(configFile, 'utf8')) as unknown
   const parsed = ConfigSchema.safeParse(raw)
   if (!parsed.success) {
     throw new Error(`Invalid config at ${configFile}: ${parsed.error.issues.map((i) => i.message).join('; ')}`)
   }
-  return withPrices(ensureProviders(withoutOldDefaults(parsed.data)))
+  return withPrices(fromEnvironment(await withoutMadeUp(ensureProviders(withoutOldDefaults(parsed.data)), canAnswer), process.env))
 }
 
 /**

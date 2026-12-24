@@ -18,7 +18,7 @@ export interface ProviderPreset {
 }
 
 export const PRESETS: ProviderPreset[] = [
-  { name: 'openai', label: 'OpenAI', type: 'openai', baseUrl: 'https://api.openai.com/v1', apiKeyEnv: 'OPENAI_API_KEY', suggestedModels: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1'], note: 'platform.openai.com/api-keys' },
+  { name: 'openai', label: 'OpenAI', type: 'openai', baseUrl: 'https://api.openai.com/v1', apiKeyEnv: 'OPENAI_API_KEY', suggestedModels: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna'], note: 'platform.openai.com/api-keys' },
   { name: 'anthropic', label: 'Anthropic', type: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKeyEnv: 'ANTHROPIC_API_KEY', suggestedModels: ['claude-sonnet-5-5', 'claude-haiku-5-5'], note: 'console.anthropic.com/settings/keys' },
   // Its list has hundreds of models in no useful order. Without a choice the first one was taken, often the dearest:
   // the free router costs nothing until the person picks a model.

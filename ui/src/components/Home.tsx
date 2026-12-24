@@ -68,7 +68,7 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
   const owner = me.role === 'owner'
   const providers = useResource<ProvidersState>(owner ? '/api/manage/providers' : null)
   const activeP = providers.data?.providers.find((p) => p.active)
-  const needsKey = !!activeP && activeP.key === 'none'
+  const needsKey = !!providers.data && (!activeP || activeP.key === 'none')
   const [kind, setKind] = useState<'auto' | 'task' | 'goal'>('auto')
   const guest = me.role === 'guest' ? me : null
   const canCreate = !guest || guest.grant.ownSession
@@ -187,7 +187,7 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
 
         {/* Under the box: it is known a moment later, and must not push the box down. */}
         {needsKey ? (
-          <Ask title={t('onb_title', { p: activeP!.label })} actions={<Button kind="primary" onClick={() => go({ page: 'settings', tab: 'models' })}>{t('onb_cta')}</Button>}>
+          <Ask title={activeP ? t('onb_title', { p: activeP.label }) : t('onb_none')} actions={<Button kind="primary" onClick={() => go({ page: 'settings', tab: 'models' })}>{t('onb_cta')}</Button>}>
             <p className="t2">{t('onb_body')}</p>
           </Ask>
         ) : null}

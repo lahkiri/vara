@@ -417,7 +417,7 @@ class PhoneModels(private val store: TextStore, private val seal: (String) -> St
         /** The same names, addresses and pages as the host's (src/llm/presets.ts); tests/presets-app.test.ts keeps the two lists equal. */
         val PRESETS = listOf(
             Preset("anthropic", "Anthropic", "anthropic", "https://api.anthropic.com", "console.anthropic.com/settings/keys", listOf("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5")),
-            Preset("openai", "OpenAI", "openai", "https://api.openai.com/v1", "platform.openai.com/api-keys", listOf("gpt-4o", "gpt-4o-mini", "gpt-4.1")),
+            Preset("openai", "OpenAI", "openai", "https://api.openai.com/v1", "platform.openai.com/api-keys", listOf("gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-luna")),
             Preset("openrouter", "OpenRouter", "openai", "https://openrouter.ai/api/v1", "openrouter.ai/keys", listOf("openrouter/free")),
             Preset("deepseek", "DeepSeek", "openai", "https://api.deepseek.com/v1", "platform.deepseek.com/api_keys", listOf("deepseek-chat", "deepseek-reasoner")),
             Preset("groq", "Groq", "openai", "https://api.groq.com/openai/v1", "console.groq.com/keys", listOf("llama-3.3-70b-versatile")),

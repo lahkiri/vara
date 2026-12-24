@@ -139,7 +139,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     } else {
       throw new Error(
         `${(err as Error).message}\n` +
-          `Give the host a model key before it starts: export ${key || 'the provider key variable'} (or run \`vara secret set ${config.provider.apiKeySecret || 'NAME'}\` / \`vara setup\` once with the same VARA_HOME).`,
+          `Give the host a model key before it starts${key ? '' : ' (OPENAI_API_KEY, ANTHROPIC_API_KEY or the like is enough)'}: export ${key || 'the provider key variable'} (or run \`vara secret set ${config.provider.apiKeySecret || 'NAME'}\` / \`vara setup\` once with the same VARA_HOME).`,
       )
     }
   }
