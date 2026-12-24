@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // A scripted agent that speaks the Agent Client Protocol (v1) over stdio, as a real program. What it does is in argv[2];
 // what it wants to tell the test goes into the file named by argv[3] (it is the only way out besides the protocol).
+import { devNull } from 'node:os'
 import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 
-const [, , act = 'good', out = '/dev/null', extra = ''] = process.argv
+const [, , act = 'good', out = devNull, extra = ''] = process.argv
 const note = (x) => appendFileSync(out, `${JSON.stringify(x)}\n`)
 const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`)
 let next = 100
