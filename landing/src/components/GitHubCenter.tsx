@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Copy, Lang } from '../i18n';
 import {
   type GhRelease,
@@ -9,11 +9,11 @@ import {
   RAW_MAIN,
   REPO,
   detectOs,
-  fallbackAssetUrl,
   fetchReleases,
   getSnapshotReleases,
   findAsset,
   formatSize,
+  verifyCommand,
 } from '../github';
 import { copyText, fmtDate } from '../utils';
 import { ArrowUpRight, CheckIcon, Chevron, CopyIcon, DownloadIcon, GitHubIcon, OsLogo } from './Icons';
@@ -84,6 +84,8 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
   const [query, setQuery] = useState('');
   const [showCount, setShowCount] = useState(5);
   const [openNotes, setOpenNotes] = useState<Record<string, boolean>>({});
+  /** True once the visitor picks a version or channel by hand, so a live fetch stops moving it. */
+  const manualPick = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -99,7 +101,7 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
     load().then((res) => {
       if (!alive) return;
       const stable = res.releases.find((r) => !r.prerelease) ?? res.releases[0];
-      if (stable) setActiveTag((cur) => cur ?? stable.tag_name);
+      if (stable && !manualPick.current) setActiveTag(stable.tag_name);
     });
     return () => { alive = false; };
   }, [load]);
@@ -113,6 +115,7 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
     releases[0];
 
   const pickChannel = (ch: Channel) => {
+    manualPick.current = true;
     setChannel(ch);
     const target = ch === 'beta' ? (betaRel ?? stableRel) : (stableRel ?? releases[0]);
     if (target) setActiveTag(target.tag_name);
@@ -124,31 +127,18 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
     window.setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 1800);
   };
 
-  const assetFor = (r: GhRelease | undefined, key: OsKey) => {
-    const found = findAsset(r, key);
-    if (found) return found;
-    const tag = r?.tag_name ?? 'v0.9.1';
-    return {
-      name: fallbackAssetUrl(tag, key).split('/').pop() || '',
-      size: 0,
-      browser_download_url: fallbackAssetUrl(tag, key),
-    };
-  };
+  // Only files the selected release really carries: a release without one for this system shows no link.
+  const assetFor = (r: GhRelease | undefined, key: OsKey) => findAsset(r, key);
 
   const osAsset = assetFor(current, os);
   const shaAsset = current ? findAsset(current, 'sha256') : undefined;
-  const shaUrl = shaAsset?.browser_download_url ?? `${REPO}/releases/latest/download/SHA256SUMS.txt`;
 
   const scriptCmd = os === 'windows' ? INSTALL_PS1 : INSTALL_SH;
-  const verifyCmd = os === 'windows'
-    ? 'Get-FileHash .\\vara-win-x64.zip -Algorithm SHA256'
-    : os === 'macos'
-      ? 'shasum -a 256 vara-macos-arm64.tar.gz && shasum -a 256 --ignore-missing -c SHA256SUMS.txt 2>/dev/null || cat SHA256SUMS.txt'
-      : 'sha256sum --ignore-missing -c SHA256SUMS.txt';
+  const verifyCmd = verifyCommand(os);
   const runCmd = 'vara ui\n# or in the terminal:\nvara';
 
   const activeCmd = os === 'android'
-    ? osAsset.browser_download_url
+    ? osAsset?.browser_download_url ?? ''
     : cmdTab === 'script' ? scriptCmd : cmdTab === 'verify' ? verifyCmd : runCmd;
 
   const filteredReleases = useMemo(() => {
@@ -218,6 +208,7 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
                   value={current.tag_name}
                   onChange={(e) => {
                     const tag = e.target.value;
+                    manualPick.current = true;
                     setActiveTag(tag);
                     const r = releases.find((x) => x.tag_name === tag);
                     setChannel(r?.prerelease ? 'beta' : 'stable');
@@ -258,11 +249,15 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
                   <div className="os-big-icon"><OsLogo os={os} size={36} /></div>
                   <div>
                     <h3>{dl.osSub[os]}</h3>
-                    <p className="mono asset-name" title={osAsset.name} dir="ltr">{osAsset.name}</p>
+                    {osAsset ? (
+                      <p className="mono asset-name" title={osAsset.name} dir="ltr">{osAsset.name}</p>
+                    ) : (
+                      <p className="mono asset-name" dir="ltr">{dl.notInRelease}</p>
+                    )}
                   </div>
                 </div>
 
-                {osAsset.size > 0 && (
+                {osAsset && osAsset.size > 0 && (
                   <div className="meta-line mono">
                     <span>{formatSize(osAsset.size, lang)}</span>
                     <span>·</span>
@@ -273,11 +268,18 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
                 )}
 
                 <div className="dl-actions">
-                  <a className="btn btn-light btn-lg" href={osAsset.browser_download_url} download>
-                    <DownloadIcon />
-                    {dl.downloadBtn}
-                    <Chevron />
-                  </a>
+                  {osAsset ? (
+                    <a className="btn btn-light btn-lg" href={osAsset.browser_download_url} download>
+                      <DownloadIcon />
+                      {dl.downloadBtn}
+                      <Chevron />
+                    </a>
+                  ) : (
+                    <span className="btn btn-light btn-lg is-disabled" aria-disabled="true">
+                      <DownloadIcon />
+                      {dl.notInRelease}
+                    </span>
+                  )}
                   <a className="btn btn-glass" href={current.html_url} target="_blank" rel="noopener noreferrer">
                     <GitHubIcon />
                     {dl.releasePage}
@@ -285,10 +287,14 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
                   </a>
                 </div>
 
+                {!osAsset && <p className="android-note">{dl.noAssetNote}</p>}
+
                 <div className="secondary-links">
-                  <a href={shaUrl} target="_blank" rel="noopener noreferrer" dir="ltr" className="mono">
-                    SHA256SUMS.txt ↓
-                  </a>
+                  {shaAsset && (
+                    <a href={shaAsset.browser_download_url} target="_blank" rel="noopener noreferrer" dir="ltr" className="mono">
+                      SHA256SUMS.txt ↓
+                    </a>
+                  )}
                   {current.zipball_url && (
                     <a href={current.zipball_url} target="_blank" rel="noopener noreferrer" dir="ltr" className="mono">
                       {dl.sourceZip} ↓
@@ -338,7 +344,9 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
                       <p><span className="t-dim">01</span> {lang === 'ar' ? 'نزّل ملف APK باستخدام زر التنزيل المقابل على هاتفك.' : 'Download the .apk using the download button on your phone.'}</p>
                       <p><span className="t-dim">02</span> {lang === 'ar' ? 'افتح الملف واسمح بالتثبيت من هذا المصدر عندما يطلب أندرويد.' : 'Open the file and allow this source when Android asks.'}</p>
                       <p><span className="t-dim">03</span> {lang === 'ar' ? 'التطبيق يحدّث نفسه لاحقًا من داخل الإعدادات.' : 'Afterwards the app updates itself from Settings.'}</p>
-                      <a href={osAsset.browser_download_url} className="apk-link mono">{osAsset.name} ↓</a>
+                      {osAsset && (
+                        <a href={osAsset.browser_download_url} className="apk-link mono">{osAsset.name} ↓</a>
+                      )}
                     </div>
                   ) : (
                     <pre className="mono code-pre"><code>
@@ -465,6 +473,7 @@ export default function GitHubCenter({ lang, dl, rel }: Props) {
                   <div className="asset-chips" aria-label={rel.downloadsLabel}>
                     {OS_LIST.map((key) => {
                       const a = assetFor(r, key);
+                      if (!a) return null;
                       const short = key === 'windows' ? 'Windows' : key === 'macos' ? 'macOS' : key === 'linux' ? 'Linux' : 'APK';
                       return (
                         <a key={key} className="asset-chip mono" href={a.browser_download_url} title={a.name} dir="ltr">

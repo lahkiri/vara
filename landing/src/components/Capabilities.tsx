@@ -119,7 +119,7 @@ function Capabilities({ copy, lang }: CapabilitiesProps) {
           </div>
           <div className="lanes-panel" dir="ltr">
             <div className="lanes-top mono">
-              <span>vara swarm --agents 4</span>
+              <span>delegate → 4 agents</span>
               <span className="lanes-count">+28 idle</span>
             </div>
             {lanes.map((lane, i) => (
@@ -138,7 +138,7 @@ function Capabilities({ copy, lang }: CapabilitiesProps) {
               </button>
             ))}
             <div className="lanes-foot">
-              <span className="mono">@agents report</span>
+              <span className="mono">/agents report</span>
               <span className="lanes-ok mono" dir={ar ? 'rtl' : 'ltr'}>
                 <i className="dot ok-dot" />
                 {ar ? 'سجل موحّد قابل للفحص' : 'One verifiable report'}

@@ -104,6 +104,7 @@ section[id] { scroll-margin-top: 70px; }
 }
 .btn-light { background: #ECEDEE; color: #000; }
 .btn-light:hover { background: #FFFFFF; }
+.btn.is-disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 .btn-glass { background: rgba(236, 237, 238, 0.14); color: #ECEDEE; border-color: rgba(255, 255, 255, 0.12); }
 .btn-glass:hover { background: rgba(236, 237, 238, 0.22); }
 .btn-lg { min-height: 50px; padding: 0 22px; font-size: 15.5px; }

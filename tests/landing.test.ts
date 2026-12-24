@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { COPY } from '../landing/src/i18n.js'
-import { docUrl, fallbackAssetUrl, findAsset, getSnapshotReleases, type OsKey } from '../landing/src/github.js'
+import { docUrl, findAsset, getSnapshotReleases, verifyCommand, type OsKey } from '../landing/src/github.js'
+import { MAX_SWARM_TASKS } from '../src/core/swarm.js'
 
 /** The landing page must keep its two languages in step, link real GitHub release assets, and ship every image it renders. */
 
@@ -26,19 +27,38 @@ describe('landing page', () => {
     expect(walk(COPY.en, COPY.ar)).toEqual([])
   })
 
-  it('every OS download and checksum resolves to a real asset in a snapshot release, with working fallback URLs', () => {
+  it('every OS download and checksum resolves to a real asset in a snapshot release, and a release without one gets no made-up link', () => {
     const releases = getSnapshotReleases()
     expect(releases.length).toBeGreaterThan(0)
     const kinds: Array<OsKey | 'sha256'> = ['windows', 'macos', 'linux', 'android', 'sha256']
     // A tagged release (stable or beta with packaged files) must carry every platform file.
     const packaged = releases.find((r) => kinds.every((k) => findAsset(r, k) !== undefined))
     expect(packaged, 'snapshot release with all platform assets').toBeDefined()
-    for (const r of releases.slice(0, 3)) {
-      for (const k of ['windows', 'macos', 'linux', 'android'] as OsKey[]) {
-        const url = fallbackAssetUrl(r.tag_name, k)
-        expect(url.startsWith(`https://github.com/lahkiri/vara/releases/download/${r.tag_name}/`)).toBe(true)
-      }
+    for (const k of ['windows', 'macos', 'linux', 'android'] as OsKey[]) {
+      const a = findAsset(packaged, k)
+      expect(a?.browser_download_url.startsWith(`https://github.com/lahkiri/vara/releases/download/${packaged!.tag_name}/`), k).toBe(true)
     }
+    // A release that shipped no APK reports none, so the page shows no link instead of a 404.
+    expect(releases.find((r) => findAsset(r, 'android') === undefined), 'snapshot release without an APK').toBeDefined()
+    // The page never builds a download URL itself: every link comes from the release's own asset list.
+    const center = readFileSync('landing/src/components/GitHubCenter.tsx', 'utf8')
+    expect(center).not.toMatch(/releases\/download\//)
+  })
+
+  it('the checksum commands keep the check’s own failure status', () => {
+    expect(verifyCommand('macos')).toContain('shasum -a 256 -c -')
+    expect(verifyCommand('macos')).not.toContain('||')
+    expect(verifyCommand('linux')).toBe('sha256sum --ignore-missing -c SHA256SUMS.txt')
+    expect(verifyCommand('windows')).toContain('Get-FileHash')
+  })
+
+  it('the advertised agent limit matches MAX_SWARM_TASKS in the code', () => {
+    expect(COPY.en.advantages.cards.find((c) => c.title.includes('agents'))?.title).toBe(`Up to ${MAX_SWARM_TASKS} agents`)
+    expect(COPY.ar.advantages.cards.find((c) => c.title.includes('وكيلًا'))?.title).toBe(`حتى ${MAX_SWARM_TASKS} وكيلًا`)
+    const caps = readFileSync('landing/src/components/Capabilities.tsx', 'utf8')
+    expect(caps).toContain(`Up to ${MAX_SWARM_TASKS} agents, one record.`)
+    expect(caps).toContain(`حتى ${MAX_SWARM_TASKS} وكيلًا، بسجل واحد.`)
+    expect(caps).toContain(`+${MAX_SWARM_TASKS - 4} idle`)
   })
 
   it('documentation links point to paths that exist on main in both languages', () => {

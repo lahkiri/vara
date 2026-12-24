@@ -93,17 +93,21 @@ export function findAsset(r: GhRelease | undefined, kind: OsKey | 'sha256' | 'mj
   }
 }
 
-export function fallbackAssetUrl(tag: string, os: OsKey): string {
-  const base = `${REPO}/releases/download/${tag}`;
+/**
+ * The checksum command shown for each system. Every branch keeps the check's own exit status:
+ * a corrupt download must fail the command, never be masked by a trailing fallback.
+ */
+export function verifyCommand(os: OsKey): string {
   switch (os) {
     case 'windows':
-      return `${base}/vara-win-x64.zip`;
+      return 'Get-FileHash .\\vara-win-x64.zip -Algorithm SHA256';
     case 'macos':
-      return `${base}/vara-macos-arm64.tar.gz`;
+      // macOS shasum has no --ignore-missing, so pick the archive's own line and check it.
+      return "grep ' vara-macos-arm64.tar.gz$' SHA256SUMS.txt | shasum -a 256 -c -";
     case 'linux':
-      return `${base}/vara-linux-x64.tar.gz`;
+      return 'sha256sum --ignore-missing -c SHA256SUMS.txt';
     case 'android':
-      return `${base}/vara-mobile-${tag.replace(/^v/, '')}.apk`;
+      return '';
   }
 }
 
