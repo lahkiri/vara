@@ -1,7 +1,7 @@
 import { ErrorNote } from './ErrorNote'
 import { Setup } from './Setup'
 import { askedTitle } from '../approval-words'
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { Cmd } from '../commands'
 import { useResource } from '../hooks'
@@ -110,31 +110,27 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
       /* private mode: the page waits for the list instead */
     }
   }, [loaded, sessions.length])
-  // Two pages live here, and the box stands at another height in each: a first page with a greeting, and the list of work.
-  // Until the list is here, the one that was right last time is drawn; with nothing to go by, neither is.
+  // The title and the box are the same with and without sessions, and are there from the first moment: what the list
+  // brings (the work so far, or first steps) appears under them and moves nothing.
   const first = loaded ? !sessions.length : false
+  // Drawn from the first moment: then it is never taken away again to wait for something.
+  const drawn = useRef(hadSessions())
   // The folder of new chats is known from the start; its list comes a moment later and must not push the row around.
   const where = place ?? (owner && me.features?.folder !== false ? { current: me.host.folder, recent: [], pick: () => undefined, more: () => undefined } : undefined)
   // Known from the start as well, so the row under the box has its height before the list of models is here.
   const current = (models?.allowed === 'any' || !guest ? model || models?.current : models?.current) ?? me.host.model ?? ''
-  // Which of the two pages to show is known a moment later: draw neither until then.
-  if (!loaded && !hadSessions()) return <main className="home" aria-busy="true" />
-  if (owner && !simple && first && !providers.data && !providers.error) return <main className="home" aria-busy="true" />
+  // A new person without a key gets another page (adding a provider): with nothing to go by, wait instead of guessing.
+  if (!loaded && !drawn.current) return <main className="home" aria-busy="true" />
+  if (owner && !simple && first && !drawn.current && !providers.data && !providers.error) return <main className="home" aria-busy="true" />
   if (needsKey && first && providers.data) return <Setup state={providers.data} set={providers.set} onDone={() => (providers.reload(), window.dispatchEvent(new Event('vara:models-changed')))} />
   return (
     <main className="home">
       <button className="icon-btn only-narrow home-menu" onClick={onToggleSidebar} aria-label={t('sessions')}><Icon name="menu" /></button>
       <div className="home-in">
-        {simple || first ? <h1>{simple ? hw.title : t('hm_first', { name: folder })}</h1> : <h1 className="sr-only">{t('home_title')}</h1>}
+        <h1>{simple ? hw.title : t('hm_first', { name: folder })}</h1>
         {simple ? <p className="t2">{hw.sub}</p> : null}
         {workspace ? <p className="t3" dir="auto">{t('ws_in', { name: workspace.name })}</p> : null}
         {simple ? <VaraNotice me={me} /> : null}
-
-        {needsKey ? (
-          <Ask title={t('onb_title', { p: activeP!.label })} actions={<Button kind="primary" onClick={() => go({ page: 'settings', tab: 'models' })}>{t('onb_cta')}</Button>}>
-            <p className="t2">{t('onb_body')}</p>
-          </Ask>
-        ) : null}
 
         {canCreate ? (
           <>
@@ -186,6 +182,13 @@ export function Home({ me, models, sessions, loaded, commands, go, onOpen, onTog
         ) : (
           <p className="note">{t('guestBanner_viewer')}</p>
         )}
+
+        {/* Under the box: it is known a moment later, and must not push the box down. */}
+        {needsKey ? (
+          <Ask title={t('onb_title', { p: activeP!.label })} actions={<Button kind="primary" onClick={() => go({ page: 'settings', tab: 'models' })}>{t('onb_cta')}</Button>}>
+            <p className="t2">{t('onb_body')}</p>
+          </Ask>
+        ) : null}
 
         {need.length ? (
           <section>

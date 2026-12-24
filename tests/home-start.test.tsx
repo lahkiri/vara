@@ -18,10 +18,10 @@ describe('the start page before the list of sessions is here', () => {
   const had = (globalThis as { localStorage?: unknown }).localStorage
   afterEach(() => void ((globalThis as { localStorage?: unknown }).localStorage = had))
 
-  it('never greets as if there were none', () => {
+  it('never offers first tasks before it knows there were none', () => {
     for (const v of [null, '0', '1']) {
       remember(v)
-      expect(draw(false, []), String(v)).not.toMatch(/What should change in|Good first tasks/)
+      expect(draw(false, []), String(v)).not.toContain('Good first tasks')
     }
   })
   it('draws the box where it will stay when there were sessions last time, and waits when it cannot know', () => {
@@ -30,6 +30,14 @@ describe('the start page before the list of sessions is here', () => {
     remember(null)
     expect(draw(false, [])).toContain('aria-busy="true"')
     expect(draw(false, [])).not.toContain('<textarea')
+  })
+  it('keeps its title and its box in place: with sessions, without, and before the list is here', () => {
+    remember('1')
+    const head = (html: string): string => html.slice(html.indexOf('<h1'), html.indexOf('<textarea'))
+    expect(head(draw(false, []))).toContain('What should change in shop')
+    expect(head(draw(true, one))).toBe(head(draw(false, [])))
+    expect(head(draw(true, []))).toBe(head(draw(false, [])))
+    expect(draw(true, one)).not.toContain('sr-only')
   })
   it('shows the folder and the model from the first moment, so the row under the box keeps its height', () => {
     remember('1')
