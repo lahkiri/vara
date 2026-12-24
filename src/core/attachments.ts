@@ -190,7 +190,7 @@ export async function stage(p: Prepared, dir: string = stagingDir, original?: Bu
  * A file that is already on disk. A small one is judged like any other; a large one stays where it is and is moved (or,
  * with `keep`, copied) into staging, after a look at its first bytes only.
  */
-export async function stageFile(name: string, path: string, opts: { dir?: string; keep?: boolean; max?: number } = {}): Promise<Staged> {
+export async function stageFile(name: string, path: string, opts: { dir?: string; keep?: boolean; max?: number; /** False: its text is enough, the file is in the project already. */ copy?: boolean } = {}): Promise<Staged> {
   const dir = opts.dir ?? stagingDir
   const max = opts.max ?? MAX_UPLOAD_BYTES
   const clean = safeName(name)
@@ -198,7 +198,7 @@ export async function stageFile(name: string, path: string, opts: { dir?: string
   if (size > max) throw new Error(`${clean}: larger than ${max / 1024 / 1024} MB`)
   if (size <= MAX_READ_WHOLE) {
     const bytes = await readFile(path)
-    const staged = await stage(prepareAttachment(name, bytes), dir, bytes)
+    const staged = await stage(prepareAttachment(name, bytes), dir, opts.copy === false ? undefined : bytes)
     if (!opts.keep) await rm(path, { force: true })
     return staged
   }

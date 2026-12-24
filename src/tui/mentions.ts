@@ -51,11 +51,11 @@ export function findDroppedPaths(text: string): string[] {
 }
 
 /** Read, check and stage one file for the next message. `abs` must already be a resolved path. */
-export async function attachPath(abs: string, opts: ExpandOptions = {}): Promise<Staged> {
+export async function attachPath(abs: string, opts: ExpandOptions & { copy?: boolean } = {}): Promise<Staged> {
   const st = await stat(abs)
   if (!st.isFile()) throw new Error('not a file')
   if (st.size > MAX_UPLOAD_BYTES) throw new Error(`larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`)
-  return stageFile(basename(abs), abs, { keep: true, ...(opts.stagingDir ? { dir: opts.stagingDir } : {}) })
+  return stageFile(basename(abs), abs, { keep: true, ...(opts.copy === false ? { copy: false } : {}), ...(opts.stagingDir ? { dir: opts.stagingDir } : {}) })
 }
 
 /**
@@ -71,12 +71,12 @@ export async function expandMentions(text: string, cwd: string, opts: ExpandOpti
   const skipped: string[] = []
   const blocks: string[] = [...(opts.extra ?? [])]
   const seen = new Set<string>()
-  const candidates: Array<{ abs: string; shown: string }> = []
+  const candidates: Array<{ abs: string; shown: string; inside?: boolean }> = []
   for (const mention of findMentions(text)) {
     const abs = resolve(cwd, mention)
     const rel = relative(cwd, abs)
     if (rel.startsWith('..') || isAbsolute(rel)) continue
-    candidates.push({ abs, shown: rel.replace(/\\/g, '/') })
+    candidates.push({ abs, shown: rel.replace(/\\/g, '/'), inside: true })
   }
   // A dragged path is attached only for images and PDFs: a plain "look at /etc/hosts" in a sentence must not pull a file in.
   if (opts.dropped !== false) for (const p of findDroppedPaths(text)) if (/\.(png|jpe?g|gif|webp|pdf)$/i.test(p)) candidates.push({ abs: resolve(p), shown: basename(p) })
@@ -87,7 +87,7 @@ export async function expandMentions(text: string, cwd: string, opts: ExpandOpti
     try {
       const st = await stat(c.abs)
       if (!st.isFile()) continue
-      const s = await attachPath(c.abs, opts)
+      const s = await attachPath(c.abs, { ...opts, copy: !c.inside })
       blocks.push(s.kind === 'text' ? s.block.replace(/<file name="[^"]*"/, `<file path="${c.shown}"`) : s.block)
       files.push(c.shown)
     } catch (err) {

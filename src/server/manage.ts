@@ -397,7 +397,15 @@ export class Manager {
         if (action === 'remove') return removeModel(c, name, id)
         if (!c.providers[name]?.models[id]) throw new Error('No such model.')
         if (action === 'context') {
-          const patch: { contextWindow?: number | null; maxOutputTokens?: number | null } = {}
+          const patch: Parameters<typeof setModelContext>[3] = {}
+          if ('price' in body) {
+            const p = body['price'] as { input?: unknown; output?: unknown } | null
+            const usd = (v: unknown): number => {
+              if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100_000) throw new Error('Price: dollars per million tokens, in and out (e.g. 0.27 and 1.1).')
+              return v
+            }
+            patch.price = p === null ? null : { input: usd(p?.input), output: usd(p?.output) }
+          }
           if ('contextWindow' in body) patch.contextWindow = body['contextWindow'] === null ? null : (int(body['contextWindow'], 512, 20_000_000) ?? (() => { throw new Error('Context window: a whole number of tokens (e.g. 128000).') })())
           if ('maxOutputTokens' in body) patch.maxOutputTokens = body['maxOutputTokens'] === null ? null : (int(body['maxOutputTokens'], 16, 2_000_000) ?? (() => { throw new Error('Max output: a whole number of tokens.') })())
           return setModelContext(c, name, id, patch)

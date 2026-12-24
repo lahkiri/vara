@@ -6,7 +6,8 @@ import { z } from 'zod'
 import { configFile } from './paths.js'
 import { configRef, CONFIG_REF_EXPECTATION } from './refs.js'
 import type { Budget } from '../core/types.js'
-import { ensureProviders } from './providers.js'
+import { activeProviderName, ensureProviders } from './providers.js'
+import { setOwnPrices, type ModelPricing } from '../llm/registry.js'
 
 /** The colours a custom agent's tag can have (named, so every screen draws them from its own palette). */
 export const AGENT_COLORS = ['blue', 'green', 'purple', 'orange', 'red', 'teal', 'pink', 'yellow', 'gray'] as const
@@ -25,6 +26,9 @@ export const ModelEntrySchema = z.object({
   reasoning: z.boolean().optional(),
   /** The model accepts images (provider list or the user's override); unset = guessed from the id. */
   vision: z.boolean().optional(),
+  /** Dollars per million tokens: typed by the person, or from the provider's own list. Nobody guesses one. */
+  price: z.object({ input: z.number().min(0).max(100_000), output: z.number().min(0).max(100_000), cached: z.number().min(0).max(100_000).optional() }).optional(),
+  priceSource: z.enum(['manual', 'discovered']).optional(),
   /** ok = last test call succeeded, fail = it failed, unknown = never tested. */
   status: z.enum(['ok', 'fail', 'unknown']).default('unknown'),
   statusDetail: z.string().optional(),
@@ -387,7 +391,7 @@ export async function loadConfig(): Promise<VaraConfig> {
   if (!parsed.success) {
     throw new Error(`Invalid config at ${configFile}: ${parsed.error.issues.map((i) => i.message).join('; ')}`)
   }
-  return ensureProviders(withoutOldDefaults(parsed.data))
+  return withPrices(ensureProviders(withoutOldDefaults(parsed.data)))
 }
 
 /**
@@ -407,7 +411,21 @@ export function withoutOldDefaults(c: VaraConfig): VaraConfig {
   }
 }
 
+/** Costs are worked out far from the settings: the prices known here are handed over whenever settings are read or written. */
+function withPrices(c: VaraConfig): VaraConfig {
+  // The provider in use comes last: its price holds when two sell a model under one name.
+  const inUse = activeProviderName(c)
+  const list = Object.entries(c.providers).sort(([a], [b]) => Number(a === inUse) - Number(b === inUse))
+  const prices: Array<[string, ModelPricing]> = []
+  for (const [, p] of list)
+    for (const [id, m] of Object.entries(p.models))
+      if (m.price) prices.push([id, { inputPer1M: m.price.input, outputPer1M: m.price.output, ...(m.price.cached !== undefined ? { cachedInputPer1M: m.price.cached } : {}) }])
+  setOwnPrices(prices)
+  return c
+}
+
 export async function saveConfig(config: VaraConfig): Promise<void> {
+  withPrices(config)
   await mkdir(dirname(configFile), { recursive: true })
   await writeFile(configFile, JSON.stringify(config, null, 2), 'utf8')
 }

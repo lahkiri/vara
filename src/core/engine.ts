@@ -1760,6 +1760,8 @@ export class Engine {
 
       // What the model sent is checked against what the tool takes, once, for every tool: a field left out used to
       // crash the run or show up as "undefined".
+      // A claim that names no proven requirement is judged as one, and refused for that (0 of 0 is not success).
+      if (call.name === 'complete' && parsed && typeof parsed === 'object') parsed = { verifiedRequirements: [], ...parsed }
       const fits = fitArgs(tool, parsed)
       if (!fits.ok) {
         const msg = `${call.name} was not run: ${fits.why}. Call it again with that put right.`

@@ -14,6 +14,8 @@ export function fitArgs(tool: Pick<Tool<never>, 'schema' | 'mcp' | 'jsonSchema'>
   const mended = mend(args, first.error.issues)
   const second = schema.safeParse(mended)
   if (second.success) return { ok: true, args: second.data }
+  // Shorter than hoped for is not wrong: a title of one letter is still a title. Only an empty one is refused.
+  if (second.error.issues.every((i) => i.code === 'too_small' && i.type === 'string' && valueAt(mended, i.path))) return { ok: true, args: mended }
   const said = second.error.issues.slice(0, 5).map((i) => {
     const at = i.path.join('.')
     if (i.code === 'invalid_type' && i.received === 'undefined') return `\`${at}\` is missing (${i.expected})`
@@ -21,6 +23,8 @@ export function fitArgs(tool: Pick<Tool<never>, 'schema' | 'mcp' | 'jsonSchema'>
   })
   return { ok: false, why: [...new Set(said)].join('; ') }
 }
+
+const valueAt = (from: unknown, path: Array<string | number>): unknown => path.reduce<unknown>((at, p) => (at && typeof at === 'object' ? (at as Record<string | number, unknown>)[p] : undefined), from)
 
 function mend(args: unknown, issues: z.ZodIssue[]): unknown {
   if (!args || typeof args !== 'object') return args

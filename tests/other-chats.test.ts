@@ -7,7 +7,7 @@ import { DEFAULT_CONFIG, type VaraConfig } from '../src/config/config.js'
 import { McpHub } from '../src/mcp/hub.js'
 import { CreateSessionInput, createSession } from '../src/core/session.js'
 import { listSessions, loadSession, saveSession } from '../src/core/store.js'
-import { makeSystemPort, OTHER_CHATS_OFF, otherChatAccess, OWNER_ONLY_SETTINGS, type OtherChats } from '../src/core/systeminfo.js'
+import { makeSystemPort, OTHER_CHATS_OFF, otherChatAccess, OWNER_ONLY_SETTINGS, AGENT_SETTINGS, type OtherChats } from '../src/core/systeminfo.js'
 import { chatReadTool, chatShareTool, varaSystemTool } from '../src/tools/system-tools.js'
 import { SHARE_LIMITS, waitingNotes } from '../src/core/chat-inbox.js'
 import { SessionRunner } from '../src/core/runner.js'
@@ -57,7 +57,9 @@ describe('who may reach which chat', () => {
     expect(otherChatAccess('off', me, { id: 'other' }, 'read')).toBe(OTHER_CHATS_OFF)
     expect(otherChatAccess('off', me, { id: 'me' }, 'read')).toBeNull()
     expect(otherChatAccess('all', me, { id: 'me' }, 'share')).toMatch(/this chat/)
-    expect(OWNER_ONLY_SETTINGS['agent.otherChats']).toBeTruthy()
+    // The agent may ask for it, on a card only the owner answers; it is never on by itself.
+    expect(AGENT_SETTINGS['agent.otherChats']).toBeTruthy()
+    expect(OWNER_ONLY_SETTINGS['agent.otherChats']).toBeUndefined()
     expect(DEFAULT_CONFIG.agent.otherChats).toBe('off')
   })
   it('workspace: only chats in the same workspace; a chat in none reaches none', () => {

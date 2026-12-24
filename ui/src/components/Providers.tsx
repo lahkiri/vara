@@ -24,10 +24,15 @@ function ContextDialog({ provider, model, onClose, onSaved }: { provider: string
     if (!m) return undefined
     return Math.round(Number(m[1]) * (m[2] === 'm' ? 1_000_000 : m[2] === 'k' ? 1_000 : 1))
   }
+  const [cost, setCost] = useState(model.price ? [String(model.price.input), String(model.price.output)] : ['', ''])
+  const usd = cost.map((c) => Number(c.trim().replace(',', '.').replace(/^\$/, '')))
+  const typed = cost.some((c) => c.trim())
+  const badPrice = typed && (cost.some((c) => !c.trim()) || usd.some((n) => !Number.isFinite(n) || n < 0))
+  const newPrice = model.price?.input !== usd[0] || model.price?.output !== usd[1]
   const w = parse(win)
   const o = parse(out)
   const save = async (reset = false): Promise<void> => {
-    const body = reset ? { contextWindow: null, maxOutputTokens: null } : { contextWindow: w ?? null, maxOutputTokens: o ?? null }
+    const body = reset ? { contextWindow: null, maxOutputTokens: null, price: null } : { contextWindow: w ?? null, maxOutputTokens: o ?? null, ...(!typed ? (model.price ? { price: null } : {}) : newPrice ? { price: { input: usd[0], output: usd[1] } } : {}) }
     const r = await act('ctx', () => api<ProvidersState>('POST', `${BASE}/${encodeURIComponent(provider)}/model`, { action: 'context', id: model.id, ...body }), t('saved'))
     if (r) (onSaved(r), onClose())
   }
@@ -40,11 +45,19 @@ function ContextDialog({ provider, model, onClose, onSaved }: { provider: string
       <Field label={t('p_output')} hint={t('p_outputHint')}>
         <input value={out} onChange={(e) => setOut(e.target.value)} inputMode="numeric" dir="ltr" placeholder={t('p_auto')} />
       </Field>
+      <div className="two">
+        <Field label={t('p_priceIn')} hint={t('p_priceHint')}>
+          <input value={cost[0]} onChange={(e) => setCost([e.target.value, cost[1]!])} inputMode="decimal" dir="ltr" placeholder="0.27" />
+        </Field>
+        <Field label={t('p_priceOut')}>
+          <input value={cost[1]} onChange={(e) => setCost([cost[0]!, e.target.value])} inputMode="decimal" dir="ltr" placeholder="1.10" />
+        </Field>
+      </div>
       <div className="dialog-foot">
         <Button kind="ghost" onClick={() => void save(true)} disabled={!!busy}>
           {t('p_resetAuto')}
         </Button>
-        <Button kind="primary" onClick={() => void save()} disabled={!!busy || w === undefined || o === undefined}>
+        <Button kind="primary" onClick={() => void save()} disabled={!!busy || w === undefined || o === undefined || badPrice}>
           {t('save')}
         </Button>
       </div>
@@ -211,7 +224,7 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
                   </td>
                   <td><button className="link num" onClick={() => setCtx(m)} title={t('p_editContext')}>{formatTokens(m.contextTokens)}</button></td>
                   <td>{m.thinking ? <Picker value={m.thinking.level} options={m.thinking.levels.map((l) => ({ value: l, label: t(`think_${l}` as 'think_off') }))} onChange={(v) => void send('think', 'POST', '/model', { action: 'thinking', id: m.id, level: v }, t('saved'))} label={t('p_thinking')} title={m.thinking.note} search={false} /> : <span className="t3">{t('mo_noThink')}</span>}</td>
-                  <td className="num">{p.keyless ? <span className="t3">{t('mo_free')}</span> : m.price ? t('mo_inOut', { a: `$${m.price.input.toFixed(2)}`, b: `$${m.price.output.toFixed(2)}` }) : <span className="t3">{t('unknown')}</span>}</td>
+                  <td className="num">{p.keyless ? <span className="t3">{t('mo_free')}</span> : <button className="link num" onClick={() => setCtx(m)} title={t('p_priceSet')}>{m.price ? t('mo_inOut', { a: `$${m.price.input.toFixed(2)}`, b: `$${m.price.output.toFixed(2)}` }) : t('p_priceSet')}</button>}</td>
                   <td>
                     {m.active ? <span className="t3">{t('mo_inUse')}</span> : (
                       <Menu label={`${t('more')}: ${m.id}`}>

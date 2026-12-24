@@ -94,7 +94,7 @@ Changing files, risky commands, installing packages, publishing, opening private
 
 - **It watches your bill.** The cost of every session, a limit for the month, and an engine that avoids sending the same thing twice.
 - **A team when the work is big.** Up to 32 agents side by side, with one report at the end; and agents of your own, called by name with `@`.
-- **It learns your ways.** 20 built-in skills, from proving a fix to releasing, and your own in plain text files.
+- **It learns your ways.** 22 built-in skills, from proving a fix to releasing, and your own in plain text files.
 - **It connects.** GitHub, Notion, Sentry, Supabase and any MCP server; Telegram, Discord and Slack.
 - **Others can join.** Invite someone to watch or to work, with exactly the powers you give them.
 - **English and Arabic,** on every screen.
