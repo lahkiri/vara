@@ -382,6 +382,25 @@ describe.skipIf(!exe)('a real browser', () => {
     expect(back.body.state.size).toMatchObject({ width: 1280, mobile: false })
   })
 
+  it('says when the cursor is in a field, so that a phone brings its keyboard, and only while a person holds it', async () => {
+    const d = await desk()
+    const id = await d.chat('hello')
+    await d.quiet(id)
+    const path = `/api/sessions/${id}/browser`
+    const state = async (): Promise<BrowserState> => (await d.call<BrowserState>('GET', path)).body
+    const press = async (key: string): Promise<BrowserState> => {
+      await d.call('POST', `${path}/input`, { events: [{ t: 'key', key, code: key, vk: 9, mods: 0 }] })
+      await new Promise((r) => setTimeout(r, 700))
+      return state()
+    }
+    expect((await d.call<BrowserState>('POST', `${path}/open`, { url: `http://shop.test:${port}/` })).body.typing).toBe(false)
+    // The page: a link or two, a search field, its button.
+    const seen: Array<boolean | undefined> = []
+    for (let i = 0; i < 8; i++) seen.push((await press('Tab')).typing)
+    expect(seen).toContain(true)
+    expect(seen).toContain(false)
+    expect((await d.call<BrowserState>('POST', `${path}/control`, { hold: false })).body.typing).toBeUndefined()
+  })
   it('giving it back works at once, also while the page keeps a question open', async () => {
     const d = await desk()
     const id = await d.chat('hello')

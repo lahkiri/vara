@@ -123,6 +123,9 @@ class BrowserService : Service() {
         val stage = Presentation(this, display.display).apply {
             // A window on this app's private display: no permission, and never on the person's screen.
             window?.setType(WindowManager.LayoutParams.TYPE_PRIVATE_PRESENTATION)
+            // It must never take the keyboard: Android gives keys to one display at a time, and a new window took them from
+            // the person's own screen. The page itself is told that it has the focus (Emulation.setFocusEmulationEnabled).
+            window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             setContentView(room)
             show()
         }

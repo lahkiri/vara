@@ -270,7 +270,11 @@ def drive_browser(where):
     tap('^Phone page$'); until(f'{where}: the page is laid out for a phone', lambda: sizes[-1] < 700, 20)
     # A person's finger and keyboard.
     time.sleep(1.5); w, h = map(int, re.findall(r'\d+', adb('shell', 'wm', 'size'))[-2:]); adb('shell', 'input', 'tap', str(w // 2), str(h * 2 // 5)); time.sleep(3)
-    write('by hand'); until(f'{where}: what the person types arrives in the page', lambda: any('by hand' in t for t in typed), 20)
+    write('by hand')
+    try: until(f'{where}: what the person types arrives in the page', lambda: any('by hand' in t for t in typed), 20)
+    except AssertionError as e:
+        focus = '\n'.join(l.strip() for l in (adb('shell', 'dumpsys', 'window', 'displays') + adb('shell', 'dumpsys', 'input_method')).splitlines() if re.search('mCurrentFocus|mTopFocusedDisplay|mFocusedApp|mServedView|mInputShown|mCurFocusedWindow=', l))
+        raise AssertionError(f'{e}; arrived: {typed[-3:]}; focus: {focus[:1500]}')
     assert sizes[-1] < 700, f'the keyboard changed the layout to {sizes[-1]}'
     shot(f'{where}-held')
     # One press, with the keyboard still open, and it stays given.

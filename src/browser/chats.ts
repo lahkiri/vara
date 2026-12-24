@@ -31,6 +31,8 @@ export interface BrowserState {
   size: Size
   /** Laid out as on a phone or on a computer: the person's choice. */
   view: View
+  /** While a person holds it: the cursor is in a field, so a phone shows its keyboard. */
+  typing?: boolean
   dialog?: Dialog
   menu?: { id: number; x: number; y: number; options: Array<{ n: number; text: string; on: boolean; off: boolean }> }
   fetching?: { done: number; total: number }
@@ -123,6 +125,7 @@ export class ChatBrowser {
       accounts: await this.hub.accountNames(),
       size: this.size,
       view: this.view,
+      ...(this.holder === 'person' ? { typing: this.typing } : {}),
       ...(tab?.dialog ? { dialog: tab.dialog } : {}),
       ...(this.menu ? { menu: this.menu } : {}),
       ...(this.hub.fetching ? { fetching: this.hub.fetching } : {}),
@@ -332,6 +335,7 @@ export class ChatBrowser {
   }
   private hold(h: Hand): void {
     this.holder = h
+    this.typing = false
     if (h === 'agent') {
       delete this.by
       delete this.ask
@@ -495,8 +499,25 @@ export class ChatBrowser {
       } else if (e.t === 'text') await soon(send('Input.insertText', { text: e.text.slice(0, 20_000) }))
       else if (e.t === 'key') await this.pressKey(tab, e)
     }
+    if (events.some((e) => e.t === 'up' || e.t === 'key' || (e.t === 'touch' && e.phase === 'end'))) this.lookForCursor(tab)
   }
   private pressed: string | null = null
+  private typing = false
+  private looking: ReturnType<typeof setTimeout> | null = null
+  /** A press or a key may have put the cursor into a field, or taken it away. Asked once, after the last of them. */
+  private lookForCursor(tab: Tab): void {
+    if (this.looking) clearTimeout(this.looking)
+    this.looking = setTimeout(() => {
+      this.looking = null
+      if (this.holder !== 'person' || this.tab !== tab || tab.dialog) return
+      void tab.typing().then((now) => {
+        if (this.holder !== 'person' || now === this.typing) return
+        this.typing = now
+        this.changed()
+      }, () => {})
+    }, 180)
+    this.looking.unref?.()
+  }
   private async openMenu(tab: Tab, p: { x: number; y: number }, seen: { x: number; y: number }): Promise<boolean> {
     this.menu = undefined
     const m = await tab.menuAt(p.x, p.y)

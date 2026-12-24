@@ -250,6 +250,12 @@ export class Tab {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split('\n')[0] ?? r.exceptionDetails.text ?? 'script error')
     return r.result?.value as T
   }
+  /** Is the cursor in a field one writes in? A phone brings its keyboard then (the app asks the same: WebTab.kt). */
+  async typing(): Promise<boolean> {
+    const ask = `(()=>{let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;return !!a&&document.hasFocus()&&!a.readOnly&&!a.disabled&&(a.isContentEditable||a.tagName==='TEXTAREA'||a.tagName==='INPUT'&&!/^(button|checkbox|radio|submit|reset|file|image|range|color|hidden)$/.test(a.type))})()`
+    for (const f of [...this.frames.values()]) if (await this.world(f).then((w) => this.run<boolean>(f, w, ask)).catch(() => false)) return true
+    return false
+  }
   /** Call one of the reader's functions. A page that changed under it gets one more try. */
   private async call<T>(f: Frame, fn: string, ...args: unknown[]): Promise<T> {
     const code = `__vara.${fn}(${args.map((a) => JSON.stringify(a ?? null)).join(',')})`
