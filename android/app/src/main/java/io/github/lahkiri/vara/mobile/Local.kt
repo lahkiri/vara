@@ -318,7 +318,7 @@ object LocalViews {
                         val title = asked?.title ?: approvalTitle(c, e.optString("tool"), e.optString("title"), e.optJSONObject("decision")?.optString("rulePattern") ?: "")
                         val line = decisionLine(
                             c, "$title: $who", e.optLong("waitedMs"), d?.optString("scope") ?: "", d?.optString("duration") ?: "",
-                            d?.optString("ruleKind") ?: "", d?.optString("rulePattern") ?: "", e.optString("editedDetail"),
+                            d?.optString("ruleKind") ?: "", d?.optString("rulePattern") ?: "", edited(e),
                         )
                         items += ChatItem.Proof("r$seq", listOf(line), e.optBoolean("approved"))
                     } else {

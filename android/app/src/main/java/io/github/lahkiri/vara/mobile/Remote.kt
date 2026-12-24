@@ -144,8 +144,8 @@ fun proofDecisionEn(d: JSONObject): String {
         d.optBoolean("approved") -> "Approved by " + d.optString("by").ifEmpty { "—" }
         else -> "Declined by " + d.optString("by").ifEmpty { "—" }
     }
-    val edited = if (d.optString("editedDetail").isNotEmpty()) " · edited by you" else ""
-    return "${d.optString("title")} — $who · waited ${formatWait(d.optLong("waitedMs"))} · ${d.optString("scope")} · ${d.optString("duration")} · ${d.optString("ruleKind")}: ${d.optString("editedDetail").ifEmpty { d.optString("rulePattern") }}$edited"
+    val edited = if (edited(d).isNotEmpty()) " · edited by you" else ""
+    return "${d.optString("title")} — $who · waited ${formatWait(d.optLong("waitedMs"))} · ${d.optString("scope")} · ${d.optString("duration")} · ${d.optString("ruleKind")}: ${edited(d).ifEmpty { d.optString("rulePattern") }}$edited"
 }
 
 /**
@@ -433,7 +433,7 @@ class RemoteTranscript(
                         .put("duration", d?.optString("duration") ?: "once")
                         .put("ruleKind", d?.optString("ruleKind") ?: "exact")
                         .put("rulePattern", d?.optString("rulePattern") ?: "")
-                        .put("editedDetail", e.optString("editedDetail"))
+                        .put("editedDetail", edited(e))
                     items += ChatItem.Proof(k("pf"), listOf(proofDecisionLabel(rec)), e.optBoolean("approved"))
                 } else {
                     items += ChatItem.Notice(k("n"), resolvedLabel(e.optBoolean("approved"), by), if (e.optBoolean("approved")) "good" else "warn")

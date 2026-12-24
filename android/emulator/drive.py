@@ -229,7 +229,8 @@ def install():
     launch(); tap('Look around first'); shot('home')
     linux_page(); tap('^Install Alpine'); shot('installing')
     until('Alpine and VARA are installed', lambda: find('VARA is running|VARA is stopped|failed|Remove and start over') is not None, 900)
-    assert find('failed|Remove and start over') is None, 'the install failed'
+    if find('failed|Remove and start over') is not None:
+        shot('install-failed'); raise AssertionError(f'the install failed: {[n.get("text") for n in screen() if n.get("text")][:12]}')
     wait('Space used: [1-9]', 20); shot('installed')
     # A test build of the app with an official, older agent knew nothing of its own browser.
     agent = re.search(r'Agent: \S+', '\n'.join(n.get('text', '') for n in screen())); agent = agent[0] if agent else 'no agent at all'
@@ -351,6 +352,7 @@ def light():
     me = json.loads(next(h for h in heard if '"toolsNow"' in h))
     assert set(me['session']['toolsNow']) == offered, f"it says {me['session']['toolsNow']}, the model was sent {sorted(offered)}"
     assert me['app']['fullAgentInLinux'].startswith('not installed') and me['session']['model'] == 'fake-1', me
+    assert find('null') is None, 'a line on the screen says "null"'
     kept = prefs()
     assert '<string name="theme">dark</string>' in kept, f'the yes changed nothing: {kept[:600]}'
     assert 'terminalSp' not in kept, 'a declined change was made'

@@ -247,4 +247,21 @@ class UpdatesTest {
         assertEquals("beta", Updates.channelOf("0.9.2-beta.62"))
         assertEquals("stable", Updates.channelOf("0.9.2"))
     }
+
+    @Test fun theNewestTestBuildIsFoundAlsoWhenTheListIsRefused() {
+        val feed = listOf("v0.9.1", "v0.9.2-beta.9", "v0.9.2-beta.10", "v0.9.2-beta.11", "nightly").joinToString("") { "<link href=\"https://github.com/lahkiri/vara/releases/tag/$it\"/>" }
+        assertEquals(listOf("v0.9.2-beta.11", "v0.9.2-beta.10", "v0.9.2-beta.9", "v0.9.1"), Updates.tagsInFeed(feed))
+        val asked = ArrayList<String>()
+        val m = Updates.newestBeta { url ->
+            asked += url
+            when {
+                url == Updates.RELEASES_API -> throw java.io.IOException("HTTP 403 for $url")
+                url == Updates.FEED -> feed
+                "beta.11" in url -> throw java.io.IOException("HTTP 404 for $url") // a build that broke off
+                else -> """{"app":"vara","tag":"v0.9.2-beta.10","version":"0.9.2-beta.10","prerelease":true,"versionCode":902010}"""
+            }
+        }
+        assertEquals("v0.9.2-beta.10", m.tag)
+        assertEquals(4, asked.size)
+    }
 }

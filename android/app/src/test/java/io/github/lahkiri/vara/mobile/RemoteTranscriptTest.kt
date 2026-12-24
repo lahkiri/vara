@@ -172,6 +172,12 @@ class RemoteTranscriptTest {
         assertEquals("Sara", (r.state(emptyList()).items.last() as ChatItem.User).author)
     }
 
+    @Test fun nothingEditedIsNotTheWordNull() {
+        assertEquals("", edited(JSONObject("{\"editedDetail\":null}")))
+        assertEquals("", edited(JSONObject("{}")))
+        assertEquals("npm ci", edited(JSONObject("{\"editedDetail\":\"npm ci\"}")))
+    }
+
     @Test fun aPictureSentFromElsewhereShowsItsName() {
         val r = t()
         r.load(view)

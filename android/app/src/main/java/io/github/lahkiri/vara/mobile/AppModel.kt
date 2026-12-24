@@ -50,8 +50,11 @@ fun proofDecisionLine(act: MainActivity, d: JSONObject): String {
         d.optBoolean("approved") -> act.getString(R.string.approved_by, d.optString("by").ifEmpty { "—" })
         else -> act.getString(R.string.declined_by, d.optString("by").ifEmpty { "—" })
     }
-    return decisionLine(act, d.optString("title") + ": " + who, d.optLong("waitedMs"), d.optString("scope"), d.optString("duration"), d.optString("ruleKind"), d.optString("rulePattern"), d.optString("editedDetail"))
+    return decisionLine(act, d.optString("title") + ": " + who, d.optLong("waitedMs"), d.optString("scope"), d.optString("duration"), d.optString("ruleKind"), d.optString("rulePattern"), edited(d))
 }
+
+/** What the person changed on the card before the yes; "" when nothing. A missing one is written as null, which must not be read as the word. */
+fun edited(d: JSONObject): String = if (d.isNull("editedDetail")) "" else d.optString("editedDetail")
 
 /** What was decided, by whom, and how far the answer reaches when that is more than "this once". */
 fun decisionLine(c: android.content.Context, said: String, waitedMs: Long, scope: String, duration: String, rule: String, pattern: String, edited: String): String {
