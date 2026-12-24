@@ -21,6 +21,9 @@ import { McpHub } from '../mcp/hub.js'
 import { AccessStore, presetGrant, type Grant, type GrantPreset } from './access.js'
 import { VaraHost } from './host.js'
 import { newOwnerToken, parseFrameAncestors, startServer } from './http.js'
+import { github } from '../github/index.js'
+import { audit } from '../security/audit.js'
+import { Connections } from './connections.js'
 import { lanAddresses, Reach, type ReachWiring } from './reach.js'
 import { DEFAULT_SHARE_MINUTES, Sharing } from './share.js'
 import { availableProviders, PROVIDERS, reaches } from './tunnel.js'
@@ -215,6 +218,17 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     mapLimit,
   })
 
+  const connections = new Connections({
+    github,
+    hub,
+    servers: () => config.mcp.servers,
+    removeServer: async (id) => {
+      const servers = { ...config.mcp.servers }
+      delete servers[id]
+      await applyConfig({ ...config, mcp: { ...config.mcp, servers } })
+    },
+  })
+
   // The owner's credential: a daemon keeps only a digest (and shows a new token once); `vara ui` makes a fresh one per run.
   const auth = daemon ? resolveOwnerAuth(settings, hostDir) : null
   const ownerToken = daemon ? undefined : newOwnerToken()
@@ -248,6 +262,7 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
         // The address on this network and the public one are given apart.
         pairAddresses: () => ({ ...(reach?.base('lan') ? { local: reach.base('lan')! } : {}), ...(sharing?.current()?.url ? { remote: sharing.current()!.url } : {}) }),
         trustProxy: settings.trustProxy,
+        connections,
         publicUrl: () => reach?.base(),
         reach: () => reach ?? undefined,
         bind: settings.bind,

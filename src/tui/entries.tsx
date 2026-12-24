@@ -229,7 +229,7 @@ function Aside({ label, text, width }: { label: string; text: string; width: num
   )
 }
 
-const LABEL = { why: 'Why', touches: 'Touches', network: 'Network' } as const
+const LABEL = { why: 'Why', touches: 'Touches', network: 'Network', leaves: 'Leaves', undo: 'Undo' } as const
 
 /** Rows the waiting card takes: the viewport gives them up first. */
 export function gateRows(r: ApprovalRequest, width: number): number {

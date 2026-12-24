@@ -13,14 +13,15 @@ const slug = (env: NodeJS.ProcessEnv = process.env): string => (env['VARA_GITHUB
 export const installPage = (): string => (slug() ? `https://github.com/apps/${encodeURIComponent(slug())}/installations/new` : 'https://github.com/settings/installations')
 
 /**
- * GitHub's own form for a key, filled in: code, issues and pull requests of the repositories the person picks there.
- * Not a classic token, which opens every repository of the account.
+ * GitHub's own form for a key, filled in with no more than was chosen on the card, for the repositories the person picks
+ * there. Not a classic token, which opens every repository of the account.
  */
-export const KEY_PAGE = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({
-  name: 'VARA',
-  description: 'Lets VARA work in the repositories you choose. Pick them under "Repository access".',
-  expires_in: '90',
-  contents: 'write',
-  issues: 'write',
-  pull_requests: 'write',
-}).toString()}`
+export const keyPage = (access: 'read' | 'write'): string =>
+  `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({
+    name: 'VARA',
+    description: 'Lets VARA work in the repositories you choose. Pick them under "Repository access".',
+    expires_in: '90',
+    contents: access,
+    issues: access,
+    pull_requests: access,
+  }).toString()}`

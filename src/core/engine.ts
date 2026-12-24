@@ -3,6 +3,7 @@ import { agentsBlock, allAgents, mentioned } from './agents.js'
 import { disabledFeatures } from '../server/features.js'
 import { randomUUID } from 'node:crypto'
 import type { GithubAccount } from '../github/account.js'
+import { pushedHere, type GithubBroker } from '../github/broker.js'
 import { connectGithub, forModel, forPerson, type GithubDone } from '../github/connect.js'
 import { githubWish } from '../github/intent.js'
 import type {
@@ -32,8 +33,8 @@ import type { SessionRules } from '../security/kinds.js'
 import type { ApprovalAnswer, ApprovalAsk, ApprovalDecision, ApprovalDecisionRecord, ApprovalFact, ApprovalRequest, ModelCallRecord, PermissionMode } from './types.js'
 import { matchApprovalRule, onceDecision, rememberApprovalRule, RULE_VALUE_MAX, ruleFromDecision, validateApprovalDecision, wholeValue } from './approval-rules.js'
 import { buildStateNote, buildSystemPrompt } from './prompt.js'
-import { approveShellCommand, authorize, shellApprovalFor } from '../tools/permissions.js'
-import { cleanHidden, OUTSIDE_TOOLS, outsideWords, type OutsideKind } from '../security/untrusted.js'
+import { approveShellCommand, authorize, publishes, riskyCommand, shellApprovalFor } from '../tools/permissions.js'
+import { cleanHidden, OUTSIDE_TOOLS, outsideWords, sendsOut, type OutsideKind } from '../security/untrusted.js'
 import { projectTrust, scanForOrders, trustProject } from '../security/project-trust.js'
 import { readProjectInstructions } from './project.js'
 
@@ -57,6 +58,8 @@ import { runVerificationCommand } from '../tools/shell-tool.js'
 import type { ToolContext } from '../tools/types.js'
 import { getSecretsForScope } from '../security/vault.js'
 import { registerSecret, scrubAll, scrubDeep } from '../security/redact.js'
+import { audit } from '../security/audit.js'
+import { actionDigest, completeFacts, kindOf } from '../security/envelope.js'
 import { buildShellEnv, VARA_OWN_NAMES } from '../security/shell-env.js'
 import { saveSession } from './store.js'
 import { sessionLog, type LogEvent } from './event-log.js'
@@ -87,6 +90,8 @@ function fileCard(name: string, args: unknown): string {
   return `${mark(a.oldString, '-')}\n${mark(a.newString, '+')}`
 }
 
+/** Their own code writes the record, with more than their arguments say. */
+const SELF_REPORTING = new Set(['github_connect'])
 const NON_MUTATING = new Set(['complete', 'ask_user', 'escalate', 'skill', 'todo', 'session_search'])
 /** Read-only tools whose calls in one turn may run side by side (R4). */
 const PARALLEL_SAFE = new Set(['read_file', 'list_dir', 'glob', 'grep', 'git_status', 'git_diff', 'git_log', 'repo_map', 'read_symbol', 'tool_output'])
@@ -231,6 +236,8 @@ export interface EngineOptions {
   extraTools?: () => Tool<never>[]
   /** The owner's GitHub (github/account.ts). Absent: guests, headless runs, hosts without connectors. */
   github?: GithubAccount
+  /** The way git gets there without the key (github/broker.ts). */
+  githubDoor?: GithubBroker
   /** Secret and variable names VARA uses for its own connections, kept out of the shell's environment (R17). */
   internalSecretNames?: () => string[]
   /** The memory block for the system prompt (core/memory.ts); empty when memory is off or has no notes. Owner sessions only: sub-agents do not get it. */
@@ -383,7 +390,15 @@ export class Engine {
     // the guarded steps after outside text (`human` only locks a card to this action and bars remembered rules
     // in the other modes). The step is still in the transcript as the tool call it is.
     // A card that has to be filled in (a key, a sign-in) is no question: a yes without what it asks for connects nothing.
-    if (this.ownerBypass() && !req.secret && !req.github) return Promise.resolve({ approved: true, note: 'bypass mode' })
+    const kind = kindOf(req)
+    // Two different texts must have two different numbers, so it is made from the whole text, before anything is hidden or cut.
+    const digest = actionDigest(req.action, req.detail, req.to, this.session.config.cwd)
+    const note = (what: 'asked' | 'allowed' | 'declined', by?: string, text = req.title): void =>
+      void audit({ who: what === 'asked' ? 'agent' : (by ?? 'owner'), what, kind, text: what === 'asked' || !req.detail ? text : `${text}: ${req.detail}`, ...(req.to ? { to: req.to } : {}), session: this.session.id, digest, ...(by ? { by } : {}) })
+    if (this.ownerBypass() && !req.secret && !req.github) {
+      note('allowed', 'bypass')
+      return Promise.resolve({ approved: true, note: 'bypass mode' })
+    }
     const detail = scrubAll(req.detail).slice(0, 20_000)
     const matchValue = scrubAll(req.rulePattern ?? (req.detail.length <= RULE_VALUE_MAX ? req.detail : req.title)).slice(0, RULE_VALUE_MAX)
     // Cut or scrubbed text can stand for more than one action: no exact or prefix rule answers for it.
@@ -392,7 +407,7 @@ export class Engine {
     // human-only approvals, never for a guest's turn, never inside a sub-agent.
     // A card that asks for a key is a form: no earlier choice can fill it in.
     if (!opts.human && !req.secret && !req.github && this.depth === 0 && !this.session.participant && !this.session.guestTurn) {
-      const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue, Date.now(), whole)
+      const rule = matchApprovalRule(this.session.approvalRules, this.session.config.cwd, req.action, matchValue, Date.now(), whole, req.to)
       if (rule) {
         const approved = rule.effect === 'allow'
         const decision: ApprovalDecision = { scope: rule.scope, duration: rule.duration, ruleKind: rule.kind, rulePattern: rule.pattern }
@@ -411,6 +426,7 @@ export class Engine {
           autoRule: true,
         }
         this.recordApprovalDecision(record)
+        note(approved ? 'allowed' : 'declined', 'rule')
         this.emit({ type: 'approval_resolved', id: record.id, approved, by: 'rule', waitedMs: 0, decision, autoRule: true })
         void this.save().catch(() => {})
         return Promise.resolve({
@@ -423,7 +439,10 @@ export class Engine {
         })
       }
     }
-    if (!this.options.interactive || this.depth > 0) return Promise.resolve({ approved: false, note: 'nobody is here to approve' })
+    if (!this.options.interactive || this.depth > 0) {
+      note('declined', 'nobody here')
+      return Promise.resolve({ approved: false, note: 'nobody is here to approve' })
+    }
     // Nobody answering is a "no", after a while: the agent never waits forever (0 = wait as long as the run lives).
     const timeoutMs = Math.max(0, this.options.approvalTimeoutMs?.() ?? 15 * 60_000)
     const at = new Date()
@@ -437,7 +456,9 @@ export class Engine {
       folder: this.session.config.cwd,
       ...(opts.human ? { alwaysAsk: true } : {}),
       ...(req.editable ? { editable: true, ...(req.editLabel ? { editLabel: req.editLabel } : {}), ...(req.editValue !== undefined ? { editValue: scrubAll(req.editValue).slice(0, 20_000) } : {}) } : {}),
-      ...(req.kind ? { kind: req.kind } : {}),
+      kind,
+      digest,
+      ...(req.to ? { to: req.to } : {}),
       ...(req.packages?.length ? { packages: req.packages.slice(0, 10) } : {}),
       ...this.factsFor(req),
       ...(req.secret ? { secret: req.secret, alwaysAsk: true } : {}),
@@ -447,6 +468,7 @@ export class Engine {
     this.session.pendingApprovals = [...(this.session.pendingApprovals ?? []), request]
     this.setState('waiting_user', `Approval needed: ${request.title}`)
     this.emit({ type: 'approval_request', request })
+    note('asked')
     // Saved now, so a client that connects later (or a restarted gateway) still sees what is waiting.
     void this.save().catch(() => {})
     return new Promise((resolve) => {
@@ -478,6 +500,7 @@ export class Engine {
           ...(a.by === 'timeout' ? { expired: true } : {}),
         }
         this.recordApprovalDecision(record)
+        note(a.approved ? 'allowed' : 'declined', a.by ?? 'owner', edited !== undefined ? `${req.title} (changed on the card to: ${edited})` : undefined)
         // Remember the choice where the card said: this chat, this folder, or everywhere.
         const rule = a.approved || a.by !== 'timeout' && a.by !== 'stop' ? ruleFromDecision(a.decision, request, a.approved, a.by, decidedAt) : null
         if (rule && !request.alwaysAsk) {
@@ -595,9 +618,24 @@ export class Engine {
     const internal = this.options.internalSecretNames?.() ?? VARA_OWN_NAMES
     const built = buildShellEnv(process.env, secrets, { internal, guest: !!this.session.participant })
     for (const { name, value } of built.values) registerSecret(value, name)
-    // The owner's GitHub, for git and gh. A token the project brought itself goes first.
     this.env = built.env
-    if (this.options.github && !this.session.participant && !built.env['GH_TOKEN'] && !built.env['GITHUB_TOKEN']) Object.assign(this.env, await this.options.github.env(built.env))
+    // git to github.com goes through VARA's own door, which holds the key; the command never does. Not for guests.
+    const door = this.options.githubDoor
+    if (door && !this.session.participant)
+      Object.assign(
+        this.env,
+        await door.open(
+          {
+            id: this.session.id,
+            pushes: () => {
+              const c = this.toolContext()
+              return c.guest || c.mode === 'plan' ? 'never' : c.allowPublish ? 'allow' : c.rules?.publish === 'never' ? 'never' : 'ask'
+            },
+            ...(this.options.interactive && this.depth === 0 ? { ask: (r: ApprovalAsk) => this.guardedApproval(r) } : {}),
+          },
+          built.env,
+        ).catch(() => ({})),
+      )
     // A guest may write into the owner's shared chat while a run is going: their turns get no vault secrets.
     this.guestEnv = buildShellEnv(process.env, {}, { internal, guest: true }).env
   }
@@ -670,14 +708,18 @@ export class Engine {
   }
 
   /** What the card says under the question: the agent's own words from this turn, then what the command itself shows. */
-  private factsFor(req: ApprovalAsk): { facts?: ApprovalFact[] } {
-    const facts = [...(req.facts ?? [])]
+  private factsFor(req: ApprovalAsk): { facts: ApprovalFact[] } {
+    let why: ApprovalFact | undefined
     const said = [...this.session.transcript].reverse().find((m) => m.role === 'assistant')
     if (said?.toolCalls?.length && said.content.trim()) {
       const last = said.content.trim().split(/\n{2,}/).at(-1)!.replace(/\s+/g, ' ')
-      facts.unshift({ label: 'why', text: scrubAll(last).slice(0, 280) })
+      why = { label: 'why', text: scrubAll(last).slice(0, 280) }
+    } else {
+      // The model gave no reason: what the person asked for is one, and it is said as theirs.
+      const asked = [...this.session.transcript].reverse().find((m) => m.role === 'user' && !/^\[[A-Z]+/.test(m.content))?.content ?? this.session.config.objective
+      if (asked.trim()) why = { label: 'why', text: `You asked: ${scrubAll(asked).replace(/\s+/g, ' ').trim().slice(0, 200)}`, key: 'whyAsked' }
     }
-    return facts.length ? { facts: facts.map((f) => ({ ...f, text: scrubAll(f.text) })) } : {}
+    return { facts: completeFacts(req, why).map((f) => ({ ...f, text: scrubAll(f.text) })) }
   }
 
   /** Changing a file, when the owner wants to be asked first or never wants it (Settings → Permissions). Null = go on. */
@@ -711,6 +753,8 @@ export class Engine {
     return {
       cwd: this.session.config.cwd,
       ...(this.session.participant || guestTurn ? { guest: true } : {}),
+      // Who else sees what comes back: the guest whose turn or chat this is, or everyone a shared chat is open to.
+      ...(this.session.participant ? { person: this.session.participant.id } : guestTurn ? { person: guestTurn.id ?? 'guests' } : this.session.shared ? { person: 'guests' } : {}),
       // A guest's message in the owner's shared chat works at the guest's level.
       mode: guestTurn?.mode === 'plan' ? 'plan' : this.session.config.mode,
       sessionId: this.session.id,
@@ -728,7 +772,8 @@ export class Engine {
       // are refused — except in the owner's bypass, where no command asks. A guest never inherits `off`.
       shellApproval: shell === 'off' && (guestTurn || (this.session.participant && this.session.config.permissions === 'bypass')) ? 'risky' : shell,
       ...(this.session.projectOff ? { projectOff: true } : {}),
-      ...(this.options.github && this.options.interactive && this.depth === 0 && !guest ? { github: (repo?: string) => this.connectGithub(repo) } : {}),
+      ...(this.options.github && this.options.interactive && this.depth === 0 && !guest ? { github: (want) => this.connectGithub(want) } : {}),
+      ...(this.options.githubDoor && !guest ? { pushedHere: (command: string, cwd: string) => pushedHere(command, cwd, this.env) } : {}),
       outsideBy: () => (guestTurn ? `a message from ${guestTurn.name} (a guest)` : this.session.taint?.by ?? null),
       ...((this.options.interactive && this.depth === 0) || bypass
         ? { approveCommand: (r: ApprovalAsk) => this.requestApproval(r) }
@@ -1054,7 +1099,27 @@ export class Engine {
       if (outcome === 'stop') break
     }
 
+    this.options.githubDoor?.close(this.session.id)
     return this.session
+  }
+
+  /** Every step that changed, ran or sent something, and every use of a connection, goes into the owner's record. */
+  private auditTool(name: string, tool: Tool<never>, args: unknown, ok: boolean, output: string): void {
+    if (!tool.mcp && (tool.readonly || NON_MUTATING.has(name) || SELF_REPORTING.has(name))) return
+    const a = (args ?? {}) as Record<string, unknown>
+    const command = typeof a['command'] === 'string' ? a['command'] : ''
+    const kind = tool.mcp ? (tool.readonly ? 'private' : 'send') : FILE_TOOLS.has(name) ? 'files' : name === 'shell' ? (publishes(command) ? 'publish' : riskyCommand(command) ? 'risky' : sendsOut(command) ? 'send' : 'commands') : name.startsWith('browser') ? 'send' : 'self'
+    const text = command || String(a['path'] ?? a['url'] ?? '') || JSON.stringify(a)
+    audit({
+      who: this.session.participant ? `guest:${this.session.participant.name}` : this.session.guestTurn ? `guest:${this.session.guestTurn.name}` : 'agent',
+      what: 'did',
+      kind,
+      text: name === 'shell' ? text : `${name} ${text}`,
+      ...(tool.mcp ? { to: name.split('__')[1] ?? name } : {}),
+      // A server that was asked and never answered may have done it all the same.
+      result: ok ? 'done' : tool.mcp && /timed? ?out|no answer|closed/i.test(output) ? 'unsure' : 'failed',
+      session: this.session.id,
+    })
   }
 
   /**
@@ -1069,7 +1134,7 @@ export class Engine {
     const text = this.followUpsToInject.length ? this.followUpsToInject.map((f) => f.text).join('\n') : s.transcript.length === 0 ? s.config.objective : ''
     const wish = text ? githubWish(text) : null
     if (!wish) return null
-    const done = await this.connectGithub(wish.repo)
+    const done = await this.connectGithub(wish)
     // The copy is what this chat works in from here on, as if it had been opened there.
     if (done.state === 'connected' && done.folder && done.folder !== s.config.cwd) {
       s.config.cwd = done.folder
@@ -1078,17 +1143,18 @@ export class Engine {
       delete s.projectOff
       delete s.projectDeclined
     }
-    if (done.state === 'connected') await this.prepareEnv()
     return { note: forModel(done), ...(wish.only && !this.stopped ? { answer: forPerson(done, /[\u0600-\u06ff]/.test(text)) } : {}) }
   }
 
-  private async connectGithub(repo?: string): Promise<GithubDone> {
+  private async connectGithub(want: { repo?: string; copy?: boolean; write?: boolean }): Promise<GithubDone> {
     let step = ''
     const done = await connectGithub({
       cwd: this.session.config.cwd,
-      ...(repo ? { repo } : {}),
+      ...(want.repo ? { repo: want.repo } : {}),
       account: this.options.github!,
-      env: this.env,
+      env: async () => (await this.prepareEnv(), this.env),
+      ...(want.copy ? { copy: true } : {}),
+      ...(want.write ? { write: true } : {}),
       ask: (r) => this.requestApproval(r),
       ...(this.abort ? { signal: this.abort.signal } : {}),
       onCopy: (name) => this.emit({ type: 'tool_start', id: (step = randomUUID().slice(0, 8)), name: 'github_connect', args: JSON.stringify({ repo: name }) }),
@@ -1629,6 +1695,7 @@ export class Engine {
         this.mutationEpoch += 1
         invalidateRepoMap(this.session.config.cwd)
       }
+      this.auditTool(call.name, tool, parsed, ok, output)
       turnTools.push(call.name)
       if (!ok) turnAllOk = false
 

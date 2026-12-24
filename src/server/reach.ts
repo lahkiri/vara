@@ -1,5 +1,6 @@
 import { networkInterfaces } from 'node:os'
 import type { ProblemCode } from '../core/problem.js'
+import { audit } from '../security/audit.js'
 import type { ReachStatus } from '../core/reach-status.js'
 import type { ShareInfo, Sharing } from './share.js'
 
@@ -111,6 +112,7 @@ export class Reach {
       return { ok: false, status: 409, error: `could not listen on ${ip}:${this.w.port}: ${(err as Error).message}`, code: 'no_network' }
     }
     this.lan = { address: ip, url: `http://${ip}:${this.w.port}` }
+    audit({ who: 'owner', what: 'opened', text: 'VARA opened to the local network', to: this.lan.url, result: 'done' })
     this.w.onChange?.()
     return this.good()
   }
@@ -119,6 +121,7 @@ export class Reach {
     if (this.lan) {
       this.lan = null
       await this.w.unlisten()
+      audit({ who: 'owner', what: 'closed', text: 'VARA closed to the local network', result: 'done' })
       this.w.onChange?.()
     }
     return this.good()

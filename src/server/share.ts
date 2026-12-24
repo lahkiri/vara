@@ -1,3 +1,4 @@
+import { audit } from '../security/audit.js'
 import { availableProviders, openTunnel, pickProvider, type Reach, type Tunnel, type TunnelDeps, type TunnelProvider } from './tunnel.js'
 
 /**
@@ -144,6 +145,7 @@ export class Sharing {
     this.w.allowedHosts.push(host)
     this.w.publicHosts.push(host)
     this.w.setGuestBase(url)
+    audit({ who: 'owner', what: 'opened', text: `Public link${expiresAt ? `, until ${expiresAt}` : ''}`, to: host, result: 'done' })
   }
 
   private unname(): void {
@@ -157,6 +159,7 @@ export class Sharing {
   private detach(): void {
     if (!this.tunnel) return
     this.tunnel = null
+    audit({ who: 'owner', what: 'closed', text: 'Public link', to: this.host, result: 'done' })
     this.unname()
   }
 

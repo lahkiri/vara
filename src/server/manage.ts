@@ -48,6 +48,7 @@ import { findOllama, healthView } from './health-api.js'
 import { applyPermissionsPatch, permissionsView } from './permissions-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
 import { forgetProject, scanFindings, trustedProjects } from '../security/project-trust.js'
+import { audit } from '../security/audit.js'
 import { approvalRules, forgetApprovalRule } from '../core/approval-rules.js'
 import { addJob, getJob, listJobs, nextAfter, readLog, removeJob, updateJob, type Job } from '../schedule/store.js'
 import { parseSpec } from '../schedule/spec.js'
@@ -1358,6 +1359,7 @@ export class Manager {
       if (method === 'GET') return good(await permissionsView(this.d.config()))
       if (method === 'PATCH') {
         const r = await this.guard(() => this.update((c) => applyPermissionsPatch(c, body)))
+        if (r.ok) audit({ who: 'owner', what: 'rule', text: `Permissions: ${JSON.stringify(body['preset'] ?? body['rules'])}`, result: 'done' })
         return r.ok ? good(await permissionsView(this.d.config())) : r
       }
     }

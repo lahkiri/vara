@@ -14,6 +14,8 @@ export interface ToolContext {
   allowPublish: boolean
   /** A guest's session: the owner's private files (dot-files, .env, keys) are out of reach of the file tools. */
   guest?: boolean
+  /** A guest's id, or `guests`, when somebody besides the owner sees this chat (security/sharing.ts). */
+  person?: string
   /** What the agent may do with private files (security/private-access.ts). Absent = ask. */
   privacy?: 'block' | 'ask' | 'open'
   /** What outside text this chat has read (a web page, an MCP reply, a guest's message…), or null (security/untrusted.ts). */
@@ -28,8 +30,10 @@ export interface ToolContext {
   admin?: AdminPort
   /** Ask the user to approve a change. Absent or refusing = denied: nothing is ever silent. */
   approve?: (req: ApprovalAsk) => Promise<ApprovalAnswer>
+  /** The push in this command goes through VARA's door to GitHub and raises its own card there (github/broker.ts). */
+  pushedHere?: (command: string, cwd: string) => boolean
   /** Put up the GitHub card and connect (github/connect.ts). Absent: nobody here can sign in. */
-  github?: (repo?: string) => Promise<import('../github/connect.js').GithubDone>
+  github?: (want: { repo?: string; copy?: boolean; write?: boolean }) => Promise<import('../github/connect.js').GithubDone>
   /** What this run may do, kind by kind (security/kinds.ts). Absent = the older settings alone. */
   rules?: import('../security/kinds.js').SessionRules
   /** When a shell command needs the owner's yes (agent.shellApproval). Absent = risky. */

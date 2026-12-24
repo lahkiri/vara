@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdir, readFile, writeFile, chmod } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile, chmod } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { vaultDir } from '../config/paths.js'
@@ -13,6 +13,8 @@ export interface SecretRef {
   /** Where this secret is visible: 'session:<id>', 'project:<path>', or 'global'. */
   scope: string
   hint: string
+  /** When this value was stored (absent: before VARA wrote it down). */
+  savedAt?: string
 }
 
 interface StoredSecret extends SecretRef {
@@ -45,7 +47,35 @@ async function loadSecrets(): Promise<StoredSecret[]> {
 
 async function writeSecrets(list: StoredSecret[]): Promise<void> {
   await mkdir(vaultDir, { recursive: true })
-  await writeFile(secretsFile(), JSON.stringify(list, null, 2), { encoding: 'utf8', mode: 0o600 })
+  // Never half a file: a crash in the middle must not cost every key.
+  const tmp = `${secretsFile()}.${process.pid}.tmp`
+  await writeFile(tmp, JSON.stringify(list, null, 2), { encoding: 'utf8', mode: 0o600 })
+  await rename(tmp, secretsFile())
+}
+
+/** One change at a time: two of them reading the same list would lose the first one's key. */
+let turn: Promise<unknown> = Promise.resolve()
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const mine = turn.then(job, job)
+  turn = mine.catch(() => undefined)
+  return mine
+}
+
+const usedFile = (): string => join(vaultDir, 'used.json')
+const lastUse = new Map<string, number>()
+/** When a key was last used, for the list in Settings: its name and the minute, never its value. */
+export function secretUsed(name: string, now = Date.now()): void {
+  if (now - (lastUse.get(name) ?? 0) < 60_000) return
+  lastUse.set(name, now)
+  void inTurn(async () => {
+    const all = await secretUses()
+    all[name] = new Date(now).toISOString()
+    await mkdir(vaultDir, { recursive: true })
+    await writeFile(usedFile(), JSON.stringify(all, null, 2), { encoding: 'utf8', mode: 0o600 })
+  }).catch(() => undefined)
+}
+export async function secretUses(): Promise<Record<string, string>> {
+  return (await readFile(usedFile(), 'utf8').then(JSON.parse, () => ({}))) as Record<string, string>
 }
 
 /**
@@ -179,7 +209,11 @@ async function readWhenComplete(read: () => Promise<Buffer>): Promise<Buffer> {
   throw last instanceof Error ? last : new Error('the secret vault key could not be read')
 }
 
-export async function setSecret(name: string, value: string, scope = 'global'): Promise<SecretRef> {
+export function setSecret(name: string, value: string, scope = 'global'): Promise<SecretRef> {
+  return inTurn(() => storeSecret(name, value, scope))
+}
+
+async function storeSecret(name: string, value: string, scope: string): Promise<SecretRef> {
   const { key } = await getMasterKey()
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
@@ -194,6 +228,7 @@ export async function setSecret(name: string, value: string, scope = 'global'): 
     iv: iv.toString('base64'),
     tag: tag.toString('base64'),
     data: data.toString('base64'),
+    savedAt: new Date().toISOString(),
   }
   const idx = list.findIndex((s) => s.name === name && s.scope === scope)
   if (idx >= 0) list[idx] = next
@@ -219,12 +254,25 @@ export async function getSecretsForScope(scope: string): Promise<Record<string, 
   return out
 }
 
-export async function listSecrets(): Promise<SecretRef[]> {
-  const list = await loadSecrets()
-  return list.map(({ name, scope, hint }) => ({ name, scope, hint }))
+/** What a stored value is for, by its name. `own`: VARA wrote it for a sign-in, and nobody types a new one. */
+export function serviceOf(name: string): { service: string; own?: true } {
+  if (name === 'VARA_GITHUB_TOKEN') return { service: 'GitHub', own: true }
+  const oauth = /^OAUTH_(?:TOKENS|CLIENT_ID|CLIENT_SECRET)_(.+)$/.exec(name)
+  if (oauth) return { service: oauth[1]!.toLowerCase().replace(/_/g, ' '), own: true }
+  const known = /^(GITHUB|ANTHROPIC|OPENAI|OPENROUTER|GEMINI|GOOGLE|XAI|GROQ|MISTRAL|DEEPSEEK|TOGETHER|TELEGRAM|DISCORD|SLACK|NOTION|SENTRY|SUPABASE|STRIPE|AWS)_/.exec(name)
+  return { service: known ? known[1]!.toLowerCase() : 'yours' }
 }
 
-export async function deleteSecret(name: string, scope = 'global'): Promise<boolean> {
+export async function listSecrets(): Promise<SecretRef[]> {
+  const list = await loadSecrets()
+  return list.map(({ name, scope, hint, savedAt }) => ({ name, scope, hint, ...(savedAt ? { savedAt } : {}) }))
+}
+
+export function deleteSecret(name: string, scope = 'global'): Promise<boolean> {
+  return inTurn(() => dropSecret(name, scope))
+}
+
+async function dropSecret(name: string, scope: string): Promise<boolean> {
   const list = await loadSecrets()
   const next = list.filter((s) => !(s.name === name && s.scope === scope))
   if (next.length === list.length) return false

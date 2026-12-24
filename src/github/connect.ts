@@ -3,12 +3,14 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ApprovalAnswer, ApprovalAsk } from '../core/types.js'
 import { scrubAll } from '../security/redact.js'
+import type { GithubAccess } from '../core/github-status.js'
 import { GithubProblem, type GithubAccount } from './account.js'
 import { repoIn } from './intent.js'
 
 /**
- * "Connect my GitHub", from the wish to a folder that can be worked in: the card (sign in, pick a repository), the copy,
- * and a check that GitHub really answers for it. The same steps whether the person's words asked for it or the model did.
+ * "Connect my GitHub": the card (sign in, pick a repository, say how far VARA may go in it), and, only if the person
+ * chose it there or asked for it, a copy to work in. Connecting copies nothing and pushes nothing by itself. The same
+ * steps whether the person's words asked for it or the model did.
  */
 
 export interface GithubDone {
@@ -21,6 +23,7 @@ export interface GithubDone {
   branch?: string
   /** It was copied from GitHub just now. */
   copied?: boolean
+  access?: GithubAccess
   /** The folder is a git project of its own that has no place on GitHub yet. */
   local?: boolean
   error?: string
@@ -29,10 +32,14 @@ export interface GithubDone {
 export interface GithubSteps {
   cwd: string
   repo?: string
+  /** The person asked for a copy to work in (the card has the same choice). */
+  copy?: boolean
+  /** The work needs to push. */
+  write?: boolean
   account: GithubAccount
   ask: (r: ApprovalAsk) => Promise<ApprovalAnswer>
-  /** The environment commands run in (the account's own is added here). */
-  env: Record<string, string>
+  /** The environment commands run in. Read again after the card: connecting opens the door to GitHub. */
+  env: () => Promise<Record<string, string>>
   signal?: AbortSignal
   /** Copying begins: it can take a while. */
   onCopy?: (repo: string) => void
@@ -73,40 +80,51 @@ const branchOf = async (cwd: string, env: Record<string, string>): Promise<strin
 
 export async function connectGithub(s: GithubSteps): Promise<GithubDone> {
   await s.account.adopt()
-  const here = await folderRepo(s.cwd, s.env)
-  const wanted = s.repo && isRepo(s.repo) ? s.repo : undefined
+  const here = await folderRepo(s.cwd, await s.env())
+  let repo = s.repo && isRepo(s.repo) ? s.repo : here.repo
+  let copy = s.copy === true
   let st = await s.account.status()
-  let repo = wanted ?? here.repo
-  if (st.state !== 'connected' || !repo) {
+  const far = async (): Promise<GithubAccess | null> => (repo && st.state === 'connected' ? s.account.allows(repo) : null)
+  let access = await far()
+  if (!access || (s.write && access !== 'write')) {
     const a = await s.ask({
       action: 'github_connect',
-      title: st.state === 'connected' ? 'Choose a GitHub repository' : 'Connect GitHub',
+      kind: 'connect',
+      title: repo && st.state === 'connected' ? `Open ${repo} to VARA` : 'Connect GitHub',
       detail: '',
       editable: true,
       editLabel: 'owner/name',
       editValue: repo ?? '',
-      facts: [{ label: 'network', text: 'github.com' }],
-      github: { ...(repo ? { repo } : {}) },
+      to: 'github.com',
+      facts: [
+        { label: 'touches', text: 'The repositories you pick, and no other', key: 'githubTouches' },
+        { label: 'leaves', text: 'Your yes, to GitHub. The key stays in the vault of this machine; the model never sees it', key: 'githubLeaves' },
+        { label: 'undo', text: 'Yes: Settings, Connections, Disconnect. GitHub then ends the key too', key: 'githubUndo' },
+      ],
+      github: { ...(repo ? { repo } : {}), ...(s.write ? { write: true } : {}), ...(here.git ? { here: true } : {}) },
     })
     st = await s.account.status()
     if (!a.approved) return { state: 'declined', ...(st.login ? { login: st.login } : {}) }
     if (st.state !== 'connected' && st.state !== 'choose') return { state: 'failed', error: 'nobody signed in to GitHub on the card' }
-    const picked = a.editedDetail?.trim()
-    if (picked) repo = isRepo(picked) ? picked : repoIn(picked)
+    const picked = a.editedDetail?.trim() ?? ''
+    copy ||= / copy$/.test(picked)
+    const name = picked.replace(/ copy$/, '')
+    if (name) repo = isRepo(name) ? name : repoIn(name)
+    access = await far()
   }
   const login = st.login!
-  if (!repo) return { state: 'connected', login, folder: s.cwd, ...(here.git ? { local: true } : {}) }
-  const env = { ...s.env, ...(await s.account.env(s.env)) }
-  const address = `https://github.com/${repo}.git`
+  const done = { state: 'connected' as const, login, ...(repo ? { repo } : {}), ...(access ? { access } : {}) }
+  if (!repo || !access) return done
+  const env = await s.env()
 
   // The folder is this repository already, or a project of its own: nothing is copied into it.
   if (here.git) {
-    if (here.repo?.toLowerCase() !== repo.toLowerCase()) return { state: 'connected', login, repo, folder: s.cwd, local: true }
-    const sees = await git(['ls-remote', '--heads', address], s.cwd, env, s.signal)
-    if (sees.code !== 0) return { state: 'failed', login, repo, error: sees.out }
+    if (here.repo?.toLowerCase() !== repo.toLowerCase()) return { ...done, folder: s.cwd, local: true }
+    const sees = await git(['ls-remote', '--heads', `https://github.com/${repo}.git`], s.cwd, env, s.signal)
+    if (sees.code !== 0) return { ...done, state: 'failed', error: sees.out }
     await sign(s, env, s.cwd)
     const branch = await branchOf(s.cwd, env)
-    return { state: 'connected', login, repo, folder: s.cwd, ...(branch ? { branch } : {}) }
+    return { ...done, folder: s.cwd, ...(branch ? { branch } : {}) }
   }
 
   const name = repo.split('/')[1]!
@@ -115,16 +133,18 @@ export async function connectGithub(s: GithubSteps): Promise<GithubDone> {
     const old = await folderRepo(folder, env)
     if (old.repo?.toLowerCase() === repo.toLowerCase()) {
       const branch = await branchOf(folder, env)
-      return { state: 'connected', login, repo, folder, ...(branch ? { branch } : {}) }
+      return { ...done, folder, ...(branch ? { branch } : {}) }
     }
     folder = join(s.cwd, `${name}-${i}`)
   }
+  if (!copy) return done
   s.onCopy?.(repo)
-  const got = await git(['clone', address, folder], s.cwd, env, s.signal)
-  if (got.code !== 0) return { state: 'failed', login, repo, error: got.out }
+  const got = await git(['clone', `https://github.com/${repo}.git`, folder], s.cwd, env, s.signal)
+  if (got.code !== 0) return { ...done, state: 'failed', error: got.out }
   await sign(s, env, folder)
+  s.account.copied(repo, folder)
   const branch = await branchOf(folder, env)
-  return { state: 'connected', login, repo, folder, copied: true, ...(branch ? { branch } : {}) }
+  return { ...done, folder, copied: true, ...(branch ? { branch } : {}) }
 }
 
 /** A commit needs a name. Where this machine has none (a new phone), the owner's GitHub one is used, in this repository only. */
@@ -142,9 +162,12 @@ export function forModel(d: GithubDone): string {
   const where = d.local
     ? `This folder (${d.folder}) is a git project of its own${d.repo ? `, not ${d.repo}. Nothing was copied. Ask before adding ${d.repo} as its remote or pushing to it` : ' with no repository on GitHub yet'}.`
     : d.repo
-      ? `${d.repo} is ${d.copied ? 'now ' : ''}in ${d.folder}${d.branch ? `, on branch ${d.branch}` : ''}.`
-      : 'No repository was chosen.'
-  return `Connected to GitHub as ${d.login}. ${where} git in the shell and gh (if installed) already work with this account; for the API, $GH_TOKEN is set in the shell (never print it). Say nothing about tokens or settings.`
+      ? d.folder
+        ? `${d.repo} is ${d.copied ? 'now ' : ''}in ${d.folder}${d.branch ? `, on branch ${d.branch}` : ''}.`
+        : `${d.repo} is open, and nothing was copied here: connecting is not copying. If the work needs its files, call github_connect again with copy true.`
+      : 'No repository was opened.'
+  const far = d.access === 'write' ? 'You may read it and push to it; every push shows the owner a card with the exact commits.' : d.access === 'read' ? 'You may only read it. If the work needs to push, call github_connect with write true.' : ''
+  return `Connected to GitHub as ${d.login}. ${where} ${far} git in the shell works for the opened repositories; their REST API is at $VARA_GITHUB_API (for example curl $VARA_GITHUB_API/repos/${d.repo ?? 'owner/name'}/issues). There is no key you could see or need. Say nothing about tokens or settings.`
 }
 
 /** For the person, when connecting was all they asked: one or two lines, in their language, and no model involved. */
@@ -161,9 +184,11 @@ export function forPerson(d: GithubDone, ar: boolean): string {
     if (ar) return `تم ربط GitHub بحساب **${d.login}**. هذا المجلد مشروع مستقل${d.repo ? ` وليس ${name(d.repo)}` : ' وليس له مستودع على GitHub بعد'}، فلم أغيّر فيه شيئًا. ماذا تريد أن أفعل؟`
     return `GitHub is connected as **${d.login}**. This folder is a project of its own${d.repo ? `, not ${name(d.repo)}` : ' with no repository on GitHub yet'}, so nothing in it was changed. What should I do?`
   }
-  if (!d.repo) return ar ? `تم ربط GitHub بحساب **${d.login}**. ماذا تريد أن نفعل؟` : `GitHub is connected as **${d.login}**. What should we work on?`
-  if (ar) return `تم. ${name(d.repo)} جاهز${d.branch ? ` على الفرع ${name(d.branch)}` : ''} في ${name(d.folder!)}، وأستطيع القراءة والتعديل والدفع بحساب **${d.login}**. ماذا نفعل فيه؟`
-  return `Done. ${name(d.repo)} is ready${d.branch ? ` on ${name(d.branch)}` : ''} in ${name(d.folder!)}, and I can read, change and push as **${d.login}**. What should we do in it?`
+  if (!d.repo || !d.access) return ar ? `تم ربط GitHub بحساب **${d.login}**، ولم تفتح لي أي مستودع بعد. قل «اربط مستودعي» لتختار واحدًا.` : `GitHub is connected as **${d.login}**, and no repository is open to me yet. Say "connect my repo" to pick one.`
+  const far = ar ? (d.access === 'write' ? 'أستطيع قراءته، وكل دفع إليه يعرض عليك بطاقة أولًا' : 'أستطيع قراءته فقط') : d.access === 'write' ? 'I can read it, and every push shows you a card first' : 'I can only read it'
+  if (!d.folder) return ar ? `تم ربط ${name(d.repo)} بحساب **${d.login}**. ${far}. لم أنسخ شيئًا هنا؛ قل «انسخه هنا» حين تريد العمل فيه.` : `${name(d.repo)} is connected as **${d.login}**. ${far}. Nothing was copied here; say "copy it here" when you want to work in it.`
+  if (ar) return `تم. ${name(d.repo)} جاهز${d.branch ? ` على الفرع ${name(d.branch)}` : ''} في ${name(d.folder)}. ${far}. ماذا نفعل فيه؟`
+  return `Done. ${name(d.repo)} is ready${d.branch ? ` on ${name(d.branch)}` : ''} in ${name(d.folder)}. ${far}. What should we do in it?`
 }
 
 export { GithubProblem }

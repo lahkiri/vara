@@ -47,6 +47,10 @@ export interface McpToolInfo {
   description: string
   inputSchema: Record<string, unknown>
   readOnly: boolean
+  /** The server says it can delete or overwrite. */
+  destructive?: true
+  /** The server said nothing about what this tool does. */
+  unsaid?: true
 }
 
 export interface McpCallResult {
@@ -381,7 +385,7 @@ export class McpClient {
     let cursor: string | undefined
     for (let page = 0; page < 20; page++) {
       const res = (await this.transport!.request('tools/list', cursor ? { cursor } : {}, INIT_TIMEOUT_MS)) as {
-        tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: { readOnlyHint?: boolean } }>
+        tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }>
         nextCursor?: string
       }
       for (const t of res.tools ?? []) {
@@ -390,6 +394,8 @@ export class McpClient {
           description: t.description ?? '',
           inputSchema: t.inputSchema && typeof t.inputSchema === 'object' ? t.inputSchema : { type: 'object', properties: {} },
           readOnly: t.annotations?.readOnlyHint === true,
+          ...(t.annotations?.destructiveHint === true && t.annotations.readOnlyHint !== true ? { destructive: true as const } : {}),
+          ...(t.annotations?.readOnlyHint === undefined ? { unsaid: true as const } : {}),
         })
       }
       cursor = res.nextCursor

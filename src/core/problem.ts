@@ -16,7 +16,7 @@ export const PROBLEMS = [
   // the host's answers
   'signed_out', 'session_gone', 'folder_gone', 'folder_wide', 'gone', 'not_allowed', 'off_here', 'working', 'too_large', 'invalid', 'too_many',
   // invites, and the ways people reach this host
-  'invite_unknown', 'invite_used', 'invite_expired', 'no_network', 'no_link',
+  'secret_in_chat', 'invite_unknown', 'invite_used', 'invite_expired', 'no_network', 'no_link',
   'unknown',
 ] as const
 export type ProblemCode = (typeof PROBLEMS)[number]
@@ -41,6 +41,7 @@ const ANY: Array<[RegExp, ProblemCode]> = [
   [/home or system folder|home, root or system folder/i, 'folder_wide'],
   [/folder does not exist|cannot open that folder|no such folder/i, 'folder_gone'],
   [/turned off on this host|managed by the host/i, 'off_here'],
+  [/^That message holds a key or a password/, 'secret_in_chat'],
   [/the agent is working|is working: stop/i, 'working'],
 ]
 

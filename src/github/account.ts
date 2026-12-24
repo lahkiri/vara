@@ -1,12 +1,13 @@
 import { registerSecret } from '../security/redact.js'
-import { deleteSecret, getSecretsForScope, setSecret } from '../security/vault.js'
-import type { GithubStatus, GithubRepo } from '../core/github-status.js'
-import { githubClientId, installPage, KEY_PAGE } from './app.js'
+import { deleteSecret, getSecretsForScope, secretUsed, setSecret } from '../security/vault.js'
+import type { GithubAccess, GithubStatus, GithubRepo } from '../core/github-status.js'
+import { audit } from '../security/audit.js'
+import { githubClientId, installPage, keyPage } from './app.js'
 
 /**
  * The owner's GitHub on this machine: signed in with a code (GitHub's device flow, for VARA's GitHub App) or with a key
- * made on GitHub for chosen repositories. Kept in the encrypted vault; git and gh get it through the environment of the
- * owner's commands (never on a command line, in an address or in .git/config), a guest's never.
+ * made on GitHub for chosen repositories. Kept in the encrypted vault. Commands never get it: git goes through VARA's own
+ * door (broker.ts), which adds it on the way out, for the repositories opened here and nothing else.
  */
 
 /** One vault entry for all of it. Its name is VARA's own: commands never see the entry itself (shell-env.ts). */
@@ -24,6 +25,10 @@ interface Kept {
   refresh?: string
   /** ms; absent: GitHub ends it on its own date. */
   expires?: number
+  /** What the owner opened to VARA, by lower-case name. */
+  open?: Record<string, { name: string; access: GithubAccess }>
+  /** Folder → repository, for the copies VARA made. */
+  copies?: Record<string, string>
 }
 
 export interface GithubDeps {
@@ -50,8 +55,14 @@ export class GithubAccount {
   private failed: GithubStatus['failed']
   private renewing: Promise<Kept | null> | null = null
   private installed: boolean | null = null
+  private readonly cuts = new Set<() => void>()
 
   constructor(private readonly d: GithubDeps = {}) {}
+
+  /** Called when the sign-in is cut: work that is using it stops at once. */
+  onCut(fn: () => void): void {
+    this.cuts.add(fn)
+  }
 
   private get now(): number {
     return (this.d.now ?? Date.now)()
@@ -88,8 +99,8 @@ export class GithubAccount {
   }
 
   async status(): Promise<GithubStatus> {
-    const more = { signIn: !!this.clientId, keyUrl: KEY_PAGE }
     const k = await this.kept()
+    const more = { signIn: !!this.clientId, keyUrl: { read: keyPage('read'), write: keyPage('write') }, open: Object.values(k?.open ?? {}), ...(k?.expires && !k.refresh ? { endsAt: new Date(k.expires).toISOString() } : {}) }
     if (k) {
       // Signed in, but no repository was opened to the app yet: GitHub asks that on a page of its own.
       if (k.kind === 'app' && this.installed !== true) this.installed = await this.hasInstall().catch(() => null)
@@ -151,7 +162,7 @@ export class GithubAccount {
       if (typeof a['access_token'] === 'string') {
         try {
           const who = await this.who(a['access_token'])
-          if (!run.stopped) await this.keep(this.fromAnswer(a, who))
+          if (!run.stopped) await this.joined(await this.keep(this.fromAnswer(a, who)))
           over()
         } catch {
           over('refused')
@@ -190,8 +201,12 @@ export class GithubAccount {
     registerSecret(token, GITHUB_SECRET)
     const who = await this.who(token)
     this.cancel()
-    await this.keep({ kind: 'key', token, ...who })
+    await this.joined(await this.keep({ kind: 'key', token, ...who }))
     return this.status()
+  }
+
+  private async joined(k: Kept): Promise<void> {
+    audit({ who: 'owner', what: 'connected', kind: 'connect', text: `GitHub, as ${k.login}, ${k.kind === 'app' ? 'signed in on GitHub' : 'with a key made for chosen repositories'}`, to: 'github.com', result: 'done' })
   }
 
   /** The key of the older GitHub connector does the same work: nobody should make a second one. */
@@ -201,10 +216,79 @@ export class GithubAccount {
     if (old) await this.useKey(old).catch(() => undefined)
   }
 
-  async signOut(): Promise<void> {
+  /**
+   * Cut the connection: what is running stops, the vault forgets it, and GitHub is told to end the sign-in itself, so
+   * that no copy of it anywhere is worth anything. `ended` is what GitHub answers when it is asked with the old key.
+   */
+  async signOut(): Promise<{ ended: 'yes' | 'unsure' }> {
+    const k = await this.kept()
     this.cancel()
     this.installed = null
     await (this.d.forget ?? (() => deleteSecret(GITHUB_SECRET).then(() => undefined)))()
+    for (const f of this.cuts) f()
+    if (!k) return { ended: 'yes' }
+    await this.reach('https://api.github.com/credentials/revoke', { method: 'POST', headers: { accept: 'application/vnd.github+json', 'content-type': 'application/json', 'user-agent': 'vara' }, body: JSON.stringify({ credentials: [k.token, ...(k.refresh ? [k.refresh] : [])] }) }).catch(() => undefined)
+    // "Accepted" is not proof: the old key itself is tried, until GitHub refuses it.
+    let ended: 'yes' | 'unsure' = 'unsure'
+    for (let i = 0; i < 5; i++) {
+      if (i) await new Promise((r) => setTimeout(r, i * (this.d.second ?? 1000)))
+      if (await this.api('/user', k.token).then(() => false, (e: GithubProblem) => e.code === 'key_refused')) {
+        ended = 'yes'
+        break
+      }
+    }
+    audit({ who: 'owner', what: 'disconnected', kind: 'connect', text: `GitHub, as ${k.login}`, to: 'github.com', result: ended === 'yes' ? 'done' : 'unsure' })
+    return { ended }
+  }
+
+  /** GitHub ended it, not the owner. */
+  private async lost(k: Kept): Promise<void> {
+    await (this.d.forget ?? (() => deleteSecret(GITHUB_SECRET).then(() => undefined)))()
+    for (const f of this.cuts) f()
+    audit({ who: 'github', what: 'disconnected', kind: 'connect', text: `GitHub ended the sign-in of ${k.login}`, to: 'github.com', result: 'done' })
+  }
+
+  /* ---------------- what is open to VARA ---------------- */
+
+  async connected(): Promise<boolean> {
+    return !!(await this.kept())
+  }
+
+  /** Open one repository to VARA, change how far, or close it (null). The sign-in may reach more; VARA does not. */
+  async openRepo(name: string, access: GithubAccess | null): Promise<GithubStatus> {
+    const k = await this.need()
+    if (!/^[A-Za-z\d][A-Za-z\d-]{0,38}\/[\w.-]{1,100}$/.test(name)) throw new GithubProblem('a repository is named owner/name', 'invalid')
+    const open = { ...(k.open ?? {}) }
+    if (access === null) delete open[name.toLowerCase()]
+    else {
+      const seen = (await this.api(`/repos/${name}`, k.token)) as { full_name?: string; permissions?: { push?: boolean } }
+      if (access === 'write' && seen.permissions && !seen.permissions.push) throw new GithubProblem(`this account may read ${name}, not write to it`, 'not_allowed')
+      open[name.toLowerCase()] = { name: seen.full_name ?? name, access }
+    }
+    await this.keep({ ...k, open })
+    if (access === null) for (const f of this.cuts) f()
+    audit({ who: 'owner', what: 'rule', kind: 'connect', text: access ? `${name} opened to VARA: ${access === 'write' ? 'read, and push after a yes' : 'read only'}` : `${name} closed to VARA`, to: `github.com/${name}`, result: 'done' })
+    return this.status()
+  }
+
+  /** How far VARA may go in a repository; null: not at all. */
+  async allows(repo: string): Promise<GithubAccess | null> {
+    return (await this.kept())?.open?.[repo.toLowerCase()]?.access ?? null
+  }
+
+  /** Folders copied from GitHub, so that disconnecting can offer to delete them. */
+  copied(repo: string, folder: string): void {
+    void this.kept().then((k) => k && this.keep({ ...k, copies: { ...(k.copies ?? {}), [folder]: repo } }))
+  }
+  async copies(): Promise<Array<{ folder: string; repo: string }>> {
+    return Object.entries((await this.kept())?.copies ?? {}).map(([folder, repo]) => ({ folder, repo }))
+  }
+
+  /** The key itself, for VARA's own requests. Never for a command, a log or an answer. */
+  async token(): Promise<string | null> {
+    const k = await this.fresh().catch(() => null)
+    if (k) secretUsed(GITHUB_SECRET)
+    return k?.token ?? null
   }
 
   /* ---------------- using it ---------------- */
@@ -238,9 +322,9 @@ export class GithubAccount {
     if (!k.refresh) return still
     try {
       const a = await this.post('https://github.com/login/oauth/access_token', { client_id: this.clientId, grant_type: 'refresh_token', refresh_token: k.refresh })
-      if (typeof a['access_token'] === 'string') return await this.keep(this.fromAnswer(a, { login: k.login, id: k.id }))
+      if (typeof a['access_token'] === 'string') return await this.keep({ ...this.fromAnswer(a, { login: k.login, id: k.id }), ...(k.open ? { open: k.open } : {}), ...(k.copies ? { copies: k.copies } : {}) })
       // GitHub ended the sign-in (not used for months, or taken back there): the card comes again next time.
-      if (a['error']) await this.signOut()
+      if (a['error']) await this.lost(k)
       return null
     } catch {
       return still
@@ -286,31 +370,9 @@ export class GithubAccount {
       .map((r) => ({ name: r.full_name!, private: !!r.private, ...(r.pushed_at ? { pushedAt: r.pushed_at } : {}), ...(r.description ? { about: r.description.slice(0, 200) } : {}), ...(r.permissions && !r.permissions.push ? { readOnly: true as const } : {}) }))
   }
 
-  /**
-   * What git and gh need to work as the owner. The helper reads the token from the environment, so it is on no command
-   * line and in no file; it answers for github.com over HTTPS only. Empty when not connected.
-   */
-  async env(base: NodeJS.ProcessEnv = {}): Promise<Record<string, string>> {
-    const k = await this.fresh().catch(() => null)
-    if (!k) return {}
-    const n = Math.max(0, Number(base['GIT_CONFIG_COUNT'] ?? 0) || 0)
-    const git = (i: number, key: string, value: string): Record<string, string> => ({ [`GIT_CONFIG_KEY_${n + i}`]: key, [`GIT_CONFIG_VALUE_${n + i}`]: value })
-    return {
-      GH_TOKEN: k.token,
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_CONFIG_COUNT: String(n + 2),
-      // The empty one first: a helper of the machine (a keychain, another account) is not asked for github.com.
-      ...git(0, 'credential.https://github.com.helper', ''),
-      ...git(1, 'credential.https://github.com.helper', '!f() { test "$1" = get && printf "username=x-access-token\\npassword=%s\\n" "$GH_TOKEN"; }; f'),
-    }
-  }
-
   /** Name and address for commits made here, GitHub's private address, so that they count as the owner's. */
   async author(): Promise<{ name: string; email: string } | null> {
     const k = await this.kept()
     return k ? { name: k.login, email: k.id ? `${k.id}+${k.login}@users.noreply.github.com` : `${k.login}@users.noreply.github.com` } : null
   }
 }
-
-/** One per VARA process: the card, the settings and every session's commands share it. */
-export const github = new GithubAccount()

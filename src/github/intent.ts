@@ -27,6 +27,8 @@ export function repoIn(text: string): string | undefined {
 
 export interface GithubWish {
   repo?: string
+  /** They want its files here ("clone", "open"), not only the connection. */
+  copy?: true
   /** Nothing else was asked: VARA answers by itself once it is connected. */
   only: boolean
 }
@@ -43,5 +45,6 @@ export function githubWish(text: string): GithubWish | null {
     .replace(/https?:\/\/\S+/g, ' ')
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w && !/^(?:please|pls|can|could|you|i|want|need|to|how|do|for|me|my|the|a|trying|try|now|let'?s|hey|hi|vara|account|and|من|فضلك|لو|سمحت|ابي|أبي|ابغى|اريد|أريد|بدي|عايز|كيف|ممكن|لي|هل|تقدر|الآن|الان|على|في|مع|git|github|repo|repository|hub|جيت|هاب)$/iu.test(w))
-  return { ...(repo ? { repo } : {}), only: rest.length <= 2 }
+  const copy = /\b(?:clone|pull|open|work (?:on|in)|bring|get)\b|انسخ|استنسخ|اسحب|افتح|هات|اشتغل/i.test(hit[0])
+  return { ...(repo ? { repo } : {}), ...(copy ? { copy: true as const } : {}), only: rest.length <= 2 }
 }

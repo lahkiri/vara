@@ -17,7 +17,13 @@ import { problemCode } from '../core/problem.js'
 import type { DeviceStore } from './devices.js'
 import { pairingLink, type PairedDevices, type PairedDevice } from './paired.js'
 import type { StampedEvent, VaraHost } from './host.js'
-import { github, GithubProblem, type GithubAccount } from '../github/account.js'
+import { GithubProblem, type GithubAccount } from '../github/account.js'
+import { github } from '../github/index.js'
+import type { Connections } from './connections.js'
+import { audit, readAudit, verifyAudit } from '../security/audit.js'
+import { registerSecret } from '../security/redact.js'
+import { forgetSharing, isPersonal, MATTERS, setSharing, sharingRules, type Answer, type SharingRules } from '../security/sharing.js'
+import { deleteSecret, listSecrets, secretUses, serviceOf, setSecret } from '../security/vault.js'
 import type { Manager } from './manage.js'
 import type { Reach, ReachResult } from './reach.js'
 import { DEFAULT_SHARE_MINUTES } from './share.js'
@@ -89,6 +95,8 @@ export interface ServerOptions {
    * limits count the real client (the tunnel's forwarded address), not the tunnel process on 127.0.0.1.
    */
   publicHosts?: string[]
+  /** Settings, Connections. */
+  connections?: Connections
   /** The owner's GitHub (tests bring their own). */
   github?: GithubAccount
   /** Features this host has turned off (see features.ts). The routes answer 403 and /api/me tells the web interface. */
@@ -128,6 +136,16 @@ const sha = (s: string): Buffer => createHash('sha256').update(s).digest()
 
 function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(sha(a), sha(b))
+}
+
+/** What a device with less than everything may ask for. `watch`: only look. `answer`: also write in chats, stop them, and answer cards. */
+export function deviceMay(level: 'answer' | 'watch', method: string, a?: string, b?: string, c?: string): boolean {
+  const own = a === 'device' || a === 'inbox' || a === 'me' || a === 'health' || a === 'approvals' || a === 'models'
+  if (method === 'GET') return own || a === 'sessions' || a === 'workspaces' || a === 'uploads'
+  if (level === 'watch') return false
+  if (a === 'uploads') return method === 'POST'
+  // Not how a chat may work: its rights, folder, model and who else sees it are the owner's to set.
+  return a === 'sessions' && method === 'POST' && (!b || c === 'messages' || c === 'approvals' || c === 'pause' || c === 'stop')
 }
 
 /** hostname part of a Host header, without port; keeps IPv6 brackets off. */
@@ -413,6 +431,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         failures.hit(ip)
         return json(res, 400, result)
       }
+      audit({ who: `guest:${result.guest.name}`, what: 'guest', text: `${result.guest.name} joined with an invite (${result.guest.grant.preset})`, result: 'done' })
       return json(res, 200, { accessToken: result.accessToken, guest: { id: result.guest.id, name: result.guest.name, grant: result.guest.grant } })
     }
     if (!url.pathname.startsWith('/api/')) return json(res, 404, { error: 'not found' })
@@ -466,6 +485,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     const p = who.principal
     const parts = url.pathname.split('/').filter(Boolean) // ['api', ...]
     const [, a, b, c] = parts
+    // A paired device does what it was given, no more (Settings, Devices): looking, or answering and writing too.
+    const level = who.paired?.level ?? 'full'
+    if (level !== 'full' && !deviceMay(level, method, a, b, c)) return json(res, 403, { error: 'this device was not given that; the owner can change it on the computer', code: 'not_allowed' })
+    const actor = p.kind === 'owner' ? (who.paired ? `device:${who.paired.name}` : 'owner') : `guest:${p.name}`
 
     const reply = <T>(r: { ok: true; value: T } | { ok: false; status: number; error: string }): void =>
       r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error })
@@ -497,15 +520,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
     if (a === 'devices' && method === 'GET') {
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
-      const pairedList = (opts.paired?.list() ?? []).map((d) => ({ id: d.id, name: d.name, kind: 'paired', alg: d.alg, createdAt: d.createdAt, lastSeen: d.lastSeen, current: who.paired?.id === d.id }))
+      const pairedList = (opts.paired?.list() ?? []).map((d) => ({ id: d.id, name: d.name, kind: 'paired', level: d.level ?? 'full', alg: d.alg, createdAt: d.createdAt, lastSeen: d.lastSeen, current: who.paired?.id === d.id }))
       const remembered = (opts.devices?.list() ?? []).map((d) => ({ id: d.id, name: d.name, kind: 'remembered', createdAt: d.createdAt, lastSeen: d.lastSeen, current: !!who.device && opts.devices!.idOf(who.token) === d.id }))
       return json(res, 200, { devices: [...pairedList, ...remembered], fingerprint: opts.paired?.fingerprint() ?? null })
+    }
+    if (a === 'devices' && b && !c && method === 'PATCH') {
+      if (p.kind !== 'owner' || who.paired?.id === b) return json(res, 403, { error: 'a device cannot change its own rights' })
+      const to = (await readBody(req))['level']
+      if (to !== 'full' && to !== 'answer' && to !== 'watch') return json(res, 400, { error: 'level must be full, answer or watch' })
+      if (!opts.paired?.setLevel(b, to)) return json(res, 404, { error: 'no such device' })
+      audit({ who: actor, what: 'device', text: `Device ${b}: ${to === 'full' ? 'everything' : to === 'answer' ? 'read, write and answer' : 'only look'}`, result: 'done' })
+      return json(res, 200, { ok: true })
     }
     if (a === 'devices' && b && !c && method === 'DELETE') {
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       // Any of the owner's devices may sign out a lost one; it takes effect at once.
       const done = opts.paired?.revoke(b) || opts.devices?.revokeId(b) || false
       if (done) for (const close of deviceStreams.get(b) ?? []) close()
+      if (done) audit({ who: actor, what: 'device', text: `Device ${b} signed out`, result: 'done' })
       return done ? json(res, 200, { ok: true }) : json(res, 404, { error: 'no such device' })
     }
     /* ---- remembered devices (hosted) ---- */
@@ -543,13 +575,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const body = await readBody(req)
         const kind = body['kind'] === 'task' || body['kind'] === 'goal' || body['kind'] === 'auto' ? body['kind'] : undefined
         const mode = typeof body['mode'] === 'string' && MODE_NAME.test(body['mode']) ? body['mode'] : undefined
-        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}), ...clientOf(req) }))
+        return reply(await host.create(p, { message: str(body['message']), ...clientIdOf(body), ...(ids(body['attachments']) ? { attachments: ids(body['attachments'])! } : {}), ...(mode ? { mode } : {}), ...(kind ? { kind } : {}), ...(typeof body['model'] === 'string' ? { model: str(body['model'], 200) } : {}), ...(typeof body['workspaceId'] === 'string' && body['workspaceId'] && !off('workspaces') ? { workspaceId: str(body['workspaceId'], 40) } : {}), ...(body['permissions'] !== undefined ? { permissions: str(body['permissions'], 20) } : {}), ...(body['keepSecrets'] === true ? { keepSecrets: true } : {}), ...clientOf(req) }))
       }
       if (b === 'import' && !c && method === 'POST') return reply(await host.importSession(p, await readBody(req)))
       if (b && !c && method === 'GET') return reply(await host.get(p, b))
       if (b && c === 'messages' && method === 'POST') {
         const body = await readBody(req)
-        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId, clientOf(req).client))
+        return reply(await host.send(p, b, str(body['text']), ids(body['attachments']), clientIdOf(body).clientMsgId, clientOf(req).client, body['keepSecrets'] === true))
       }
       if (b && c === 'attachments' && parts[4] && method === 'GET') {
         const r = await host.attachment(p, b, parts[4])
@@ -734,7 +766,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         }
       }
       if (!b && method === 'GET') return said(() => account.status())
-      if (!b && method === 'DELETE') return said(async () => (await account.signOut(), account.status()))
+      if (!b && method === 'DELETE') return said(async () => ({ ...(await account.signOut()), ...(await account.status()) }))
+      if (b === 'open' && method === 'POST') {
+        const body = await readBody(req)
+        const access = body['access']
+        if (access !== 'read' && access !== 'write' && access !== null) return json(res, 400, { error: 'access must be read, write or null' })
+        return said(() => account.openRepo(str(body['repo'], 150), access))
+      }
       if (b === 'start' && method === 'POST') return said(() => account.start())
       if (b === 'cancel' && method === 'POST') return said(async () => (account.cancel(), account.status()))
       if (b === 'key' && method === 'POST') {
@@ -742,6 +780,81 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         return said(() => account.useKey(key))
       }
       if (b === 'repos' && method === 'GET') return said(async () => ({ repos: await account.repos() }))
+      return json(res, 404, { error: 'not found' })
+    }
+
+    /* ---- everything VARA is connected to, the standing rules, and the record ---- */
+    if (a === 'connections' || a === 'sharing' || a === 'audit' || a === 'secrets') {
+      if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
+      if (off('connectors') && a !== 'audit') return json(res, 403, { error: OFF_MESSAGE })
+      const plain = async (run: () => unknown): Promise<void> => {
+        try {
+          json(res, 200, await run())
+        } catch (e) {
+          json(res, 400, { error: (e as Error).message })
+        }
+      }
+      const answerOf = (v: unknown): Answer | null | undefined => (v === null || v === 'allow' || v === 'ask' || v === 'never' ? v : undefined)
+      if (a === 'audit') {
+        if (method !== 'GET') return json(res, 404, { error: 'not found' })
+        if (b === 'check') return plain(() => verifyAudit())
+        const q = (k: string): string | undefined => str(url.searchParams.get(k), 100) || undefined
+        const f = { what: q('what'), kind: q('kind'), session: q('session'), text: q('text') }
+        return json(res, 200, { lines: readAudit({ limit: Number(q('limit')) || 100, ...(Number(q('before')) ? { before: Number(q('before')) } : {}), ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)) }) })
+      }
+      if (a === 'sharing') {
+        const view = (r: SharingRules): unknown => ({ ...r, all: MATTERS, personal: MATTERS.filter(isPersonal) })
+        if (method === 'GET') return json(res, 200, view(sharingRules()))
+        if (method === 'PATCH') {
+          const body = await readBody(req)
+          const to = answerOf(body['answer'])
+          if (to === undefined || (body['area'] !== 'matters' && body['area'] !== 'people')) return json(res, 400, { error: 'area must be matters or people, answer allow, ask, never or null' })
+          return plain(() => {
+            const r = setSharing(body['area'] as 'matters' | 'people', str(body['id'], 80), str(body['matter'], 20), to)
+            audit({ who: actor, what: 'rule', kind: 'connect', text: `${body['area'] === 'people' ? `${str(body['id'], 80)}: ` : ''}${str(body['matter'], 20)} ${to ?? 'as usual'}`, result: 'done' })
+            return view(r)
+          })
+        }
+      }
+      if (a === 'secrets') {
+        const list = async (): Promise<unknown> => {
+          const uses = await secretUses()
+          return { secrets: (await listSecrets()).map((s) => ({ name: s.name, ...serviceOf(s.name), ...(s.scope === 'global' ? {} : { scope: s.scope }), ...(s.savedAt ? { savedAt: s.savedAt } : {}), ...(uses[s.name] ? { lastUsed: uses[s.name] } : {}) })) }
+        }
+        if (!b && method === 'GET') return plain(list)
+        const name = b ? decodeURIComponent(b) : ''
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(name)) return json(res, 400, { error: 'a name has letters, digits and _' })
+        if (method === 'PUT') {
+          const value = str((await readBody(req))['value'], 8_000).trim()
+          if (serviceOf(name).own) return json(res, 400, { error: 'VARA keeps this one itself: disconnect it and connect it again.' })
+          if (!value) return json(res, 400, { error: 'Type the new value.' })
+          return plain(async () => {
+            const had = (await listSecrets()).some((s) => s.name === name)
+            await setSecret(name, value)
+            registerSecret(value, name)
+            audit({ who: actor, what: 'secret', text: `${name} ${had ? 'replaced' : 'added'}`, result: 'done' })
+            return list()
+          })
+        }
+        if (method === 'DELETE')
+          return plain(async () => {
+            if (await deleteSecret(name)) audit({ who: actor, what: 'secret', text: `${name} deleted`, result: 'done' })
+            return list()
+          })
+      }
+      if (a === 'connections') {
+        if (!opts.connections) return json(res, 404, { error: 'not found' })
+        const all = opts.connections
+        if (!b && method === 'GET') return plain(async () => ({ connections: await all.list() }))
+        const id = b ? decodeURIComponent(b) : ''
+        if (b && method === 'PATCH') {
+          const body = await readBody(req)
+          const to = answerOf(body['answer'])
+          if (to === undefined) return json(res, 400, { error: 'answer must be allow, ask, never or null' })
+          return plain(async () => ({ connections: await all.rule(id, str(body['verb'], 20), to) }))
+        }
+        if (b && method === 'DELETE') return plain(async () => ({ ...(await all.cut(id, url.searchParams.get('copies') === '1')), connections: await all.list() }))
+      }
       return json(res, 404, { error: 'not found' })
     }
 
@@ -787,10 +900,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           maxUses: typeof body['maxUses'] === 'number' ? Math.max(1, Math.min(100, Math.floor(body['maxUses']))) : 1,
         })
         const link = `${base ?? opts.publicUrl?.() ?? origin(req)}/join/${invite.token}`
+        audit({ who: actor, what: 'guest', text: `Invite ${invite.id} made: ${grant.preset}, ${grant.mode === 'build' ? 'may change files' : 'reads only'}`, ...(via ? { to: via === 'lan' ? 'the local network' : 'anyone with the link' } : {}), result: 'done' })
         // The QR as rows of 1/0, so the phone app can draw it without a QR library of its own.
         return json(res, 200, { id: invite.id, expiresAt: invite.expiresAt, token: invite.token, link, qr: qrRows(link), grant })
       }
-      if (b === 'invites' && c && method === 'DELETE') return json(res, host.access.revokeInvite(c) ? 200 : 404, { ok: true })
+      if (b === 'invites' && c && method === 'DELETE') {
+        const ok = host.access.revokeInvite(c)
+        if (ok) audit({ who: actor, what: 'guest', text: `Invite ${c} taken back`, result: 'done' })
+        return json(res, ok ? 200 : 404, { ok: true })
+      }
       if (b === 'guests' && method === 'GET') return json(res, 200, host.access.listGuests())
       if (b === 'guests' && c && method === 'PATCH') {
         const raw = (await readBody(req))['grant']
@@ -798,11 +916,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (problem) return json(res, 400, { error: problem })
         const grant = host.access.updateGrant(c, sanitizeGrant(raw))
         if (!grant) return json(res, 404, { error: 'no such guest' })
+        audit({ who: actor, what: 'guest', text: `Guest ${c}: rights changed (${grant.mode === 'build' ? 'may change files' : 'reads only'})`, result: 'done' })
         return json(res, 200, grant)
       }
       if (b === 'guests' && c && method === 'DELETE') {
         const ok = host.access.revokeGuest(c)
-        if (ok) host.disconnectGuest(c)
+        if (ok) {
+          host.disconnectGuest(c)
+          forgetSharing('people', c)
+          audit({ who: actor, what: 'guest', text: `Guest ${c} removed`, result: 'done' })
+        }
         return json(res, ok ? 200 : 404, { ok })
       }
     }

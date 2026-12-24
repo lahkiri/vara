@@ -83,8 +83,11 @@ export const wholeValue = (raw: string): boolean => raw.length <= RULE_VALUE_MAX
 const MORE_THAN_ARGUMENTS = /[;&|<>`\r\n]|\$\(/
 
 /** Does this rule cover a request of `action` whose match value is `value`? */
-export function ruleMatches(rule: Pick<ApprovalRule, 'action' | 'kind' | 'pattern'>, action: string, value: string): boolean {
+export function ruleMatches(rule: Pick<ApprovalRule, 'action' | 'kind' | 'pattern' | 'to' | 'effect'> | Pick<ApprovalRule, 'action' | 'kind' | 'pattern'>, action: string, value: string, to?: string): boolean {
   if (rule.action !== action) return false
+  // A yes to one place is no yes to another. A request that names a place is not answered by a rule that names none.
+  const place = 'to' in rule ? rule.to : undefined
+  if (place !== to && !('effect' in rule && rule.effect === 'deny' && place === undefined)) return false
   if (rule.kind === 'action') return true
   if (rule.kind === 'exact') return rule.pattern === value
   // Prefix: the pattern, then a word boundary, so `npm test` does not cover `npm testify` — and only arguments
@@ -106,6 +109,7 @@ export function matchApprovalRule(
   now = Date.now(),
   /** False when `value` is cut or scrubbed: only a rule for the whole action, or a deny, may answer. */
   whole = true,
+  to?: string,
 ): ApprovalRule | null {
   const folder = folderKey(cwd)
   const stored = load()
@@ -120,14 +124,14 @@ export function matchApprovalRule(
   const candidates = [
     ...(sessionRules ?? []).filter((r) => r.scope === 'session' && alive(r, now)),
     ...liveStored.filter((r) => r.scope === 'all' || (r.scope === 'folder' && r.folder === folder)),
-  ].filter((r) => ruleMatches(r, action, value) && (whole || r.kind === 'action' || r.effect === 'deny'))
+  ].filter((r) => ruleMatches(r, action, value, to) && (whole || r.kind === 'action' || r.effect === 'deny'))
   return candidates.find((r) => r.effect === 'deny') ?? candidates[0] ?? null
 }
 
 /** Build the rule a decision asks to remember, or null for scope `action` (nothing remembered). */
 export function ruleFromDecision(
   decision: ApprovalDecision,
-  req: Pick<ApprovalRequest, 'action' | 'folder'>,
+  req: Pick<ApprovalRequest, 'action' | 'folder' | 'to'>,
   approved: boolean,
   by: string | undefined,
   now = new Date(),
@@ -143,6 +147,7 @@ export function ruleFromDecision(
     duration: decision.duration,
     kind: decision.ruleKind,
     pattern: scrubAll(decision.ruleKind === 'action' ? req.action : decision.rulePattern).slice(0, 500),
+    ...(req.to ? { to: req.to } : {}),
     ...(decision.scope === 'folder' && req.folder ? { folder: folderKey(req.folder) } : {}),
     createdAt: now.toISOString(),
     ...(expiresAt ? { expiresAt } : {}),
@@ -157,7 +162,7 @@ export function rememberApprovalRule(rule: ApprovalRule): void {
   const rules = load().filter(
     (r) =>
       alive(r, now) &&
-      !(r.action === rule.action && r.scope === rule.scope && r.folder === rule.folder && r.kind === rule.kind && r.pattern === rule.pattern),
+      !(r.action === rule.action && r.scope === rule.scope && r.folder === rule.folder && r.kind === rule.kind && r.pattern === rule.pattern && r.to === rule.to),
   )
   rules.push(rule)
   save(rules.slice(-200))

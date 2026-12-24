@@ -35,7 +35,10 @@ export interface PairedDevice {
   createdAt: number
   lastSeen: number
   revokedAt?: number
+  /** What it may do (absent: everything the owner may). */
+  level?: DeviceLevel
 }
+export type DeviceLevel = 'full' | 'answer' | 'watch'
 
 interface PairingCode {
   hash: string
@@ -321,6 +324,16 @@ export class PairedDevices {
   }
 
   /** Revoke a device: its tokens stop working now, and its open streams are cut. */
+  setLevel(deviceId: string, level: DeviceLevel): boolean {
+    this.load()
+    const d = this.active(deviceId)
+    if (!d) return false
+    if (level === 'full') delete d.level
+    else d.level = level
+    this.save()
+    return true
+  }
+
   revoke(deviceId: string): boolean {
     this.load()
     const d = this.active(deviceId)

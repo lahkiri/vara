@@ -336,6 +336,8 @@ export interface ApprovalRule {
   duration: Exclude<ApprovalDuration, 'once'>
   kind: ApprovalRuleKind
   pattern: string
+  /** The place the person said yes to: the rule answers for no other. */
+  to?: string
   /** Folder scope only: the folder the rule belongs to. */
   folder?: string
   createdAt: string
@@ -381,7 +383,9 @@ export interface ApprovalAsk {
   /** The value a remembered rule matches (default: the detail, or the title when the detail is long). */
   rulePattern?: string
   /** Which kind of permission this is (security/kinds.ts); clients say it in the person's language. */
-  kind?: 'files' | 'commands' | 'risky' | 'install' | 'send' | 'publish' | 'private' | 'self'
+  kind?: 'files' | 'commands' | 'risky' | 'install' | 'send' | 'publish' | 'private' | 'self' | 'connect'
+  /** Where it goes: a host, a repository, a person. The yes is for this place; a remembered one too. */
+  to?: string
   /** The packages an install names. */
   packages?: string[]
   facts?: ApprovalFact[]
@@ -391,11 +395,12 @@ export interface ApprovalAsk {
    */
   secret?: { name: string; label: string; help: string }
   /** The GitHub card: signing in and picking a repository happen on it (GET /api/github); the answer's edited text is owner/name. */
-  github?: { repo?: string }
+  github?: { repo?: string; /** The work needs to push. */ write?: boolean; /** The folder is a git project already: nothing can be copied into it. */ here?: boolean }
 }
 /** One line under the question: why, what it touches, where it connects to. `key` lets a client say it in its own language. */
 export interface ApprovalFact {
-  label: 'why' | 'touches' | 'network'
+  /** `leaves`: what goes out of this machine. `undo`: whether it can be taken back. */
+  label: 'why' | 'touches' | 'network' | 'leaves' | 'undo'
   text: string
   key?: string
 }
@@ -436,13 +441,16 @@ export interface ApprovalRequest {
   kind?: ApprovalAsk['kind']
   packages?: string[]
   facts?: ApprovalFact[]
+  to?: string
+  /** The number of this exact action, text, place and folder (security/envelope.ts); it stands in the record too. */
+  digest?: string
   /**
    * A key this change needs and does not have. The card asks for it, and it goes from the card to the encrypted
    * vault: never into the conversation, the log or the model.
    */
   secret?: { name: string; label: string; help: string }
   /** The GitHub card: signing in and picking a repository happen on it (GET /api/github); the answer's edited text is owner/name. */
-  github?: { repo?: string }
+  github?: { repo?: string; /** The work needs to push. */ write?: boolean; /** The folder is a git project already: nothing can be copied into it. */ here?: boolean }
   /** The rule the card starts with; the person may widen or narrow it before answering. */
   rule: { kind: ApprovalRuleKind; pattern: string; partial?: true }
 }

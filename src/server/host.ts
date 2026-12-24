@@ -3,6 +3,11 @@ import { disabledFeatures } from './features.js'
 import { tooWide, listDir, rawFile, readText, searchTree, type TreeEntry } from './file-tree.js'
 import { sameClient, type ClientInfo } from '../core/surfaces.js'
 import type { ApprovalDecision, ApprovalRequest, ApprovalRule, EngineEvent, PermissionMode, Session } from '../core/types.js'
+import type { GithubAccount } from '../github/account.js'
+import type { GithubBroker } from '../github/broker.js'
+import { audit } from '../security/audit.js'
+import { typedSecrets } from '../security/typed-secrets.js'
+import { listSecrets, setSecret } from '../security/vault.js'
 import { approvalRules, folderKey, forgetApprovalRule, validateApprovalDecision } from '../core/approval-rules.js'
 import { PERMISSION_MODES } from '../core/types.js'
 import type { Provider } from '../llm/provider.js'
@@ -37,7 +42,7 @@ import type { SharedNote } from '../core/chat-inbox.js'
 import { SessionRunner } from '../core/runner.js'
 import { makeSessionRunner } from '../core/runner-factory.js'
 import type { McpHub } from '../mcp/hub.js'
-import { scrubAll } from '../security/redact.js'
+import { registerSecret, scrubAll } from '../security/redact.js'
 import { agentChips, allAgents, type AgentChip } from '../core/agents.js'
 import { VERSION } from '../version.js'
 import { modeNames, resolveModeChoice } from '../core/modes.js'
@@ -72,7 +77,7 @@ export interface StampedEvent {
   event: HostEvent
 }
 
-export type Result<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409 | 410; error: string }
+export type Result<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409 | 410 | 422; error: string }
 
 /**
  * What the owner's phone is told about across every session (`GET /api/inbox/events`): the agent needs an answer,
@@ -96,7 +101,7 @@ const INBOX_STATES = new Set(['waiting_user', 'completed', 'failed', 'paused', '
 /** A client's own id for a request, so a retry after a lost answer does not do it twice. */
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,64}$/
 const ONCE_TTL = 10 * 60_000
-const fail = (status: 400 | 403 | 404 | 409 | 410, error: string): { ok: false; status: 400 | 403 | 404 | 409 | 410; error: string } => ({ ok: false, status, error })
+const fail = (status: 400 | 403 | 404 | 409 | 410 | 422, error: string): { ok: false; status: 400 | 403 | 404 | 409 | 410 | 422; error: string } => ({ ok: false, status, error })
 
 /** The model was asked and has not answered yet, or the request goes out again by itself (the owner sees the reason). */
 export interface Waiting {
@@ -148,6 +153,9 @@ export interface HostOptions {
   providerVersion?: () => number
   /** Apply and save a changed config (what the owner's settings do). Lets the owner's agent manage itself, with approval. */
   applyConfig?: (next: VaraConfig) => Promise<VaraConfig | void>
+  /** The owner's GitHub and the door git goes through (tests bring their own). */
+  github?: GithubAccount
+  githubDoor?: GithubBroker
   /** What this host reports about itself to the owner's agent (never a token, an invite or a link). */
   hostStatus?: () => import('../core/systeminfo.js').HostStatus | undefined
 }
@@ -267,6 +275,8 @@ function approvalView(r: ApprovalRequest): ApprovalRequest {
     ...(r.folder ? { folder: r.folder } : {}),
     ...(r.alwaysAsk ? { alwaysAsk: true } : {}),
     ...(r.kind ? { kind: r.kind } : {}),
+    ...(r.to ? { to: scrubAll(r.to) } : {}),
+    ...(r.digest ? { digest: r.digest } : {}),
     ...(r.packages?.length ? { packages: r.packages.map(scrubAll) } : {}),
     ...(r.facts?.length ? { facts: r.facts.map((f) => ({ label: f.label, text: scrubAll(f.text), ...(f.key ? { key: f.key } : {}) })) } : {}),
     ...(r.secret ? { secret: r.secret } : {}),
@@ -562,6 +572,8 @@ export class VaraHost {
       provider: this.opts.provider,
       config: this.opts.config,
       hub: this.opts.hub,
+      ...(this.opts.github ? { github: this.opts.github } : {}),
+      ...(this.opts.githubDoor ? { githubDoor: this.opts.githubDoor } : {}),
       // The engine writes every event to the session log; listeners get them from there (adopt).
       onEvent: () => {},
       // A guest's call cap bounds each run, not only the next message (the engine resets the budget at run start).
@@ -937,12 +949,36 @@ export class VaraHost {
     })
   }
 
-  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo }): Promise<Result<SessionView>> {
+  async create(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo; keepSecrets?: boolean }): Promise<Result<SessionView>> {
     return this.idempotent(p, 'create', input.clientMsgId, () => this.createOnce(p, input))
   }
 
-  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo }): Promise<Result<SessionView>> {
-    const typed = neutralize(input.message.trim())
+  /**
+   * A key typed into a message stops here, before a session, the log or a model has it. With `keep` (the owner's choice
+   * on the card that says so) it goes to the vault and its name stands in the message instead.
+   */
+  private async withoutSecrets(p: Principal, text: string, keep?: boolean): Promise<Result<string>> {
+    const found = typedSecrets(text)
+    if (!found.length) return { ok: true, value: text }
+    if (!keep || p.kind !== 'owner') return fail(422, `That message holds a key or a password (${[...new Set(found.map((f) => f.name))].join(', ')}). It was not sent, and nobody has it. ${p.kind === 'owner' ? 'VARA can keep it in the vault and send the message with only its name in it.' : 'Take it out and send the message again.'}`)
+    const taken = new Set((await listSecrets()).map((s) => s.name))
+    let out = text
+    for (const f of found) {
+      let name = f.name
+      for (let i = 2; taken.has(name); i++) name = `${f.name}_${i}`
+      taken.add(name)
+      await setSecret(name, f.value)
+      registerSecret(f.value, name)
+      audit({ who: 'owner', what: 'secret', text: `${name} typed in a chat, kept in the vault`, result: 'done' })
+      out = out.split(f.value).join(`$${name}`)
+    }
+    return { ok: true, value: out }
+  }
+
+  private async createOnce(p: Principal, input: { message: string; mode?: string; kind?: 'task' | 'goal' | 'auto'; model?: string; attachments?: string[]; workspaceId?: string; clientMsgId?: string; permissions?: string; client?: ClientInfo; keepSecrets?: boolean }): Promise<Result<SessionView>> {
+    const said = await this.withoutSecrets(p, input.message, input.keepSecrets)
+    if (!said.ok) return said
+    const typed = neutralize(said.value.trim())
     if (!typed) return fail(400, 'write a message first')
     if (input.permissions !== undefined) {
       if (p.kind !== 'owner') return fail(403, 'only the owner can choose what a session may do without asking')
@@ -1105,16 +1141,18 @@ export class VaraHost {
     return u ? { usage: u } : {}
   }
 
-  async send(p: Principal, id: string, text: string, attachments?: string[], clientMsgId?: string, client?: ClientInfo): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
-    return this.idempotent(p, `send:${id}`, clientMsgId, () => this.sendOnce(p, id, text, attachments, clientMsgId, client))
+  async send(p: Principal, id: string, text: string, attachments?: string[], clientMsgId?: string, client?: ClientInfo, keepSecrets?: boolean): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
+    return this.idempotent(p, `send:${id}`, clientMsgId, () => this.sendOnce(p, id, text, attachments, clientMsgId, client, keepSecrets))
   }
 
-  private async sendOnce(p: Principal, id: string, text: string, attachments: string[] | undefined, clientMsgId: string | undefined, client?: ClientInfo): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
+  private async sendOnce(p: Principal, id: string, text: string, attachments: string[] | undefined, clientMsgId: string | undefined, client?: ClientInfo, keepSecrets?: boolean): Promise<Result<{ queued: boolean; duplicate?: boolean }>> {
     const live = await this.load(id)
     if (!live) return fail(404, 'no such session')
     const ref = refOf(live.session)
     if (!authorize(p, 'session.read', ref).ok) return fail(404, 'no such session')
-    const typed = neutralize(text.trim())
+    const said = await this.withoutSecrets(p, text, keepSecrets)
+    if (!said.ok) return said
+    const typed = neutralize(said.value.trim())
     if (!typed && !attachments?.length) return fail(400, 'write a message first')
     const usage = await this.usageOf(p)
     const d = authorize(p, 'session.send', ref, usage)
@@ -1237,7 +1275,12 @@ export class VaraHost {
     if (!d.ok) return fail(403, d.reason)
     const r = await live.runner.undo(count)
     if (r === 'busy') return fail(409, 'the agent is working: stop it first, then /undo')
+    this.noteUndo(p, id, r.restored)
     return { ok: true, value: r }
+  }
+
+  private noteUndo(p: Principal, session: string, files: Array<{ path: string }>): void {
+    if (files.length) audit({ who: p.kind === 'owner' ? 'owner' : `guest:${p.name}`, what: 'undone', kind: 'files', text: `Put back: ${files.map((f) => f.path).join(', ')}`, session, result: 'done' })
   }
 
   /** The files this session changed, as a real diff against what they were before it. */
@@ -1257,6 +1300,7 @@ export class VaraHost {
     if (!d.ok) return fail(403, d.reason)
     const r = await live.runner.undoPath(path)
     if (r === 'busy') return fail(409, 'the agent is working: stop it first, then undo')
+    this.noteUndo(p, id, r.restored)
     return { ok: true, value: r }
   }
 
