@@ -70,6 +70,9 @@ object Updates {
         return 0
     }
 
+    /** The channel an app of this version belongs to: "0.9.2-beta.62" is a test build. */
+    fun channelOf(version: String): String = if ('-' in version) "beta" else "stable"
+
     /** Whether the release [latest] is newer than the installed [tag]. An unreadable or missing tag counts as behind. */
     fun behind(tag: String?, latest: String): Boolean {
         val l = order(latest) ?: return false

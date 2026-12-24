@@ -21,6 +21,7 @@ Everything that reached `main`, newest first. Every batch is verified: `npm run 
 - **Two new skills,** `browser` and `web-research`, and better ones for VARA itself and for pages.
 - **Fixed: `vara run` could end with "Cannot read properties of undefined".** What a model sends to a tool is checked before the tool runs, and a mistake goes back to the model in words.
 - **What a model of your own provider costs:** taken from the provider's list when it says so, or typed in Settings, Models, or with `vara providers price`. Without it the cost stays "unknown", never zero.
+- **Fixed: a test build of the app, installed by hand, set up the last official agent** in the phone's Linux: older than the app, without the browser and most of what is listed here. It now takes the test build that belongs to it, unless you choose the official channel.
 - **Fixed: opening VARA in a second browser of the same kind signed the first one out,** also for two people behind one address.
 - The price of a model can be set in the app too.
 - **A quiet run counts its time** on the page while the model works on a long step. Links in the app can be tapped, and long output wraps.

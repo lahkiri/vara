@@ -231,6 +231,9 @@ def install():
     until('Alpine and VARA are installed', lambda: find('VARA is running|VARA is stopped|failed|Remove and start over') is not None, 900)
     assert find('failed|Remove and start over') is None, 'the install failed'
     wait('Space used: [1-9]', 20); shot('installed')
+    # A test build of the app with an official, older agent knew nothing of its own browser.
+    agent = next(n.get('text') for n in screen() if n.get('text', '').startswith('Agent: ')); assert '-beta.' in agent, f'a test build of the app set up {agent}'
+    say(f'ok: {agent}')
     if find('^Start VARA$') is not None: tap('^Start VARA$')
     until('VARA answers in the phone', alive, 120)
 

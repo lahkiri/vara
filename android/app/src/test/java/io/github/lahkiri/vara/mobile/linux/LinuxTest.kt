@@ -242,4 +242,9 @@ class UpdatesTest {
         val env = LinuxEnv(java.io.File("lib"), java.nio.file.Files.createTempDirectory("lx").toFile(), listOf("arm64-v8a"), object : LinuxEnv.TokenStore { override fun get() = "t"; override fun put(token: String) = Unit })
         assertEquals(listOf(100), env.strays(proc))
     }
+
+    @Test fun aTestBuildFollowsTheTestBuildsUntilThePersonChooses() {
+        assertEquals("beta", Updates.channelOf("0.9.2-beta.62"))
+        assertEquals("stable", Updates.channelOf("0.9.2"))
+    }
 }
