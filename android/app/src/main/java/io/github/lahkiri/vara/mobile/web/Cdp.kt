@@ -43,25 +43,24 @@ class Cdp private constructor(private val link: Link, private val input: InputSt
     }
 
     /** One call and its answer. Never from a handler: the answer arrives on the thread that runs them ([tell] does not wait). */
-    fun send(method: String, params: JSONObject = JSONObject(), session: String = "", timeoutMs: Long = 30_000): JSONObject {
-        val (id, f) = post(method, params, session)
-        try {
-            return f.get(timeoutMs, TimeUnit.MILLISECONDS)
+    fun send(method: String, params: JSONObject = JSONObject(), session: String = "", timeoutMs: Long = 30_000): JSONObject = post(method, params, session).join(timeoutMs)
+
+    /** One call whose answer nobody needs. */
+    fun tell(method: String, params: JSONObject = JSONObject(), session: String = "") { runCatching { post(method, params, session) } }
+
+    /** An answer under way. */
+    inner class Call internal constructor(private val id: Int, private val method: String, private val answer: CompletableFuture<JSONObject>) {
+        fun join(timeoutMs: Long = 30_000): JSONObject = try {
+            answer.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
+            pending.remove(id)
             throw IOException("$method timed out")
         } catch (e: ExecutionException) {
             throw e.cause ?: e
-        } finally {
-            pending.remove(id)
         }
     }
 
-    fun tell(method: String, params: JSONObject = JSONObject(), session: String = "") {
-        val (id, f) = try { post(method, params, session) } catch (_: IOException) { return }
-        f.whenComplete { _, _ -> pending.remove(id) }
-    }
-
-    private fun post(method: String, params: JSONObject, session: String): Pair<Int, CompletableFuture<JSONObject>> {
+    fun post(method: String, params: JSONObject, session: String): Call {
         if (closed) throw IOException("the browser closed")
         val id = next.getAndIncrement()
         val f = CompletableFuture<JSONObject>()
@@ -76,7 +75,7 @@ class Cdp private constructor(private val link: Link, private val input: InputSt
         }
         // It closed while this was on its way: nobody is left to answer.
         if (closed) f.completeExceptionally(IOException("the browser closed"))
-        return id to f
+        return Call(id, method, f)
     }
 
     @Synchronized
@@ -133,7 +132,7 @@ class Cdp private constructor(private val link: Link, private val input: InputSt
     private fun take(text: String) {
         val m = try { JSONObject(text) } catch (_: Exception) { return }
         if (m.has("id")) {
-            val f = pending[m.getInt("id")] ?: return
+            val f = pending.remove(m.getInt("id")) ?: return
             val err = m.optJSONObject("error")
             if (err != null) f.completeExceptionally(IOException(err.optString("message", "the browser refused")))
             else f.complete(m.optJSONObject("result") ?: JSONObject())

@@ -15,7 +15,8 @@ import java.util.concurrent.ConcurrentHashMap
 class BrowserProbe : Activity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
-        Thread { probe() }.start()
+        if (!begun) Thread { probe() }.start()
+        begun = true
     }
 
     private fun probe() {
@@ -30,7 +31,7 @@ class BrowserProbe : Activity() {
             while (true) runCatching {
                 val s = server.accept()
                 Thread { runCatching { s.use {
-                    val first = s.getInputStream().bufferedReader().readLine()
+                    val first = s.getInputStream().bufferedReader().readLine() ?: return@runCatching
                     asked += first.split(' ')[1]
                     val body = when {
                         "/frame" in first -> "<button onclick=\"this.textContent='in frame pressed'\">Frame button</button>"
@@ -65,7 +66,6 @@ class BrowserProbe : Activity() {
         step("fetch.enable") { c.send("Fetch.enable", o("patterns" to JSONArray().put(o("urlPattern" to "*")))); "" }
         step("bypassServiceWorker") { c.send("Network.setBypassServiceWorker", o("bypass" to true)); "" }
         step("autoAttach") { c.send("Target.setAutoAttach", o("autoAttach" to true, "waitForDebuggerOnStart" to true, "flatten" to true)); "" }
-        step("blockWs") { c.send("Network.setBlockedURLs", o("urls" to JSONArray().put("ws://*").put("wss://*"))); "" }
         step("navigate") { c.send("Page.navigate", o("url" to "http://127.0.0.1:$port/")); Thread.sleep(3500); "${js("document.title")} paused=$paused attached=$attached asked=$asked" }
         step("ws") { "blocked=" + ("/ws" !in asked) + " " + js("window.wsr") }
         step("isolatedWorld") {
@@ -103,10 +103,51 @@ class BrowserProbe : Activity() {
             at("#b").let { mouse(it.getDouble(0), it.getDouble(1)) }; Thread.sleep(300)
             "inner ${js("innerWidth+'x'+innerHeight")} visual ${v.optDouble("clientWidth")}x${v.optDouble("clientHeight")} scale ${v.optDouble("scale")} -> ${js("document.getElementById('b').textContent")}"
         }
-        step("ctl") { e.size(tab, PageSize(412, 800)); c.send("Page.navigate", o("url" to "http://127.0.0.1:$port/ctl")); Thread.sleep(1500); "${js("innerWidth")}" }
-        for (id in listOf("sel", "date", "color", "file")) step("tap $id") { at("#$id").let { touch("touchStart", it.getDouble(0) - 5 to it.getDouble(1)); touch("touchEnd") }; Thread.sleep(1200); "alive title=${js("document.title")} gone=$gone" }
-        step("hold") { at("#text").let { touch("touchStart", 60.0 to it.getDouble(1)); Thread.sleep(900); touch("touchEnd") }; Thread.sleep(600); "selected='${js("String(getSelection())")}' gone=$gone" }
-        step("popup") { at("#pop").let { mouse(20.0, it.getDouble(1)) }; Thread.sleep(1200); "${js("location.pathname")}" }
+        // From here on the app's own code drives the page, on a display of twice the dots from the start.
+        c.close(); e.close(tab)
+        val sites = SitePolicy()
+        var lost = 0
+        tab = e.open(PageSize(412, 800, 2.0))
+        val c2 = e.door(tab)
+        val t = WebTab(c2, sites, assets.open("browser/reader.js").bufferedReader().readText(), object : WebTab.Hooks {
+            override fun want(url: String) = false
+            override fun personHolds() = true
+            override fun changed() = Unit
+            override fun picture(jpeg: ByteArray) { frames++ }
+            override fun gone() { lost++ }
+        }, e.fingers)
+        fun at(q: String, d: Cdp): Pair<Float, Float> = JSONArray(js("(()=>{const r=document.querySelector('$q').getBoundingClientRect();return JSON.stringify([(r.x+Math.min(40,r.width/2))/innerWidth,(r.y+r.height/2)/innerHeight])})()", d) as String).let { it.getDouble(0).toFloat() to it.getDouble(1).toFloat() }
+        fun tap(p: Pair<Float, Float>, ms: Long = 60): Int? { t.hand(Hands.touch("start", listOf(p))); Thread.sleep(ms); return t.hand(Hands.touch("end", emptyList())).also { Thread.sleep(900) } }
+        step("tab.open") { t.open(); t.go("http://127.0.0.1:$port/ctl"); "${t.title} fingers=${e.fingers} ${js("innerWidth+'x'+innerHeight+' dpr '+devicePixelRatio", c2)}" }
+        for (id in listOf("sel", "date", "color", "file")) step("tab.tap $id") { val on = tap(at("#$id", c2)); "wants=${on != null} ${on?.let { x -> t.options(x)?.map { it.text } ?: t.chosen(x) }} lost=$lost" }
+        step("tab.mouse on select") { val p = at("#sel", c2); t.hand(Hands.mouse("down", p.first, p.second)); t.hand(Hands.mouse("up", p.first, p.second)); Thread.sleep(900); "${js("document.title", c2)} lost=$lost" }
+        step("tab.showPicker") { js("document.getElementById('date').onclick=e=>{window.sp='asked';e.target.showPicker&&e.target.showPicker()}", c2); val p = at("#date", c2); t.hand(Hands.mouse("down", p.first, p.second)); t.hand(Hands.mouse("up", p.first, p.second)); Thread.sleep(900); "${js("window.sp", c2)} lost=$lost" }
+        step("tab.hold") { tap(at("#text", c2), 1200); "selected='${js("String(getSelection())", c2)}' lost=$lost" }
+        step("tab.read+type") { t.go("http://127.0.0.1:$port/"); val r = t.read(); val i = r.getJSONArray("elements").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }; val f = i.first { it.getString("kind") == "text field" }.getInt("id"); t.type(f, "كتب here", false); "${i.size} controls, value='${js("document.getElementById('i').value", c2)}' typing=${t.typing()}" }
+        step("tab.press") { val r = t.read().getJSONArray("elements"); val b1 = r.getJSONObject(0).getInt("id"); t.click(b1); t.settle(); "${js("document.getElementById('b').textContent", c2)}" }
+        step("tab.press in frame") { val a = t.read().getJSONArray("elements"); val f = (0 until a.length()).map { a.getJSONObject(it) }.first { "Frame" in it.getString("label") }.getInt("id"); t.click(f); t.settle(); "${t.what(f)?.getString("label")}" }
+        step("tab.scroll by finger") { js("scrollTo(0,0)", c2); t.hand(Hands.touch("start", listOf(.5f to .8f))); for (i in 1..20) { t.hand(Hands.touch("move", listOf(.5f to .8f - i * .025f))); Thread.sleep(16) }; t.hand(Hands.touch("end", emptyList())); Thread.sleep(900); "${js("scrollY", c2)}" }
+        step("tab.resize") { e.size(tab, PageSize(412, 420, 2.0)); t.resized(); Thread.sleep(700); "${js("innerWidth+'x'+innerHeight+' dpr '+devicePixelRatio", c2)}" }
+        step("tab.picture") { t.watch(true, PageSize(412, 420, 2.0)); frames = 0; js("scrollBy(0,50)", c2); Thread.sleep(500); t.watch(false, PageSize(412, 420, 2.0)); "frames $frames, ${t.picture().size} bytes" }
+        t.close(); e.close(tab)
+        tab = e.open(PageSize(412, 800))
+        val d3 = e.door(tab)
+        d3.send("Page.enable")
+        step("popup") { d3.send("Page.navigate", o("url" to "http://127.0.0.1:$port/ctl")); Thread.sleep(1500); val p = JSONArray(js("(()=>{const r=document.querySelector('#pop').getBoundingClientRect();return JSON.stringify([r.x+20,r.y+8])})()", d3) as String); for (k in listOf("mousePressed", "mouseReleased")) d3.send("Input.dispatchMouseEvent", o("type" to k, "x" to p.getDouble(0), "y" to p.getDouble(1), "button" to "left", "clickCount" to 1)); Thread.sleep(1200); "${js("location.pathname", d3)}" }
+        rest(e, d3, tab, port, asked, ::say)
+    }
+
+    private fun rest(e: BrowserEngine, c: Cdp, first: Int, port: Int, asked: Set<String>, say: (String) -> Unit) {
+        var tab = first
+        fun o(vararg p: Pair<String, Any?>) = JSONObject().apply { for ((k, v) in p) put(k, v) }
+        fun step(name: String, run: () -> String) = say("$name: " + try { "ok ${run()}" } catch (e: Throwable) { "FAILED ${e.javaClass.simpleName} ${e.message}" })
+        fun js(s: String, d: Cdp = c): Any? = d.send("Runtime.evaluate", o("expression" to s, "returnByValue" to true, "awaitPromise" to true)).let { it.optJSONObject("exceptionDetails")?.let { x -> throw IllegalStateException(x.toString().take(200)) }; it.getJSONObject("result").opt("value") }
+        var frames = 0
+        val gone = java.util.concurrent.atomic.AtomicInteger()
+        c.on { m, p, _ ->
+            if (m == "Page.screencastFrame") { frames++; c.tell("Page.screencastFrameAck", o("sessionId" to p.getInt("sessionId"))) }
+            if (m == Cdp.GONE) gone.incrementAndGet()
+        }
         step("secondTab") {
             val two = e.open(PageSize(412, 800)); e.door(two).use { d ->
                 d.send("Page.enable"); d.send("Page.navigate", o("url" to "http://127.0.0.1:$port/")); Thread.sleep(2000)
@@ -117,6 +158,16 @@ class BrowserProbe : Activity() {
         }
         step("historyBack") { val h = c.send("Page.getNavigationHistory"); "${h.getInt("currentIndex")} of ${h.getJSONArray("entries").length()}" }
         step("cookies") { c.send("Network.getCookies").getJSONArray("cookies").length().toString() }
+        step("away") {
+            c.send("Page.navigate", o("url" to "http://example.com/")); Thread.sleep(4000)
+            val t = "${js("document.title")}"
+            js("const w1=new WebSocket('ws://127.0.0.1:$port/ws-away');w1.onerror=()=>window.w1='refused';w1.onopen=()=>window.w1='OPEN';new Worker(URL.createObjectURL(new Blob([\"new WebSocket('ws://127.0.0.1:$port/ws-worker');fetch('http://127.0.0.1:$port/fetch-worker')\"])));fetch('http://127.0.0.1:$port/fetch-page',{mode:'no-cors'}).catch(e=>window.f1=String(e));fetch('http://127.0.0.1.nip.io:$port/fetch-name',{mode:'no-cors'}).catch(e=>window.f2=String(e));1")
+            Thread.sleep(4000)
+            "title='$t' ws=${js("window.w1")} fetch=${js("window.f1")} name=${js("window.f2")} reached=${asked.filter { "away" in it || "worker" in it || "fetch-" in it }}"
+        }
+        step("name inside") { val r = c.send("Page.navigate", o("url" to "http://127.0.0.1.nip.io:$port/inside")); Thread.sleep(2000); "error=${r.optString("errorText")} status text='${js("document.body.innerText.slice(0,80)")}' reached=${asked.any { "inside" in it }}" }
+        step("https") { c.send("Page.navigate", o("url" to "https://example.com/")); Thread.sleep(3000); "${js("document.title+' '+location.protocol")}" }
+        step("back home") { c.send("Page.navigate", o("url" to "http://127.0.0.1:$port/")); Thread.sleep(2000); "${js("document.title")}" }
         step("ua") { "${js("navigator.userAgent")} webdriver=${js("navigator.webdriver")}" }
         step("appClosed") {
             runOnUiThread { moveTaskToBack(true) }; Thread.sleep(4000)
@@ -131,6 +182,7 @@ class BrowserProbe : Activity() {
     }
 
     private companion object {
+        var begun = false
         val PAGE = "<!doctype html><title>Probe</title><meta name=viewport content='width=device-width'><style>body{font:18px sans-serif}button{padding:12px}</style><h1>A page for the agent</h1><button id=b onclick=\"this.textContent='pressed '+event.isTrusted\">Press</button><button id=t ontouchstart=\"window.x=1\" onclick=\"this.textContent='tapped '+event.isTrusted+' '+window.x\">Tap</button><form onsubmit=\"document.getElementById('s').textContent='sent';return false\"><input id=i></form><p id=s>-</p><iframe src=/frame></iframe><iframe src=http://localhost:PORT/frame2></iframe><script>new Worker(URL.createObjectURL(new Blob([\"fetch('http://127.0.0.1:PORT/worker')\"])));fetch('http://192.168.77.1/x').catch(()=>{});try{const w=new WebSocket('ws://127.0.0.1:PORT/ws');w.onerror=()=>{window.wsr='error'}}catch(e){window.wsr=String(e)}</script>" + (1..200).joinToString("") { "<p>Row $it</p>" }
     }
 }

@@ -110,10 +110,7 @@ class SitePolicy(private val resolve: (String) -> Array<InetAddress> = { InetAdd
         return if (allowed.any { host == it || host.endsWith(".$it") }) Allow else Ask(host)
     }
 
-    fun refusedLoad(url: String, page: String): String? = WebRules.refusedLoad(url, page)
-        ?: WebRules.hostOf(url)?.takeIf { !WebRules.isLoopback(it) && inside(it) }?.let { "$it: a web page may not reach the network around this phone" }
-
-    /** A public name that leads to a private address. A name nobody knows is left to the engine, which says so itself. */
+    /** A public name that leads to a private address ([WayOut] refuses it too, this says why). A name nobody knows is left to the engine. */
     private fun inside(host: String): Boolean {
         val now = System.currentTimeMillis()
         looked[host]?.takeIf { now - it.second < 60_000 }?.let { return it.first }

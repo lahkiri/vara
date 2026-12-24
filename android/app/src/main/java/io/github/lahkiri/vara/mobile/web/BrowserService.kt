@@ -66,6 +66,7 @@ class BrowserService : Service() {
     }
 
     private val tabs = LinkedHashMap<Int, Tab>()
+    private var out: WayOut? = null
     private val drain = HandlerThread("vara-frames").apply { start() }
 
     private val inbox = Messenger(object : Handler(Looper.getMainLooper()) {
@@ -110,6 +111,10 @@ class BrowserService : Service() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun open(id: Int, w: Int, h: Int, dpi: Int) {
+        // Every connection goes out through VARA's own small proxy. Without it there is no browser.
+        if (out == null) out = WayOut({ tabs.values.any { WebRules.isLoopback(WebRules.hostOf(it.at) ?: "") } }).also {
+            try { WayOut.use(it.port) } catch (e: Throwable) { it.close(); throw IllegalStateException(NO_WAY_OUT) }
+        }
         val images = images(w, h)
         val display = getSystemService(DisplayManager::class.java).createVirtualDisplay("vara-browser-$id", w, h, dpi, images.surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)
             ?: throw IllegalStateException("Android gave no display for the page")
@@ -195,6 +200,8 @@ class BrowserService : Service() {
         const val SIZE = 2
         const val CLOSE = 3
         const val WIPE = 4
+        /** This engine cannot be led through a proxy: it is as unfit as one that is too old. */
+        const val NO_WAY_OUT = "the web engine takes no proxy"
         /** Where the engine keeps this browser's data: `app_webview_<suffix>`. */
         const val DATA = "agent"
     }

@@ -35,6 +35,8 @@ data class PageSize(val width: Int, val height: Int, val dpr: Double = 1.0, val 
 interface WebEngine {
     /** Why there is none that can be used, or null: [NONE], [OLD]. */
     fun lacks(): String?
+    /** It takes a finger's events ([WebTab]). */
+    val fingers: Boolean
     fun open(size: PageSize): Int
     fun door(tab: Int): Cdp
     fun size(tab: Int, size: PageSize)
@@ -63,14 +65,13 @@ class BrowserEngine(private val context: Context) : WebEngine {
         private set
 
     /** Below this the engine lacks what the gate or the page reader needs; the store updates it apart from Android. */
-    override fun lacks(): String? {
-        val p = try { WebView.getCurrentWebViewPackage() } catch (_: Exception) { null } ?: return WebEngine.NONE
-        val v = p.versionName?.substringBefore('.')?.toIntOrNull() ?: return null
-        return if (v < OLDEST) WebEngine.OLD else null
-    }
+    override fun lacks(): String? = if (engine() == null) WebEngine.NONE else if (version() < OLDEST) WebEngine.OLD else null
+    override val fingers: Boolean get() = version() >= TOUCH
 
+    private fun engine() = try { WebView.getCurrentWebViewPackage() } catch (_: Exception) { null }
+    private fun version(): Int = engine()?.versionName?.substringBefore('.')?.toIntOrNull() ?: Int.MAX_VALUE
     /** The engine's own name on this phone, to update it in the store. */
-    fun enginePackage(): String? = try { WebView.getCurrentWebViewPackage()?.packageName } catch (_: Exception) { null }
+    fun enginePackage(): String? = engine()?.packageName
 
     @Synchronized
     private fun start() {
@@ -203,5 +204,7 @@ class BrowserEngine(private val context: Context) : WebEngine {
         const val CLOSED = "the browser closed"
         /** `Fetch` in a WebView, and `WeakRef` in the page reader. */
         const val OLDEST = 84
+        /** The oldest engine seen to answer touch events; 91 does not. */
+        const val TOUCH = 113
     }
 }
