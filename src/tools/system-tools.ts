@@ -6,6 +6,7 @@ import type { ApprovalAsk } from '../core/types.js'
 import type { Tool, ToolContext, ToolResult } from './types.js'
 import { AGENT_SETTINGS, describeModeDef, SYSTEM_TOPICS, type SystemPort, type SystemTopic } from '../core/systeminfo.js'
 import { findConnector } from '../mcp/connectors.js'
+import { settingCard } from '../core/setting-cards.js'
 
 /**
  * The agent's view of, and hands on, its own environment. `vara_system` only reads (and never returns a
@@ -159,11 +160,11 @@ export const undoChangeTool: Tool<{ id: string }> = {
 export const settingChangeTool: Tool<{ key: string; value: string }> = {
   name: 'setting_change',
   description:
-    'Change one non-sensitive VARA setting. Allowed keys: ' +
+    'Change one setting of VARA, when the person asks for it. The person sees a card with the value now and after, and nothing changes without their yes. Keys: ' +
     Object.entries(AGENT_SETTINGS)
       .map(([k, d]) => `${k} (${d.help})`)
       .join('; ') +
-    '. Settings that grant power (publishing, browser, desktop, verify command), providers and keys can only be changed by the owner by hand. The user must approve.',
+    '. Permissions, publishing, desktop control, the verify command, providers and keys are changed by the owner by hand: this tool says where.',
   readonly: false,
   schema: z
     .object({
@@ -174,9 +175,17 @@ export const settingChangeTool: Tool<{ key: string; value: string }> = {
   async execute(args, ctx) {
     const p = port(ctx)
     if (!p) return NOT_HERE
-    const key = args.key.trim()
-    const no = await ask(ctx, 'setting_change', `Set ${key} = ${JSON.stringify(args.value)}`, AGENT_SETTINGS[key]?.help ?? 'Not a setting the agent may change; it will be refused.')
-    return no ?? attempt(() => p.setSetting(key, args.value))
+    // Nobody is asked about what cannot be done, or is so already.
+    let plan: ReturnType<SystemPort['settingPlan']>
+    try {
+      plan = p.settingPlan(args.key.trim(), args.value)
+    } catch (err) {
+      return { ok: false, output: (err as Error).message }
+    }
+    if (JSON.stringify(plan.now) === JSON.stringify(plan.next)) return { ok: true, output: `${plan.key} is ${JSON.stringify(plan.next) ?? 'automatic'} already. Nothing was changed.` }
+    const card = settingCard(plan.key, plan.now, plan.next, plan.lang)
+    const no = await ask(ctx, 'setting_change', card.title, card.detail)
+    return no ?? attempt(() => p.setSetting(plan.key, args.value))
   },
 }
 

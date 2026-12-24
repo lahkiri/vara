@@ -277,7 +277,7 @@ export const ScheduleSchema = z.object({
 })
 export type ScheduleSettings = z.infer<typeof ScheduleSchema>
 
-const ConfigSchema = z.object({
+export const ConfigSchema = z.object({
   /** The ACTIVE provider/model. Written by `activate()`; everything else reads it. */
   provider: ProviderSchema,
   /** Every configured provider, keyed by name, with its models. */

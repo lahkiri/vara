@@ -19,7 +19,7 @@ export interface FeatureRow {
 
 const onOff = (b: boolean): string => (b ? 'on' : 'off')
 
-export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts: { guest?: boolean } = {}): FeatureRow[] {
+export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts: { guest?: boolean; /** What is there right now, by feature (live-state.ts). */ live?: Record<string, string> } = {}): FeatureRow[] {
   const at = (p: Place): string => whereIs(p, client)
   const host = 'on the computer that runs VARA'
   const rows: FeatureRow[] = [
@@ -199,5 +199,5 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       change: `${host}: \`vara update\``,
     },
   ]
-  return rows
+  return rows.map((r) => (opts.live?.[r.feature] ? { ...r, state: opts.live[r.feature]! } : r))
 }
