@@ -212,6 +212,10 @@ export const AgentSchema = z.object({
    * chat's messages costs tokens); workspace: chats in the same workspace; all: every chat on this machine.
    */
   otherChats: z.enum(['off', 'workspace', 'all']).default('off'),
+  /** With `otherChats`: the files in those chats' folders too, to read (never private ones). */
+  otherFiles: z.boolean().default(false),
+  /** A folder for every new chat (core/own-folders.ts). Unset: on in the phone's Linux, off elsewhere. */
+  ownFolder: z.boolean().optional(),
   /**
    * Names the owner lets back into the agent's shell although VARA uses them itself (security/shell-env.ts), e.g.
    * OPENAI_API_KEY for a project whose tests call the API. Owner only; never VARA_* credentials.

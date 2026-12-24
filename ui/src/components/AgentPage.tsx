@@ -66,6 +66,8 @@ export function AgentPage({ browser = true }: { /** The host offers a browser (V
           <Row label={t('ag_chats')} help={t('ag_chatsHelp')}>
             <Seg value={s.agent.otherChats ?? 'off'} label={t('ag_chats')} options={(['off', 'workspace', 'all'] as const).map((v) => ({ value: v, label: t(`a_chats${v === 'off' ? 'Off' : v === 'workspace' ? 'Workspace' : 'All'}` as Key) }))} onChange={(v) => void agent({ otherChats: v })} />
           </Row>
+          {(s.agent.otherChats ?? 'off') !== 'off' ? <Toggle label={t('ag_chatFiles')} help={t('ag_chatFilesHelp')} on={!!s.agent.otherFiles} onChange={(v) => void agent({ otherFiles: v })} /> : null}
+          {s.agent.ownFolder !== undefined ? <Toggle label={t('ag_ownFolder')} help={t('ag_ownFolderHelp')} on={s.agent.ownFolder} onChange={(v) => void agent({ ownFolder: v })} /> : null}
         </Rows>
       </Part>
 

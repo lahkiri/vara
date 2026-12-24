@@ -21,6 +21,7 @@ import type { HostStatus } from '../core/systeminfo.js'
 import { McpHub } from '../mcp/hub.js'
 import { AccessStore, presetGrant, type Grant, type GrantPreset } from './access.js'
 import { VaraHost } from './host.js'
+import { ownFolderOn, separateFolders } from '../core/own-folders.js'
 import { newOwnerToken, parseFrameAncestors, startServer } from './http.js'
 import { github } from '../github/index.js'
 import { audit } from '../security/audit.js'
@@ -183,6 +184,11 @@ export async function serveCommand(args: string[], open: boolean, hooks: ServeHo
     setTimeout(pollUpdates, Math.max(5, config.updates.intervalMinutes) * 60_000).unref()
   }
   pollUpdates()
+  if (ownFolderOn(config)) {
+    // Once, before anything runs: chats from before had one folder together (core/own-folders.ts).
+    const split = await separateFolders(cwd).catch((e: Error) => (say(`The chats' folders were left as they are: ${e.message}`), null))
+    if (split) say(`Every chat has a folder of its own now: ${split.chats} moved${split.left.length ? `, ${split.left.length} files that belong to none stay in ${cwd}` : ''}.`)
+  }
   const host = new VaraHost({ config: () => config, provider: () => provider, hub, access, cwd, update: () => updateNotice ?? undefined, providerVersion: () => providerVersion, applyConfig, hostStatus: () => hostStatus(), desk: new OwnerDesk() })
   // What the owner's agent may learn about this host: how exposed it is and how many guests — never a token or a link.
   const hostStatus = (): HostStatus => {

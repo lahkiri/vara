@@ -505,7 +505,7 @@ export interface ModeRow {
 }
 
 export interface SettingsState {
-  agent: { autoIntent: boolean; defaultMode: 'plan' | 'build'; shellApproval: 'risky' | 'all' | 'off'; privacy?: 'ask' | 'block' | 'open'; approvalTimeoutMin?: number; otherChats?: 'off' | 'workspace' | 'all'; cheapModel: string; browser: boolean; desktop: boolean; webSearch: { enabled: boolean; fetch: boolean; providers: string[] } }
+  agent: { autoIntent: boolean; defaultMode: 'plan' | 'build'; shellApproval: 'risky' | 'all' | 'off'; privacy?: 'ask' | 'block' | 'open'; approvalTimeoutMin?: number; otherFiles?: boolean; ownFolder?: boolean; otherChats?: 'off' | 'workspace' | 'all'; cheapModel: string; browser: boolean; desktop: boolean; webSearch: { enabled: boolean; fetch: boolean; providers: string[] } }
   defaultVerifyCommand: string
   allowPublish: boolean
   swarm: { maxTasks: number; maxParallel: number; maxModelCalls: number; maxCostUsd: number | null; /** The most this VARA carries; older hosts do not say. */ most?: { tasks: number; parallel: number } }

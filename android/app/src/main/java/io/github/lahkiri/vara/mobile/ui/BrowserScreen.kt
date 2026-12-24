@@ -99,6 +99,8 @@ class BrowserActions(
     val open: (String?) -> Unit = {},
     val hands: (List<JSONObject>) -> Unit = {},
     val resize: (PageSize) -> Unit = {},
+    /** Pages as on a phone or as on a computer, until it is chosen again. */
+    val view: (String) -> Unit = {},
     val act: (JSONObject) -> Unit = {},
     val close: () -> Unit = {},
     val fetch: () -> Unit = {},
@@ -146,6 +148,7 @@ fun BrowserPane(b: BrowserUi, a: BrowserActions, computer: Boolean) {
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 20.dp, vertical = 14.dp)) {
                     if (s.unsandboxed) Text(stringResource(R.string.bw_unsandboxed), style = MaterialTheme.typography.bodySmall, color = Vara.colors.waiting, modifier = Modifier.padding(bottom = 8.dp))
                     Text(s.ask?.let { Md.isolate(it) } ?: stringResource(R.string.bw_agent_has_it), style = (if (s.ask != null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium).copy(textDirection = TextDirection.Content), color = if (s.ask != null) MaterialTheme.colorScheme.onSurface else Vara.colors.muted)
+                    ViewChoice(s, a, Modifier.fillMaxWidth().padding(top = 12.dp))
                     Button(onClick = { a.take(null) }, enabled = !b.busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.bw_take)) }
                 }
             }
@@ -241,6 +244,7 @@ fun BrowserHeld(b: BrowserUi, a: BrowserActions, talk: () -> Unit) {
         }
         Line()
         s?.ask?.let { Text(Md.isolate(it), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = Vara.colors.soft, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp)) }
+        if (s != null) ViewChoice(s, a, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp))
         Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { a.act(o("do" to "back")) }, enabled = open) { Icon(VIcons.Back, stringResource(R.string.bw_back), tint = Vara.colors.soft, modifier = Modifier.size(20.dp)) }
             IconButton(onClick = { keys?.toggle() }, enabled = open) { Icon(VIcons.Keyboard, stringResource(R.string.bw_keyboard), tint = Vara.colors.soft, modifier = Modifier.size(20.dp)) }
@@ -250,6 +254,18 @@ fun BrowserHeld(b: BrowserUi, a: BrowserActions, talk: () -> Unit) {
     }
     s?.dialog?.let { PageQuestion(it) { yes, text -> a.act(o("do" to "dialog", "accept" to yes, "text" to text)) } }
     s?.menu?.let { m -> VaraSheet({ a.act(o("do" to "choose", "id" to m.id, "n" to -1)) }) { PageMenu(m) { a.act(o("do" to "choose", "id" to m.id, "n" to it)) } } }
+}
+
+/** Phone or computer: which kind of page this is. The person's choice, the same whoever holds the browser. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ViewChoice(s: BrowserState, a: BrowserActions, modifier: Modifier) {
+    val now = s.view ?: return
+    SingleChoiceSegmentedButtonRow(modifier) {
+        listOf("phone" to R.string.bw_view_phone, "computer" to R.string.bw_view_computer).forEachIndexed { i, (v, label) ->
+            SegmentedButton(selected = now == v, onClick = { if (now != v) a.view(v) }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text(stringResource(label)) }
+        }
+    }
 }
 
 /** The address: the site's name while it is read, the whole of it while it is written. Always from left to right. */
@@ -262,7 +278,7 @@ private fun AddressField(url: String, modifier: Modifier, go: (String) -> Unit) 
     val label = stringResource(R.string.bw_address)
     Row(modifier.heightIn(min = 40.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
-            if (here) typed else TextFieldValue(WebRules.hostOf(url) ?: url.takeIf { it.startsWith("http") }.orEmpty()), { if (here) typed = it.copy(text = it.text.take(2000)) },
+            if (here) typed else TextFieldValue(WebRules.hostOf(url)?.removePrefix("www.") ?: url.takeIf { it.startsWith("http") }.orEmpty()), { if (here) typed = it.copy(text = it.text.take(2000)) },
             singleLine = true, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Ltr, textAlign = TextAlign.Left),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrect = false),
@@ -377,11 +393,12 @@ private fun LivePicture(b: BrowserUi, a: BrowserActions, modifier: Modifier, hel
     val density = LocalDensity.current.density
     var room by remember { mutableStateOf(IntSize.Zero) }
     val told = stringResource(if (held) R.string.bw_picture_yours else R.string.bw_picture, s?.page?.title?.ifBlank { null } ?: stringResource(R.string.bw_new_page))
+    var sent by remember(held) { mutableStateOf<PageSize?>(null) }
     if (held) LaunchedEffect(room, s?.status) {
         // Turning the phone and opening the keyboard pass through many sizes: the page is laid out for the last one.
         kotlinx.coroutines.delay(220)
         val want = PageSize((room.width / density).roundToInt(), (room.height / density).roundToInt(), density.toDouble().coerceIn(1.0, 3.0), true)
-        if (s?.status == "open" && want.width >= 200 && want.height >= 160 && (want.width != s.size.width || want.height != s.size.height)) a.resize(want)
+        if (s?.status == "open" && want.width >= 200 && want.height >= 160 && want != sent) { sent = want; a.resize(want) }
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         val ground = MaterialTheme.colorScheme.surfaceContainerLowest

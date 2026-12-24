@@ -1519,4 +1519,6 @@
     <string name="fx_touches_clean_browser">A browser that is signed in nowhere</string>
     <string name="fx_leaves_browser">What the agent types or presses there; sending, buying and deleting ask again</string>
     <string name="fx_undo_browser">Close the browser at any time</string>
+    <string name="bw_view_phone">Phone page</string>
+    <string name="bw_view_computer">Computer page</string>
 </resources>

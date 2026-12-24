@@ -22,6 +22,8 @@ data class BrowserState(
     val tabs: List<BrowserPage> = emptyList(),
     val active: Int = 0,
     val size: PageSize = PageSize(1280, 800, 1.0, false),
+    /** phone or computer: how pages are laid out, by the person's choice. Null where that VARA knows no choice. */
+    val view: String? = null,
     val dialog: PageDialog? = null,
     val menu: BrowserMenu? = null,
     /** A browser is being fetched there: how many of how many MB. */
@@ -47,6 +49,7 @@ data class BrowserState(
                 tabs = j.optJSONArray("tabs").objects().map { BrowserPage(it.optInt("id"), it.optString("title"), it.optString("url"), it.optBoolean("loading")) },
                 active = j.optInt("active"),
                 size = j.optJSONObject("size")?.let { PageSize(it.optInt("width", 1280), it.optInt("height", 800), it.optDouble("dpr", 1.0), it.optBoolean("mobile")) } ?: PageSize(1280, 800, 1.0, false),
+                view = j.str("view"),
                 dialog = j.optJSONObject("dialog")?.let { PageDialog(it.optString("type"), it.optString("message"), it.str("value")) },
                 menu = j.optJSONObject("menu")?.let { m -> BrowserMenu(m.optInt("id"), m.optDouble("x"), m.optDouble("y"), m.optJSONArray("options").objects().map { MenuOption(it.optInt("n"), it.optString("text"), it.optBoolean("on"), it.optBoolean("off")) }) },
                 fetching = j.optJSONObject("fetching")?.let { it.optLong("done") to it.optLong("total") },
@@ -93,13 +96,17 @@ interface BrowserDesk {
     fun open(url: String?): BrowserState
     fun control(hold: Boolean, size: PageSize? = null): BrowserState
     fun input(events: List<JSONObject>)
-    /** `do`: go, back, forward, reload, close, newTab, tab, closeTab, dialog, choose, copy. */
+    /** `do`: go, back, forward, reload, close, newTab, tab, closeTab, dialog, choose, copy, view (phone or computer), room. */
     fun act(what: JSONObject): Pair<BrowserState, String?>
     /** Fetch a browser for that machine, after the person said yes. */
     fun fetch(): BrowserState
 
     class NotOpen : IOException("no page is open")
 }
+
+/** The room the screen has for the page. It never takes the browser: told late, after it was given back, it does nothing. */
+fun room(size: PageSize) = o("do" to "room", "size" to o("width" to size.width, "height" to size.height, "dpr" to size.dpr, "mobile" to size.mobile))
+fun layout(view: String) = o("do" to "view", "view" to view)
 
 /** The browser behind a VARA's routes. What is typed goes into one request and is kept nowhere. */
 class HostDesk(session: String, private val call: (method: String, path: String, body: JSONObject?) -> String, private val get: (path: String) -> HttpURLConnection) : BrowserDesk {

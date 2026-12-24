@@ -32,6 +32,10 @@ class Prefs(context: Context) : HostConfig {
         get() = p.getBoolean("notifications", true)
         set(v) = p.edit().putBoolean("notifications", v).apply()
 
+    /** The browser's pages as on a phone or as on a computer: the person's choice. */
+    var browserView: String
+        get() = p.getString("browserView", "phone") ?: "phone"
+        set(v) { p.edit().putString("browserView", v).apply() }
     /** "system", "dark" or "light". */
     var theme: String
         get() = p.getString("theme", "system") ?: "system"

@@ -111,6 +111,7 @@ class LocalRuntime(private val ctx: Context, private val prefs: Prefs, private v
             PhoneDesk(
                 browser, { ctx.assets.open("browser/reader.js").bufferedReader().use { it.readText() } },
                 PageSize(minOf(c.screenWidthDp, c.screenHeightDp).coerceIn(320, 600), (maxOf(c.screenWidthDp, c.screenHeightDp) - 120).coerceIn(480, 1000), density.coerceIn(1.0, 2.0)),
+                chosen = { prefs.browserView }, choose = { prefs.browserView = it },
                 news = { e -> for (l in listeners) l(id, e) },
             ).also { it.taken = { handOver[id]?.let { aid -> decide(aid, true) } } }
         }

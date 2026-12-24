@@ -229,7 +229,7 @@ class AppModel(private val act: MainActivity) {
             val r = runCatching {
                 val refused = if (app.outbox.items().isNotEmpty()) app.flushOutbox() else emptyList()
                 val pending = JSONArray(c.call("GET", "/api/approvals"))
-                val list = JSONArray(c.call("GET", "/api/sessions"))
+                val list = JSONArray(c.call("GET", "/api/sessions?all=1"))
                 val h = JSONObject(c.call("GET", "/api/host"))
                 mirror.saveList(list)
                 Triple(pending, list, h) to (refused to c.base)

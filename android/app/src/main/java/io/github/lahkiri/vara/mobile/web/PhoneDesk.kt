@@ -18,6 +18,9 @@ class PhoneDesk(
     /** The page's size while the agent works alone: this phone's own screen. */
     private val home: PageSize = PageSize(412, 800, 2.0),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The person's choice of a phone's or a computer's pages, kept by the app. */
+    private val chosen: () -> String = { "phone" },
+    private val choose: (String) -> Unit = {},
     /** What the chat shows of it: open, who holds it, why the person is asked. Told only when one of these changed. */
     private val news: (JSONObject) -> Unit = {},
 ) : BrowserDesk {
@@ -41,7 +44,10 @@ class PhoneDesk(
     @Volatile private var person = false
     private var ask: String? = null
     private var opening = false
-    private var size = home
+    private var view = chosen()
+    /** The room the person's screen has for the page, while they hold it. */
+    private var room: PageSize? = null
+    private var size = fitting()
     private var menu: BrowserMenu? = null
     /** A date or colour field the person chose from: the app shows what the engine cannot. */
     private var field: Pair<Int, PageDialog>? = null
@@ -54,6 +60,14 @@ class PhoneDesk(
     @Volatile private var looked = 0L
     @Volatile private var used = clock()
     private var said = ""
+
+    /** The size of a page of the chosen kind in this room: the room never turns one kind into the other. */
+    private fun fitting(): PageSize {
+        val r = room
+        if (view != "computer") return r ?: home
+        val high = if (r != null) Math.round(DESK_WIDTH.toDouble() * r.height / r.width).toInt() else 800
+        return PageSize(DESK_WIDTH, high.coerceIn(480, 1600), 1.0, true)
+    }
 
     private fun changed(alsoFrames: Boolean = false) {
         val n = synchronized(lock) {
@@ -72,7 +86,7 @@ class PhoneDesk(
         val p = pages[active]
         BrowserState(
             rev, if (lacks != null) "missing" else if (opening) "opening" else if (p?.tab != null) "open" else "none", person, null, ask,
-            pages.values.map { BrowserPage(it.id, it.title, it.url, it.tab?.loading == true) }, active, size, p?.tab?.dialog ?: field?.second, menu, error = lacks ?: error, typing = typing,
+            pages.values.map { BrowserPage(it.id, it.title, it.url, it.tab?.loading == true) }, active, size, view, p?.tab?.dialog ?: field?.second, menu, error = lacks ?: error, typing = typing,
         )
     }
 
@@ -204,7 +218,8 @@ class PhoneDesk(
             error = null
             picture = null
             watched = null
-            size = home
+            room = null
+            size = fitting()
         }
         changed()
     }
@@ -217,7 +232,7 @@ class PhoneDesk(
 
     private fun resize(to: PageSize) {
         // The dots stay as they are: older engines keep the layout of the first ones.
-        val next = PageSize(to.width.coerceIn(240, 1600), to.height.coerceIn(240, 2400), home.dpr, true)
+        val next = PageSize(to.width.coerceIn(240, 1600), to.height.coerceIn(240, 2400), if (view == "computer") to.dpr else home.dpr, true)
         if (next == size) return
         size = next
         for (p in synchronized(lock) { pages.values.toList() }) p.tab?.let { t -> engine.size(p.place, next); t.resized() }
@@ -284,14 +299,14 @@ class PhoneDesk(
         if (hold) {
             take()
             hands.withLock {
-                size?.let(::resize)
+                size?.let { room = it; resize(fitting()) }
                 wake(true)
             }
         } else if (person) {
             hands.withLock {
-                pages[active]?.tab?.let { t -> if (t.dialog != null) runCatching { t.answer(false) } }
-                runCatching { resize(home) }
+                // The agent's again before anything is asked of the page: a page that is stuck cannot keep it.
                 synchronized(lock) { menu = null; field = null; typing = false; ask = null; person = false }
+                pages[active]?.tab?.let { t -> if (t.dialog != null) runCatching { t.answer(false) } }
             }
             used = clock()
             changed()
@@ -336,6 +351,9 @@ class PhoneDesk(
         when (val d = what.getString("do")) {
             "close" -> { close(); return told() to null }
             "tab" -> hands.withLock { show(what.getInt("tab")) }
+            "view" -> hands.withLock { view = if (what.getString("view") == "computer") "computer" else "phone"; choose(view); resize(fitting()) }
+            // Told late, after it was given back, it changes nothing and takes nothing.
+            "room" -> if (person) hands.withLock { val z = what.getJSONObject("size"); room = PageSize(z.getInt("width"), z.getInt("height"), z.optDouble("dpr", 1.0), true); resize(fitting()) }
             else -> hands.withLock {
                 if (d == "newTab") { if (!person) mine(); used = clock(); newPage(); return@withLock }
                 if (d == "go" && person && pages[active]?.tab == null) wake(true)
@@ -430,5 +448,6 @@ class PhoneDesk(
         const val ASKED_MS = 30 * 60_000L
         private const val LOOK_MS = 5_000L
         const val MAX_TABS = 8
+        private const val DESK_WIDTH = 1280
     }
 }

@@ -24,6 +24,7 @@ import { limitOf, runUsage } from '../core/budget.js'
 import { contextSettingsFor, modelNow } from '../config/providers.js'
 import { latestPlan } from '../tools/todo-tool.js'
 import { BrowserApi } from './browser-api.js'
+import { ownFolderOn } from '../core/own-folders.js'
 import type { Browsers } from '../browser/chats.js'
 import { findModel } from '../llm/registry.js'
 import { cleanTitle, expandMentions, withBlocks } from '../tui/mentions.js'
@@ -372,6 +373,7 @@ export class VaraHost {
     const c = live.session.config
     c.cwd = target.value
     delete c.startedIn
+    delete c.ownFolder
     delete c.instructions
     delete live.session.projectOff
     delete live.session.projectDeclined
@@ -1092,7 +1094,8 @@ export class VaraHost {
       auto,
       allowPublish: p.kind === 'owner' ? undefined : false,
     })
-    const session = createSession(parsed, cfg)
+    // Work in a project the owner opened stays in that project; only where chats have folders of their own do they get one.
+    const session = createSession(parsed, cfg, { ownFolder: ownFolderOn(cfg) && this.sameFolder(folder, this.opts.cwd) })
     if (wanted.customMode) session.config.customMode = wanted.customMode
     if (input.permissions && p.kind === 'owner') session.config.permissions = input.permissions as PermissionMode
     if (input.client) session.config.client = input.client

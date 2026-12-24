@@ -60,8 +60,9 @@ You have a real browser: the \`browser\` tool. It is on, now, in this chat${seen
 `
 
 /** A chat started in a home, root or system folder works in a folder of its own (security/wide-folders.ts). */
-function folderNote(startedIn: string | undefined): string {
+function folderNote(startedIn: string | undefined, own?: boolean): string {
   if (!startedIn) return ''
+  if (own) return `\n(This chat has this folder to itself. Other chats have theirs beside it in ${startedIn}: they are not yours to open or change from here; \`chat_read\` shows them where the owner allows it.)`
   return `\n(This chat was started in ${startedIn}, a home, root or system folder. VARA never works there, so this chat has a folder of its own: you cannot see or open the rest of the machine, and private files stay private. If the user wants a project, ask them to open its folder.)`
 }
 
@@ -165,7 +166,7 @@ ${publishBlock}
 ${platformBlock}
 
 # Working Directory
-${config.cwd}${folderNote(config.startedIn)}
+${config.cwd}${folderNote(config.startedIn, config.ownFolder)}
 
 # Language
 - Reply in the user's language (Arabic stays Arabic, English stays English). Be concise and concrete.
@@ -225,7 +226,7 @@ function conversationPrompt(session: Session, intent: 'chat' | 'question', opts:
   return `You are an engineering agent.
 ${whoBlock(session)}
 
-Working directory: ${config.cwd}${folderNote(config.startedIn)}
+Working directory: ${config.cwd}${folderNote(config.startedIn, config.ownFolder)}
 Platform: ${platformLine()}
 ${modeNote}
 ${opts.modeNote ? `${opts.modeNote}

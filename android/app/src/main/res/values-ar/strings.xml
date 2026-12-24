@@ -1540,4 +1540,6 @@
     <string name="fx_touches_clean_browser">متصفح غير مسجَّل في أي مكان</string>
     <string name="fx_leaves_browser">ما يكتبه الوكيل أو يضغطه هناك؛ والإرسال والشراء والحذف تسأل من جديد</string>
     <string name="fx_undo_browser">أغلق المتصفح في أي وقت</string>
+    <string name="bw_view_phone">صفحة هاتف</string>
+    <string name="bw_view_computer">صفحة حاسوب</string>
 </resources>
