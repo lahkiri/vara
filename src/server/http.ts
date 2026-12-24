@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { describedIn } from '../core/builtin-skills.js'
 import { parseClientHeader } from '../core/surfaces.js'
+import { gzipSync } from 'node:zlib'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
 import type { AddressInfo } from 'node:net'
@@ -18,6 +19,8 @@ import { pairingLink, type PairedDevices, type PairedDevice } from './paired.js'
 import type { StampedEvent, VaraHost } from './host.js'
 import { github, GithubProblem, type GithubAccount } from '../github/account.js'
 import type { Manager } from './manage.js'
+import type { Reach, ReachResult } from './reach.js'
+import { DEFAULT_SHARE_MINUTES } from './share.js'
 import { REPO_URL, VERSION } from '../version.js'
 import { uiAssets } from './ui-assets.js'
 import { MAX_ATTACHMENTS, MAX_GUEST_UPLOAD_BYTES, MAX_UPLOAD_BYTES, stagingDir } from '../core/attachments.js'
@@ -78,6 +81,8 @@ export interface ServerOptions {
    * is browsing with — which is 127.0.0.1 when they sit at the host itself, useless to a phone.
    */
   publicUrl?: () => string | undefined
+  /** Opens and closes the ways in while the host runs (Team). Absent: the host stays as it was started. */
+  reach?: () => Reach | undefined
   /**
    * Host names that reach this server THROUGH a public tunnel (the live array is read per request).
    * On those, the owner's token is refused — the owner acts from the host machine only — and rate
@@ -106,12 +111,17 @@ export interface ServerOptions {
 export interface RunningServer {
   port: number
   bind: string
+  /** Answer on one more address of this machine as well (one at a time), and stop doing so. */
+  listen(address: string): Promise<void>
+  unlisten(): Promise<void>
   close(): Promise<void>
 }
 
 export const newOwnerToken = (): string => randomBytes(32).toString('base64url')
 
 const MAX_BODY = 1_000_000
+/** A temporary link stays temporary: a day at most, however long the invite was asked for. */
+const MAX_LINK_MINUTES = 24 * 60
 /** plan, build or the name of a custom mode (validated against the config by the host). */
 const MODE_NAME = /^[a-z][a-z0-9_-]{0,29}$/
 const sha = (s: string): Buffer => createHash('sha256').update(s).digest()
@@ -183,6 +193,19 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       for (const close of deviceStreams.get(id) ?? []) close()
       deviceStreams.delete(id)
     }
+  }
+
+  /** The local network, opened by the owner after the host started (reach.ts). */
+  let second: { address: string; server: Server } | null = null
+
+  // The page is about a megabyte: compressed (once), less than half of that goes through a tunnel or to a phone.
+  const zips = new Map<string, { of: string | Buffer; body: Buffer }>()
+  const zipped = (name: string, body: string | Buffer): Buffer => {
+    const kept = zips.get(name)
+    if (kept?.of === body) return kept.body
+    const made = gzipSync(body)
+    zips.set(name, { of: body, body: made })
+    return made
   }
 
   const off = (feature: string): boolean => opts.disabled?.has(feature) ?? false
@@ -330,7 +353,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     res.setHeader('content-security-policy', `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src http://127.0.0.1:* http://localhost:*; connect-src 'self'; frame-ancestors ${frameAncestors ?? "'none'"}; base-uri 'none'`)
 
     // DNS rebinding: refuse any Host we did not expect.
-    if (!hostAllowed(req.headers.host, lan, extraHosts)) return json(res, 421, { error: 'unexpected host' })
+    if (!hostAllowed(req.headers.host, lan, second ? [...extraHosts, second.address] : extraHosts)) return json(res, 421, { error: 'unexpected host' })
 
     const url = new URL(req.url ?? '/', origin(req))
     // Android's HttpURLConnection cannot send PATCH: the app sends POST with `x-http-method-override: PATCH`.
@@ -364,12 +387,23 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const a = opts.assets?.[name] ?? uiAssets.files[name]
       if (!a) return json(res, 404, { error: 'not found' })
       // Revalidate every time: a new VARA version must never be paired with an old page.
-      res.writeHead(200, { 'content-type': a.type, 'cache-control': 'no-cache' })
-      return void res.end(a.body)
+      const zip = a.body.length > 2_000 && /javascript|css|svg|json|html/.test(a.type) && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))
+      const body = zip ? zipped(name, a.body) : a.body
+      res.writeHead(200, { 'content-type': a.type, 'cache-control': 'no-cache', vary: 'accept-encoding', ...(zip ? { 'content-encoding': 'gzip' } : {}), 'content-length': Buffer.byteLength(body) })
+      return void res.end(body)
     }
 
     /* ---- public API ---- */
     if (url.pathname === '/api/health') return json(res, 200, { ok: true, name: 'vara', version: VERSION })
+    // The page asks before it asks for a name: a link that cannot work says why at once.
+    if (url.pathname === '/api/join/check' && method === 'POST') {
+      if (off('team')) return json(res, 403, { error: OFF_MESSAGE })
+      if (joins.blocked(ip)) return json(res, 429, { error: 'too many attempts, try again later' })
+      const problem = host.access.inviteProblem(str((await readBody(req))['invite'], 200))
+      if (!problem) return json(res, 200, { ok: true })
+      joins.hit(ip)
+      return json(res, 400, problem)
+    }
     if (url.pathname === '/api/join' && method === 'POST') {
       if (off('team')) return json(res, 403, { error: OFF_MESSAGE })
       if (!joins.hit(ip)) return json(res, 429, { error: 'too many attempts, try again later' })
@@ -377,7 +411,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const result = host.access.redeem(str(body['invite'], 200), str(body['name'], 80))
       if ('error' in result) {
         failures.hit(ip)
-        return json(res, 400, { error: result.error })
+        return json(res, 400, result)
       }
       return json(res, 200, { accessToken: result.accessToken, guest: { id: result.guest.id, name: result.guest.name, grant: result.guest.grant } })
     }
@@ -716,6 +750,21 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       if (off('team')) return json(res, 403, { error: OFF_MESSAGE })
       if (p.kind !== 'owner') return json(res, 403, { error: 'only the owner can do that' })
       if (b === 'overview' && method === 'GET') return reply(await host.overview(p))
+      if (b === 'reach') {
+        const reach = opts.reach?.()
+        if (!reach) return json(res, 404, { error: 'not found' })
+        const say = (r: ReachResult): void => (r.ok ? json(res, 200, r.value) : json(res, r.status, { error: r.error, ...(r.code ? { code: r.code } : {}) }))
+        if (!c && method === 'GET') return json(res, 200, reach.status())
+        if (!c && method === 'POST') {
+          const body = await readBody(req)
+          if (body['where'] === 'lan') return say(await reach.openLan(str(body['address'], 40) || undefined))
+          const minutes = Number(body['minutes'])
+          if (body['where'] === 'public') return say(reach.openPublic(Number.isFinite(minutes) && minutes > 0 ? Math.min(Math.max(10, minutes), MAX_LINK_MINUTES) : DEFAULT_SHARE_MINUTES))
+          return json(res, 400, { error: 'where must be lan or public' })
+        }
+        if (c === 'lan' && method === 'DELETE') return say(await reach.closeLan())
+        if (c === 'public' && method === 'DELETE') return say(await reach.closePublic())
+      }
       if (b === 'invites' && method === 'GET') return json(res, 200, host.access.listInvites())
       if (b === 'invites' && method === 'POST') {
         const body = await readBody(req)
@@ -724,13 +773,20 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         const problem = grantProblem(body['grant'])
         if (problem) return json(res, 400, { error: problem })
         const grant = presetGrant(preset, sanitizeGrant(body['grant']))
-        const ttlMin = typeof body['ttlMinutes'] === 'number' && body['ttlMinutes'] > 0 ? Math.min(body['ttlMinutes'], 60 * 24 * 30) : 24 * 60
+        const via = body['via'] === 'lan' || body['via'] === 'public' ? body['via'] : undefined
+        const reach = opts.reach?.()
+        const base = reach?.base(via)
+        if (via && !base) return json(res, 409, { error: via === 'lan' ? 'this host is not open on the local network yet' : 'the public link is not open yet', code: via === 'lan' ? 'no_network' : 'no_link' })
+        const asked = typeof body['ttlMinutes'] === 'number' && body['ttlMinutes'] > 0 ? Math.min(body['ttlMinutes'], 60 * 24 * 30) : 24 * 60
+        // An invite on a temporary link says the truth about its end: it cannot outlive the link.
+        const ends = via === 'public' ? reach?.status().public.expiresAt : undefined
+        const ttlMin = ends ? Math.max(1, Math.min(asked, (Date.parse(ends) - Date.now()) / 60_000)) : asked
         const invite = host.access.createInvite(grant, {
           label: str(body['label'], 60),
           ttlMs: ttlMin * 60_000,
           maxUses: typeof body['maxUses'] === 'number' ? Math.max(1, Math.min(100, Math.floor(body['maxUses']))) : 1,
         })
-        const link = `${opts.publicUrl?.() ?? origin(req)}/join/${invite.token}`
+        const link = `${base ?? opts.publicUrl?.() ?? origin(req)}/join/${invite.token}`
         // The QR as rows of 1/0, so the phone app can draw it without a QR library of its own.
         return json(res, 200, { id: invite.id, expiresAt: invite.expiresAt, token: invite.token, link, qr: qrRows(link), grant })
       }
@@ -841,7 +897,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     req.on('close', finish)
   }
 
-  const server: Server = createServer((req, res) => {
+  const answer = (req: IncomingMessage, res: ServerResponse): void => {
     handler(req, res).catch((err: unknown) => {
       if (res.headersSent) return void res.end()
       if (err instanceof HttpError) return json(res, err.status, { error: err.message })
@@ -849,15 +905,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       opts.onError?.(err)
       json(res, 500, { error: 'internal error' })
     })
-  })
-  // SSE connections are long-lived: no request timeout on the server.
-  server.requestTimeout = 0
-  server.headersTimeout = 20_000
-
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(opts.port ?? 0, bind, resolve)
-  })
+  }
+  const open = async (at: number, address: string): Promise<Server> => {
+    const s = createServer(answer)
+    // SSE connections are long-lived: no request timeout on the server.
+    s.requestTimeout = 0
+    s.headersTimeout = 20_000
+    await new Promise<void>((resolve, reject) => {
+      s.once('error', reject)
+      s.listen(at, address, resolve)
+    })
+    return s
+  }
+  const shut = (s: Server): Promise<void> =>
+    new Promise((resolve) => {
+      s.closeAllConnections?.()
+      s.close(() => resolve())
+    })
+  const server = await open(opts.port ?? 0, bind)
   const port = (server.address() as AddressInfo).port
   // The only pages allowed to embed a preview.
   previews.setFrameAncestors([`http://127.0.0.1:${port}`, `http://localhost:${port}`])
@@ -866,12 +931,23 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   return {
     port,
     bind,
-    close: () =>
-      new Promise<void>((resolve) => {
-        clearInterval(sweeper)
-        server.closeAllConnections?.()
-        server.close(() => resolve())
-      }),
+    listen: async (address) => {
+      const next = await open(port, address)
+      const old = second
+      second = { address, server: next }
+      if (old) await shut(old.server)
+    },
+    unlisten: async () => {
+      const old = second
+      second = null
+      if (old) await shut(old.server)
+    },
+    close: async () => {
+      clearInterval(sweeper)
+      const other = second
+      second = null
+      await Promise.all([shut(server), ...(other ? [shut(other.server)] : [])])
+    },
   }
 }
 

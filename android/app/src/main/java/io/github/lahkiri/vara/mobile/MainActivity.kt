@@ -443,7 +443,15 @@ class MainActivity : ComponentActivity(), Nav {
                         HostPage.Agent -> HostAgentScreen(h.agentState(), h.agentActions(nav))
                         HostPage.Workspaces -> HostWorkspacesScreen(h.workspacesState(), h.workspacesActions(nav))
                         is HostPage.WorkspaceEdit -> HostWorkspaceEditScreen(h.workspaceEditState(pg.id), h.workspaceEditActions(pg.id, nav))
-                        HostPage.Team -> HostTeamScreen(h.teamState(), h.teamActions(nav))
+                        HostPage.Team -> {
+                            HostTeamScreen(h.teamState(), h.teamActions(nav))
+                            LaunchedEffect(h) {
+                                while (true) {
+                                    kotlinx.coroutines.delay(5_000)
+                                    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) h.refreshTeam()
+                                }
+                            }
+                        }
                         HostPage.InviteNew -> HostInviteScreen(h.inviteState(), h.inviteActions(nav))
                         HostPage.InviteReady -> HostInviteReadyScreen(h.inviteReadyState(), h.inviteReadyActions(nav))
                         is HostPage.GuestEdit -> HostGuestEditScreen(h.guestEditState(pg.id), h.guestEditActions(pg.id, nav))

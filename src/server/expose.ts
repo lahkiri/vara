@@ -39,6 +39,7 @@ export async function askExposure(input: NodeJS.ReadableStream = process.stdin, 
         '  2) On my network (LAN)             (phones and laptops on the same Wi-Fi / private network)',
         '  3) From anywhere by this server\'s IP  (a VPS: http://IP:PORT — open the port in the firewall)',
         '  4) A temporary public https link   (a tunnel; closes when you stop VARA)',
+        'One way at a time: the address of another choice stops answering.',
         '',
       ].join('\n'),
     )

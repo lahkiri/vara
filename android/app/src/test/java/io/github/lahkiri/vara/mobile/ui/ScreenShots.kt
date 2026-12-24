@@ -354,6 +354,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
         ),
         listOf(io.github.lahkiri.vara.mobile.HostInvite("i1", if (ar) "دعوة ليلى" else "For Layla", io.github.lahkiri.vara.mobile.presetGrant("participant"), "2026-12-22T10:00:00Z", 0, 1)),
         "claude-opus-5-5", listOf("claude-opus-5-5", "claude-haiku-5-5", "claude-sonnet-5-5"),
+        io.github.lahkiri.vara.mobile.HostReach(io.github.lahkiri.vara.mobile.HostWay("on", "http://192.168.1.20:7777"), io.github.lahkiri.vara.mobile.HostWay("on", "https://quiet-river-1234.trycloudflare.com", "2026-12-22T10:00:00Z", checked = true)),
     )
     private val hostSchedule = io.github.lahkiri.vara.mobile.HostSchedule(
         true, 10, 20, 5, true,
@@ -366,7 +367,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
     @Test fun hostWorkspaces() = shot { HostWorkspacesScreen(HostWorkspacesState(pc, hostWorkspaces), HostWorkspacesActions({}, {}, {})) }
     @Test fun hostWorkspaceEdit() = shot { HostWorkspaceEditScreen(HostWorkspaceEditState(pc, hostWorkspaces[0], false), HostWorkspaceEditActions({}, { _, _, _ -> }, {}, {})) }
     @Test fun hostTeam() = shot { HostTeamScreen(HostTeamState(pc, hostTeam), HostTeamActions({}, {}, {}, {}, {}, {})) }
-    @Test fun hostInviteNew() = shot { HostInviteScreen(HostInviteState(pc, hostTeam), HostInviteActions({}, { _, _, _, _, _ -> }, {})) }
+    @Test fun hostInviteNew() = shot { HostInviteScreen(HostInviteState(pc, hostTeam), HostInviteActions({}, { _, _, _, _, _, _ -> }, {})) }
     @Test fun hostGuestEdit() = shot { HostGuestEditScreen(HostGuestEditState(pc, hostTeam.guests[0], hostTeam.models, hostTeam.currentModel), HostGuestEditActions({}, {}, {})) }
     @Test fun hostInviteReady() = shot {
         val qr = listOf(
@@ -377,7 +378,7 @@ class ScreenShots(private val lang: String, private val dark: Boolean) {
             "1011101001011011101", "1000001001001000001", "1111111010101111111",
         )
         HostInviteReadyScreen(
-            HostInviteReadyState(pc, io.github.lahkiri.vara.mobile.HostCreatedInvite("i9", "2026-12-22T10:00:00Z", "http://192.168.1.20:7777/#join=abc123", qr, io.github.lahkiri.vara.mobile.presetGrant("participant"))),
+            HostInviteReadyState(pc, io.github.lahkiri.vara.mobile.HostCreatedInvite("i9", "2026-12-22T10:00:00Z", "https://quiet-river-1234.trycloudflare.com/join/abc123", qr, io.github.lahkiri.vara.mobile.presetGrant("participant"), "public", true)),
             HostInviteReadyActions({}, {}, {}),
         )
     }

@@ -406,7 +406,7 @@ function Shell({
       {me.role === 'owner' && me.share ? (
         <div className="topnote topnote-wait" role="alert">
           <strong>{t('share_live')}</strong> <span dir="ltr">{me.share.url}</span>
-          {me.share.expiresAt ? <span> · {t('share_until', { t: new Date(me.share.expiresAt).toLocaleTimeString() })}</span> : null}
+          {me.share.expiresAt ? <span> · {t('share_until', { t: new Date(me.share.expiresAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) })}</span> : null}
           <span> — {t('share_risk')}</span>
         </div>
       ) : null}
@@ -416,11 +416,11 @@ function Shell({
         onRoute={setRoute}
         navOpen={navOpen}
         sessionsLoaded={sessionsLoaded}
-        nav={({ onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} route={route} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, recent: folder.recent, onPick: pickHere, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
+        nav={({ onSplit }) => <Sidebar me={me} host={me.host} sessions={sessions} loaded={sessionsLoaded} route={route} onRoute={setRoute} onSignOut={signOut} open={navOpen} onClose={() => setNavOpen(false)} onPalette={() => setPalette(true)} scopeAll={scopeAll} onScope={setScopeAll} onSplit={onSplit} {...(owner && me.features?.workspaces !== false ? { workspaces, workspace, onWorkspace: setWorkspace, onWorkspacesChanged: () => (reloadWorkspaces(), reloadSessions()) } : {})} {...(owner && folder && me.features?.folder !== false ? { folder: folder.current, recent: folder.recent, onPick: pickHere, onFolder: () => (loadFolder(), setPickFolder(true)) } : {})} />}
         renderSession={(id, role) => <SessionPage key={id} id={id} role={role} me={me} models={models} onChanged={reloadSessions} onToggleSidebar={toggle} go={setRoute} />}
         page={
           <>
-            {route.page === 'home' ? <Home me={me} models={models} sessions={sessions} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} {...(owner && folder && me.features?.folder !== false ? { place: { ...folder, pick: pickHere, more: () => setPickFolder(true) } } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
+            {route.page === 'home' ? <Home me={me} models={models} sessions={sessions} loaded={sessionsLoaded} commands={globals} go={setRoute} {...(owner && workspace ? { workspace: workspaces.find((w) => w.id === workspace) } : {})} {...(owner && folder && me.features?.folder !== false ? { place: { ...folder, pick: pickHere, more: () => setPickFolder(true) } } : {})} onOpen={(id) => (reloadSessions(), open(id))} onToggleSidebar={toggle} /> : null}
             {route.page === 'settings' ? <Settings me={me} models={models} onOpenSession={open} tab={route.tab ?? (owner ? 'models' : 'look')} onTab={(tab) => setRoute({ page: 'settings', tab })} theme={theme} onTheme={setTheme} onToggleSidebar={toggle} /> : null}
           </>
         }

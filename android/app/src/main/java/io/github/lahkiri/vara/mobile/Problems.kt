@@ -46,6 +46,12 @@ object Problems {
         "working" to (R.string.pb_working to R.string.pb_working_h),
         "too_large" to (R.string.pb_too_large to null),
         "invalid" to (R.string.pb_invalid to null),
+        "too_many" to (R.string.pb_too_many to R.string.pb_too_many_h),
+        "invite_unknown" to (R.string.pb_invite_unknown to R.string.pb_invite_unknown_h),
+        "invite_used" to (R.string.pb_invite_used to R.string.pb_invite_used_h),
+        "invite_expired" to (R.string.pb_invite_expired to R.string.pb_invite_expired_h),
+        "no_network" to (R.string.pb_no_network to R.string.pb_no_network_h),
+        "no_link" to (R.string.pb_no_link to R.string.pb_no_link_h),
         "unknown" to (R.string.pb_unknown to null),
         "offline" to (R.string.pb_offline to R.string.pb_offline_h),
     )
@@ -59,6 +65,7 @@ object Problems {
         404, 410 -> "gone"
         409 -> "working"
         413 -> "too_large"
+        429 -> "too_many"
         400, 415, 422 -> "invalid"
         else -> "unknown"
     }

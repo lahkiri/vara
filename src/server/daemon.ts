@@ -129,7 +129,7 @@ export function parseServeSettings(args: string[], env: Env, opts: { daemon: boo
     warnings.push(
       `listening on ${bind}: anyone who can reach port ${port} can try to log in. The owner token is required, but this is plain HTTP — put a TLS reverse proxy in front (docs/DEPLOYMENT.md), bind to 127.0.0.1 behind it, or publish the port only to a network you trust.`,
     )
-    if (!publicHost) warnings.push('no --public-host: browsers must reach this host by an IP address on a private network (a domain name is refused until you set --public-host).')
+    if (!publicHost) warnings.push('no --public-host: open this host by its IP address (a domain name is refused until you set --public-host).')
   }
   if (publicHost && !trustProxy) warnings.push('--public-host without --trust-proxy: behind a reverse proxy every visitor looks like the proxy, so failed logins are counted together. Add --trust-proxy once your proxy sets X-Forwarded-For.')
   if (trustProxy && !isLoopback(bind)) warnings.push('--trust-proxy on a public bind: X-Forwarded-For can be forged by anyone who reaches the port directly. Only use it when the proxy is the ONLY way in (bind 127.0.0.1, or a firewall).')

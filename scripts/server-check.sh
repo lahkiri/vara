@@ -101,6 +101,8 @@ if [ "$1" = systemd ]; then
   # The package has just started nginx with its own page: let that one go before ours takes the ports.
   sudo systemctl stop nginx; sleep 3
   sudo nginx -t
+  # GitHub's machine may keep a proxy of its own on 127.0.0.2:443, which leaves no room for "every address": take 127.0.0.1.
+  sudo sed -i -E 's/listen (80|443)/listen 127.0.0.1:\1/' /etc/nginx/conf.d/vara.conf
   sudo systemctl start nginx || { sudo journalctl -u nginx -n 20 --no-pager; sudo ss -ltnp | grep -E ':(80|443) '; exit 1; }
   behind nginx
   sudo systemctl stop nginx
@@ -108,7 +110,7 @@ if [ "$1" = systemd ]; then
   step 'Caddy'
   curl -fsSL 'https://caddyserver.com/api/download?os=linux&arch=amd64' -o /tmp/caddy && chmod +x /tmp/caddy
   # Its own certificate: this name is not ours to ask Let's Encrypt for.
-  (printf '{\n\tlocal_certs\n}\n'; cat deploy/Caddyfile) > /tmp/Caddyfile
+  (printf '{\n\tlocal_certs\n\tdefault_bind 127.0.0.1\n}\n'; cat deploy/Caddyfile) > /tmp/Caddyfile
   sudo /tmp/caddy start --config /tmp/Caddyfile --adapter caddyfile >/tmp/caddy.log 2>&1 || { cat /tmp/caddy.log; exit 1; }
   sleep 4
   behind Caddy

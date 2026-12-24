@@ -130,12 +130,12 @@ describe('invites and guests', () => {
 
     const inv2 = store.createInvite(presetGrant('viewer'), { ttlMs: 1_000 })
     now += 2_000
-    expect(store.redeem(inv2.token, 'late')).toEqual({ error: 'this invite has expired' })
+    expect(store.redeem(inv2.token, 'late')).toMatchObject({ error: 'this invite has expired' })
 
     const inv3 = store.createInvite(presetGrant('viewer'))
     store.revokeInvite(inv3.id)
-    expect(store.redeem(inv3.token, 'x')).toEqual({ error: 'invalid invite' })
-    expect(store.redeem('not-a-token', 'x')).toEqual({ error: 'invalid invite' })
+    expect(store.redeem(inv3.token, 'x')).toMatchObject({ error: 'invalid invite' })
+    expect(store.redeem('not-a-token', 'x')).toMatchObject({ error: 'invalid invite' })
   })
 
   it('revoking a guest or editing their grant takes effect immediately, even from another process', () => {

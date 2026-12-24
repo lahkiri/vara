@@ -331,6 +331,9 @@ export interface Overview {
   sessions: SessionSummary[]
 }
 
+/** How people reach this host now (GET /api/admin/reach). */
+export type ReachStatus = import('../../src/core/reach-status').ReachStatus
+
 export interface CreatedInvite {
   id: string
   expiresAt: string

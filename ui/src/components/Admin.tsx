@@ -1,13 +1,13 @@
 import { ErrorNote } from './ErrorNote'
 import qrcode from 'qrcode-generator'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { usePolling } from '../hooks'
 import { useT } from '../i18n'
 import { formatCost, relativeTime, until } from '../transcript'
-import type { CreatedInvite, Grant, GuestRecord, GuestRow, InviteRecord, ModelsInfo, Overview } from '../types'
+import type { CreatedInvite, Grant, GuestRecord, GuestRow, InviteRecord, ModelsInfo, Overview, ReachStatus } from '../types'
 import { nameOf } from '../status'
-import { Page, Part, Seg } from './rows'
+import { Page, Part, Row, Seg } from './rows'
 import { Button, CopyButton, Dialog, Field, Icon, Switch } from './ui'
 import { Picker } from './Picker'
 
@@ -102,6 +102,21 @@ function GrantForm({ grant, onChange, models }: { grant: Grant; onChange: (g: Gr
   )
 }
 
+type Where = 'lan' | 'public'
+const mb = (bytes: number): number => Math.round(bytes / 1_000_000)
+
+/** Open the way the guest will come by, and wait until it answers. A temporary link takes up to a minute. */
+export async function openReach(where: Where, minutes: number, onStep?: (s: ReachStatus) => void, waitMs = 1500): Promise<ReachStatus> {
+  let s = await api<ReachStatus>('POST', '/api/admin/reach', { where, ...(where === 'public' ? { minutes } : {}) })
+  while (where === 'public' && s.public.state === 'opening') {
+    onStep?.(s)
+    await new Promise((r) => setTimeout(r, waitMs))
+    s = await api<ReachStatus>('GET', '/api/admin/reach')
+  }
+  if (s[where].state !== 'on') throw new ApiError(502, s.public.error ?? '', s.public.code ?? 'no_link')
+  return s
+}
+
 function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | null; onClose: () => void; onCreated: () => void }) {
   const t = useT()
   const [preset, setPreset] = useState<'viewer' | 'participant' | 'collaborator'>('collaborator')
@@ -111,7 +126,16 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
   const [uses, setUses] = useState(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const [created, setCreated] = useState<CreatedInvite | null>(null)
+  const [created, setCreated] = useState<(CreatedInvite & { via?: Where; checked?: boolean; slow?: boolean }) | null>(null)
+  const [reach, setReach] = useState<ReachStatus | null>(null)
+  const [chosen, setWhere] = useState<Where | null>(null)
+  useEffect(() => void api<ReachStatus>('GET', '/api/admin/reach').then(setReach).catch(() => {}), [])
+  const [step, setStep] = useState<ReachStatus | null>(null)
+  const where: Where = chosen ?? (reach?.public.state === 'on' ? 'public' : 'lan')
+
+  // A temporary link lives a day at most, and so does an invite on it.
+  const temporary = !!reach && where === 'public' && !reach.public.fixed
+  const works = temporary ? Math.min(hours, 24) : hours
 
   const pick = (p: typeof preset): void => {
     setPreset(p)
@@ -121,13 +145,15 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
     setBusy(true)
     setError(null)
     try {
-      const inv = await api<CreatedInvite>('POST', '/api/admin/invites', { preset, label, ttlMinutes: hours * 60, maxUses: uses, grant: grantOverrides(PRESET_GRANTS[preset], grant) })
-      setCreated(inv)
+      const open = reach ? await openReach(where, works * 60, setStep) : null
+      const inv = await api<CreatedInvite>('POST', '/api/admin/invites', { preset, label, ttlMinutes: works * 60, maxUses: uses, grant: grantOverrides(PRESET_GRANTS[preset], grant), ...(open ? { via: where } : {}) })
+      setCreated({ ...inv, ...(open ? { via: where, checked: !!open.public.checked || !!open.public.fixed, slow: !!open.public.slow } : {}) })
       onCreated()
     } catch (e) {
       setError(e)
     } finally {
       setBusy(false)
+      setStep(null)
     }
   }
 
@@ -143,7 +169,10 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
               <CopyButton text={created.link} label={t('copyLink')} />
             </div>
             {/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(created.link) ? <div className="note-inline wait" role="alert"><Icon name="alert" size={18} /> {t('loopbackHint')}</div> : null}
-            <p className="wait">{t('inviteOnce')}</p>
+            {created.via === 'public' ? <p className={created.checked ? 't2' : 'wait'}>{t(created.checked ? 'rc_checked' : 'rc_unchecked')}</p> : null}
+            {created.via === 'lan' ? <p className="t2">{t('rc_firewall')}</p> : null}
+            {created.via === 'public' && created.slow ? <p className="wait">{t('rc_slow')}</p> : null}
+            <p className="wait">{t('inviteOnce')} {t('rc_ends', { t: until(created.expiresAt) })}</p>
           </div>
         </div>
         <div className="dialog-foot">
@@ -165,20 +194,35 @@ function InviteDialog({ models, onClose, onCreated }: { models: ModelsInfo | nul
           </button>
         ))}
       </div>
+      {reach ? (
+        <Field label={t('rc_where')}>
+          <div className="g3" role="radiogroup" aria-label={t('rc_where')}>
+            {(['lan', 'public'] as const).filter((w) => reach[w].state !== 'unavailable').map((w) => (
+              <button key={w} type="button" role="radio" aria-checked={where === w} className={`pc${where === w ? ' on' : ''}`} disabled={busy} onClick={() => setWhere(w)}>
+                <b>{t(w === 'lan' ? 'rc_lan' : 'rc_public')}</b>
+                <span className="t3">{t(w === 'lan' ? 'rc_lanHelp' : 'rc_publicHelp')}</span>
+              </button>
+            ))}
+          </div>
+          {where === 'public' && reach.public.needsMb ? <p className="t3">{t('rc_needs', { n: reach.public.needsMb })}</p> : null}
+        </Field>
+      ) : null}
       <Field label={t('label')}>
         <input value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} dir="auto" />
       </Field>
       <div className="two">
         <Field label={t('te_works')}>
-          <Seg value={String(hours)} label={t('te_works')} options={[{ value: '24', label: t('te_day') }, { value: '72', label: t('te_days') }, { value: '168', label: t('te_week') }]} onChange={(v) => setHours(Number(v))} />
+          <Seg value={String(works)} label={t('te_works')} options={[{ value: '24', label: t('te_day') }, ...(temporary ? [] : [{ value: '72', label: t('te_days') }, { value: '168', label: t('te_week') }])]} onChange={(v) => setHours(Number(v))} />
         </Field>
         <Field label={t('uses')}>
           <input type="number" min={1} max={100} value={uses} onChange={(e) => setUses(Math.max(1, Number(e.target.value) || 1))} />
         </Field>
       </div>
       <GrantForm grant={grant} onChange={setGrant} models={models} />
-      <ErrorNote error={error} />
       <div className="dialog-foot">
+        {/* Beside the button: the form is longer than the window. */}
+        {error ? <div className="grow"><ErrorNote error={error} /></div> : null}
+        {busy && step ? <p className="t2 grow" role="status">{step.public.download ? t('rc_fetching', { a: mb(step.public.download.done), b: mb(step.public.download.total) }) : t('rc_opening')}</p> : null}
         <Button kind="ghost" onClick={onClose}>
           {t('cancel')}
         </Button>
@@ -225,6 +269,7 @@ export function TeamPage({ models, onOpenSession }: { models: ModelsInfo | null;
   const [overview, setOverview] = useState<Overview | null>(null)
   const [records, setRecords] = useState<GuestRecord[]>([])
   const [invites, setInvites] = useState<InviteRecord[]>([])
+  const [reach, setReach] = useState<ReachStatus | null>(null)
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<GuestRecord | null>(null)
   const [sure, setSure] = useState<string | null>(null)
@@ -234,8 +279,10 @@ export function TeamPage({ models, onOpenSession }: { models: ModelsInfo | null;
     Promise.all([api<Overview>('GET', '/api/admin/overview'), api<GuestRecord[]>('GET', '/api/admin/guests'), api<InviteRecord[]>('GET', '/api/admin/invites')])
       .then(([o, g, i]) => (setOverview(o), setRecords(g), setInvites(i), setError(null)))
       .catch((e: unknown) => setError(e))
+    api<ReachStatus>('GET', '/api/admin/reach').then(setReach).catch(() => setReach(null))
   }, [])
   usePolling(load, 5000)
+  const ways = reach ? (['lan', 'public'] as const).filter((w) => reach[w].state === 'on' || reach[w].state === 'opening') : []
 
   const guests: GuestRow[] = (overview?.guests ?? []).filter((g) => !g.revoked)
   const openInvites = invites.filter((i) => !i.revoked && i.uses < i.maxUses && Date.parse(i.expiresAt) > Date.now())
@@ -273,6 +320,28 @@ export function TeamPage({ models, onOpenSession }: { models: ModelsInfo | null;
           </div>
         ) : null}
       </Part>
+      {reach ? (
+        <Part title={t('rc_title')} about={ways.length ? undefined : t('rc_closed')}>
+          {ways.length ? (
+            <>
+              {ways.map((w) => (
+                <Row
+                  key={w}
+                  label={t(w === 'lan' ? 'rc_onLan' : 'rc_onPublic')}
+                  help={
+                    <>
+                      <span className="mono" dir="ltr" style={{ overflowWrap: 'anywhere' }}>{reach[w].url ?? '…'}</span>
+                      <div>{reach[w].fixed ? t('rc_fixed') : w === 'public' && reach.public.slow ? t('rc_slow') : w === 'public' && reach.public.expiresAt ? t('rc_until', { t: until(reach.public.expiresAt) }) : null}</div>
+                    </>
+                  }
+                >
+                  {reach[w].fixed ? null : <button className="link bad" onClick={() => void api('DELETE', `/api/admin/reach/${w}`).then(load).catch(load)}>{t('rc_close')}</button>}
+                </Row>
+              ))}
+            </>
+          ) : null}
+        </Part>
+      ) : null}
       <Part title={t('te_invites')} about={openInvites.length ? undefined : t('noInvites')}>
         {openInvites.length ? (
           <table className="tb c">

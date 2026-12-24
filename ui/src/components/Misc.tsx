@@ -1,9 +1,9 @@
 import { hostMeta, rememberDevice } from './Simple'
 import { ErrorNote } from './ErrorNote'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ApiError, api, auth } from '../api'
 import { useT } from '../i18n'
-import { Button, Field } from './ui'
+import { Button, Field, Icon } from './ui'
 import { LogoMark } from './Logo'
 
 /** The secret in what a person pasted: the whole link, the part after #, or the code alone. Exported for tests. */
@@ -57,12 +57,28 @@ export function SignIn({ onIn, aim }: { onIn: () => void; /** The address points
   )
 }
 
+const own = (e: unknown): boolean => !!e && (e as { own?: boolean }).own === true
+
 /** /join/<token>: pick a name and enter. */
 export function Join({ invite, onJoined }: { invite: string; onJoined: () => void }) {
   const t = useT()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  // Asked before the name: an invite that cannot work says why at once, instead of after the person typed.
+  const [check, setCheck] = useState<'asking' | 'good' | 'bad'>('asking')
+  const refused = (e: unknown): void => {
+    const code = e instanceof ApiError ? e.code : 'unknown'
+    // 127.0.0.1 is whatever device the link is opened on: a guest who runs VARA too lands on their own.
+    const own = code === 'invite_unknown' && /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)
+    setError(own ? { own } : e)
+    if (code.startsWith('invite_') || code === 'off_here') setCheck('bad')
+  }
+  useEffect(() => {
+    api('POST', '/api/join/check', { invite }, { anonymous: true })
+      .catch((e: unknown) => void (e instanceof ApiError && e.code !== 'offline' && refused(e)))
+      .finally(() => setCheck((c) => (c === 'bad' ? c : 'good')))
+  }, [invite])
   const submit = async (): Promise<void> => {
     setBusy(true)
     setError(null)
@@ -72,7 +88,7 @@ export function Join({ invite, onJoined }: { invite: string; onJoined: () => voi
       history.replaceState(null, '', '/')
       onJoined()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t('join_failed'))
+      refused(e)
     } finally {
       setBusy(false)
     }
@@ -87,15 +103,27 @@ export function Join({ invite, onJoined }: { invite: string; onJoined: () => voi
         }}
       >
         <LogoMark size={48} />
-        <h1>{t('join_title')}</h1>
-        <p className="t2">{t('join_body')}</p>
-        <Field label={t('join_name')}>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus dir="auto" autoComplete="nickname" />
-        </Field>
-        <ErrorNote error={error} />
-        <Button type="submit" kind="primary" disabled={busy}>
-          {t('join_button')}
-        </Button>
+        <h1>{t(check === 'bad' ? 'join_failed' : 'join_title')}</h1>
+        {check === 'asking' ? <p className="t2" role="status">{t('join_checking')}</p> : null}
+        {check === 'good' ? (
+          <>
+            <p className="t2">{t('join_body')}</p>
+            <Field label={t('join_name')}>
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus dir="auto" autoComplete="nickname" />
+            </Field>
+          </>
+        ) : null}
+        {own(error) ? (
+          <div className="err" role="alert">
+            <Icon name="alert" size={16} />
+            <div className="err-body"><strong>{t('join_own_device')}</strong><p>{t('join_own_device_h')}</p></div>
+          </div>
+        ) : <ErrorNote error={error} />}
+        {check === 'good' ? (
+          <Button type="submit" kind="primary" disabled={busy}>
+            {t('join_button')}
+          </Button>
+        ) : null}
       </form>
     </div>
   )
