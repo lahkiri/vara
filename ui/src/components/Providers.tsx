@@ -7,7 +7,9 @@ import type { CostView, ModelRow, ProblemCode, PresetRow, ProviderRow, Providers
 import { Page, Part, Row, Rows, Seg, Toggle } from './rows'
 import { describe, ErrorNote } from './ErrorNote'
 import { useAct, useToast } from './toast'
-import { Button, Dialog, Field, Icon, Menu, MenuItem, Switch } from './ui'
+import { Button, Dialog, Field, Icon, Menu, MenuItem, Switch, CopyButton } from './ui'
+import { OpenCodeAccounts, OpenCodeStart } from './OpenCode'
+import { CHATGPT_USAGE, SignInDialog } from './SignIn'
 import { Picker, type PickerOption } from './Picker'
 
 const BASE = '/api/manage/providers'
@@ -65,6 +67,12 @@ function ContextDialog({ provider, model, onClose, onSaved }: { provider: string
   )
 }
 
+/** What signing in with ChatGPT means here, in the words OpenAI asks programs to use. */
+export function ChatGptAbout() {
+  const t = useT()
+  return <p className="t2">{t('si_chatgptAbout')} <a className="link" href={CHATGPT_USAGE} target="_blank" rel="noreferrer noopener">{t('si_usage')}</a></p>
+}
+
 export function AddProviderDialog({ state, initialKey, onClose, onAdded }: { state: ProvidersState; /** Typed already, for a service that turned out not to be its own: the form opens on a custom address. */ initialKey?: string; onClose: () => void; onAdded: (s: ProvidersState, name: string) => void }) {
   const t = useT()
   const [asking, setAsking] = useState(false)
@@ -75,6 +83,10 @@ export function AddProviderDialog({ state, initialKey, onClose, onAdded }: { sta
   const [type, setType] = useState<'openai' | 'anthropic'>('openai')
   const [url, setUrl] = useState('')
   const [keyless, setKeyless] = useState(false)
+  /** The provider signs people in with OAuth instead of giving out keys. */
+  const [oauth, setOauth] = useState(false)
+  const [own, setOwn] = useState({ authorizeUrl: '', tokenUrl: '', clientId: '', clientSecret: '', scope: '' })
+  const [signing, setSigning] = useState<Record<string, unknown> | null>(null)
 
   const [model, setModel] = useState('')
   const [error, setError] = useState<unknown>(null)
@@ -109,8 +121,16 @@ export function AddProviderDialog({ state, initialKey, onClose, onAdded }: { sta
   }
   /** The same key as a service of its own: only the address is left to fill in. */
   const asOwn = (): void => (setTab('custom'), setError(null))
-  const needsKey = tab === 'preset' ? pick && !pick.keyless : !keyless
-  const ready = tab === 'preset' ? !!pick : name.trim() && /^https?:\/\//i.test(url.trim())
+  const needsKey = tab === 'preset' ? pick && !pick.keyless && pick.signIn !== 'chatgpt' : !keyless && !oauth
+  const web = (u: string): boolean => /^https:\/\//i.test(u.trim())
+  /** A sign-in ends with the provider in the list: what the page shows is read again. */
+  const signedInTo = (added: string): void => void api<ProvidersState>('GET', BASE).then((r) => (onAdded(r, added), toast(t('p_added'), 'ok'), onClose()), setError)
+  const ready = tab === 'preset' ? !!pick : name.trim() && /^https?:\/\//i.test(url.trim()) && (!oauth || (web(own.authorizeUrl) && web(own.tokenUrl) && own.clientId.trim()))
+  if (signing) {
+    const what = String(signing['what'])
+    const added = what === 'own' ? name.trim().toLowerCase() : what
+    return <SignInDialog title={what === 'chatgpt' ? t('si_chatgpt') : t('oc_signInTo', { p: about ?? added })} about={what === 'chatgpt' ? <ChatGptAbout /> : <p>{t(what === 'openrouter' ? 'si_openrouterAbout' : 'si_ownAbout')}</p>} action={what === 'chatgpt' ? t('si_chatgptGo') : t('si_begin')} body={signing} onDone={() => signedInTo(added)} onClose={() => setSigning(null)} />
+  }
   return (
     <Dialog title={t('p_add')} onClose={onClose} wide>
       <Seg value={tab} label={t('p_add')} options={[{ value: 'preset', label: t('p_presets') }, { value: 'custom', label: t('p_custom') }]} onChange={(v) => (setTab(v), setError(null))} />
@@ -136,10 +156,25 @@ export function AddProviderDialog({ state, initialKey, onClose, onAdded }: { sta
           <Field label={t('p_baseUrl')}>
             <input value={url} onChange={(e) => setUrl(e.target.value)} dir="ltr" placeholder="https://api.example.com/v1" />
           </Field>
-          <Switch checked={keyless} onChange={setKeyless} label={t('p_keyless')} />
+          <Switch checked={keyless} onChange={(v) => (setKeyless(v), v && setOauth(false))} label={t('p_keyless')} />
+          <Switch checked={oauth} onChange={(v) => (setOauth(v), v && setKeyless(false))} label={t('si_ownOn')} />
+          {oauth ? (
+            <>
+              <p className="t3">{t('si_ownHelp')} <code dir="ltr">http://127.0.0.1:17455/callback</code> <CopyButton text="http://127.0.0.1:17455/callback" /></p>
+              <Field label={t('si_authorize')}><input value={own.authorizeUrl} onChange={(e) => setOwn({ ...own, authorizeUrl: e.target.value })} dir="ltr" placeholder="https://example.com/oauth/authorize" /></Field>
+              <Field label={t('si_token')}><input value={own.tokenUrl} onChange={(e) => setOwn({ ...own, tokenUrl: e.target.value })} dir="ltr" placeholder="https://example.com/oauth/token" /></Field>
+              <div className="two">
+                <Field label={t('si_client')}><input value={own.clientId} onChange={(e) => setOwn({ ...own, clientId: e.target.value })} dir="ltr" autoComplete="off" /></Field>
+                <Field label={t('si_secret')}><input type="password" value={own.clientSecret} onChange={(e) => setOwn({ ...own, clientSecret: e.target.value })} dir="ltr" autoComplete="off" /></Field>
+              </div>
+              <Field label={t('si_scope')}><input value={own.scope} onChange={(e) => setOwn({ ...own, scope: e.target.value })} dir="ltr" placeholder="models offline_access" /></Field>
+            </>
+          ) : null}
           {again ? <p className="t3" role="status">{t('p_again', { p: again.label })}</p> : null}
         </>
       )}
+      {tab === 'preset' && pick?.name === 'opencode' ? <OpenCodeStart label={t('oc_use')} onAdded={() => signedInTo('opencode')} /> : null}
+      {tab === 'preset' && pick?.signIn === 'chatgpt' ? <ChatGptAbout /> : null}
       {needsKey ? (
         <Field label={t('p_keyLabel')} hint={t('p_keyHint')}>
           <input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" placeholder={t('p_keyPlaceholder')} />
@@ -169,9 +204,18 @@ export function AddProviderDialog({ state, initialKey, onClose, onAdded }: { sta
         <Button kind="ghost" onClick={onClose}>
           {t('cancel')}
         </Button>
-        <Button kind="primary" onClick={() => void submit(!(needsKey && !key.trim()))} disabled={!ready || asking}>
-          {asking ? t('p_checking') : t(needsKey && !key.trim() ? 'p_add' : 'p_check')}
-        </Button>
+        {tab === 'preset' && pick?.name === 'opencode' ? null : tab === 'preset' && pick?.signIn === 'chatgpt' ? (
+          <Button kind="primary" onClick={() => setSigning({ what: 'chatgpt', use: false })}>{t('si_chatgptGo')}</Button>
+        ) : tab === 'custom' && oauth ? (
+          <Button kind="primary" disabled={!ready} onClick={() => setSigning({ what: 'own', own: { name: name.trim().toLowerCase(), type, baseUrl: url.trim(), ...own } })}>{t('si_begin')}</Button>
+        ) : (
+          <>
+            {tab === 'preset' && pick?.signIn === 'openrouter' ? <Button onClick={() => setSigning({ what: 'openrouter' })}>{t('si_instead')}</Button> : null}
+            <Button kind="primary" onClick={() => void submit(!(needsKey && !key.trim()))} disabled={!ready || asking}>
+              {asking ? t('p_checking') : t(needsKey && !key.trim() ? 'p_add' : 'p_check')}
+            </Button>
+          </>
+        )}
       </div>
     </Dialog>
   )
@@ -207,6 +251,8 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
     act(label, () => api<ProvidersState>(method, `${url}${path}`, body), ok).then((r) => (r ? (onState(r), true) : false))
   const use = (id?: string): void => void act('activate', () => api<ProvidersState>('POST', `${BASE}/activate`, { name: p.name, ...(id ? { model: id } : {}) }), t('p_nowDefault', { model: id ?? p.label })).then((r) => r && onState(r))
   return (
+    <>
+    {p.name === 'opencode' ? <OpenCodeAccounts onChanged={() => void api<ProvidersState>('GET', BASE).then(onState, () => undefined)} /> : null}
     <Part title={t('mo_modelsOf', { p: p.label })} about={p.models.length ? undefined : t('p_noModels')}>
       {p.models.length > 6 ? <label className="find model-find"><Icon name="search" size={14} /><input type="search" name="model-filter" autoComplete="off" readOnly={!typing} onPointerDown={() => setTyping(true)} onFocus={() => setTyping(true)} value={filter} onChange={(e) => setFilter(e.target.value)} dir="ltr" placeholder={t('p_filter')} aria-label={t('p_filter')} /></label> : null}
       {p.models.length ? (
@@ -226,7 +272,7 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
                   </td>
                   <td><button className="link num" onClick={() => setCtx(m)} title={t('p_editContext')}>{formatTokens(m.contextTokens)}</button></td>
                   <td>{m.thinking ? <Picker value={m.thinking.level} options={m.thinking.levels.map((l) => ({ value: l, label: t(`think_${l}` as 'think_off') }))} onChange={(v) => void send('think', 'POST', '/model', { action: 'thinking', id: m.id, level: v }, t('saved'))} label={t('p_thinking')} title={m.thinking.note} search={false} /> : <span className="t3">{t('mo_noThink')}</span>}</td>
-                  <td className="num">{p.keyless ? <span className="t3">{t('mo_free')}</span> : <button className="link num" onClick={() => setCtx(m)} title={t('p_priceSet')}>{m.price ? t('mo_inOut', { a: `$${m.price.input.toFixed(2)}`, b: `$${m.price.output.toFixed(2)}` }) : t('p_priceSet')}</button>}</td>
+                  <td className="num">{(p.keyless && p.name !== 'opencode') || (m.price && !m.price.input && !m.price.output) ? <span className="t3">{t('mo_free')}</span> : <button className="link num" onClick={() => setCtx(m)} title={t('p_priceSet')}>{m.price ? t('mo_inOut', { a: `$${m.price.input.toFixed(2)}`, b: `$${m.price.output.toFixed(2)}` }) : t('p_priceSet')}</button>}</td>
                   <td>
                     {m.active ? <span className="t3">{t('mo_inUse')}</span> : (
                       <Menu label={`${t('more')}: ${m.id}`}>
@@ -259,7 +305,8 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
           {newModel.trim() ? <Button type="submit" disabled={!!busy}>{t('add')}</Button> : null}
         </form>
         <span className="sp" />
-        {p.key === 'vault' ? <Button kind="ghost" onClick={() => void send('rmkey', 'DELETE', '/key', undefined, t('p_keyRemoved'))} disabled={!!busy}>{t('p_removeKey')}</Button> : null}
+        {p.name === 'chatgpt' && p.signedIn ? <a className="btn btn-ghost" href={CHATGPT_USAGE} target="_blank" rel="noreferrer noopener">{t('si_usage')}</a> : null}
+        {p.key === 'vault' ? <Button kind="ghost" onClick={() => void send('rmkey', 'DELETE', '/key', undefined, t(p.signedIn ? 'si_out' : 'p_keyRemoved'))} disabled={!!busy}>{t(p.signedIn ? 'si_signOut' : 'p_removeKey')}</Button> : null}
         {p.active ? null : confirm ? (
           <>
             <Button kind="danger" onClick={() => void act('rm', () => api<ProvidersState>('DELETE', url)).then((r) => r && (onState(r), onRemoved()))}>{t('mo_removeSure', { p: p.label })}</Button>
@@ -269,6 +316,7 @@ function ProviderPart({ p, onState, onRemoved }: { p: ProviderRow; onState: (s: 
       </div>
       {ctx ? <ContextDialog provider={p.name} model={ctx} onClose={() => setCtx(null)} onSaved={onState} /> : null}
     </Part>
+    </>
   )
 }
 
@@ -319,6 +367,7 @@ export function ModelsPage() {
   const [adding, setAdding] = useState(false)
   const toast = useToast()
   const [keying, setKeying] = useState<ProviderRow | null>(null)
+  const [chatgpt, setChatgpt] = useState(false)
   const inUse = res.data ? `${res.data.active.name}\n${res.data.active.model}\n${res.data.providers.map((p) => `${p.name}:${p.key}:${p.models.length}`).join()}` : null
   // The other pages keep the list of models they were given: say that it changed, so a new chat starts with this one.
   useEffect(() => {
@@ -377,11 +426,11 @@ export function ModelsPage() {
               {state.providers.length ? null : <tr><td colSpan={5} className="t3">{t('p_noneAdded')}</td></tr>}
               {state.providers.map((p) => (
                 <tr key={p.name} className={p.name === current?.name ? 'on' : ''}>
-                  <td><button className="cell-open" onClick={() => setSel(p.name)} aria-current={p.name === current?.name ? 'true' : undefined}><span><b>{p.label}</b>{p.active ? <span className="t3"> {t('p_default')}</span> : null}</span><bdi dir="ltr" className="m t3">{p.baseUrl.replace(/^https?:\/\//, '')}</bdi></button></td>
-                  <td>{p.key === 'not needed' ? <span className="t3">{t('mo_notNeeded')}</span> : p.key === 'none' ? <span className="wait">{t('mo_noKey')}</span> : <button className="link" onClick={() => setKeying(p)} title={t('p_replaceKey')}>{t(p.key === 'env' ? 'mo_env' : 'mo_stored')}</button>}</td>
+                  <td><button className="cell-open" onClick={() => setSel(p.name)} aria-current={p.name === current?.name ? 'true' : undefined}><span><b>{p.label}</b>{p.active ? <span className="t3"> {t('p_default')}</span> : null}</span><bdi dir="ltr" className="m t3">{/^https?:/.test(p.baseUrl) ? p.baseUrl.replace(/^https?:\/\//, '') : p.signedIn?.who ?? ''}</bdi></button></td>
+                  <td>{p.key === 'not needed' ? <span className="t3">{t('mo_notNeeded')}</span> : p.signedIn ? <span title={p.signedIn.who}>{t('si_signedIn')}</span> : p.key === 'none' ? <span className="wait">{t(p.name === 'chatgpt' ? 'si_notIn' : 'mo_noKey')}</span> : <button className="link" onClick={() => setKeying(p)} title={t('p_replaceKey')}>{t(p.key === 'env' ? 'mo_env' : 'mo_stored')}</button>}</td>
                   <td className="num">{p.models.length || <span className="t3">0</span>}</td>
                   <td><LastTest p={p} /></td>
-                  <td>{p.key === 'none' ? <Button small onClick={() => setKeying(p)}>{t('mo_addKey')}</Button> : <span className="cell-acts">{p.active || !p.models.length ? null : <Button small disabled={!!busy} onClick={() => makeDefault(p)}>{t('p_makeDefault')}</Button>}<button className="link" disabled={!!busy || !p.models.length} onClick={() => (setSel(p.name), void act('test', () => api<ProvidersState>('POST', `${BASE}/${encodeURIComponent(p.name)}/test`, {})).then((r) => r && res.set(r)))}>{t('mo_test')}</button></span>}</td>
+                  <td>{p.key === 'none' ? <Button small onClick={() => (p.name === 'chatgpt' ? setChatgpt(true) : setKeying(p))}>{t(p.name === 'chatgpt' ? 'si_signIn' : 'mo_addKey')}</Button> : <span className="cell-acts">{p.active || !p.models.length ? null : <Button small disabled={!!busy} onClick={() => makeDefault(p)}>{t('p_makeDefault')}</Button>}<button className="link" disabled={!!busy || !p.models.length} onClick={() => (setSel(p.name), void act('test', () => api<ProvidersState>('POST', `${BASE}/${encodeURIComponent(p.name)}/test`, {})).then((r) => r && res.set(r)))}>{t('mo_test')}</button></span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -390,6 +439,7 @@ export function ModelsPage() {
       </Part>
       {current ? <ProviderPart key={current.name} p={current} onState={res.set} onRemoved={() => (setSel(null), res.reload())} /> : null}
       {adding ? <AddProviderDialog state={state} onClose={() => setAdding(false)} onAdded={(s, name) => (res.set(s), setSel(name))} /> : null}
+      {chatgpt ? <SignInDialog title={t('si_chatgpt')} about={<ChatGptAbout />} action={t('si_chatgptGo')} body={{ what: 'chatgpt' }} onDone={() => (setChatgpt(false), res.reload())} onClose={() => setChatgpt(false)} /> : null}
       {keying ? <KeyDialog p={keying} onClose={() => setKeying(null)} onSaved={res.set} /> : null}
     </Page>
   )

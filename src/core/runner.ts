@@ -118,7 +118,6 @@ export class SessionRunner {
     if (this.running) return this.session
     this.running = true
     const unmark = markRunning(this.session.id, this.session.config.client?.program)
-    let lateRetried = false
     try {
       do {
         this.restart = false
@@ -131,7 +130,8 @@ export class SessionRunner {
           ...this.extras,
           onEvent: this.onEvent,
         })
-        for (const f of this.pendingFollowUps) this.engine.queueFollowUp(f.text, f.guest)
+        const engine = this.engine
+        const given = new Set(this.pendingFollowUps.map((f) => engine.queueFollowUp(f.text, f.guest)))
         this.pendingFollowUps = []
         try {
           await this.engine.run()
@@ -142,13 +142,10 @@ export class SessionRunner {
           this.engine = null
           await this.measure()
           await saveSession(this.session)
-          // A message that came in as the run was ending (it had stopped looking) runs now, not at the person's
-          // next message. Not after a pause (the person stopped it), and once only, so a run that cannot take it
-          // (a spent budget) does not loop.
-          if (late.length && !this.stopping && !lateRetried) {
-            this.restart = true
-            lateRetried = true
-          } else if (!late.length) lateRetried = false
+          // A message that came in as the run was ending (it had stopped looking) runs now, not at the person's next
+          // message; a person who answers fast can hit that moment several times in a row. Not after a pause (they
+          // stopped it), and not for what this run was started with and could not take (a spent budget): that would loop.
+          if (!this.stopping && late.some((f) => !given.has(f.id))) this.restart = true
         }
         // A message sent while the run was stopping starts the session again (it used to be dropped).
       } while (this.restart)

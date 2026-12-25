@@ -128,6 +128,7 @@ These are small tests, and we lost the round before this one. Every run is publi
 | --- | --- | --- |
 | [Install and use it on your system](docs/INSTALL.md) | [In Docker](docs/DOCKER.md) | [How it works inside](docs/ARCHITECTURE.md) |
 | [Every command, key and setting](docs/REFERENCE.md) | [As a service, behind a proxy](docs/DEPLOYMENT.md) | [Compared with other agents](docs/BENCHMARK-OPENCODE.md) |
+| [Models: a key, an account, or your OpenCode](docs/PROVIDERS.md) | [VARA inside other tools](docs/INTEGRATIONS.md) | [What it may do, and what it asks](SECURITY.md) |
 | [The Android app](docs/MOBILE.md) | [Memory, skills and scheduled work](docs/AUTOMATION.md) | [How it saves money](docs/COST.md) |
 | [Telegram, Discord and Slack](docs/GATEWAY.md) | [Signing in to connected services](docs/OAUTH.md) | [How it looks and speaks](DESIGN.md) |
 | [Versions: official and beta](docs/RELEASES.md) | [Web search without a paid service](docs/WEB-SEARCH.md) | [What comes next](docs/ROADMAP.md) |

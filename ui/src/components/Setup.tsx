@@ -6,8 +6,10 @@ import { useT } from '../i18n'
 import type { ProvidersState } from '../types'
 import { Wordmark } from './Logo'
 import { Picker } from './Picker'
-import { AddProviderDialog } from './Providers'
-import { Button, Field, Icon } from './ui'
+import { OpenCodeStart } from './OpenCode'
+import { AddProviderDialog, ChatGptAbout } from './Providers'
+import { SignInDialog } from './SignIn'
+import { Button, Dialog, Field, Icon } from './ui'
 
 const BASE = '/api/manage/providers'
 const NAMED = ['anthropic', 'openai', 'gemini', 'deepseek']
@@ -25,6 +27,8 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  const [sign, setSign] = useState(false)
+  const [oc, setOc] = useState(false)
   /** Its key works, and it has too many models to choose one for the person. */
   const [choose, setChoose] = useState<string | null>(null)
   const preset = (name: string): Pick | null => {
@@ -116,6 +120,8 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
             {ollama.data?.found
               ? row(<>Ollama <span className="ok">{t('su_found')}</span></>, t('su_ollama', { n: ollama.data.models }), <Button kind="primary" disabled={busy || !ollama.data.models} onClick={() => void use('ollama')}>{busy ? t('su_checking') : t('su_useThis')}</Button>)
               : null}
+            {preset('chatgpt') ? row(t('si_plan'), t('si_planHelp'), <Button onClick={() => setSign(true)}>{t('si_chatgptGo')}</Button>) : null}
+            {preset('opencode') ? row('OpenCode', t('oc_setup'), <Button onClick={() => setOc(true)}>{t('su_choose')}</Button>) : null}
             {preset('openrouter') ? row('OpenRouter', t('su_openrouter'), <Button onClick={() => setPick(preset('openrouter'))}>{t('mo_addKey')}</Button>) : null}
             {row(t('su_own'), t('su_ownHelp'), NAMED.map(preset).filter((p): p is Pick => !!p).map((p) => <Button key={p.name} small onClick={() => setPick(p)}>{p.label.replace('Google ', '')}</Button>))}
             {row(t('su_other'), t('su_otherHelp'), <Button onClick={() => setOther(true)}>{t('su_choose')}</Button>)}
@@ -124,6 +130,8 @@ export function Setup({ state, set, onDone }: { state: ProvidersState; set: (s: 
           </>
         )}
       </div>
+      {sign ? <SignInDialog title={t('si_chatgpt')} about={<ChatGptAbout />} action={t('si_chatgptGo')} body={{ what: 'chatgpt', use: true }} onDone={onDone} onClose={() => setSign(false)} /> : null}
+      {oc ? <Dialog title="OpenCode" onClose={() => setOc(false)}><OpenCodeStart label={t('oc_use')} onAdded={onDone} /></Dialog> : null}
       {other ? <AddProviderDialog state={state} onClose={() => setOther(false)} initialKey={key} onAdded={(s, name) => (set(s), s.proven && !s.proven.model ? setChoose(name) : s.proven && !s.proven.note ? onDone() : void use(name))} /> : null}
     </main>
   )

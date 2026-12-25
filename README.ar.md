@@ -150,6 +150,7 @@ vara ui        # يفتح VARA في متصفحك ويساعدك على إضاف�
 | --- | --- | --- |
 | [ثبّته واستعمله على نظامك](docs/ar/INSTALL.md) | [في دوكر](docs/ar/DOCKER.md) | [كيف يعمل من الداخل](docs/ar/ARCHITECTURE.md) |
 | [كل أمر ومفتاح وإعداد](docs/ar/REFERENCE.md) | [خدمةً على خادم، وخلف وسيط](docs/ar/DEPLOYMENT.md) | [مقارنته بوكلاء آخرين](docs/ar/BENCHMARK-OPENCODE.md) |
+| [النماذج: مفتاح أو حساب أو OpenCode لديك](docs/ar/PROVIDERS.md) | [‏VARA داخل أدوات أخرى](docs/ar/INTEGRATIONS.md) | [ما يجوز له وما يسأل عنه](docs/ar/SECURITY.md) |
 | [تطبيق أندرويد](docs/ar/MOBILE.md) | [الذاكرة والمهارات والعمل المجدول](docs/ar/AUTOMATION.md) | [كيف يوفّر المال](docs/ar/COST.md) |
 | [Telegram وDiscord وSlack](docs/ar/GATEWAY.md) | [تسجيل الدخول للخدمات المتصلة](docs/ar/OAUTH.md) | [كيف يبدو ويتكلم](DESIGN.md) |
 | [النسخ: الرسمية والبيتا](docs/ar/RELEASES.md) | [بحث الويب بلا خدمة مدفوعة](docs/ar/WEB-SEARCH.md) | [ما القادم](docs/ar/ROADMAP.md) |

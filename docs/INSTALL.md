@@ -18,7 +18,7 @@ The packages bring all they need: no Node.js, no administrator rights. Two progr
 
 1. Install (your system is below) and open a **new** terminal window.
 2. Go to your project's folder and run `vara ui`. Your browser opens. For the terminal interface, run `vara`.
-3. Add a model: choose a provider and paste its key. It is stored encrypted on your machine. A model on your own computer (Ollama, LM Studio) needs no key and costs nothing.
+3. Add a model: choose a provider and paste its key, or sign in ([ChatGPT plan, OpenCode and more](PROVIDERS.md)). It is stored encrypted on your machine. A model on your own computer (Ollama, LM Studio) needs no key and costs nothing.
 4. Say what you want in your own words, for example "the login page is slow, find out why". VARA asks before anything risky, and ends with the proof.
 5. `vara doctor` checks the install and that the model really answers.
 

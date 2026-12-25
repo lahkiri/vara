@@ -1,5 +1,8 @@
 import type { FoundModel } from '../config/providers.js'
+import { isOpenCode, openCodeModels, openCodeProvider } from '../opencode/provider.js'
 import { scrubAll } from '../security/redact.js'
+import type { Provider } from './provider.js'
+import { chatGptModels, chatGptProvider, isChatGpt } from './responses.js'
 
 /**
  * Talking to a provider about its models: list them, and prove one works.
@@ -121,6 +124,8 @@ function explain(status: number, body: string): string {
 
 /** Fetch every model the provider offers. Throws a readable error on failure. */
 export async function discoverModels(ep: Endpoint, fetchFn: FetchFn = fetch): Promise<FoundModel[]> {
+  if (isOpenCode(ep.baseUrl)) return openCodeModels()
+  if (isChatGpt(ep.baseUrl)) return chatGptModels(ep.apiKey, fetchFn)
   const url = ep.type === 'anthropic' ? `${base(ep)}/v1/models?limit=1000` : `${base(ep)}/models`
   let res: Response
   try {
@@ -175,7 +180,24 @@ async function enrichOllama(ep: Endpoint, models: FoundModel[], fetchFn: FetchFn
  * provider actually answered; a rate limit or silence is "unknown", not a failure:
  * nobody refused the key or the model.
  */
+/** The same proof through a provider of ours, for those that are no plain web address. */
+async function askOnce(p: Provider, model: string): Promise<CheckResult> {
+  const started = Date.now()
+  const ms = (): number => Date.now() - started
+  try {
+    for await (const e of p.chat({ system: 'Answer with one word.', messages: [{ role: 'user', content: 'Reply with: ok' }], tools: [], model, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) })) {
+      if (e.type === 'text' || e.type === 'done') return { status: 'ok', detail: `answered in ${ms()}ms`, latencyMs: ms() }
+      if (e.type === 'error') return { status: /\b429\b|limit|no answer|stopped/i.test(e.message) ? 'unknown' : 'fail', detail: scrubAll(e.message).slice(0, 300), latencyMs: ms() }
+    }
+  } catch (err) {
+    return { status: 'unknown', detail: scrubAll((err as Error).message).slice(0, 300), latencyMs: ms() }
+  }
+  return { status: 'unknown', detail: 'it said nothing', latencyMs: ms() }
+}
+
 export async function checkModel(ep: Endpoint, model: string, fetchFn: FetchFn = fetch): Promise<CheckResult> {
+  if (isOpenCode(ep.baseUrl)) return askOnce(openCodeProvider(), model)
+  if (isChatGpt(ep.baseUrl)) return askOnce(chatGptProvider({ id: 'openai', baseUrl: ep.baseUrl, apiKey: ep.apiKey, model }), model)
   const started = Date.now()
   const attempt = async (tokenParam: 'max_tokens' | 'max_completion_tokens'): Promise<Response> => {
     const body =

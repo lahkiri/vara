@@ -424,6 +424,8 @@ export interface ProviderRow {
   baseUrl: string
   keyless: boolean
   key: KeyState
+  /** With an account instead of a key. */
+  signedIn?: { who?: string }
   active: boolean
   models: ModelRow[]
 }
@@ -436,6 +438,41 @@ export interface PresetRow {
   keyless: boolean
   note: string
   added: boolean
+  /** Used with an account; for OpenRouter that is a second way beside the key. */
+  signIn?: 'chatgpt' | 'openrouter'
+}
+
+/** One sign-in the person is in the middle of (src/signin/attempts.ts). */
+export interface SignInView {
+  id: string
+  state: 'waiting' | 'done' | 'failed'
+  url: string
+  note?: string
+  paste?: 'address' | 'code'
+  error?: string
+}
+
+export interface OpenCodeState {
+  found: boolean
+  own: boolean
+  version?: string
+  mb?: number
+  fetching?: { done: number; total: number }
+  error?: string
+}
+export interface OpenCodeWay {
+  type: 'oauth' | 'api'
+  label: string
+  index: number
+  asks: Array<{ key: string; message: string; placeholder?: string; options?: Array<{ label: string; value: string; hint?: string }>; when?: { key: string; op: 'eq' | 'neq'; value: string } }>
+}
+export interface OpenCodeAccount {
+  id: string
+  name: string
+  connected: boolean
+  models: number
+  env: string[]
+  ways: OpenCodeWay[]
 }
 
 export interface ProvidersState {

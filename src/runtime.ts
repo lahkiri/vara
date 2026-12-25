@@ -3,6 +3,7 @@ import { createProvider, type Provider, type ProviderConfig } from './llm/provid
 import { getSecretsForScope } from './security/vault.js'
 import { registerSecret, scrubAll } from './security/redact.js'
 import { assertConfigRef, configRef } from './config/refs.js'
+import { freshToken, signedIn } from './signin/tokens.js'
 
 /**
  * Wires configuration to a live provider.
@@ -47,7 +48,9 @@ export async function resolveApiKey(fields: KeyFields, scope = 'global'): Promis
       ),
     )
   }
-  return apiKey
+  // A sign-in instead of a key: the token in it is good for an hour or so, and is renewed when it has to be.
+  const signed = signedIn(apiKey)
+  return signed ? freshToken(fields.apiKeySecret, signed) : apiKey
 }
 
 /** Where a provider's key currently comes from — for status display only. */
@@ -76,5 +79,21 @@ export async function buildProvider(config: VaraConfig, scope = 'global'): Promi
     model: config.provider.model,
     ...(config.provider.maxTokens ? { maxTokens: config.provider.maxTokens } : {}),
   }
-  return { provider: createProvider(providerConfig), config: providerConfig }
+  const secret = config.provider.apiKeySecret
+  if (!secret || !signedIn((await getSecretsForScope(scope))[secret] ?? '')) return { provider: createProvider(providerConfig), config: providerConfig }
+  // Signed in: this provider lives longer than its token, so each request asks for the one that is good now.
+  const provider: Provider = {
+    id: providerConfig.id,
+    async *chat(req) {
+      let now: string
+      try {
+        now = await resolveApiKey(config.provider, scope)
+      } catch (err) {
+        yield { type: 'error', message: (err as Error).message }
+        return
+      }
+      yield* createProvider({ ...providerConfig, apiKey: now }).chat(req)
+    },
+  }
+  return { provider, config: providerConfig }
 }
