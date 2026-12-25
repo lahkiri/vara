@@ -19,6 +19,8 @@ import {
   validProviderName,
   type WindowOrigin,
 } from '../config/providers.js'
+import { chatGptSignIn, type Attempt } from '../signin/flows.js'
+import { keepSignIn, type SignedIn } from '../signin/tokens.js'
 import { PRESETS, type ProviderPreset } from '../llm/presets.js'
 import { checkModel, discoverModels, mapLimit, type CheckResult, type Endpoint } from '../llm/discovery.js'
 import type { FoundModel } from '../config/providers.js'
@@ -37,6 +39,8 @@ export interface ManagerDeps {
   check(ep: Endpoint, model: string): Promise<CheckResult>
   endpoint(entry: ProviderEntry): Promise<Endpoint>
   saveKey(secretName: string, value: string): Promise<void>
+  /** Sign in with a ChatGPT account. */
+  signIn(): Promise<Attempt<SignedIn>>
   keyState(entry: ProviderEntry): Promise<'vault' | 'env' | 'none' | 'not needed'>
 }
 
@@ -53,6 +57,7 @@ export const defaultDeps: ManagerDeps = {
     await setSecret(name, value)
     registerSecret(value, name)
   },
+  signIn: () => chatGptSignIn(),
   keyState: (entry) => keySource(entry),
 }
 
@@ -87,7 +92,7 @@ export function useSync<T>(init: T): [T, (v: T | ((p: T) => T)) => void, React.M
   return [value, set, ref]
 }
 
-type Screen = 'list' | 'models' | 'key' | 'custom' | 'ctx' | 'add-model' | 'filter' | 'confirm'
+type Screen = 'signin' | 'list' | 'models' | 'key' | 'custom' | 'ctx' | 'add-model' | 'filter' | 'confirm'
 type Row =
   | { kind: 'provider'; name: string; entry: ProviderEntry }
   | { kind: 'preset'; preset: ProviderPreset }
@@ -284,6 +289,33 @@ export function ProviderManager({
     void fetchModels(preset.name)
   }
 
+  /** The browser does it; here the address stands, and waits. */
+  const signRef = useRef<Attempt<SignedIn> | null>(null)
+  const [signUrl, setSignUrl] = useState('')
+  const signIn = async (): Promise<void> => {
+    setMsg(null)
+    setText('')
+    try {
+      const a = await depsRef.current.signIn()
+      signRef.current = a
+      setSignUrl(a.url)
+      setScreen('signin')
+      const s = await a.done
+      const name = 'chatgpt'
+      await keepSignIn(secretNameFor(name), s)
+      commit((c) => (c.providers[name] ? c : addProviderFromPreset(c, PRESETS.find((p) => p.name === name)!)))
+      openProvider(name)
+      say(s.who ? `Signed in as ${s.who}` : 'Signed in', 'ok')
+      void refreshKeys()
+      void fetchModels(name)
+    } catch (e) {
+      if (screenR.current === 'signin') setScreen('list')
+      say(`Not signed in: ${(e as Error).message}`, 'err')
+    } finally {
+      signRef.current = null
+    }
+  }
+
   const submitKey = async () => {
     const key = textR.current.replace(/\s+/g, '')
     setText('')
@@ -401,6 +433,12 @@ export function ProviderManager({
       typing(setText)
       return
     }
+    if (screen === 'signin') {
+      if (key.escape) return signRef.current?.cancel()
+      if (key.return) return void (text.trim() ? signRef.current?.paste(text.trim()).catch((e: Error) => say(e.message, 'err')) : undefined)
+      typing(setText)
+      return
+    }
     if (screen === 'custom') {
       if (key.escape) {
         setScreen('list')
@@ -513,10 +551,11 @@ export function ProviderManager({
           return
         }
         if (row.kind === 'preset') {
+          if (row.preset.signIn === 'chatgpt') return void signIn()
           if (row.preset.keyless) return void finishAddPreset(row.preset, '')
           return beginKey(row.preset.name, row.preset)
         }
-        if ((keys[row.name] ?? '') === 'none') return beginKey(row.name, null)
+        if ((keys[row.name] ?? '') === 'none') return row.name === 'chatgpt' ? void signIn() : beginKey(row.name, null)
         return openProvider(row.name)
       }
       if (raw === 'k' && row.kind === 'provider' && !row.entry.keyless) return beginKey(row.name, null)
@@ -591,6 +630,19 @@ export function ProviderManager({
           {p ? <Text color={theme.soft}>Get one at {p.note}</Text> : null}
           {hasEnv ? <Text color={theme.ok}>${envName} is already set here. Press Enter to use it.</Text> : null}
         </Box>
+      </Screen>
+    )
+  }
+
+  if (screen === 'signin') {
+    return (
+      <Screen title="Use your ChatGPT plan" right="chatgpt.com/settings/usage shows what is used" foot={banner} keys={[['Enter', 'use what was pasted'], ['Esc', 'cancel']]}>
+        <Text color={theme.soft}>Open this address in a browser on this computer and sign in. VARA waits.</Text>
+        <Text> </Text>
+        <Text wrap="wrap">{signUrl}</Text>
+        <Text> </Text>
+        <Text color={theme.soft}>Is the browser on another device? Paste the address it ended on:</Text>
+        <Text wrap="truncate-end">{text ? `${text.slice(0, Math.max(10, width - 4))}` : '…'}</Text>
       </Screen>
     )
   }

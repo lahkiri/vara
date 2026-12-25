@@ -73,6 +73,13 @@ export function featureMap(cfg: VaraConfig, client: ClientInfo | undefined, opts
       change: at('otherChats'),
     },
     {
+      feature: 'where models come from',
+      what: 'Any number of providers, all of them in every chat\'s list of models: with a key, on this computer (Ollama, LM Studio), with an account (ChatGPT Plus or Pro plan, OpenRouter, any provider with OAuth), or through the person\'s OpenCode, which VARA can fetch and whose sign-ins (GitHub Copilot, GitLab and more) it can start. A Claude subscription cannot be used: Anthropic does not permit it to other programs.',
+      state: `${Object.keys(cfg.providers).length} provider(s)${cfg.providers['opencode'] ? ', OpenCode among them' : ''}`,
+      agentTools: ['model_use'],
+      change: `${at('models')}; only the owner adds a provider or signs in`,
+    },
+    {
       feature: 'models and cost',
       what: 'Providers and models, a cheap model for simple steps, routing by difficulty, and spending limits with an eco mode.',
       state: `cheap model ${cfg.agent.cheapModel || 'none'}; routing ${onOff(cfg.routing.enabled)}; limit ${cfg.limits.amount ? `${cfg.limits.amount} ${cfg.limits.unit} per ${cfg.limits.window}` : 'none'}`,

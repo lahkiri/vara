@@ -11,6 +11,7 @@ import { applyTheme } from './tui/theme.js'
 import { VERSION } from './version.js'
 import { doctorCommand } from './doctor.js'
 import { updateCommand } from './update/command.js'
+import { openCode } from './opencode/server.js'
 import { serveCommand, inviteCommand, guestsCommand } from './server/commands.js'
 import { evalCommand } from './eval/command.js'
 import { memoryCommand, skillsCommand } from './owner-commands.js'
@@ -503,7 +504,10 @@ async function configCommand(args: string[]): Promise<void> {
   fail('Usage: vara config <init|show>')
 }
 
-main().catch((err: unknown) => {
-  console.error(`VARA failed: ${(err as Error).message}`)
-  process.exit(1)
-})
+main()
+  .catch((err: unknown) => {
+    console.error(`VARA failed: ${(err as Error).message}`)
+    process.exit(1)
+  })
+  // A server of OpenCode that was started for its models: left running it would keep this process alive too.
+  .finally(() => openCode.end())

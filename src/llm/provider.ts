@@ -2,6 +2,8 @@ import type { ToolCall } from '../core/types.js'
 import { openaiProvider } from './openai.js'
 import { anthropicProvider } from './anthropic.js'
 import type { NormalizedUsage } from './usage.js'
+import { chatGptProvider, isChatGpt } from './responses.js'
+import { isOpenCode, openCodeProvider } from '../opencode/provider.js'
 
 export interface ModelMessage {
   role: 'user' | 'assistant' | 'tool'
@@ -66,7 +68,8 @@ export type ProviderEvent =
    * (or an older adapter omits it) — consumers must treat absent as UNKNOWN,
    * never as zero. Providers that never emit it are simply not measured.
    */
-  | { type: 'done'; result: AssistantTurn; modelCalls?: number; usage?: NormalizedUsage }
+  /** `late`: this provider says what a call used only after its tools ran, so `usage` is that of the calls before this one. */
+  | { type: 'done'; result: AssistantTurn; modelCalls?: number; usage?: NormalizedUsage; late?: true }
   /** The request did not get through and goes out again by itself after `inMs`: said, so that a wait is never a riddle. */
   | { type: 'retry'; reason: string; attempt: number; of: number; inMs: number }
   /** `usage`: what a failed call still consumed, when the provider reported it (a refusal is billed). */
@@ -88,6 +91,8 @@ export interface ProviderConfig {
 }
 
 export function createProvider(config: ProviderConfig): Provider {
+  if (isOpenCode(config.baseUrl)) return openCodeProvider()
+  if (isChatGpt(config.baseUrl)) return chatGptProvider(config)
   if (config.id === 'anthropic') return anthropicProvider(config)
   return openaiProvider(config)
 }

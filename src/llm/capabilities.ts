@@ -53,6 +53,10 @@ export function thinkingSupport(ref: ModelRef): ThinkSupport | null {
     return null
   }
 
+  // OpenCode knows for each model whether it reasons and has its own words for how hard; what a model has no word for is left to it.
+  if (base.startsWith('opencode:')) return ref.reasoningHint ? { levels: ['off', 'low', 'medium', 'high'], default: 'medium', mechanism: 'effort', note: 'effort, through OpenCode' } : null
+  if (base.startsWith('chatgpt:')) return { levels: ['off', 'low', 'medium', 'high'], default: 'medium', mechanism: 'effort', note: 'reasoning effort' }
+
   if (base.includes('openrouter.ai')) {
     if (ref.reasoningHint === false) return null
     if (ref.reasoningHint || /(o[134](-|$)|gpt-[5-9]|claude-(3[-.]7|(sonnet|opus|haiku)-[4-9])|gemini-2\.5|deepseek-r1|qwen3|grok-[34]|reasoner|thinking)/.test(id)) {

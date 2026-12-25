@@ -17,6 +17,7 @@ import { Approvals, Question } from './Approvals'
 import { BrowserLine } from './Browser'
 import { blindOf, Composer } from './Composer'
 import { FolderDialog, type FolderInfo } from './Folder'
+import { CHATGPT_USAGE } from './SignIn'
 import { modelChoices, modelDisplay, modelOf, modelValue, Picker } from './Picker'
 import type { Route } from './Sidebar'
 import { isSimple } from './Simple'
@@ -490,6 +491,7 @@ export function SessionPage({ id, role, me, models, onChanged, onToggleSidebar, 
                   {view.can.setModel && choices.length > 1 ? (
                     <Picker className="model-picker" value={modelValue(view.provider ?? models?.provider ?? '', view.model ?? '')} options={choices} onChange={(m) => void run(() => pickModel(modelOf(m).model, modelOf(m).provider))} label={t('model')} display={modelDisplay(view.model ?? '')} search={choices.length > 6} />
                   ) : view.model ? <span className="t3 clip" title={t('model')}><bdi>{modelDisplay(view.model)}</bdi></span> : null}
+                  {isOwner && view.provider === 'chatgpt' ? <span className="t3 small plan-use">{t('si_using')} <a className="link" href={CHATGPT_USAGE} target="_blank" rel="noreferrer noopener">{t('si_usage')}</a></span> : null}
                   {view.can.manage && thinkRow?.thinking ? (
                     <Picker
                       value={thinkRow.thinking.level}

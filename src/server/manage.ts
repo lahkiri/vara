@@ -42,13 +42,17 @@ import { approveProposal, listProposals, rejectProposal } from '../core/proposal
 import { discoverAllSkills, scaffoldSkill, validSkillName } from '../core/skills.js'
 import { validModeName, type ModeDef } from '../core/modes.js'
 import { THINK_ORDER, type ThinkLevel } from '../llm/capabilities.js'
-import { scrubAll, scrubSystem } from '../security/redact.js'
+import { registerSecret, scrubAll, scrubSystem } from '../security/redact.js'
 import { OutsideAgents } from './outside-api.js'
 import { agentProblem, asAgent, type AgentDef } from '../core/agents.js'
 import { listChanges, markUndone, reverted, undoProblem } from '../core/self-changes.js'
 import { applyCostPatch, costBoard } from './cost-api.js'
 import { findOllama, healthView } from './health-api.js'
 import type { SelfUpdate } from '../update/self-update.js'
+import { chatGptSignIn, openRouterSignIn, ownSignIn, OWN_REDIRECT } from '../signin/flows.js'
+import { SignIns, type Running, type SignInView } from '../signin/attempts.js'
+import { keepSignIn, signOut, whoIsIn } from '../signin/tokens.js'
+import { OpenCodeControl } from '../opencode/control.js'
 import { applyPermissionsPatch, permissionsView } from './permissions-api.js'
 import { sharedMeter } from '../core/usage-meter.js'
 import { forgetProject, scanFindings, trustedProjects } from '../security/project-trust.js'
@@ -91,9 +95,15 @@ export interface ManagerDeps {
    * runner's (schedule/run.ts); the manager only starts it and refuses a second run of the same job.
    */
   scheduleRun?: (job: Job) => Promise<{ ok: boolean; note: string }>
+  /** Sign-ins to providers, and OpenCode (tests put their own here). */
+  signIn?: { chatgpt: typeof chatGptSignIn; openrouter: typeof openRouterSignIn; own: typeof ownSignIn }
+  opencode?: OpenCodeControl
   /** Updating this program from its own page. Absent where nothing can restart it. */
   selfUpdate?: SelfUpdate
 }
+
+/** Short answers to a provider's questions (a region, a company's address). */
+const words = (v: unknown): Record<string, string> => Object.fromEntries(Object.entries((v ?? {}) as Record<string, unknown>).slice(0, 20).map(([k, x]) => [k.slice(0, 60), text(x, 300)]))
 
 const MODEL_RE = /^[\w.:/@+\-[\] ]{1,200}$/
 const MIN = 60_000
@@ -189,6 +199,7 @@ export class Manager {
         baseUrl: e.baseUrl,
         keyless: e.keyless,
         key: await this.d.keyState(e).catch(() => 'none' as const),
+        ...(await whoIsIn(e.apiKeySecret).then((w) => (w ? { signedIn: w } : {}))),
         active: name === active,
         models: Object.entries(e.models).map(([id, m]) => {
           const t = thinkingFor(cfg, id, name)
@@ -214,7 +225,7 @@ export class Manager {
     return {
       active: { name: active, model: cfg.provider.model },
       providers: rows,
-      presets: PRESETS.map((p) => ({ name: p.name, label: p.label, type: p.type, baseUrl: p.baseUrl, keyless: p.keyless === true, note: p.note, added: !!cfg.providers[p.name] })),
+      presets: PRESETS.map((p) => ({ name: p.name, label: p.label, type: p.type, baseUrl: p.baseUrl, keyless: p.keyless === true, note: p.note, added: !!cfg.providers[p.name], ...(p.signIn ? { signIn: p.signIn } : {}) })),
     }
   }
 
@@ -339,7 +350,8 @@ export class Manager {
   async deleteProviderKey(name: string): Promise<MResult<unknown>> {
     const entry = this.d.config().providers[name]
     if (!entry) return bad('No such provider.', 404)
-    if (entry.apiKeySecret) await this.d.deleteKey(entry.apiKeySecret).catch(() => false)
+    if (await whoIsIn(entry.apiKeySecret)) await signOut(entry.apiKeySecret)
+    else if (entry.apiKeySecret) await this.d.deleteKey(entry.apiKeySecret).catch(() => false)
     return good(await this.providers())
   }
 
@@ -347,6 +359,100 @@ export class Manager {
     if (!this.d.config().providers[name]) return bad('No such provider.', 404)
     const r = await this.guard(() => this.update((c) => removeProvider(c, name)))
     return r.ok ? good(await this.providers()) : r
+  }
+
+  /* ---------------- signing in, and OpenCode ---------------- */
+
+  private readonly signIns = new SignIns()
+  private get openCode(): OpenCodeControl {
+    return (this.oc ??= this.d.opencode ?? new OpenCodeControl())
+  }
+  private oc: OpenCodeControl | undefined
+
+  /** A provider the person is signed in to now: in the list with the models it offers, and in use when nothing was. */
+  private async bring(name: string, add: (c: VaraConfig) => VaraConfig, use: boolean): Promise<void> {
+    await this.update((c) => (c.providers[name] ? c : add(c)))
+    const found = await this.d.discover(await this.d.endpoint(this.d.config().providers[name]!)).catch((e: Error) => e)
+    if (!(found instanceof Error)) await this.update((c) => mergeDiscovered(c, name, found))
+    const now = this.d.config()
+    const model = defaultModelFor(now.providers[name]!)
+    // The provider that is in use is built again, with what it is signed in with now.
+    if (name === activeProviderName(now)) await this.update((c) => c)
+    else if (model && (use || !now.provider.model)) await this.update((c) => activate(c, name, model))
+    if (found instanceof Error && !model) throw new Error(`you are signed in, but the list of models did not come: ${found.message}`)
+  }
+
+  async signIn(body: Record<string, unknown>): Promise<MResult<SignInView>> {
+    const f = this.d.signIn ?? { chatgpt: chatGptSignIn, openrouter: openRouterSignIn, own: ownSignIn }
+    const what = text(body['what'], 20)
+    const use = body['use'] === true
+    const begin = async (): Promise<SignInView> => {
+      if (what === 'chatgpt') {
+        const a = await f.chatgpt()
+        return this.signIns.begin({ url: a.url, paste: 'address', done: a.done, take: a.paste, cancel: a.cancel }, async () => {
+          await keepSignIn(secretNameFor('chatgpt'), await a.done)
+          await this.bring('chatgpt', (c) => addProviderFromPreset(c, findPreset('chatgpt')!), use)
+        })
+      }
+      if (what === 'openrouter') {
+        const a = await f.openrouter()
+        return this.signIns.begin({ url: a.url, paste: 'address', done: a.done, take: a.paste, cancel: a.cancel }, async () => {
+          await this.update((c) => (c.providers['openrouter'] ? c : addProviderFromPreset(c, findPreset('openrouter')!)))
+          await this.setKey('openrouter', await a.done)
+          await this.bring('openrouter', (c) => c, use)
+        })
+      }
+      if (what === 'own') {
+        const own = (body['own'] ?? {}) as Record<string, unknown>
+        const name = text(own['name'], 40).toLowerCase()
+        const input = { name, type: own['type'] === 'anthropic' ? ('anthropic' as const) : ('openai' as const), baseUrl: text(own['baseUrl'], 300) }
+        // Everything that can be wrong with it is said before the browser opens.
+        if (findPreset(name)) throw new Error(`"${name}" is the name of ${findPreset(name)!.label}. Choose another name.`)
+        const there = this.d.config().providers[name]
+        if (!there) addCustomProvider(this.d.config(), input)
+        const a = await f.own({ authorizeUrl: text(own['authorizeUrl'], 500), tokenUrl: text(own['tokenUrl'], 500), clientId: text(own['clientId'], 300), clientSecret: text(own['clientSecret'], 500), scope: text(own['scope'], 500) })
+        return this.signIns.begin({ url: a.url, paste: 'address', done: a.done, take: a.paste, cancel: a.cancel }, async () => {
+          await this.update((c) => (c.providers[name] ? c : addCustomProvider(c, input)))
+          await keepSignIn(this.d.config().providers[name]!.apiKeySecret || secretNameFor(name), await a.done)
+          await this.bring(name, (c) => c, use)
+        })
+      }
+      if (what === 'opencode') {
+        const run: Running = await this.openCode.signIn(text(body['provider'], 80), Number(body['method']) || 0, words(body['inputs']))
+        return this.signIns.begin(run, () => this.bringOpenCode(use))
+      }
+      throw new Error('what must be chatgpt, openrouter, opencode or own')
+    }
+    try {
+      return good(await begin())
+    } catch (e) {
+      return bad(scrubAll((e as Error).message))
+    }
+  }
+
+  private bringOpenCode(use: boolean): Promise<void> {
+    return this.bring('opencode', (c) => addProviderFromPreset(c, findPreset('opencode')!), use)
+  }
+
+  /** What is asked of OpenCode from its page in the settings. */
+  async openCodeDo(body: Record<string, unknown>): Promise<MResult<unknown>> {
+    const what = text(body['do'], 20)
+    const provider = text(body['provider'], 80)
+    const r = await this.guard(async () => {
+      if (what === 'install') this.openCode.install()
+      else if (what === 'add') await this.bringOpenCode(body['use'] === true)
+      else if (what === 'key') {
+        const key = text(body['key'], 4_000)
+        if (!provider || !key) throw new Error('Paste the API key first.')
+        registerSecret(key, 'OPENCODE_KEY')
+        await this.openCode.key(provider, key, words(body['inputs']))
+        await this.bringOpenCode(false)
+      } else if (what === 'forget') {
+        await this.openCode.forget(provider)
+        await this.bringOpenCode(false)
+      } else throw new Error('do must be install, add, key or forget')
+    })
+    return r.ok ? good(await this.openCode.state()) : r
   }
 
   /** Fetch the provider's own model list and merge it in. */
@@ -1390,6 +1496,21 @@ export class Manager {
       if (b && c === 'refresh' && method === 'POST') return this.refresh(name)
       if (b && c === 'test' && method === 'POST') return this.test(name, body)
       if (b && c === 'model' && method === 'POST') return this.model(name, body)
+    }
+    if (a === 'sign-in') {
+      if (!b && method === 'GET') return good({ redirect: OWN_REDIRECT })
+      if (!b && method === 'POST') return this.signIn(body)
+      const id = dec(b)
+      if (b && !c && method === 'DELETE') return this.signIns.cancel(id), good({ ok: true })
+      if (b && !c && (method === 'GET' || method === 'POST')) {
+        const r = await this.guard(async () => (method === 'GET' ? this.signIns.get(id) : this.signIns.paste(id, text(body['paste'], 4_000))))
+        return r.ok && !r.value ? bad('this sign-in is over; start it again', 404) : r
+      }
+    }
+    if (a === 'opencode') {
+      if (!b && method === 'GET') return good(await this.openCode.state())
+      if (!b && method === 'POST') return this.openCodeDo(body)
+      if (b === 'accounts' && method === 'GET') return this.guard(() => this.openCode.accounts())
     }
     if (a === 'settings') {
       if (method === 'GET') return good(this.settings())

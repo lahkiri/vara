@@ -78,4 +78,18 @@ describe('a message sent as the run ends is not left waiting', () => {
     expect(provider.seen.join('')).toContain('the late message')
     expect(runner.isRunning).toBe(false)
   }, 20_000)
+  it('and so is the next one, and the one after it: a person who answers at once every time is heard every time', async () => {
+    const session = createSession(CreateSessionInput.parse({ kind: 'task', mode: 'build', objective: 'do a thing', acceptance: ['x'], cwd: work, auto: false }), DEFAULT_CONFIG)
+    const provider = new Answers()
+    const words = ['the first answer', 'the second answer', 'the third answer']
+    let n = 0
+    const runner: SessionRunner = new SessionRunner(session, provider, undefined, (e) => {
+      if (e.type === 'state' && e.state === 'waiting_user' && n < words.length) runner.send(words[n++]!)
+    })
+    await runner.start()
+    for (const w of words) expect(provider.seen.at(-1)).toContain(w)
+    // Each was asked once, and it came to an end.
+    expect(provider.seen).toHaveLength(4)
+    expect(runner.isRunning).toBe(false)
+  }, 20_000)
 })

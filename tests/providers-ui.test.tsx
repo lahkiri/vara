@@ -109,6 +109,26 @@ describe('ProviderManager', () => {
     unmount()
   })
 
+  it('signs in with ChatGPT: shows the address, waits, takes a pasted one, and has its models then', async () => {
+    let yes!: (s: unknown) => void
+    const pasted: string[] = []
+    let cancelled = 0
+    const signIn = async () => ({ url: 'https://auth.openai.com/api/accounts/authorize?x=1', redirect: '', done: new Promise((a, b) => ((yes = a), void b)), paste: async (t: string) => (pasted.push(t), yes({ oauth: 1, access: 'a', tokenUrl: 't', clientId: 'c', who: 'me@example.test' })), cancel: () => void cancelled++ }) as never
+    const { lastFrame, stdin, onChange, unmount } = await mount({ config: { ...cfg, providers: { ...cfg.providers, chatgpt: { type: 'openai', baseUrl: 'chatgpt://plan', apiKeySecret: 'CHATGPT_API_KEY', apiKeyEnv: '', keyless: false, models: {} } } }, deps: deps({ signIn, keyState: async (e) => (e.baseUrl.startsWith('chatgpt') ? 'none' : 'vault') }) })
+    await settle()
+    stdin.write('\u001B[B')
+    await settle()
+    stdin.write('\r')
+    await vi.waitFor(() => expect(lastFrame()).toContain('auth.openai.com/api/accounts/authorize'))
+    stdin.write('http://127.0.0.1:1455/auth/callback?code=1')
+    await settle()
+    stdin.write('\r')
+    await vi.waitFor(() => expect(onChange.mock.calls.at(-1)?.[0].providers.chatgpt.models['good-model']).toBeTruthy())
+    expect(pasted).toEqual(['http://127.0.0.1:1455/auth/callback?code=1'])
+    expect(cancelled).toBe(0)
+    unmount()
+  })
+
   it('shows a provider failure instead of crashing', async () => {
     const { lastFrame, stdin, unmount } = await mount({
       initial: 'models',

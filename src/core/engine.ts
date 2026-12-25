@@ -305,12 +305,14 @@ export class Engine {
   }
 
   /** Queue a follow-up. Applied at the start of the next turn (a safe point). */
-  queueFollowUp(text: string, guest?: FollowUp['guest']): void {
+  /** The answer is this message's id: `takeUninjected` names it again when the run never took it. */
+  queueFollowUp(text: string, guest?: FollowUp['guest']): string {
     const followUp: FollowUp = { id: randomUUID(), text, at: new Date().toISOString(), queued: true, ...(guest ? { guest } : {}) }
     this.session.followUps.push(followUp)
     this.followUpsToInject.push(followUp)
     // Saved at once: a crash before the next safe point must not lose what the user said.
     void this.save().catch(() => {})
+    return followUp.id
   }
 
   /**
@@ -517,12 +519,12 @@ export class Engine {
   }
 
   /** Follow-ups that arrived but were never shown to the model (the run ended first): handed back so they are not lost. */
-  takeUninjected(): Array<{ text: string; guest?: FollowUp['guest'] }> {
+  takeUninjected(): Array<{ id: string; text: string; guest?: FollowUp['guest'] }> {
     const left = this.followUpsToInject
     this.followUpsToInject = []
     const ids = new Set(left.map((f) => f.id))
     this.session.followUps = this.session.followUps.filter((f) => !ids.has(f.id))
-    return left.map((f) => ({ text: f.text, ...(f.guest ? { guest: f.guest } : {}) }))
+    return left.map((f) => ({ id: f.id, text: f.text, ...(f.guest ? { guest: f.guest } : {}) }))
   }
 
   stop(): void {
@@ -1468,6 +1470,7 @@ export class Engine {
     let assistantText = ''
     let result: { content: string; toolCalls: Array<{ id: string; name: string; arguments: string }> } | null = null
     let usage: NormalizedUsage | undefined
+    let late = false
 
     // Persistent notes: the owner's own turns only (work and questions; chat and sub-agents stay lean).
     const memoryText = this.depth === 0 && this.intent !== 'chat' ? this.options.memoryBlock?.({ project: !this.session.projectOff }) ?? '' : ''
@@ -1538,6 +1541,7 @@ export class Engine {
           } else if (event.type === 'done') {
             result = event.result
             usage = event.usage
+            late = event.late === true
           }
         }
       } catch (err) {
@@ -1587,8 +1591,9 @@ export class Engine {
     this.session.usage.modelCalls += 1
     // Every completed call is one ledger entry — successes and failures alike,
     // so retries are counted exactly once each and never silently dropped.
-    this.recordModelCall(usage, undefined, { tier: decision.tier, phase: decision.phase })
-    this.weigh(sent, usage)
+    // With a provider that says it one call later, the entry is written when it is known, not as an unknown now.
+    if (usage || !late) this.recordModelCall(usage, undefined, { tier: decision.tier, phase: decision.phase })
+    if (!late) this.weigh(sent, usage)
     const turn = result ?? { content: assistantText, toolCalls: [] }
     const { reasoning, cut } = (result ?? {}) as { reasoning?: unknown[]; cut?: true }
     this.lastReasoningModel = reasoning?.length && !openThinking(reasoning) ? model : undefined

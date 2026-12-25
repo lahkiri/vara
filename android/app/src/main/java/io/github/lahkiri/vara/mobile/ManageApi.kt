@@ -482,7 +482,8 @@ object ManageParse {
                     },
                 )
             },
-            presets = o.optJSONArray("presets").objects().map { p ->
+            // A plan one signs in to on the computer's own page: there is no key to type here.
+            presets = o.optJSONArray("presets").objects().filter { it.str("signIn") != "chatgpt" }.map { p ->
                 HostPreset(p.str("name"), p.str("label").ifBlank { p.str("name") }, p.str("type"), p.str("baseUrl"), p.optBoolean("keyless"), p.str("note"), p.optBoolean("added"))
             },
             found = if (o.has("found")) o.optInt("found") else null,
