@@ -317,24 +317,26 @@ describe.skipIf(!exe)('a real browser', () => {
       await d.call('POST', `${path}/input`, { events: [{ t: 'down', ...p }, { t: 'up', ...p }] })
       await new Promise((r) => setTimeout(r, 400))
     }
+    // What a press brings is waited for, not a fixed time: a slow machine needs longer, and one that never shows it still fails.
+    const now = async (): Promise<BrowserState> => (await d.call<BrowserState>('GET', path)).body
+    const soon = { timeout: 15_000, interval: 100 }
     await press('#c')
-    const menu = (await d.call<BrowserState>('GET', path)).body.menu!
+    await expect.poll(async () => (await now()).menu, soon).toBeTruthy()
+    const menu = (await now()).menu!
     expect(menu.options.map((o) => o.text)).toEqual(['Tunisia', 'France', 'Japan'])
     await d.call('POST', `${path}/act`, { do: 'choose', id: menu.id, n: 2 })
-    expect(await js("document.getElementById('c').value")).toBe('Japan')
+    await expect.poll(() => js("document.getElementById('c').value"), soon).toBe('Japan')
     await press('#n')
     await d.call('POST', `${path}/input`, { events: [{ t: 'text', text: 'مرحبا بك' }] })
-    expect(await js("document.getElementById('n').value")).toBe('مرحبا بك')
+    await expect.poll(() => js("document.getElementById('n').value"), soon).toBe('مرحبا بك')
     await d.call('POST', `${path}/input`, { events: [{ t: 'key', key: 'a', code: 'KeyA', vk: 65, mods: 2 }] })
     expect((await d.call<{ text: string }>('POST', `${path}/act`, { do: 'copy' })).body.text).toBe('مرحبا بك')
     await press('button')
-    expect((await d.call<BrowserState>('GET', path)).body.dialog).toMatchObject({ type: 'confirm', message: 'Really?' })
+    await expect.poll(async () => (await now()).dialog, soon).toMatchObject({ type: 'confirm', message: 'Really?' })
     await d.call('POST', `${path}/act`, { do: 'dialog', accept: true })
-    await new Promise((r) => setTimeout(r, 300))
-    expect(await js('document.title')).toBe('yes')
+    await expect.poll(() => js('document.title'), soon).toBe('yes')
     await press('a[target]')
-    await new Promise((r) => setTimeout(r, 800))
-    expect((await d.call<BrowserState>('GET', path)).body.tabs).toHaveLength(2)
+    await expect.poll(async () => (await now()).tabs, soon).toHaveLength(2)
     // A guest is told nothing of it.
     const inv = await d.call<{ token: string }>('POST', '/api/admin/invites', { preset: 'collaborator' })
     const sam = await d.call<{ accessToken: string }>('POST', '/api/join', { invite: inv.body.token, name: 'Sam' })
@@ -415,8 +417,7 @@ describe.skipIf(!exe)('a real browser', () => {
     await d.call('POST', `${path}/open`, { url: `http://shop.test:${port}/form` })
     await d.all.chat(id).tab!.s('Runtime.evaluate', { expression: "document.querySelector('button').focus()" })
     const key = d.call('POST', `${path}/input`, { events: [{ t: 'key', key: 'Enter', code: 'Enter', vk: 13, mods: 0 }] })
-    await new Promise((r) => setTimeout(r, 400))
-    expect((await d.call<BrowserState>('GET', path)).body.dialog?.message).toBe('Really?')
+    await expect.poll(async () => (await d.call<BrowserState>('GET', path)).body.dialog?.message, { timeout: 15_000, interval: 100 }).toBe('Really?')
     const t0 = Date.now()
     expect((await d.call<BrowserState>('POST', `${path}/control`, { hold: false })).body.holder).toBe('agent')
     expect(Date.now() - t0).toBeLessThan(3000)
