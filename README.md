@@ -9,3 +9,7 @@
 - `.github/workflows/film.yml`: renders in 15 parts at once and joins them.
 
 The typeface is IBM Plex (SIL OFL, licences in `fonts/`). The rest is part of VARA (MIT).
+
+## Done
+
+`vara-done-16x9.mp4` (1920x1080, 60 fps, 29.5 s): one word, "done", and what it takes to mean it. `done.html` and `done.js` draw every frame as a function of time; `music-done.py` calculates the score. The rod is the text cursor and the stroke of the logo, the point is the proof, and nothing is green before a check has passed. The screens are VARA's own on a demo project.

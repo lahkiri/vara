@@ -1,5 +1,6 @@
 name: Film
 # Renders the films named in `films` below; the others are finished and in the repository. All of them:
+#   ('vara-done-16x9','done.html',1770) at 1920 1080,
 #   ('vara-30s-9x16','film.html?v=1',1800), ('vara-15s-9x16','film.html?v=1&cut=15',900), ('vara-6s-9x16','film.html?v=1&cut=6',360)
 # and, at 1920 1080 instead of 1080 1920, ('vara-30s-16x9','film.html',1800).
 on:
@@ -16,7 +17,7 @@ jobs:
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json
-          films=[('vara-15s-9x16','film.html?v=1&cut=15',900),('vara-6s-9x16','film.html?v=1&cut=6',360)]
+          films=[('vara-done-16x9','done.html',1770)]
           print('parts='+json.dumps([dict(name=n,page=p,a=a,b=min(a+120,f)) for n,p,f in films for a in range(0,f,120)]))
           PY
   render:
@@ -33,7 +34,7 @@ jobs:
         run: |
           python3 -m http.server 7801 --bind 127.0.0.1 >/dev/null 2>&1 &
           sleep 1; mkdir seg
-          node render.mjs "$A" "$B" "seg/$NAME-$(printf %04d "$A").mkv" "$PAGE" 1080 1920
+          node render.mjs "$A" "$B" "seg/$NAME-$(printf %04d "$A").mkv" "$PAGE" 1920 1080
       - uses: actions/upload-artifact@v4
         with: { name: 'seg-${{ matrix.part.name }}-${{ matrix.part.a }}', path: seg, if-no-files-found: error }
   join:
@@ -46,7 +47,7 @@ jobs:
         with: { pattern: 'seg-*', path: seg, merge-multiple: true }
       - run: |
           mkdir films
-          for x in "vara-30s-9x16 score.wav" "vara-15s-9x16 score-15.wav" "vara-6s-9x16 score-6.wav"; do
+          for x in "vara-done-16x9 done-score.wav" "vara-30s-9x16 score.wav" "vara-15s-9x16 score-15.wav" "vara-6s-9x16 score-6.wav"; do
             set -- $x; ls seg/$1-*.mkv >/dev/null 2>&1 || continue; for f in seg/$1-*.mkv; do echo "file '$f'"; done | sort > list.txt
             ffmpeg -loglevel error -f concat -safe 0 -i list.txt -i "$2" -map 0:v -map 1:a -vf "format=yuv420p" -c:v libx264 -preset slow -crf 14 -profile:v high -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 320k -movflags +faststart -shortest films/$1.mp4
             ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,duration -of csv films/$1.mp4
